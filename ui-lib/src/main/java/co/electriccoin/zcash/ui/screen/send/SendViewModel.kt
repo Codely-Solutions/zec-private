@@ -8,16 +8,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.TransactionSizeBound
 import cash.z.ecc.android.sdk.model.ZecSend
-import co.electriccoin.zcash.ui.common.datasource.PaymentDraft
-import co.electriccoin.zcash.ui.common.model.ZodlAccount
-import co.electriccoin.zcash.ui.screen.send.model.MemoState
-import co.electriccoin.zcash.ui.screen.send.model.maxMemo
 import cash.z.ecc.android.sdk.type.AddressType
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+import co.electriccoin.zcash.ui.common.datasource.PaymentDraft
+import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
-import co.electriccoin.zcash.ui.common.usecase.Zip321ParseUriValidationUseCase
-import co.electriccoin.zcash.ui.common.usecase.Zip321ParseUriValidationUseCase.Zip321ParseUriValidation
-import co.electriccoin.zcash.ui.common.usecase.asPaymentLink
 import co.electriccoin.zcash.ui.common.usecase.CreateProposalUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectRecipientUseCase
@@ -26,12 +21,18 @@ import co.electriccoin.zcash.ui.common.usecase.PaymentReviewOrigin
 import co.electriccoin.zcash.ui.common.usecase.PrefillSendData
 import co.electriccoin.zcash.ui.common.usecase.PrefillSendUseCase
 import co.electriccoin.zcash.ui.common.usecase.ValidateAddressUseCase
+import co.electriccoin.zcash.ui.common.usecase.Zip321ParseUriValidationUseCase
+import co.electriccoin.zcash.ui.common.usecase.Zip321ParseUriValidationUseCase.Zip321ParseUriValidation
+import co.electriccoin.zcash.ui.common.usecase.asPaymentLink
 import co.electriccoin.zcash.ui.screen.send.model.AmountField
 import co.electriccoin.zcash.ui.screen.send.model.AmountState
+import co.electriccoin.zcash.ui.screen.send.model.MemoState
 import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
 import co.electriccoin.zcash.ui.screen.send.model.SendAddressBookState
 import co.electriccoin.zcash.ui.screen.send.model.SendStage
+import co.electriccoin.zcash.ui.screen.send.model.maxMemo
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -45,6 +46,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
 class SendViewModel(
@@ -83,7 +85,7 @@ class SendViewModel(
     internal fun onAmountOrMemoEdited() {
         if (includesAmount) validatingDraft?.cancel()
         formRevision = Any()
-        onCreateZecSendClickJob?.cancel()
+        cancelReview()
     }
 
     internal suspend fun acceptPrefill(draft: PrefillSendUseCase.Draft): AddressType? {
@@ -114,9 +116,14 @@ class SendViewModel(
     private val recipient = MutableStateFlow(RecipientAddressState.new("", null))
     val recipientAddressState = recipient.asStateFlow()
 
-    private var onCreateZecSendClickJob: Job? = null
-    private var preparing by mutableStateOf<Any?>(null)
-    internal val preparingReview get() = preparing != null
+    private var preparation by mutableStateOf<Job?>(null)
+    internal val preparingReview get() = preparation != null
+
+    internal fun cancelReview() {
+        val previous = preparation
+        preparation = null
+        previous?.cancel()
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     internal val sendAddressBookState =
@@ -213,23 +220,9 @@ class SendViewModel(
         savedStateHandle[RECIPIENT] = state.address.takeIf {
             it.length <= MAX_SAVED_RECIPIENT_CHARS && ':' !in it && '?' !in it
         }.orEmpty()
-        onCreateZecSendClickJob?.cancel()
+        cancelReview()
         validation?.cancel()
         recipient.value = state
-    }
-
-    internal fun onCreateZecSendClick(
-        newZecSend: ZecSend,
-        amountState: AmountState,
-        renderedRecipient: RecipientAddressState,
-        origin: PaymentReviewOrigin,
-        renderedForm: Any,
-        setSendStage: (SendStage) -> Unit
-    ) {
-        if (newZecSend.destination.address != renderedRecipient.address) return
-        startReview(renderedRecipient, origin, renderedForm, setSendStage) { request ->
-            invoke(newZecSend, amountState.lastFieldChangedByUser == AmountField.FIAT, request)
-        }
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -243,21 +236,35 @@ class SendViewModel(
         val request = PaymentReviewOrigin(origin.entryId, origin.account) {
             renderedForm === formRevision && origin.isCurrent()
         }
-        if (onCreateZecSendClickJob?.isActive == true || !request.isCurrent()) return
+        if (preparingReview || !request.isCurrent()) return
         if (renderedRecipient != recipientAddressState.value) return
-        onCreateZecSendClickJob =
-            viewModelScope.launch {
-                val attempt = Any()
-                preparing = attempt
-                try {
-                    createProposal.prepare(request)
-                } catch (_: Exception) {
-                    ensureActive()
-                    if (request.isCurrent()) setSendStage(SendStage.SendFailure)
-                } finally {
-                    if (preparing === attempt) preparing = null
-                }
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val attempt = coroutineContext.job
+            try {
+                ensureActive()
+                preparation = attempt
+                createProposal.prepare(request)
+            } catch (_: Exception) {
+                ensureActive()
+                if (request.isCurrent()) setSendStage(SendStage.SendFailure)
+            } finally {
+                if (preparation === attempt) preparation = null
             }
+        }
+    }
+}
+
+internal fun SendViewModel.onCreateZecSendClick(
+    newZecSend: ZecSend,
+    amountState: AmountState,
+    renderedRecipient: RecipientAddressState,
+    origin: PaymentReviewOrigin,
+    renderedForm: Any,
+    setSendStage: (SendStage) -> Unit
+) {
+    if (newZecSend.destination.address != renderedRecipient.address) return
+    startReview(renderedRecipient, origin, renderedForm, setSendStage) { request ->
+        invoke(newZecSend, amountState.lastFieldChangedByUser == AmountField.FIAT, request)
     }
 }
 

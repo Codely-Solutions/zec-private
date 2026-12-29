@@ -22,6 +22,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.model.ZecSend
@@ -135,6 +136,9 @@ internal fun WrapSend(
 ) {
     val viewModel = koinViewModel<SendViewModel>()
 
+    LifecycleResumeEffect(viewModel) {
+        onPauseOrDispose { viewModel.cancelReview() }
+    }
     viewModel.initializeRecipient(sendArguments)
 
     val sendAddressBookState by viewModel.sendAddressBookState.collectAsStateWithLifecycle()

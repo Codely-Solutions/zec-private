@@ -182,6 +182,43 @@ class SendViewModelLedgerTest {
     }
 
     @Test
+    fun returningToSendCanReviewAgainWhileAnOldParserIsStillExiting() = runTest {
+        val uri = "zcash:example"
+        val vm = vm(mockk())
+        vm.editRecipient(uri)
+        val first = co.electriccoin.zcash.ui.ScreenVisit()
+        val resumed = co.electriccoin.zcash.ui.ScreenVisit()
+        val exit = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var count = 0
+        val parser = mockk<Zip321ParseUriValidationUseCase> {
+            coEvery { this@mockk.invoke(uri) } coAnswers {
+                val attempt = ++count
+                try {
+                    kotlinx.coroutines.awaitCancellation()
+                } finally {
+                    if (attempt == 1) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { exit.await() }
+                }
+            }
+        }
+        fun tap(visit: co.electriccoin.zcash.ui.ScreenVisit) = vm.reviewLink(
+            vm.recipientAddressState.value, PaymentReviewOrigin("send", mockk(), visit::isCurrent),
+            vm.formRevision, { error("Failure") }, parser, { error("Unexpected memo") }
+        ) { error("Invalid") }
+        tap(first)
+        first.end()
+        vm.cancelReview()
+        kotlin.test.assertFalse(vm.preparingReview)
+        tap(first)
+        tap(resumed)
+        exit.complete(Unit)
+        runCurrent()
+        assertEquals(2, count)
+        kotlin.test.assertTrue(vm.preparingReview)
+        vm.cancelReview()
+        kotlin.test.assertFalse(vm.preparingReview)
+    }
+
+    @Test
     fun malformedOrStaleLinksDoNotOpenReviewOrSilentlyDropFields() = runTest {
         val proposal = mockk<CreateProposalUseCase>(relaxed = true)
         val vm = vm(proposal)
