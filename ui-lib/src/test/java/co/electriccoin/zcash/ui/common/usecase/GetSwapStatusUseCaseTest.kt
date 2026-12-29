@@ -361,7 +361,8 @@ class GetSwapStatusUseCaseTest {
                 remote
             }
         }
-        val result = GetSwapStatusUseCase(metadata, swaps)("deposit")
+        // A lost account must clear immediately, without waiting for the next 30-second poll.
+        val result = kotlinx.coroutines.withTimeout(1_000) { GetSwapStatusUseCase(metadata, swaps)("deposit") }
         assertNull(result.status)
         assertNull(result.savedMetadata)
         assertIs<IllegalStateException>(result.error)

@@ -97,7 +97,7 @@ class GetSwapStatusUseCase(
                 if (!tracked.current()) break
                 data.update { if (it.settled) it else it.copy(isLoading = false, error = e) }
             }
-            if (data.value.status?.status?.isTerminal == true) break
+            if (!tracked.current() || data.value.status?.status?.isTerminal == true) break
             delay(30.seconds)
         }
         if (!tracked.current()) {

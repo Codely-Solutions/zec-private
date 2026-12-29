@@ -60834,7 +60834,7 @@ index 9174c2293..1c2415bd7 100644
 @@ -58,0 +59 @@ data class SwapData(
 +    val savedMetadata = data.savedMetadata
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt
-index a33c847ad..4a4d75f1a 100644
+index a33c847ad..6a4e8b0ca 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt
 @@ -2,0 +3,9 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -60966,7 +60966,7 @@ index a33c847ad..4a4d75f1a 100644
 +                if (!tracked.current()) break
 +                data.update { if (it.settled) it else it.copy(isLoading = false, error = e) }
 +            }
-+            if (data.value.status?.status?.isTerminal == true) break
++            if (!tracked.current() || data.value.status?.status?.isTerminal == true) break
 +            delay(30.seconds)
 +        }
 +        if (!tracked.current()) {
@@ -114760,7 +114760,7 @@ index 37c42dc16..63c7ecede 100644
 +    }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCaseTest.kt
-index 40bfe60a6..111c6fe6f 100644
+index 40bfe60a6..b968c44d4 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCaseTest.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -114924,7 +114924,7 @@ index 40bfe60a6..111c6fe6f 100644
 +                    else -> success
 +                }
 +            }
-@@ -104,0 +224,188 @@ class GetSwapStatusUseCaseTest {
+@@ -104,0 +224,189 @@ class GetSwapStatusUseCaseTest {
 +        val states = mutableListOf<SwapQuoteStatusData>()
 +        backgroundScope.launch {
 +            GetSwapStatusUseCase(metadata, repository).observe("deposit").collect { states.add(it) }
@@ -115065,7 +115065,8 @@ index 40bfe60a6..111c6fe6f 100644
 +                remote
 +            }
 +        }
-+        val result = GetSwapStatusUseCase(metadata, swaps)("deposit")
++        // A lost account must clear immediately, without waiting for the next 30-second poll.
++        val result = kotlinx.coroutines.withTimeout(1_000) { GetSwapStatusUseCase(metadata, swaps)("deposit") }
 +        assertNull(result.status)
 +        assertNull(result.savedMetadata)
 +        assertIs<IllegalStateException>(result.error)
@@ -115113,9 +115114,9 @@ index 40bfe60a6..111c6fe6f 100644
 +        assertEquals(due, due.withReport(report, update.plusSeconds(3630)))
 +        assertEquals(before, before.withReport(report, update.plusSeconds(3599)))
 +    }
-@@ -113,0 +421 @@ class GetSwapStatusUseCaseTest {
+@@ -113,0 +422 @@ class GetSwapStatusUseCaseTest {
 +            every { refundedFormatted } returns null
-@@ -114,0 +423 @@ class GetSwapStatusUseCaseTest {
+@@ -114,0 +424 @@ class GetSwapStatusUseCaseTest {
 +            every { statusUpdatedAt } returns java.time.Instant.EPOCH
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetVKUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetVKUseCaseTest.kt
 index f03b598db..7e250f958 100644
