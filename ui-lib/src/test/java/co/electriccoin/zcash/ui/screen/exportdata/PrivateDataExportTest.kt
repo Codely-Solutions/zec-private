@@ -2,19 +2,23 @@ package co.electriccoin.zcash.ui.screen.exportdata
 
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertFailsWith
-import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PrivateDataExportTest {
@@ -68,6 +72,30 @@ class PrivateDataExportTest {
         } finally {
             Dispatchers.resetMain()
         }
+    }
+
+    @Test
+    fun resetDuringCleanupAdmissionPreventsCopyAndChooser() = runTest {
+        val wallet = WalletWriteAccess()
+        val folder = temp.newFolder()
+        val original = temp.newFile().apply { writeText("synthetic") }
+        val entered = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val export = PrivateDataExport(wallet, folder) {
+            entered.complete(Unit)
+            check(release.await(5, TimeUnit.SECONDS))
+        }
+        val sharing = async { export.share(wallet.token(), { true }, { original }) { error("shared") } }
+        try {
+            entered.await()
+            wallet.beginReset()
+            wallet.finishReset()
+            assertTrue(folder.listFiles().orEmpty().isEmpty())
+        } finally {
+            release.countDown()
+        }
+        assertFalse(sharing.await())
+        assertTrue(folder.listFiles().orEmpty().isEmpty())
     }
 
     @Test

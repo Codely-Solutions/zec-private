@@ -75301,21 +75301,22 @@ index 000000000..ee2f64c76
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/PrivateDataExport.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/PrivateDataExport.kt
 new file mode 100644
-index 000000000..8096a92d9
+index 000000000..31a6432f2
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/PrivateDataExport.kt
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,74 @@
 +package co.electriccoin.zcash.ui.screen.exportdata
 +
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-+import co.electriccoin.zcash.work.clearDiagnosticExports
 +import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
++import co.electriccoin.zcash.work.clearDiagnosticExports
++import java.io.File
++import java.util.UUID
 +import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.NonCancellable
 +import kotlinx.coroutines.ensureActive
++import kotlinx.coroutines.runInterruptible
 +import kotlinx.coroutines.withContext
-+import java.io.File
-+import java.util.UUID
 +
 +/** Keep reset and file creation serialized. Only a completed Android handoff may retain the copy. */
 +internal class PrivateDataExport(
@@ -75328,44 +75329,55 @@ index 000000000..8096a92d9
 +        current: () -> Boolean,
 +        source: suspend () -> File,
 +        prepare: (File) -> (() -> Unit),
-+    ): Boolean = wallet.write(token) {
++    ): Boolean {
 +        val allowed = { wallet.permits(token) && current() }
-+        var staged: File? = null
++        if (!allowed()) return false
++        val original = wallet.write(token) {
++            withContext(Dispatchers.IO) { if (allowed()) source() else null }
++        } ?: return false
++        val target = File(directory, "${UUID.randomUUID()}_${original.name}")
++        // Let reset and other writes proceed while WorkManager acknowledges deletion.
++        runInterruptible(Dispatchers.IO) { schedule(target) }
++        return wallet.write(token) {
++            copyAndShare(original, target, allowed, prepare)
++        } == true
++    }
++
++    private suspend fun copyAndShare(
++        original: File,
++        target: File,
++        allowed: () -> Boolean,
++        prepare: (File) -> (() -> Unit),
++    ): Boolean {
 +        var shared = false
 +        try {
-+            if (allowed()) {
-+                val file = withContext(Dispatchers.IO) {
-+                    val original = source()
-+                    check(directory.isDirectory || directory.mkdirs())
-+                    if (!allowed()) return@withContext null
-+                    clearDiagnosticExports(directory.toPath())
-+                    File(directory, "${UUID.randomUUID()}_${original.name}").also {
-+                        staged = it
-+                        schedule(it)
-+                        ensureActive()
-+                        if (!allowed()) return@withContext null
-+                        original.copyTo(it)
-+                    }
-+                }
-+                if (file != null) withContext(Dispatchers.Main.immediate) {
-+                    ensureActive()
-+                    val launch = prepare(file)
-+                    ensureActive()
-+                    if (allowed()) {
-+                        launch()
-+                        shared = true
-+                    }
++            val copied = withContext(Dispatchers.IO) {
++                ensureActive()
++                if (!allowed()) return@withContext false
++                check(directory.isDirectory || directory.mkdirs())
++                clearDiagnosticExports(directory.toPath())
++                original.copyTo(target)
++                true
++            }
++            if (copied) withContext(Dispatchers.Main.immediate) {
++                ensureActive()
++                if (!allowed()) return@withContext
++                val launch = prepare(target)
++                ensureActive()
++                if (allowed()) {
++                    launch()
++                    shared = true
 +                }
 +            }
-+            shared
++            return shared
 +        } finally {
 +            if (!shared) {
 +                withContext(NonCancellable + Dispatchers.IO) {
-+                    runCatchingRecoverable { staged?.delete() }
++                    runCatchingRecoverable { target.delete() }
 +                }
 +            }
 +        }
-+    } == true
++    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/view/ExportPrivateDataView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/view/ExportPrivateDataView.kt
 index cda102cd7..bcc505818 100644
@@ -126881,27 +126893,31 @@ index 000000000..15bd1c98e
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportdata/PrivateDataExportTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportdata/PrivateDataExportTest.kt
 new file mode 100644
-index 000000000..6787190ad
+index 000000000..1bb1e8e43
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportdata/PrivateDataExportTest.kt
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,109 @@
 +package co.electriccoin.zcash.ui.screen.exportdata
 +
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
++import java.util.concurrent.CountDownLatch
++import java.util.concurrent.TimeUnit
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFailsWith
++import kotlin.test.assertFalse
++import kotlin.test.assertTrue
++import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.async
 +import kotlinx.coroutines.test.StandardTestDispatcher
 +import kotlinx.coroutines.test.resetMain
 +import kotlinx.coroutines.test.runTest
 +import kotlinx.coroutines.test.setMain
 +import org.junit.Rule
 +import org.junit.rules.TemporaryFolder
-+import kotlin.test.Test
-+import kotlin.test.assertEquals
-+import kotlin.test.assertFalse
-+import kotlin.test.assertFailsWith
-+import kotlin.test.assertTrue
 +
 +@OptIn(ExperimentalCoroutinesApi::class)
 +class PrivateDataExportTest {
@@ -126955,6 +126971,30 @@ index 000000000..6787190ad
 +        } finally {
 +            Dispatchers.resetMain()
 +        }
++    }
++
++    @Test
++    fun resetDuringCleanupAdmissionPreventsCopyAndChooser() = runTest {
++        val wallet = WalletWriteAccess()
++        val folder = temp.newFolder()
++        val original = temp.newFile().apply { writeText("synthetic") }
++        val entered = CompletableDeferred<Unit>()
++        val release = CountDownLatch(1)
++        val export = PrivateDataExport(wallet, folder) {
++            entered.complete(Unit)
++            check(release.await(5, TimeUnit.SECONDS))
++        }
++        val sharing = async { export.share(wallet.token(), { true }, { original }) { error("shared") } }
++        try {
++            entered.await()
++            wallet.beginReset()
++            wallet.finishReset()
++            assertTrue(folder.listFiles().orEmpty().isEmpty())
++        } finally {
++            release.countDown()
++        }
++        assertFalse(sharing.await())
++        assertTrue(folder.listFiles().orEmpty().isEmpty())
 +    }
 +
 +    @Test
