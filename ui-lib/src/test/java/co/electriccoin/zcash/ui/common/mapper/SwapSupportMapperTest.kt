@@ -83,7 +83,13 @@ class SwapSupportMapperTest {
         val warning = stale.text as StyledStringResource.ByResource
         assertEquals(R.string.private_deposit_unverified, warning.resource)
         assertEquals(0, warning.args.size)
-        val required = text.args.single() as StyledStringResource.ByStringResource
+        assertEquals(2, text.args.size)
+        val received = text.args.first() as StyledStringResource.ByStringResource
+        assertEquals(
+            stringResByCurrencyNumber(BigDecimal("0.1"), "zec", minDecimals = 0, maxDecimals = 8),
+            received.resource
+        )
+        val required = text.args.last() as StyledStringResource.ByStringResource
         assertEquals(
             stringResByCurrencyNumber(BigDecimal("0.12283949"), "zec", minDecimals = 0, maxDecimals = 8),
             required.resource

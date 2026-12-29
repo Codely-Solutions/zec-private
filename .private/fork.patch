@@ -43226,7 +43226,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..4c040a2b7 100644
+index 7b9af8bf7..86132c39d 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -42 +41,0 @@
@@ -43788,7 +43788,7 @@ index 7b9af8bf7..4c040a2b7 100644
 +    <string name="private_payout_unconfirmed_detail">El proveedor marcó el intercambio como completado, pero falta el importe recibido o es insuficiente. Pulsa Actualizar estado. Evita duplicar el pago.</string>
 +    <string name="incomplete_deposit_check_status">Pulsa Actualizar estado para comprobar el depósito. El reembolso no está garantizado.</string>
 +    <string name="private_deposit_unverified">No se pudo actualizar el estado. Vuelve a comprobarlo antes de enviar más fondos. El reembolso no está garantizado.</string>
-+    <string name="transaction_detail_info_incomplete_deposit_message">Según el último informe, faltaban %1$s para alcanzar el mínimo. Pulsa Actualizar estado. El reembolso no está garantizado.</string>
++    <string name="transaction_detail_info_incomplete_deposit_message">El proveedor registró un depósito de %1$s. Faltaban %2$s para alcanzar el mínimo. Pulsa Actualizar estado. El reembolso no está garantizado.</string>
 @@ -1001,0 +1032,2 @@
 +    <string name="transaction_retry_details">Recargar detalles</string>
 +    <string name="transaction_retry_memo">Volver a cargar el mensaje</string>
@@ -44036,7 +44036,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..56510356f 100644
+index f41234151..8dbb6f450 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -17 +17 @@
@@ -44633,7 +44633,7 @@ index f41234151..56510356f 100644
 +    <string name="private_payout_unconfirmed_detail">The provider marked this swap complete, but the reported payout is missing or too low. Tap Refresh status. Avoid sending a second payment.</string>
 +    <string name="incomplete_deposit_check_status">Tap Refresh status to check the deposit. A refund is not guaranteed.</string>
 +    <string name="private_deposit_unverified">The last update failed. Check again before sending more. A refund is not guaranteed.</string>
-+    <string name="transaction_detail_info_incomplete_deposit_message">The last deposit total was %1$s below the minimum. Tap Refresh status for an update. A refund is not guaranteed.</string>
++    <string name="transaction_detail_info_incomplete_deposit_message">The provider reported a deposit of %1$s, short of the minimum by %2$s. Tap Refresh status for an update. A refund is not guaranteed.</string>
 @@ -1072,0 +1078,2 @@
 +    <string name="transaction_retry_details">Reload details</string>
 +    <string name="transaction_retry_memo">Try loading the memo again</string>
@@ -51231,7 +51231,7 @@ index b7227e48f..41bb1a584 100644
 +    else -> defaultTitle
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
-index befe3b652..2ac50be5e 100644
+index befe3b652..5814382c1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.mapper
@@ -51358,7 +51358,7 @@ index befe3b652..2ac50be5e 100644
 +            type = ZashiMessageState.Type.WARNING,
 +        )
 +
-@@ -101,8 +120,12 @@ class SwapSupportMapper {
+@@ -101,8 +120,11 @@ class SwapSupportMapper {
 -        val missingAmount =
 -            (quoteStatus.amountInFormatted - (quoteStatus.depositedAmountFormatted ?: BigDecimal.ZERO))
 -                .coerceAtLeast(BigDecimal.ZERO)
@@ -51378,18 +51378,21 @@ index befe3b652..2ac50be5e 100644
 +                type = ZashiMessageState.Type.WARNING,
 +            )
 +        }
-+        val missingAmount = minimum - deposited
-@@ -119 +142,2 @@ class SwapSupportMapper {
+@@ -113,0 +136,3 @@ class SwapSupportMapper {
++        fun tokenAmount(value: BigDecimal) = stringResByCurrencyNumber(
++            value, quoteStatus.originAsset.tokenTicker, minDecimals = 0, maxDecimals = quoteStatus.originAsset.decimals
++        ).withStyle(style)
+@@ -119,3 +144,2 @@ class SwapSupportMapper {
 -                stringResByDynamicCurrencyNumber(missingAmount, quoteStatus.originAsset.tokenTicker)
-+                stringResByCurrencyNumber(missingAmount, quoteStatus.originAsset.tokenTicker, minDecimals = 0,
-+                    maxDecimals = quoteStatus.originAsset.decimals)
-@@ -121 +144,0 @@ class SwapSupportMapper {
+-                    .withStyle(style),
 -                stringResByDateTime(deadline, true).withStyle(style),
-@@ -123,0 +147 @@ class SwapSupportMapper {
++                tokenAmount(deposited),
++                tokenAmount(minimum - deposited),
+@@ -123,0 +148 @@ class SwapSupportMapper {
 +            hiddenText = styledStringResource(R.string.incomplete_deposit_check_status),
-@@ -125,0 +150 @@ class SwapSupportMapper {
+@@ -125,0 +151 @@ class SwapSupportMapper {
 +}
-@@ -127,6 +152,5 @@ class SwapSupportMapper {
+@@ -127,6 +153,5 @@ class SwapSupportMapper {
 -    private fun isProcessingLongEnough(quoteStatus: SwapQuoteStatus): Boolean {
 -        val now = Instant.now()
 -        val timestamp = quoteStatus.timestamp
@@ -51401,7 +51404,7 @@ index befe3b652..2ac50be5e 100644
 +    val asset = report.destinationAsset
 +    return payoutComparison(paid, report.requiredAmount, asset.tokenTicker)
 +}
-@@ -134,3 +158,13 @@ class SwapSupportMapper {
+@@ -134,3 +159,13 @@ class SwapSupportMapper {
 -    companion object {
 -        const val PROCESSING_SUPPORT_DELAY = 60
 -    }
@@ -51418,7 +51421,7 @@ index befe3b652..2ac50be5e 100644
 +        type = ZashiMessageState.Type.WARNING,
 +        hiddenText = styledStringResource(R.string.private_payout_unconfirmed_detail),
 +    )
-@@ -137,0 +172,7 @@ class SwapSupportMapper {
+@@ -137,0 +173,7 @@ class SwapSupportMapper {
 +
 +internal fun unconfirmedPayout() =
 +    ZashiMessageState(
@@ -109043,10 +109046,10 @@ index 000000000..bbf3c95c0
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapperTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapperTest.kt
 new file mode 100644
-index 000000000..e8b01e313
+index 000000000..fb3812b86
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapperTest.kt
-@@ -0,0 +1,92 @@
+@@ -0,0 +1,98 @@
 +package co.electriccoin.zcash.ui.common.mapper
 +
 +import co.electriccoin.zcash.ui.R
@@ -109132,7 +109135,13 @@ index 000000000..e8b01e313
 +        val warning = stale.text as StyledStringResource.ByResource
 +        assertEquals(R.string.private_deposit_unverified, warning.resource)
 +        assertEquals(0, warning.args.size)
-+        val required = text.args.single() as StyledStringResource.ByStringResource
++        assertEquals(2, text.args.size)
++        val received = text.args.first() as StyledStringResource.ByStringResource
++        assertEquals(
++            stringResByCurrencyNumber(BigDecimal("0.1"), "zec", minDecimals = 0, maxDecimals = 8),
++            received.resource
++        )
++        val required = text.args.last() as StyledStringResource.ByStringResource
 +        assertEquals(
 +            stringResByCurrencyNumber(BigDecimal("0.12283949"), "zec", minDecimals = 0, maxDecimals = 8),
 +            required.resource

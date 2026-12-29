@@ -1069,7 +1069,7 @@
     <string name="private_payout_unconfirmed_detail">The provider marked this swap complete, but the reported payout is missing or too low. Tap Refresh status. Avoid sending a second payment.</string>
     <string name="incomplete_deposit_check_status">Tap Refresh status to check the deposit. A refund is not guaranteed.</string>
     <string name="private_deposit_unverified">The last update failed. Check again before sending more. A refund is not guaranteed.</string>
-    <string name="transaction_detail_info_incomplete_deposit_message">The last deposit total was %1$s below the minimum. Tap Refresh status for an update. A refund is not guaranteed.</string>
+    <string name="transaction_detail_info_incomplete_deposit_message">The provider reported a deposit of %1$s, short of the minimum by %2$s. Tap Refresh status for an update. A refund is not guaranteed.</string>
 
     <!-- ===== transaction_filters ===== -->
     <string name="filter_title">Filter</string>

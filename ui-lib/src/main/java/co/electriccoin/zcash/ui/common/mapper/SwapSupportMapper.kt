@@ -128,20 +128,21 @@ class SwapSupportMapper {
                 type = ZashiMessageState.Type.WARNING,
             )
         }
-        val missingAmount = minimum - deposited
         val style =
             StyledStringStyle(
                 color = StringResourceColor.WARNING,
                 fontWeight = FontWeight.Bold
             )
+        fun tokenAmount(value: BigDecimal) = stringResByCurrencyNumber(
+            value, quoteStatus.originAsset.tokenTicker, minDecimals = 0, maxDecimals = quoteStatus.originAsset.decimals
+        ).withStyle(style)
         return ZashiMessageState(
             stringRes(R.string.swapAndPay_status_incompleteDeposit),
             styledStringResource(
                 R.string.transaction_detail_info_incomplete_deposit_message,
                 StyledStringStyle(StringResourceColor.WARNING),
-                stringResByCurrencyNumber(missingAmount, quoteStatus.originAsset.tokenTicker, minDecimals = 0,
-                    maxDecimals = quoteStatus.originAsset.decimals)
-                    .withStyle(style),
+                tokenAmount(deposited),
+                tokenAmount(minimum - deposited),
             ),
             type = ZashiMessageState.Type.WARNING,
             hiddenText = styledStringResource(R.string.incomplete_deposit_check_status),
