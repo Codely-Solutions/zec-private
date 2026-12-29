@@ -4,11 +4,13 @@ import cash.z.ecc.android.sdk.model.AccountUuid
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -20,7 +22,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.withContext
 
 class UpdateSwapActivityMetadataUseCase(
     private val accounts: AccountDataSource,
@@ -112,15 +114,16 @@ internal class SwapActivityPolling(private val scope: CoroutineScope) {
         while (true) {
             val pending = requests.withLock {
                 currentCoroutineContext().ensureActive()
-                val retry = try {
+                try {
                     poll()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
                     true
+                } finally {
+                    // A disappearing row cancels its request, never the spacing shared by queued rows.
+                    withContext(NonCancellable) { delay(1.seconds) }
                 }
-                delay(1.seconds)
-                retry
             }
             if (!pending) return
             delay(RETRY_DELAY)

@@ -75,6 +75,26 @@ class SwapActivityPollingTest {
     }
 
     @Test
+    fun removingTheFirstRowCannotSkipTheSharedRequestInterval() = runTest {
+        val polling = SwapActivityPolling(backgroundScope)
+        val calls = mutableListOf<Long>()
+        fun show(deposit: String) = backgroundScope.launch {
+            polling.start(account, 0, deposit) {
+                calls += testScheduler.currentTime
+                true
+            }
+        }
+        val first = show("first")
+        show("queued")
+        advanceTimeBy(100)
+        first.cancel()
+        advanceTimeBy(900)
+        assertEquals(listOf(0L), calls)
+        runCurrent()
+        assertEquals(listOf(0L, 1_000L), calls)
+    }
+
+    @Test
     fun accountChangeCancelsInFlightAndQueuedRequests() = runTest {
         val polling = SwapActivityPolling(backgroundScope)
         val release = CompletableDeferred<Unit>()

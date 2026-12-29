@@ -278,8 +278,9 @@ class GetFilteredActivitiesUseCaseTest {
         every { activity.swap.destination.tokenTicker } returns "USDC"
         assertEquals(listOf(activity), filteredActivities("usd", hidden = true))
         every { activity.swap.status } returns SwapStatus.REFUNDED
-        every { activity.swap.origin.tokenTicker } returns "USDT"
-        assertEquals(listOf(activity), filteredActivities("usd", hidden = true))
+        every { activity.swap.origin.tokenTicker } returns "WBTC"
+        assertEquals(listOf(activity), filteredActivities("wbt", hidden = true))
+        assertTrue(filteredActivities("usd", hidden = true).isEmpty())
     }
 
     private suspend fun filteredActivities(

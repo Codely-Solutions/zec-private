@@ -66845,7 +66845,7 @@ index 4003797c4..f237a3001 100644
 +            )
 +        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/UpdateSwapActivityMetadataUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/UpdateSwapActivityMetadataUseCase.kt
-index 3b8538391..2a014ea9d 100644
+index 3b8538391..7e8ba7aae 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/UpdateSwapActivityMetadataUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/UpdateSwapActivityMetadataUseCase.kt
 @@ -3 +3 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -66853,22 +66853,26 @@ index 3b8538391..2a014ea9d 100644
 +import cash.z.ecc.android.sdk.model.AccountUuid
 @@ -4,0 +5 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-@@ -5,0 +7 @@ import co.electriccoin.zcash.ui.common.repository.MetadataRepository
+@@ -5,0 +7,2 @@ import co.electriccoin.zcash.ui.common.repository.MetadataRepository
++import kotlin.time.Duration.Companion.seconds
 +import kotlinx.coroutines.CancellationException
-@@ -6,0 +9 @@ import kotlinx.coroutines.CoroutineScope
+@@ -6,0 +10 @@ import kotlinx.coroutines.CoroutineScope
 +import kotlinx.coroutines.CoroutineStart
-@@ -10 +13 @@ import kotlinx.coroutines.SupervisorJob
+@@ -8,0 +13 @@ import kotlinx.coroutines.Job
++import kotlinx.coroutines.NonCancellable
+@@ -10 +15 @@ import kotlinx.coroutines.SupervisorJob
 -import kotlinx.coroutines.channels.Channel
 +import kotlinx.coroutines.currentCoroutineContext
-@@ -11,0 +15 @@ import kotlinx.coroutines.delay
+@@ -11,0 +17 @@ import kotlinx.coroutines.delay
 +import kotlinx.coroutines.ensureActive
-@@ -19,3 +22,0 @@ import kotlinx.coroutines.sync.withLock
+@@ -19,5 +25 @@ import kotlinx.coroutines.sync.withLock
 -import kotlinx.coroutines.yield
 -import kotlin.time.Clock
 -import kotlin.time.Duration.Companion.milliseconds
-@@ -23 +23,0 @@ import kotlin.time.Duration.Companion.seconds
+-import kotlin.time.Duration.Companion.seconds
 -import kotlin.time.Instant
-@@ -26,3 +26,4 @@ class UpdateSwapActivityMetadataUseCase(
++import kotlinx.coroutines.withContext
+@@ -26,3 +28,4 @@ class UpdateSwapActivityMetadataUseCase(
 -    accountDataSource: AccountDataSource,
 -    private val metadataRepository: MetadataRepository,
 -    private val getSwapStatus: GetSwapStatusUseCase
@@ -66876,7 +66880,7 @@ index 3b8538391..2a014ea9d 100644
 +    private val metadata: MetadataRepository,
 +    private val getSwapStatus: GetSwapStatusUseCase,
 +    private val wallet: WalletWriteAccess,
-@@ -31,10 +32 @@ class UpdateSwapActivityMetadataUseCase(
+@@ -31,10 +34 @@ class UpdateSwapActivityMetadataUseCase(
 -
 -    private val pipeline = Channel<Request>()
 -
@@ -66888,18 +66892,18 @@ index 3b8538391..2a014ea9d 100644
 -
 -    private var pipelineJob: Job? = null
 +    private val polling = SwapActivityPolling(scope)
-@@ -43,2 +35 @@ class UpdateSwapActivityMetadataUseCase(
+@@ -43,2 +37 @@ class UpdateSwapActivityMetadataUseCase(
 -        accountDataSource.selectedAccount
 -            .map { it?.sdkAccount?.accountUuid }
 +        accounts.selectedAccount.map { it?.sdkAccount?.accountUuid }
-@@ -46,4 +37,2 @@ class UpdateSwapActivityMetadataUseCase(
+@@ -46,4 +39,2 @@ class UpdateSwapActivityMetadataUseCase(
 -            .onEach {
 -                killPipeline()
 -                if (it != null) startPipeline()
 -            }.launchIn(scope)
 +            .onEach { polling.retireOthers(::selectedId) }
 +            .launchIn(scope)
-@@ -52,8 +41 @@ class UpdateSwapActivityMetadataUseCase(
+@@ -52,8 +43 @@ class UpdateSwapActivityMetadataUseCase(
 -    operator fun invoke(activity: ActivityData) {
 -        scope.launch {
 -            val depositAddress =
@@ -66909,7 +66913,7 @@ index 3b8538391..2a014ea9d 100644
 -                            .takeIf { !activity.swap.status.isTerminal }
 -                    }
 +    private fun selectedId() = accounts.allAccounts.value?.singleOrNull { it.isSelected }?.sdkAccount?.accountUuid
-@@ -61,18 +43,18 @@ class UpdateSwapActivityMetadataUseCase(
+@@ -61,18 +45,18 @@ class UpdateSwapActivityMetadataUseCase(
 -                    is ActivityData.ByTransaction -> {
 -                        activity.metadata.swapMetadata
 -                            ?.depositAddress
@@ -66946,9 +66950,9 @@ index 3b8538391..2a014ea9d 100644
 +                false
 +            } else {
 +                getSwapStatus.refresh(tracked).status?.status?.isTerminal != true && tracked.current()
-@@ -81,0 +64 @@ class UpdateSwapActivityMetadataUseCase(
+@@ -81,0 +66 @@ class UpdateSwapActivityMetadataUseCase(
 +}
-@@ -83,4 +66,13 @@ class UpdateSwapActivityMetadataUseCase(
+@@ -83,4 +68,13 @@ class UpdateSwapActivityMetadataUseCase(
 -    private fun killPipeline() {
 -        pipelineJob?.cancel()
 -        pipelineJob = null
@@ -66966,7 +66970,7 @@ index 3b8538391..2a014ea9d 100644
 +            jobs.filterKeys { it.account != current }.values.map { it.job }
 +        }
 +        stale.forEach { it.cancel() }
-@@ -89,40 +81,13 @@ class UpdateSwapActivityMetadataUseCase(
+@@ -89,40 +83,13 @@ class UpdateSwapActivityMetadataUseCase(
 -    @Suppress("MagicNumber")
 -    private fun startPipeline() {
 -        pipelineJob =
@@ -67020,7 +67024,7 @@ index 3b8538391..2a014ea9d 100644
 +            val shared = running ?: Watch(
 +                scope.launch(start = CoroutineStart.LAZY) {
 +                    repeatUntilSettled { current() && poll() }
-@@ -129,0 +95,10 @@ class UpdateSwapActivityMetadataUseCase(
+@@ -129,0 +97,10 @@ class UpdateSwapActivityMetadataUseCase(
 +            ).also { jobs[key] = it }
 +            shared.observers++
 +            shared
@@ -67031,10 +67035,10 @@ index 3b8538391..2a014ea9d 100644
 +            val last = synchronized(jobs) {
 +                watch.observers--
 +                watch.observers == 0 && jobs.remove(key, watch)
-@@ -130,0 +106,2 @@ class UpdateSwapActivityMetadataUseCase(
+@@ -130,0 +108,2 @@ class UpdateSwapActivityMetadataUseCase(
 +            if (last) watch.job.cancel()
 +        }
-@@ -133,9 +110,11 @@ class UpdateSwapActivityMetadataUseCase(
+@@ -133,9 +112,14 @@ class UpdateSwapActivityMetadataUseCase(
 -    private fun requeue(depositAddress: String, timestamp: Instant) {
 -        scope.launch {
 -            Twig.debug { "Activities: requeue $depositAddress" }
@@ -67049,20 +67053,21 @@ index 3b8538391..2a014ea9d 100644
 +        while (true) {
 +            val pending = requests.withLock {
 +                currentCoroutineContext().ensureActive()
-+                val retry = try {
++                try {
 +                    poll()
 +                } catch (e: CancellationException) {
 +                    throw e
 +                } catch (_: Exception) {
 +                    true
-@@ -143 +122,5 @@ class UpdateSwapActivityMetadataUseCase(
++                } finally {
++                    // A disappearing row cancels its request, never the spacing shared by queued rows.
++                    withContext(NonCancellable) { delay(1.seconds) }
+@@ -143 +127,3 @@ class UpdateSwapActivityMetadataUseCase(
 -            )
-+                delay(1.seconds)
-+                retry
 +            }
 +            if (!pending) return
 +            delay(RETRY_DELAY)
-@@ -147,13 +130,2 @@ class UpdateSwapActivityMetadataUseCase(
+@@ -147,13 +133,2 @@ class UpdateSwapActivityMetadataUseCase(
 -    private inner class Request(
 -        val depositAddress: String,
 -        val timestamp: Instant?
@@ -115717,10 +115722,10 @@ index 8d1810539..10803291c 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt
 new file mode 100644
-index 000000000..bedb6b01f
+index 000000000..0b5ff5750
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt
-@@ -0,0 +1,313 @@
+@@ -0,0 +1,314 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.model.TransactionId
@@ -116001,8 +116006,9 @@ index 000000000..bedb6b01f
 +        every { activity.swap.destination.tokenTicker } returns "USDC"
 +        assertEquals(listOf(activity), filteredActivities("usd", hidden = true))
 +        every { activity.swap.status } returns SwapStatus.REFUNDED
-+        every { activity.swap.origin.tokenTicker } returns "USDT"
-+        assertEquals(listOf(activity), filteredActivities("usd", hidden = true))
++        every { activity.swap.origin.tokenTicker } returns "WBTC"
++        assertEquals(listOf(activity), filteredActivities("wbt", hidden = true))
++        assertTrue(filteredActivities("usd", hidden = true).isEmpty())
 +    }
 +
 +    private suspend fun filteredActivities(
@@ -121447,10 +121453,10 @@ index 2c3089d4f..53ae7ed04 100644
 -    private inline fun <reified T : WalletAccount> spendable(): T = mockk<T> { every { isSpendable } returns true }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityPollingTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityPollingTest.kt
 new file mode 100644
-index 000000000..5dcdce347
+index 000000000..4eeb0af6f
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityPollingTest.kt
-@@ -0,0 +1,103 @@
+@@ -0,0 +1,123 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.model.AccountUuid
@@ -121525,6 +121531,26 @@ index 000000000..5dcdce347
 +        show()
 +        runCurrent()
 +        assertEquals(3, calls)
++    }
++
++    @Test
++    fun removingTheFirstRowCannotSkipTheSharedRequestInterval() = runTest {
++        val polling = SwapActivityPolling(backgroundScope)
++        val calls = mutableListOf<Long>()
++        fun show(deposit: String) = backgroundScope.launch {
++            polling.start(account, 0, deposit) {
++                calls += testScheduler.currentTime
++                true
++            }
++        }
++        val first = show("first")
++        show("queued")
++        advanceTimeBy(100)
++        first.cancel()
++        advanceTimeBy(900)
++        assertEquals(listOf(0L), calls)
++        runCurrent()
++        assertEquals(listOf(0L, 1_000L), calls)
 +    }
 +
 +    @Test
