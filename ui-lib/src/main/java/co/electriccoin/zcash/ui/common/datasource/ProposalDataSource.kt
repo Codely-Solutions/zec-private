@@ -41,7 +41,6 @@ import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import java.math.BigDecimal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -363,7 +362,7 @@ class ProposalDataSourceImpl(
                 currentCoroutineContext().ensureActive()
                 var entered = false
                 val context = currentCoroutineContext()
-                val transactions = runCatchingRecoverable {
+                val transactions = submissionAttempt {
                     block(synchronizer) {
                         context.ensureActive()
                         check(synchronizerProvider.isCurrentSynchronizer(synchronizer))
@@ -385,7 +384,7 @@ class ProposalDataSourceImpl(
                     )
                 }
 
-                val result = runCatchingRecoverable {
+                val result = submissionAttempt {
                     val endpoints = getSubmissionEndpoints()
                     check(endpoints.isNotEmpty())
                     submitCreatedTransactions(
@@ -409,7 +408,7 @@ class ProposalDataSourceImpl(
                 }
 
                 if (synchronizer is SdkSynchronizer) {
-                    runCatchingRecoverable {
+                    submissionAttempt {
                         synchronizer.refreshTransactions()
                         synchronizer.refreshAllBalances()
                     }.onFailure {
@@ -486,6 +485,17 @@ class ProposalDataSourceImpl(
             throw TransactionProposalNotCreatedException(e)
         }
 }
+
+// An SDK operation can be cancelled while its caller is still active. Keep the result of an
+// accepted broadcast across a failed refresh, and never infer that creation was rolled back.
+@Suppress("TooGenericExceptionCaught")
+private suspend inline fun <T> submissionAttempt(block: () -> T): Result<T> =
+    try {
+        Result.success(block())
+    } catch (error: Exception) {
+        currentCoroutineContext().ensureActive()
+        Result.failure(error)
+    }
 
 private fun List<CreatedTransaction>.uncertainSdkSubmission() = SubmitResult.GrpcFailure(
     txIds = map { TransactionSubmitResult.NotAttempted(it.txId).txIdString() },

@@ -49465,7 +49465,7 @@ index 000000000..5186e149d
 +    return shield
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt
-index bf147a8b5..6a1f58494 100644
+index bf147a8b5..cc3a04dfe 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -49489,30 +49489,29 @@ index bf147a8b5..6a1f58494 100644
 @@ -26,0 +36,2 @@ import co.electriccoin.zcash.ui.common.model.requireSpendable
 +import co.electriccoin.zcash.ui.common.model.zcash.getTotalFeesUsd
 +import co.electriccoin.zcash.ui.common.model.zcash.getTotalFeesZatoshi
-@@ -30,0 +42,4 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+@@ -30,0 +42,3 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-+import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 +import java.math.BigDecimal
-@@ -31,0 +47,2 @@ import kotlinx.coroutines.Dispatchers
+@@ -31,0 +46,2 @@ import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
-@@ -32,0 +50,2 @@ import kotlinx.coroutines.withContext
+@@ -32,0 +49,2 @@ import kotlinx.coroutines.withContext
 +import kotlinx.coroutines.withTimeoutOrNull
 +import kotlin.time.Duration.Companion.seconds
-@@ -35 +53,0 @@ import org.zecdev.zip321.parser.ParserContext
+@@ -35 +52,0 @@ import org.zecdev.zip321.parser.ParserContext
 -import java.math.BigDecimal
-@@ -37 +55,3 @@ import java.math.BigDecimal
+@@ -37 +54,3 @@ import java.math.BigDecimal
 -interface ProposalDataSource {
 +interface ProposalDataSource : TransactionSubmissionDataSource {
 +    suspend fun createShieldedMax(account: ZodlAccount, draft: PaymentDraft.ShieldedMax): RegularTransactionProposal
 +
-@@ -76,4 +95,0 @@ interface ProposalDataSource {
+@@ -76,4 +94,0 @@ interface ProposalDataSource {
 -    suspend fun submitTransaction(pcztWithProofs: Pczt, pcztWithSignatures: Pczt): SubmitResult
 -
 -    suspend fun submitTransaction(proposal: Proposal, usk: UnifiedSpendingKey): SubmitResult
 -
-@@ -83,0 +100,19 @@ interface ProposalDataSource {
+@@ -83,0 +99,19 @@ interface ProposalDataSource {
 +interface TransactionSubmissionDataSource {
 +    suspend fun submitApprovedTransaction(
 +        payment: ApprovedSdkPayment,
@@ -49532,13 +49531,13 @@ index bf147a8b5..6a1f58494 100644
 +    val onBroadcastAttempt: (String) -> Unit = {},
 +)
 +
-@@ -93,0 +129,2 @@ class TexUnsupportedOnKSException : Exception("TEX addresses are unsupported on
+@@ -93,0 +128,2 @@ class TexUnsupportedOnKSException : Exception("TEX addresses are unsupported on
 +class UnsupportedZip321PaymentCountException : Exception("ZIP321 requests must contain exactly one payment")
 +
-@@ -104,0 +142,2 @@ class ProposalDataSourceImpl(
+@@ -104,0 +141,2 @@ class ProposalDataSourceImpl(
 +    private val walletTransport: WalletTransportAccess = WalletTransportAccess(),
 +    private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
-@@ -105,0 +145,19 @@ class ProposalDataSourceImpl(
+@@ -105,0 +144,19 @@ class ProposalDataSourceImpl(
 +    override suspend fun createShieldedMax(
 +        account: ZodlAccount,
 +        draft: PaymentDraft.ShieldedMax,
@@ -49558,14 +49557,14 @@ index bf147a8b5..6a1f58494 100644
 +        }
 +    }
 +
-@@ -109,0 +168,3 @@ class ProposalDataSourceImpl(
+@@ -109,0 +167,3 @@ class ProposalDataSourceImpl(
 +                val checked = synchronizer.paymentRecipient(
 +                    send.destination.address, account, send.amount, send.memo.value.isNotEmpty()
 +                )
-@@ -111 +172 @@ class ProposalDataSourceImpl(
+@@ -111 +171 @@ class ProposalDataSourceImpl(
 -                    destination = send.destination,
 +                    destination = checked,
-@@ -114 +175,6 @@ class ProposalDataSourceImpl(
+@@ -114 +174,6 @@ class ProposalDataSourceImpl(
 -                    proposal = synchronizer.proposeSend(account = account.sdkAccount, send = send),
 +                    proposal = synchronizer.proposeSend(account = account.sdkAccount, send = send).also { proposal ->
 +                        proposal.requireCompatibleSaplingInputs()
@@ -49573,7 +49572,7 @@ index bf147a8b5..6a1f58494 100644
 +                            DonationPolicy.requireShielded(proposal, send)
 +                        }
 +                    },
-@@ -122,0 +189,11 @@ class ProposalDataSourceImpl(
+@@ -122,0 +188,11 @@ class ProposalDataSourceImpl(
 +                synchronizer.plainPqPayment(zip321Uri)?.let { request ->
 +                    val amount = request.zatoshi
 +                    val destination = synchronizer.paymentRecipient(request.address, account, amount, hasMemo = false)
@@ -49585,7 +49584,7 @@ index bf147a8b5..6a1f58494 100644
 +                            .requireCompatibleSaplingInputs()
 +                    )
 +                }
-@@ -137 +214,7 @@ class ProposalDataSourceImpl(
+@@ -137 +213,7 @@ class ProposalDataSourceImpl(
 -                        is ZIP321.ParserResult.Request -> request.paymentRequest.payments[0]
 +                        is ZIP321.ParserResult.Request -> {
 +                            // Review shows one payment; the SDK fulfills the entire URI.
@@ -49594,7 +49593,7 @@ index bf147a8b5..6a1f58494 100644
 +                            }
 +                            request.paymentRequest.payments.single()
 +                        }
-@@ -148,4 +231,4 @@ class ProposalDataSourceImpl(
+@@ -148,4 +230,4 @@ class ProposalDataSourceImpl(
 -                val destination =
 -                    synchronizer
 -                        .validateAddress(payment.recipientAddress.value)
@@ -49603,7 +49602,7 @@ index bf147a8b5..6a1f58494 100644
 +                val destination = synchronizer.paymentRecipient(
 +                    payment.recipientAddress.value, account, amount, payment.memo != null
 +                )
-@@ -155,8 +238,11 @@ class ProposalDataSourceImpl(
+@@ -155,8 +237,11 @@ class ProposalDataSourceImpl(
 -                    amount =
 -                        payment.nonNegativeAmount
 -                            ?.toZecValueString()
@@ -49623,19 +49622,19 @@ index bf147a8b5..6a1f58494 100644
 +                        )
 +                    }
 +                }
-@@ -178 +264 @@ class ProposalDataSourceImpl(
+@@ -178 +263 @@ class ProposalDataSourceImpl(
 -                    proposal = synchronizer.proposeSend(account.sdkAccount, send),
 +                    proposal = synchronizer.proposeSend(account.sdkAccount, send).requireCompatibleSaplingInputs(),
-@@ -196 +282 @@ class ProposalDataSourceImpl(
+@@ -196 +281 @@ class ProposalDataSourceImpl(
 -                    proposal = synchronizer.proposeSend(account.sdkAccount, send),
 +                    proposal = synchronizer.proposeSend(account.sdkAccount, send).requireCompatibleSaplingInputs(),
-@@ -209 +295 @@ class ProposalDataSourceImpl(
+@@ -209 +294 @@ class ProposalDataSourceImpl(
 -                        shieldingThreshold = Zatoshi(DEFAULT_SHIELDING_THRESHOLD),
 +                        shieldingThreshold = Zatoshi(SHIELDING_THRESHOLD_ZATOSHI),
-@@ -217 +303 @@ class ProposalDataSourceImpl(
+@@ -217 +302 @@ class ProposalDataSourceImpl(
 -                    ?.let { ShieldTransactionProposal(proposal = it) }
 +                    ?.let { ShieldTransactionProposal(proposal = it.requireCompatibleSaplingInputs()) }
-@@ -238,7 +324,8 @@ class ProposalDataSourceImpl(
+@@ -238,7 +323,8 @@ class ProposalDataSourceImpl(
 -    override suspend fun submitTransaction(pcztWithProofs: Pczt, pcztWithSignatures: Pczt): SubmitResult =
 -        submitTransactionInternal(MULTI_SUBMIT_PCZT_TAG) {
 -            it.broadcaster.createTransactionFromPczt(
@@ -49651,7 +49650,7 @@ index bf147a8b5..6a1f58494 100644
 +            is ApprovedSdkPayment.Software -> submitTransactionInternal(MULTI_SUBMIT_TAG, admission) { sync, admit ->
 +                payment.signer.create(sync.broadcaster, payment.proposal, admit)
 +            }
-@@ -246,6 +333,8 @@ class ProposalDataSourceImpl(
+@@ -246,6 +332,8 @@ class ProposalDataSourceImpl(
 -    override suspend fun submitTransaction(proposal: Proposal, usk: UnifiedSpendingKey): SubmitResult =
 -        submitTransactionInternal(MULTI_SUBMIT_TAG) {
 -            it.broadcaster.createProposedTransactions(
@@ -49666,11 +49665,11 @@ index bf147a8b5..6a1f58494 100644
 +                        pcztWithSignatures = payment.signatures,
 +                    )
 +                }
-@@ -264 +353,2 @@ class ProposalDataSourceImpl(
+@@ -264 +352,2 @@ class ProposalDataSourceImpl(
 -        block: suspend (Synchronizer) -> List<CreatedTransaction>
 +        admission: PaymentSubmissionAdmission,
 +        block: suspend (Synchronizer, () -> Unit) -> List<CreatedTransaction>
-@@ -267,15 +357,22 @@ class ProposalDataSourceImpl(
+@@ -267,15 +356,22 @@ class ProposalDataSourceImpl(
 -            val synchronizer = synchronizerProvider.getSynchronizer()
 -            val transactions = block(synchronizer)
 -
@@ -49695,7 +49694,7 @@ index bf147a8b5..6a1f58494 100644
 +                currentCoroutineContext().ensureActive()
 +                var entered = false
 +                val context = currentCoroutineContext()
-+                val transactions = runCatchingRecoverable {
++                val transactions = submissionAttempt {
 +                    block(synchronizer) {
 +                        context.ensureActive()
 +                        check(synchronizerProvider.isCurrentSynchronizer(synchronizer))
@@ -49708,7 +49707,7 @@ index bf147a8b5..6a1f58494 100644
 +                    }
 +                    return@whileOperating emptyList<CreatedTransaction>().uncertainSdkSubmission()
 +                }
-@@ -283,7 +380,7 @@ class ProposalDataSourceImpl(
+@@ -283,7 +379,7 @@ class ProposalDataSourceImpl(
 -            val submitResults =
 -                submitCreatedTransactions(
 -                    synchronizer = synchronizer,
@@ -49723,9 +49722,9 @@ index bf147a8b5..6a1f58494 100644
 +                        description = MULTI_SUBMIT_EMPTY_TRANSACTION_DESCRIPTION
 +                    )
 +                }
-@@ -291 +388,22 @@ class ProposalDataSourceImpl(
+@@ -291 +387,22 @@ class ProposalDataSourceImpl(
 -            Twig.debug { "Internal transaction submit results: $submitResults" }
-+                val result = runCatchingRecoverable {
++                val result = submissionAttempt {
 +                    val endpoints = getSubmissionEndpoints()
 +                    check(endpoints.isNotEmpty())
 +                    submitCreatedTransactions(
@@ -49747,44 +49746,44 @@ index bf147a8b5..6a1f58494 100644
 +                    if (!synchronizerProvider.isCurrentSynchronizer(synchronizer)) return@whileOperating uncertain
 +                    uncertain
 +                }
-@@ -293 +411,8 @@ class ProposalDataSourceImpl(
+@@ -293 +410,8 @@ class ProposalDataSourceImpl(
 -            val result = submitResults.toSubmitResult()
 +                if (synchronizer is SdkSynchronizer) {
-+                    runCatchingRecoverable {
++                    submissionAttempt {
 +                        synchronizer.refreshTransactions()
 +                        synchronizer.refreshAllBalances()
 +                    }.onFailure {
 +                        Twig.warn { "Could not refresh wallet after submission" }
 +                    }
 +                }
-@@ -295,3 +420 @@ class ProposalDataSourceImpl(
+@@ -295,3 +419 @@ class ProposalDataSourceImpl(
 -            if (synchronizer is SdkSynchronizer) {
 -                synchronizer.refreshTransactions()
 -                synchronizer.refreshAllBalances()
 +                result
-@@ -299,3 +421,0 @@ class ProposalDataSourceImpl(
+@@ -299,3 +420,0 @@ class ProposalDataSourceImpl(
 -
 -            Twig.debug { "Transaction submit result: $result" }
 -            result
-@@ -308 +428,4 @@ class ProposalDataSourceImpl(
+@@ -308 +427,4 @@ class ProposalDataSourceImpl(
 -        logTag: String
 +        logTag: String,
 +        beforeFirstSubmission: () -> Unit,
 +        lease: WalletTransportAccess.Lease,
 +        onBroadcastAttempt: (String) -> Unit,
-@@ -310,0 +434,2 @@ class ProposalDataSourceImpl(
+@@ -310,0 +433,2 @@ class ProposalDataSourceImpl(
 +            onDrained = lease.retainUntilDrain(),
 +            beforeFirstSubmission = beforeFirstSubmission,
-@@ -312 +437,4 @@ class ProposalDataSourceImpl(
+@@ -312 +436,4 @@ class ProposalDataSourceImpl(
 -                synchronizer.broadcaster.submit(transaction, endpoint)
 +                val broadcaster = synchronizer.broadcaster
 +                currentCoroutineContext().ensureActive()
 +                onBroadcastAttempt(TransactionSubmitResult.NotAttempted(transaction.txId).txIdString())
 +                broadcaster.submit(transaction, endpoint)
-@@ -327 +455 @@ class ProposalDataSourceImpl(
+@@ -327 +454 @@ class ProposalDataSourceImpl(
 -    private suspend fun getSubmissionEndpoints(): List<LightWalletEndpoint> {
 +    internal suspend fun getSubmissionEndpoints(): List<LightWalletEndpoint> {
-@@ -329 +457,6 @@ class ProposalDataSourceImpl(
+@@ -329 +456,6 @@ class ProposalDataSourceImpl(
 -        val currentEndpoint = persistableWalletProvider.requirePersistableWallet().endpoint
 +        // Read the pair under the same lock as manual selection. Release it before any network I/O.
 +        val selection = walletWriteAccess.write(walletWriteAccess.token()) {
@@ -49792,16 +49791,16 @@ index bf147a8b5..6a1f58494 100644
 +        }
 +        val (currentEndpoint, automatic) = checkNotNull(selection) { "Wallet unavailable during server selection" }
 +        if (!WalletRelay.canValidate(currentEndpoint)) return emptyList()
-@@ -332 +465 @@ class ProposalDataSourceImpl(
+@@ -332 +464 @@ class ProposalDataSourceImpl(
 -                isAutomaticPreference = isServerSelectionAutomaticProvider.get(),
 +                isAutomaticPreference = automatic,
-@@ -343,0 +477,2 @@ class ProposalDataSourceImpl(
+@@ -343,0 +476,2 @@ class ProposalDataSourceImpl(
 +        } catch (cancelled: CancellationException) {
 +            throw cancelled
-@@ -347,0 +483,2 @@ class ProposalDataSourceImpl(
+@@ -347,0 +482,2 @@ class ProposalDataSourceImpl(
 +        } catch (e: UnsupportedZip321PaymentCountException) {
 +            throw e
-@@ -351,9 +487,0 @@ class ProposalDataSourceImpl(
+@@ -351,9 +486,0 @@ class ProposalDataSourceImpl(
 -
 -    private suspend fun AddressType.toWalletAddress(value: String) =
 -        when (this) {
@@ -49811,13 +49810,24 @@ index bf147a8b5..6a1f58494 100644
 -            AddressType.Tex -> WalletAddress.Tex.new(value)
 -            is AddressType.Invalid -> error("Invalid address type")
 -        }
-@@ -361,0 +490,5 @@ class ProposalDataSourceImpl(
+@@ -361,0 +489,16 @@ class ProposalDataSourceImpl(
++// An SDK operation can be cancelled while its caller is still active. Keep the result of an
++// accepted broadcast across a failed refresh, and never infer that creation was rolled back.
++@Suppress("TooGenericExceptionCaught")
++private suspend inline fun <T> submissionAttempt(block: () -> T): Result<T> =
++    try {
++        Result.success(block())
++    } catch (error: Exception) {
++        currentCoroutineContext().ensureActive()
++        Result.failure(error)
++    }
++
 +private fun List<CreatedTransaction>.uncertainSdkSubmission() = SubmitResult.GrpcFailure(
 +    txIds = map { TransactionSubmitResult.NotAttempted(it.txId).txIdString() },
 +    reason = SubmitResult.GrpcFailure.Reason.SDK_STATE_UNCERTAIN,
 +)
 +
-@@ -403,8 +535,0 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
+@@ -403,8 +545,0 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
 -        firstNonGrpcFailure != null && successCount == 0 && failures.all { !it.grpcError } -> {
 -            SubmitResult.Failure(
 -                txIds = txIds,
@@ -49826,31 +49836,31 @@ index bf147a8b5..6a1f58494 100644
 -            )
 -        }
 -
-@@ -412,3 +537,2 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
+@@ -412,3 +547,2 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
 -            // Every non-accepted transaction was attempted, so its SDK retry plan remains active.
 -            // This includes server rejections: reporting a terminal partial failure would invite a
 -            // manual retry while background resubmission can still broadcast the same transaction.
 +            // A single endpoint cannot decide the outcome. Progress and history observe the
 +            // SDK's aggregate rejection verdict, which can change after a late acceptance.
-@@ -416 +540 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
+@@ -416 +550 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
 -                Twig.warn { "Transaction submission remains pending after rejected code: ${failure.code}" }
 +                Twig.warn { "Transaction submission received code: ${failure.code}" }
-@@ -462,0 +587,6 @@ sealed interface SendTransactionProposal : TransactionProposal {
+@@ -462,0 +597,6 @@ sealed interface SendTransactionProposal : TransactionProposal {
 +// Payment outputs alone determine recipient visibility. Inputs and change belong to the sender.
 +internal fun Proposal.hasTransparentPayment(): Boolean =
 +    ProposalOuterClass.Proposal.parseFrom(toByteArray()).stepsList.any { step ->
 +        step.paymentOutputPoolsList.any { it.valuePool == ValuePool.Transparent }
 +    }
 +
-@@ -481 +611,3 @@ data class RegularTransactionProposal(
+@@ -481 +621,3 @@ data class RegularTransactionProposal(
 -    override val proposal: Proposal
 +    override val proposal: Proposal,
 +    val isDonation: Boolean = false,
 +    val isShieldedMax: Boolean = false,
-@@ -523 +655 @@ data class MigrationSweepTransactionProposal(
+@@ -523 +665 @@ data class MigrationSweepTransactionProposal(
 -private const val DEFAULT_SHIELDING_THRESHOLD = 100000L
 +private val SUBMISSION_SYNC_TIMEOUT = 8.seconds
-@@ -529,0 +662,30 @@ private const val MULTI_SUBMIT_REJECTED_STATUS_PREFIX = "rejected code: "
+@@ -529,0 +672,30 @@ private const val MULTI_SUBMIT_REJECTED_STATUS_PREFIX = "rejected code: "
 +
 +// ZIP 219 applies to each transaction, including change, even if net Sapling value decreases.
 +private fun Proposal.requireCompatibleSaplingInputs(): Proposal {
