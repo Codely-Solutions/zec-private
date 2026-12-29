@@ -19538,7 +19538,7 @@ index 000000000..65c31d0e3
 +    }
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVMTest.kt
-index a914d8998..708098fdd 100644
+index a914d8998..4a72ca4ac 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVMTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVMTest.kt
 @@ -3,0 +4 @@ import androidx.navigation.NavBackStackEntry
@@ -19576,7 +19576,7 @@ index a914d8998..708098fdd 100644
 -import kotlin.test.assertNotNull
 -import kotlin.test.assertNull
 -import kotlin.test.assertTrue
-@@ -86,0 +95,73 @@ class MigrationScheduledVMTest {
+@@ -86,0 +95,75 @@ class MigrationScheduledVMTest {
 +    @Test
 +    fun openingAnotherAccountsCompletionKeepsAnInterruptedSigningSession() = runTest {
 +        val pending = PendingMigrationScheduleRepositoryImpl()
@@ -19602,7 +19602,9 @@ index a914d8998..708098fdd 100644
 +    fun restoredUnsignedStepsCannotShowScheduledSuccess() = runTest {
 +        for (transfer in listOf(true, false)) {
 +            val snapshot = stepsAwaitingSignature(11, isTransfer = transfer).toSnapshot(100, 75, 0, null)
-+            val reader = mockk<GetMigrationSnapshotUseCase> { coEvery { this@mockk(testAccountKeyId) } returns snapshot }
++            val reader = mockk<GetMigrationSnapshotUseCase> {
++                coEvery { this@mockk(testAccountKeyId) } returns snapshot
++            }
 +            val router = mockk<NavigationRouter>(relaxed = true)
 +            val screen = vm(
 +                getMigrationSnapshot = reader,
@@ -19650,29 +19652,29 @@ index a914d8998..708098fdd 100644
 +        coVerify(exactly = 0) { finalize.finalizeCommittedSchedule(any(), any(), any(), any(), any()) }
 +    }
 +
-@@ -141 +222,3 @@ class MigrationScheduledVMTest {
+@@ -141 +224,3 @@ class MigrationScheduledVMTest {
 -            val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
 +            val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
 +                coEvery { getMigrationTransferStates() } returns stepsAwaitingSignature(11)
 +            }
-@@ -157 +240,3 @@ class MigrationScheduledVMTest {
+@@ -157 +242,3 @@ class MigrationScheduledVMTest {
 -            coVerify(exactly = 1) { finalize(any(), any(), startLiveDriverImmediately = false) }
 +            coVerify(exactly = 1) {
 +                finalize.finalizeCommittedSchedule(any(), sdk, testAccountKeyId, any(), any())
 +            }
-@@ -163 +248 @@ class MigrationScheduledVMTest {
+@@ -163 +250 @@ class MigrationScheduledVMTest {
 -    fun failedNoteSplitStoreShowsRetryableFailureSheet() =
 +    fun noteSplitWaitsForTheEngineAfterReadingTorAndRemainsRetryable() =
-@@ -183,0 +269 @@ class MigrationScheduledVMTest {
+@@ -183,0 +271 @@ class MigrationScheduledVMTest {
 +                    coEvery { getMigrationTransferStates() } returns stepsAwaitingSignature(4, isTransfer = false)
-@@ -187 +273,5 @@ class MigrationScheduledVMTest {
+@@ -187 +275,5 @@ class MigrationScheduledVMTest {
 -            val finalize = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true)
 +            var engineRunning = true
 +            var disconnectWhenReadingTor = true
 +            val finalize = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true) {
 +                every { requireRunningAnchorEngine(any()) } answers { check(engineRunning) }
 +            }
-@@ -196,2 +286,6 @@ class MigrationScheduledVMTest {
+@@ -196,2 +288,6 @@ class MigrationScheduledVMTest {
 -                    isMigrationTorEnabledStorageProvider =
 -                        mockk { coEvery { get() } returns false },
 +                    isMigrationTorEnabledStorageProvider = mockk {
@@ -19681,24 +19683,24 @@ index a914d8998..708098fdd 100644
 +                            false
 +                        }
 +                    },
-@@ -201,0 +296,6 @@ class MigrationScheduledVMTest {
+@@ -201,0 +298,6 @@ class MigrationScheduledVMTest {
 +            coVerify(exactly = 0) { sdk.storeSignedNoteSplitPczt(any(), any()) }
 +            engineRunning = true
 +            disconnectWhenReadingTor = false
 +            assertNotNull(vm.failureSheet.value).onRetry?.invoke()
 +            advanceUntilIdle()
 +
-@@ -203 +303,2 @@ class MigrationScheduledVMTest {
+@@ -203 +305,2 @@ class MigrationScheduledVMTest {
 -            coVerify(exactly = 0) { finalize(any(), any()) }
 +            coVerify(exactly = 1) { sdk.storeSignedNoteSplitPczt(any(), any()) }
 +            coVerify(exactly = 0) { finalize.finalizeCommittedSchedule(any(), any(), any(), any(), any()) }
-@@ -236,0 +338 @@ class MigrationScheduledVMTest {
+@@ -236,0 +340 @@ class MigrationScheduledVMTest {
 +                    coEvery { getMigrationTransferStates() } returns stepsAwaitingSignature(11)
-@@ -239,0 +342 @@ class MigrationScheduledVMTest {
+@@ -239,0 +344 @@ class MigrationScheduledVMTest {
 +            val router = mockk<NavigationRouter>(relaxed = true)
-@@ -241,0 +345 @@ class MigrationScheduledVMTest {
+@@ -241,0 +347 @@ class MigrationScheduledVMTest {
 +                    navigationRouter = router,
-@@ -250 +354,7 @@ class MigrationScheduledVMTest {
+@@ -250 +356,7 @@ class MigrationScheduledVMTest {
 -            assertNotNull(vm.failureSheet.value)
 +            val failure = assertNotNull(vm.failureSheet.value)
 +            failure.onDismiss()
@@ -19707,19 +19709,19 @@ index a914d8998..708098fdd 100644
 +            assertNull(vm.failureSheet.value)
 +            coVerify(exactly = 1) { router.backToRoot() }
 +            coVerify(exactly = 1) { sdk.storeSignedSchedulePczts(any()) }
-@@ -252 +362 @@ class MigrationScheduledVMTest {
+@@ -252 +364 @@ class MigrationScheduledVMTest {
 -            coVerify(exactly = 0) { finalize(any(), any()) }
 +            coVerify(exactly = 0) { finalize.finalizeCommittedSchedule(any(), any(), any(), any(), any()) }
-@@ -262,3 +372 @@ class MigrationScheduledVMTest {
+@@ -262,3 +374 @@ class MigrationScheduledVMTest {
 -                // A REAL (empty) snapshot: a null return now means "SDK not ready yet" and keeps
 -                // the LCE loading (review L3) — these tests assert on the rendered state.
 -                coEvery { this@mockk(null) } returns
 +                coEvery { this@mockk(testAccountKeyId) } returns
-@@ -278 +385,0 @@ class MigrationScheduledVMTest {
+@@ -278 +387,0 @@ class MigrationScheduledVMTest {
 -        synchronizerProvider: SynchronizerProvider = mockk(relaxed = true),
-@@ -279,0 +387 @@ class MigrationScheduledVMTest {
+@@ -279,0 +389 @@ class MigrationScheduledVMTest {
 +        access = mockk { every { capture() } returns { true } },
-@@ -285 +393,8 @@ class MigrationScheduledVMTest {
+@@ -285 +395,8 @@ class MigrationScheduledVMTest {
 -        getOrchardMigrationSdk = getOrchardMigrationSdk,
 +        migrationWrites = mockk<MigrationWalletWrites> {
 +            val owner = MigrationWriteOwner(testAccountKeyId, 0, 0)
@@ -19729,9 +19731,9 @@ index a914d8998..708098fdd 100644
 +                secondArg<suspend (OrchardMigrationSdk) -> Any>().invoke(getOrchardMigrationSdk())
 +            }
 +        },
-@@ -290 +404,0 @@ class MigrationScheduledVMTest {
+@@ -290 +406,0 @@ class MigrationScheduledVMTest {
 -        synchronizerProvider = synchronizerProvider,
-@@ -292,0 +407,16 @@ class MigrationScheduledVMTest {
+@@ -292,0 +409,16 @@ class MigrationScheduledVMTest {
 +    private fun stepsAwaitingSignature(id: Long, isTransfer: Boolean = true) =
 +        MigrationTransferStates(
 +            tipHeight = 100L,

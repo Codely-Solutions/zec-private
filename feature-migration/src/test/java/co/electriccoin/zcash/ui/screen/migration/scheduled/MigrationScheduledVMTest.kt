@@ -117,7 +117,9 @@ class MigrationScheduledVMTest {
     fun restoredUnsignedStepsCannotShowScheduledSuccess() = runTest {
         for (transfer in listOf(true, false)) {
             val snapshot = stepsAwaitingSignature(11, isTransfer = transfer).toSnapshot(100, 75, 0, null)
-            val reader = mockk<GetMigrationSnapshotUseCase> { coEvery { this@mockk(testAccountKeyId) } returns snapshot }
+            val reader = mockk<GetMigrationSnapshotUseCase> {
+                coEvery { this@mockk(testAccountKeyId) } returns snapshot
+            }
             val router = mockk<NavigationRouter>(relaxed = true)
             val screen = vm(
                 getMigrationSnapshot = reader,
