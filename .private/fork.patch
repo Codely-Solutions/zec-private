@@ -58025,7 +58025,7 @@ index 000000000..15ea036e2
 +class UnsupportedSwapRecoveryException :
 +    IllegalArgumentException("This swap provider is not supported for recovery; the saved record has been preserved")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/SwapRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/SwapRepository.kt
-index 36d947b49..5f741132f 100644
+index 36d947b49..6d219f0cf 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/SwapRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/SwapRepository.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.repository
@@ -58106,22 +58106,29 @@ index 36d947b49..5f741132f 100644
 +    }
 @@ -112,0 +158 @@ data class SwapAssetsData(
 +    internal val statusOnly: List<SwapAsset> = emptyList(),
-@@ -113,0 +160,8 @@ data class SwapAssetsData(
+@@ -113,0 +160,15 @@ data class SwapAssetsData(
 +    internal fun pricedZecFor(selected: SwapAsset): SwapAsset? {
 +        val supported = data?.resolveSelection(selected)?.usdPrice?.signum() == 1
 +        return zecAsset?.takeIf { supported && it.hasNativeZecUnits && it.usdPrice?.signum() == 1 }
 +    }
 +
-+    internal fun statusAssets(): List<SwapAsset>? =
-+        if (data == null || zecAsset == null) null else data + statusOnly + zecAsset
++    internal fun statusAssets(metadata: TransactionSwapMetadata): List<SwapAsset>? {
++        if (data == null || zecAsset == null) return null
++        val available = data + statusOnly + zecAsset
++        return available.takeIf {
++            listOf(metadata.origin, metadata.destination).all { side ->
++                available.any { side.isSame(it.tokenTicker, it.chainTicker) }
++            }
++        }
++    }
 +
-@@ -142,0 +197,5 @@ class SwapRepositoryImpl(
+@@ -142,0 +204,5 @@ class SwapRepositoryImpl(
 +    private var reviewPermitted: () -> Boolean = { true }
 +
 +    private val quoteGeneration = RequestGeneration()
 +    private var readyReview: SwapQuoteData? = null
 +    private var consumedReview: SwapQuoteData? = null
-@@ -213,12 +271,0 @@ class SwapRepositoryImpl(
+@@ -213,12 +278,0 @@ class SwapRepositoryImpl(
 -        fun findZecSwapAsset(assets: List<SwapAsset>) = assets.find { asset -> asset.isZCashAsset }
 -
 -        fun filterSwapAssets(assets: List<SwapAsset>) =
@@ -58134,7 +58141,7 @@ index 36d947b49..5f741132f 100644
 -                    }
 -                }.toList()
 -
-@@ -228,2 +275,7 @@ class SwapRepositoryImpl(
+@@ -228,2 +282,7 @@ class SwapRepositoryImpl(
 -            val filtered = filterSwapAssets(tokens)
 -            val zecAsset = findZecSwapAsset(tokens)
 +            currentCoroutineContext().ensureActive()
@@ -58144,14 +58151,14 @@ index 36d947b49..5f741132f 100644
 +            }
 +            val zecAsset = tokens.singleOrNull(SwapAsset::isZCashAsset)?.takeIf { it.hasNativeZecUnits }
 +            val live = SwapAssetsData(data = filtered, zecAsset = zecAsset, statusOnly = statusOnly)
-@@ -234,3 +286,3 @@ class SwapRepositoryImpl(
+@@ -234,3 +293,3 @@ class SwapRepositoryImpl(
 -                swapAssetCacheProvider.store(tokens.filter { it.isZCashAsset || it in filtered })
 -            } catch (e: CancellationException) {
 -                throw e
 +                swapAssetCacheProvider.store(tokens.filter { it === zecAsset || it in filtered })
 +            } catch (_: CancellationException) {
 +                currentCoroutineContext().ensureActive()
-@@ -240,7 +292,5 @@ class SwapRepositoryImpl(
+@@ -240,7 +299,5 @@ class SwapRepositoryImpl(
 -            assets.update {
 -                it.copy(
 -                    data = filtered,
@@ -58164,13 +58171,13 @@ index 36d947b49..5f741132f 100644
 +                live
 +            } else {
 +                live.copy(error = SwapAssetsUnavailableException())
-@@ -248,2 +298,3 @@ class SwapRepositoryImpl(
+@@ -248,2 +305,3 @@ class SwapRepositoryImpl(
 -        } catch (e: CancellationException) {
 -            throw e
 +        } catch (_: CancellationException) {
 +            // Only a cancelled session should restart its waiters. Let the next poll retry a client failure.
 +            finishFailedRefresh(SwapAssetsUnavailableException())
-@@ -251,8 +302,9 @@ class SwapRepositoryImpl(
+@@ -251,8 +309,9 @@ class SwapRepositoryImpl(
 -            assets.update { assets ->
 -                assets.copy(
 -                    isLoading = false,
@@ -58188,7 +58195,7 @@ index 36d947b49..5f741132f 100644
 +        assets.update { assets ->
 +            // Without prices the picker needs an error to offer Retry.
 +            assets.copy(isLoading = false, error = failure.takeUnless { assets.hasUsableLivePrices })
-@@ -264 +316,6 @@ class SwapRepositoryImpl(
+@@ -264 +323,6 @@ class SwapRepositoryImpl(
 -        val cachedAssets = swapAssetCacheProvider.get()
 +        val cachedAssets = try {
 +            swapAssetCacheProvider.get()
@@ -58196,30 +58203,30 @@ index 36d947b49..5f741132f 100644
 +            emptyList()
 +        }
 +        currentCoroutineContext().ensureActive()
-@@ -269 +326 @@ class SwapRepositoryImpl(
+@@ -269 +333 @@ class SwapRepositoryImpl(
 -                zecAsset = cachedAssets.find(SwapAsset::isZCashAsset),
 +                zecAsset = cachedAssets.singleOrNull(SwapAsset::isZCashAsset)?.takeIf { it.hasNativeZecUnits },
-@@ -281 +338,2 @@ class SwapRepositoryImpl(
+@@ -281 +345,2 @@ class SwapRepositoryImpl(
 -        slippage: BigDecimal
 +        slippage: BigDecimal,
 +        permitsWallet: () -> Boolean,
-@@ -289 +347,2 @@ class SwapRepositoryImpl(
+@@ -289 +354,2 @@ class SwapRepositoryImpl(
 -            slippage = slippage
 +            slippage = slippage,
 +            permitsWallet = permitsWallet,
-@@ -298 +357,2 @@ class SwapRepositoryImpl(
+@@ -298 +364,2 @@ class SwapRepositoryImpl(
 -        slippage: BigDecimal
 +        slippage: BigDecimal,
 +        permitsWallet: () -> Boolean,
-@@ -306 +366,2 @@ class SwapRepositoryImpl(
+@@ -306 +373,2 @@ class SwapRepositoryImpl(
 -            slippage = slippage
 +            slippage = slippage,
 +            permitsWallet = permitsWallet,
-@@ -316 +377,2 @@ class SwapRepositoryImpl(
+@@ -316 +384,2 @@ class SwapRepositoryImpl(
 -        slippage: BigDecimal
 +        slippage: BigDecimal,
 +        owner: IncomingOwner?,
-@@ -318,42 +380,18 @@ class SwapRepositoryImpl(
+@@ -318,42 +387,18 @@ class SwapRepositoryImpl(
 -        requestQuoteJob?.cancel()
 -        requestQuoteJob =
 -            scope.launch {
@@ -58280,7 +58287,7 @@ index 36d947b49..5f741132f 100644
 +                        destinationAddress = destinationAddress,
 +                        destinationAsset = destinationAsset,
 +                        slippage = slippage
-@@ -361,5 +399,41 @@ class SwapRepositoryImpl(
+@@ -361,5 +406,41 @@ class SwapRepositoryImpl(
 -                    requireMatchingAddress(
 -                        name = "destinationAddress",
 -                        type = SwapQuoteMismatchType.RECIPIENT_ADDRESS,
@@ -58327,7 +58334,7 @@ index 36d947b49..5f741132f 100644
 +                    SwapQuoteData.Error(
 +                        mode = FLEX_INPUT,
 +                        exception = e.withQuoteReportContext(receivedQuote, originAsset, destinationAsset)
-@@ -367,14 +441,4 @@ class SwapRepositoryImpl(
+@@ -367,14 +448,4 @@ class SwapRepositoryImpl(
 -                    quote.update { SwapQuoteData.Success(quote = result) }
 -                } catch (e: SwapQuoteMismatchException) {
 -                    GlobalCrashReporter.reportCaughtException(swapQuoteMismatchSignal(e))
@@ -58346,13 +58353,13 @@ index 36d947b49..5f741132f 100644
 +            } catch (e: Exception) {
 +                currentCoroutineContext().ensureActive()
 +                publishQuote(generation, SwapQuoteData.Error(FLEX_INPUT, e))
-@@ -381,0 +446 @@ class SwapRepositoryImpl(
+@@ -381,0 +453 @@ class SwapRepositoryImpl(
 +        }
-@@ -391 +456,2 @@ class SwapRepositoryImpl(
+@@ -391 +463,2 @@ class SwapRepositoryImpl(
 -        slippage: BigDecimal
 +        slippage: BigDecimal,
 +        permitsWallet: () -> Boolean,
-@@ -393,17 +459,28 @@ class SwapRepositoryImpl(
+@@ -393,17 +466,28 @@ class SwapRepositoryImpl(
 -        requestQuoteJob?.cancel()
 -        requestQuoteJob =
 -            scope.launch {
@@ -58398,7 +58405,7 @@ index 36d947b49..5f741132f 100644
 +                            quoted = result.amountInFormatted,
 +                            requested = amount,
 +                            decimals = result.originAsset.decimals
-@@ -411,18 +487,0 @@ class SwapRepositoryImpl(
+@@ -411,18 +494,0 @@ class SwapRepositoryImpl(
 -                    receivedQuote = result
 -                    when (mode) {
 -                        EXACT_INPUT,
@@ -58417,7 +58424,7 @@ index 36d947b49..5f741132f 100644
 -                                decimals = result.destinationAsset.decimals
 -                            )
 -                        }
-@@ -430,32 +489,6 @@ class SwapRepositoryImpl(
+@@ -430,32 +496,6 @@ class SwapRepositoryImpl(
 -                    requireExpectedAsset(
 -                        name = "originAsset",
 -                        type = SwapQuoteMismatchType.ORIGIN_ASSET,
@@ -58456,12 +58463,12 @@ index 36d947b49..5f741132f 100644
 +                            quoted = result.amountOutFormatted,
 +                            requested = amount,
 +                            decimals = result.destinationAsset.decimals
-@@ -464,4 +496,0 @@ class SwapRepositoryImpl(
+@@ -464,4 +503,0 @@ class SwapRepositoryImpl(
 -                } catch (e: CancellationException) {
 -                    throw e
 -                } catch (e: Exception) {
 -                    quote.update { SwapQuoteData.Error(mode, e) }
-@@ -468,0 +498,39 @@ class SwapRepositoryImpl(
+@@ -468,0 +505,39 @@ class SwapRepositoryImpl(
 +                requireExpectedAsset(
 +                    name = "originAsset",
 +                    type = SwapQuoteMismatchType.ORIGIN_ASSET,
@@ -58501,19 +58508,19 @@ index 36d947b49..5f741132f 100644
 +            } catch (e: Exception) {
 +                currentCoroutineContext().ensureActive()
 +                publishQuote(generation, SwapQuoteData.Error(mode, e))
-@@ -469,0 +538 @@ class SwapRepositoryImpl(
+@@ -469,0 +545 @@ class SwapRepositoryImpl(
 +        }
-@@ -479,0 +549 @@ class SwapRepositoryImpl(
+@@ -479,0 +556 @@ class SwapRepositoryImpl(
 +        val recovery = swapMetadata.requireNearRecovery()
-@@ -482,2 +552,2 @@ class SwapRepositoryImpl(
+@@ -482,2 +559,2 @@ class SwapRepositoryImpl(
 -                depositAddress = swapMetadata.depositAddress,
 -                supportedTokens = getSupportedTokensForStatus()
 +                depositAddress = recovery.reference,
 +                supportedTokens = getSupportedTokensForStatus(swapMetadata)
-@@ -499 +569 @@ class SwapRepositoryImpl(
+@@ -499 +576 @@ class SwapRepositoryImpl(
 -        return result
 +        return swapMetadata.verifySettlement(result)
-@@ -502,11 +572,7 @@ class SwapRepositoryImpl(
+@@ -502,11 +579,3 @@ class SwapRepositoryImpl(
 -    /**
 -     * Resolves the supported-token list the status lookup needs to map asset ids back to [SwapAsset]s.
 -     * Uses the already-loaded [assets] when present, otherwise refreshes once on demand. The ZEC asset
@@ -58527,17 +58534,13 @@ index 36d947b49..5f741132f 100644
 -        }
 +    private suspend fun getSupportedTokensForStatus(metadata: TransactionSwapMetadata): List<SwapAsset> {
 +        // The picker cache can omit a deposit token. Refresh once before resolving provider IDs.
-+        val loaded = assets.value.statusAssets()
-+        if (loaded != null && listOf(metadata.origin, metadata.destination).all { side ->
-+                loaded.any { side.isSame(it.tokenTicker, it.chainTicker) }
-+            }
-+        ) return loaded
-@@ -515,3 +581 @@ class SwapRepositoryImpl(
++        assets.value.statusAssets(metadata)?.let { return it }
+@@ -515,3 +584 @@ class SwapRepositoryImpl(
 -        if (refreshed?.data != null && refreshed.zecAsset != null) {
 -            return refreshed.data + refreshed.zecAsset
 -        }
-+        refreshed?.statusAssets()?.let { return it }
-@@ -532,0 +597,68 @@ class SwapRepositoryImpl(
++        refreshed?.statusAssets(metadata)?.let { return it }
+@@ -532,0 +600,68 @@ class SwapRepositoryImpl(
 +    override fun clearIfCurrent(expected: SwapQuoteData.Success): Boolean = synchronized(this) {
 +        if (quote.value !== expected) return@synchronized false
 +        clear()
@@ -58606,7 +58609,7 @@ index 36d947b49..5f741132f 100644
 +        }
 +    }
 +
-@@ -534,3 +666,9 @@ class SwapRepositoryImpl(
+@@ -534,3 +669,9 @@ class SwapRepositoryImpl(
 -        requestQuoteJob?.cancel()
 -        requestQuoteJob = null
 -        quote.update { null }
@@ -58619,16 +58622,16 @@ index 36d947b49..5f741132f 100644
 +            consumedReview = null
 +            quote.value = null
 +        }
-@@ -544,5 +681,0 @@ private val ASSET_REFRESH_INTERVAL = 30.seconds
+@@ -544,5 +684,0 @@ private val ASSET_REFRESH_INTERVAL = 30.seconds
 -/**
 - * Asserts the quote's ZEC-side asset matches `expected` — an independent snapshot of the repository's
 - * ZEC asset — a cross-check that the right ZEC asset was used. The user-selected side is validated more
 - * strictly by [requireSupportedSelectedAsset].
 - */
-@@ -552 +685 @@ private fun requireExpectedAsset(
+@@ -552 +688 @@ private fun requireExpectedAsset(
 -    expected: SwapAsset?,
 +    expected: SwapAsset,
-@@ -555,8 +688,3 @@ private fun requireExpectedAsset(
+@@ -555,8 +691,3 @@ private fun requireExpectedAsset(
 -    if (expected == null) return
 -    requireMatchingAsset(
 -        name = name,
@@ -58640,10 +58643,10 @@ index 36d947b49..5f741132f 100644
 +    if (!actual.matchesSelection(expected)) {
 +        throw SwapQuoteMismatchException.Rejected(type, "Swap quote $name identity or units changed")
 +    }
-@@ -580 +708 @@ private fun requireSupportedSelectedAsset(
+@@ -580 +711 @@ private fun requireSupportedSelectedAsset(
 -    val supported = supportedAssets?.firstOrNull { it.assetId == selectedAsset.assetId }
 +    val supported = supportedAssets?.resolveSelection(selectedAsset)
-@@ -584,7 +712 @@ private fun requireSupportedSelectedAsset(
+@@ -584,7 +715 @@ private fun requireSupportedSelectedAsset(
 -    requireMatchingAsset(
 -        name = name,
 -        type = type,
@@ -114694,7 +114697,7 @@ index 000000000..69474c58c
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/SwapRepositoryAssetRefreshTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/SwapRepositoryAssetRefreshTest.kt
-index fb0bd4b18..f33de0c81 100644
+index fb0bd4b18..b35a91f24 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/SwapRepositoryAssetRefreshTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/SwapRepositoryAssetRefreshTest.kt
 @@ -9,0 +10 @@ import io.mockk.mockk
@@ -114707,7 +114710,7 @@ index fb0bd4b18..f33de0c81 100644
 +import kotlin.test.assertIs
 @@ -21,0 +28 @@ import kotlin.test.assertFalse
 +import kotlin.test.assertFailsWith
-@@ -28,0 +36,100 @@ class SwapRepositoryAssetRefreshTest {
+@@ -28,0 +36,103 @@ class SwapRepositoryAssetRefreshTest {
 +    private fun incomingDeposit() = mockk<TransactionSwapMetadata> {
 +        every { provider } returns "near"
 +        every { approvedOutput } returns null
@@ -114727,7 +114730,10 @@ index fb0bd4b18..f33de0c81 100644
 +            coEvery { getSupportedTokens() } throws CancellationException("client") andThen listOf(zec, btc)
 +            coEvery { checkSwapStatus("deposit", listOf(btc, zec)) } returns status
 +        }
-+        val repository = repository(source)
++        val cache = mockk<SwapAssetCacheProvider>(relaxed = true) {
++            coEvery { get() } returns listOf(zec, SwapAssetTestFixture.asset("eth", "eth", usdPrice = null))
++        }
++        val repository = repository(source, cache)
 +        val metadata = incomingDeposit()
 +
 +        assertFailsWith<SwapAssetsUnavailableException> { repository.checkSwapStatus(metadata) }
@@ -114774,7 +114780,7 @@ index fb0bd4b18..f33de0c81 100644
 +        val metadata = incomingDeposit()
 +        val loading = backgroundScope.async { repository.requestRefreshAssetsOnce() }
 +        runCurrent()
-+        assertNull(repository.assets.value.statusAssets())
++        assertNull(repository.assets.value.statusAssets(metadata))
 +        live.complete(listOf(invalid, btc))
 +        loading.await()
 +        assertFailsWith<SwapAssetsUnavailableException> { repository.checkSwapStatus(metadata) }
@@ -114809,7 +114815,7 @@ index fb0bd4b18..f33de0c81 100644
 +    }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/SwapRepositoryImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/SwapRepositoryImplTest.kt
-index d55620b20..9f5497762 100644
+index d55620b20..2f790a4e6 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/SwapRepositoryImplTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/SwapRepositoryImplTest.kt
 @@ -4 +3,0 @@ import cash.z.ecc.android.sdk.model.WalletAddress
@@ -114964,7 +114970,12 @@ index d55620b20..9f5497762 100644
 @@ -421 +436 @@ class SwapRepositoryImplTest {
 -            assertEquals("test", mismatch.provider)
 +            assertEquals("near", mismatch.provider)
-@@ -669,11 +683,0 @@ class SwapRepositoryImplTest {
+@@ -638,0 +654 @@ class SwapRepositoryImplTest {
++            val eth = SwapAssetTestFixture.asset("eth", "eth")
+@@ -641 +657 @@ class SwapRepositoryImplTest {
+-                    coEvery { getSupportedTokens() } returns listOf(zec, btc)
++                    coEvery { getSupportedTokens() } returns listOf(zec, btc, eth)
+@@ -669,11 +684,0 @@ class SwapRepositoryImplTest {
 -    private fun swapMetadata(
 -        address: String = "deposit-address",
 -        from: SimpleSwapAsset = SwapAssetTestFixture.simpleAsset(tokenTicker = "btc", chainTicker = "btc"),
@@ -114976,10 +114987,10 @@ index d55620b20..9f5497762 100644
 -            every { destination } returns to
 -        }
 -
-@@ -764 +768 @@ class SwapRepositoryImplTest {
+@@ -764 +769 @@ class SwapRepositoryImplTest {
 -            coEvery { requestQuote(any(), any(), any(), any(), any(), any(), any(), any()) } returns quote
 +            coEvery { requestQuote(any(), any(), any(), any(), any(), any(), any()) } returns quote
-@@ -770,0 +775,14 @@ class SwapRepositoryImplTest {
+@@ -770,0 +776,14 @@ class SwapRepositoryImplTest {
 +
 +private fun swapMetadata(
 +    address: String = "deposit-address",

@@ -52,7 +52,10 @@ class SwapRepositoryAssetRefreshTest {
             coEvery { getSupportedTokens() } throws CancellationException("client") andThen listOf(zec, btc)
             coEvery { checkSwapStatus("deposit", listOf(btc, zec)) } returns status
         }
-        val repository = repository(source)
+        val cache = mockk<SwapAssetCacheProvider>(relaxed = true) {
+            coEvery { get() } returns listOf(zec, SwapAssetTestFixture.asset("eth", "eth", usdPrice = null))
+        }
+        val repository = repository(source, cache)
         val metadata = incomingDeposit()
 
         assertFailsWith<SwapAssetsUnavailableException> { repository.checkSwapStatus(metadata) }
@@ -99,7 +102,7 @@ class SwapRepositoryAssetRefreshTest {
         val metadata = incomingDeposit()
         val loading = backgroundScope.async { repository.requestRefreshAssetsOnce() }
         runCurrent()
-        assertNull(repository.assets.value.statusAssets())
+        assertNull(repository.assets.value.statusAssets(metadata))
         live.complete(listOf(invalid, btc))
         loading.await()
         assertFailsWith<SwapAssetsUnavailableException> { repository.checkSwapStatus(metadata) }

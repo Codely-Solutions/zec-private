@@ -651,9 +651,10 @@ class SwapRepositoryImplTest {
                     every { originAsset } returns btc
                     every { destinationAsset } returns zec
                 }
+            val eth = SwapAssetTestFixture.asset("eth", "eth")
             val dataSource =
                 mockk<SwapDataSource> {
-                    coEvery { getSupportedTokens() } returns listOf(zec, btc)
+                    coEvery { getSupportedTokens() } returns listOf(zec, btc, eth)
                     coEvery { checkSwapStatus(any(), any()) } returns status
                 }
             val repository = loadedRepository(dataSource)

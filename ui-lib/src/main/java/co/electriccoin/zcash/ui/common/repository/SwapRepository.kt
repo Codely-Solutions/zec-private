@@ -162,8 +162,15 @@ data class SwapAssetsData(
         return zecAsset?.takeIf { supported && it.hasNativeZecUnits && it.usdPrice?.signum() == 1 }
     }
 
-    internal fun statusAssets(): List<SwapAsset>? =
-        if (data == null || zecAsset == null) null else data + statusOnly + zecAsset
+    internal fun statusAssets(metadata: TransactionSwapMetadata): List<SwapAsset>? {
+        if (data == null || zecAsset == null) return null
+        val available = data + statusOnly + zecAsset
+        return available.takeIf {
+            listOf(metadata.origin, metadata.destination).all { side ->
+                available.any { side.isSame(it.tokenTicker, it.chainTicker) }
+            }
+        }
+    }
 
     val hasUsableLivePrices: Boolean
         get() =
@@ -571,14 +578,10 @@ class SwapRepositoryImpl(
 
     private suspend fun getSupportedTokensForStatus(metadata: TransactionSwapMetadata): List<SwapAsset> {
         // The picker cache can omit a deposit token. Refresh once before resolving provider IDs.
-        val loaded = assets.value.statusAssets()
-        if (loaded != null && listOf(metadata.origin, metadata.destination).all { side ->
-                loaded.any { side.isSame(it.tokenTicker, it.chainTicker) }
-            }
-        ) return loaded
+        assets.value.statusAssets(metadata)?.let { return it }
         requestRefreshAssetsOnce()
         val refreshed = assets.firstOrNull { !it.isLoading }
-        refreshed?.statusAssets()?.let { return it }
+        refreshed?.statusAssets(metadata)?.let { return it }
         refreshed?.error?.let { throw it }
         throw SwapAssetsUnavailableException()
     }
