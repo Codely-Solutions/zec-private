@@ -100,6 +100,13 @@ class MigrationKeystoneScanVM(
                 showFailure(e)
             } finally {
                 isProcessing = handedOff
+                if (!handedOff && current() && lostOwner()) {
+                    failureSheet.value = MigrationTransferFailureState(
+                        message = stringRes(DesignR.string.restartMigration_expired),
+                        onRetry = null,
+                        onDismiss = ::onBack,
+                    )
+                }
                 if (!handedOff && (!current() || failureSheet.value != null)) {
                     hasResetDecoder = false
                     state.update { it.copy(progress = null) }
@@ -238,12 +245,10 @@ class MigrationKeystoneScanVM(
             accumulatedPrepSigned = accumulatedPrepSigned,
             accumulatedTransferSigned = accumulatedTransferSigned,
         )
-        val next = if (signedRound.roundIndex < totalRounds) {
-            NavigationCommand.Replace(listOf(MigrationKeystoneSignArgs(args.mode)))
-        } else {
-            NavigationCommand.Forward(listOf(MigrationScheduledArgs))
-        }
-        return signedRound to next
+        // Retire both screens. Back must never redisplay an already signed round.
+        val next = if (signedRound.roundIndex < totalRounds) MigrationKeystoneSignArgs(args.mode)
+            else MigrationScheduledArgs
+        return signedRound to NavigationCommand.ReplaceFrom(MigrationKeystoneSignArgs::class, listOf(next))
     }
 
     private fun showFailure(e: Exception?) {
@@ -280,13 +285,15 @@ class MigrationKeystoneScanVM(
         }
     }
 
+    private fun lostOwner() = origin?.let { migrationWrites.currentAccount(it) == null } == true
+
     fun onBack() {
         val started = visit ?: return
         closing = started
         visit = null
         val exit = navigationRouter.queueFromVisit(viewModelScope, started.entryId, { closing === started }) {
             closing = null
-            NavigationCommand.Back
+            if (lostOwner()) NavigationCommand.BackToRoot else NavigationCommand.Back
         }
         viewModelScope.launch {
             exit.join()

@@ -71,7 +71,7 @@ class MigrationKeystoneSignVM(
     // KeystoneBatchChunking.kt and MigrationSdk.kt's buildKeystoneSignBatchQrParts doc. A batch
     // too large for one round's KeystoneSigningRoundBudget (see sdk.keystoneSigningRoundBudget()/
     // KeystoneBatchChunking.kt) is split across multiple sign/scan round trips;
-    // MigrationKeystoneScanVM advances pendingKeystonePczts.roundIndex and replace()s back into a
+    // MigrationKeystoneScanVM advances pendingKeystonePczts.roundIndex and replaces the round with a
     // fresh instance of this screen for each subsequent round. Retains the unsigned originals (via
     // pendingKeystonePczts) so the scan screen can match the device's signatures back to them once
     // scanned, and so a resumed round never rebuilds (and thereby diverges from) PCZTs an earlier

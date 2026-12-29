@@ -92,7 +92,7 @@ class MigrationKeystoneScanVMTest {
             advanceUntilIdle()
 
             assertNotNull(vm.failureSheet.value)
-            assertTrue(router.forwardedRoutes.isEmpty())
+            assertTrue(router.replacedRoutes.isEmpty())
             assertNotNull(pendingSchedule.get(testAccountKeyId))
             assertNotNull(pendingPczts.get(testAccountKeyId))
             assertEquals(0, pendingPczts.get(testAccountKeyId)?.roundIndex)
@@ -121,7 +121,7 @@ class MigrationKeystoneScanVMTest {
             advanceUntilIdle()
 
             assertNull(vm.failureSheet.value)
-            assertEquals(listOf<Any>(MigrationScheduledArgs), router.forwardedRoutes)
+            assertEquals(listOf<Any>(MigrationScheduledArgs), router.replacedRoutes)
             // The final accumulated batch stays in the repositories — MigrationScheduledVM (the
             // navigation target) is what applies/stores/finalizes and clears them.
             assertNotNull(pendingSchedule.get(testAccountKeyId))
@@ -148,11 +148,12 @@ class MigrationKeystoneScanVMTest {
         advanceUntilIdle()
         assertEquals(1, batch.get(testAccountKeyId)?.roundIndex)
         assertEquals(listOf<Any>(MigrationKeystoneSignArgs(MigrationMode.IMMEDIATE)), router.replacedRoutes)
+        router.replacedRoutes.clear()
         val last = vm(fakeSdk(byteArrayOf(2, 9, 9)), plans, batch, router)
         last.onScanned("last")
         advanceUntilIdle()
         assertNull(last.failureSheet.value)
-        assertEquals(listOf<Any>(MigrationScheduledArgs), router.forwardedRoutes)
+        assertEquals(listOf<Any>(MigrationScheduledArgs), router.replacedRoutes)
         val signed = batch.get(testAccountKeyId)?.accumulatedTransferSigned
         assertEquals(transfers.map { it.first }, signed?.map { it.first })
     }
@@ -181,7 +182,7 @@ class MigrationKeystoneScanVMTest {
         advanceUntilIdle()
         assertEquals(1, router.backCount)
         assertEquals(0, batch.get(testAccountKeyId)?.roundIndex)
-        assertTrue(router.forwardedRoutes.isEmpty())
+        assertTrue(router.replacedRoutes.isEmpty())
     }
 
     @Test
@@ -201,13 +202,36 @@ class MigrationKeystoneScanVMTest {
         vm.onScanned("frame")
         advanceUntilIdle()
         assertEquals(0, batch.get(testAccountKeyId)?.roundIndex)
-        assertTrue(router.forwardedRoutes.isEmpty())
+        assertTrue(router.replacedRoutes.isEmpty())
         unlocked = true
         router.beforeDelivery = {}
         vm.onScanned("frame")
         advanceUntilIdle()
         assertEquals(1, batch.get(testAccountKeyId)?.roundIndex)
-        assertEquals(listOf<Any>(MigrationScheduledArgs), router.forwardedRoutes)
+        assertEquals(listOf<Any>(MigrationScheduledArgs), router.replacedRoutes)
+    }
+
+    @Test
+    fun lostOwnershipAtDeliveryClearsProgressAndCannotRetryForAnotherAccount() = runTest {
+        val sdk = fakeSdk(byteArrayOf(3, 0, 2))
+        val plans = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
+        val batch = PendingKeystoneMigrationPcztsRepositoryImpl().apply { set(testAccountKeyId, pending(0)) }
+        val router = FakeNavigationRouter()
+        var active = true
+        val vm = vm(sdk, plans, batch, router, ownsRound = { active })
+        router.beforeDelivery = { active = false }
+        vm.onScanned("frame")
+        advanceUntilIdle()
+        assertNull(vm.state.value.progress)
+        assertNull(assertNotNull(vm.failureSheet.value).onRetry)
+        assertEquals(0, batch.get(testAccountKeyId)?.roundIndex)
+        assertTrue(router.replacedRoutes.isEmpty())
+        vm.onScanned("old response")
+        advanceUntilIdle()
+        coVerify(exactly = 1) { sdk.decodeKeystoneSignBatchPart(any(), any()) }
+        assertNotNull(vm.failureSheet.value).onDismiss()
+        advanceUntilIdle()
+        assertTrue(router.returnedHome)
     }
 
     @Test
@@ -226,11 +250,11 @@ class MigrationKeystoneScanVMTest {
         router.skipDelivery = false
         vm.onScanned("same frame")
         advanceUntilIdle()
-        assertTrue(router.forwardedRoutes.isEmpty())
+        assertTrue(router.replacedRoutes.isEmpty())
         retry()
         vm.onScanned("fresh scan")
         advanceUntilIdle()
-        assertEquals(listOf<Any>(MigrationScheduledArgs), router.forwardedRoutes)
+        assertEquals(listOf<Any>(MigrationScheduledArgs), router.replacedRoutes)
         coVerify(exactly = 2) { sdk.resetKeystoneSignBatchDecoder() }
     }
 
@@ -259,7 +283,7 @@ class MigrationKeystoneScanVMTest {
             advanceUntilIdle()
 
             coVerify(exactly = 1) { sdk.applyKeystoneBatchSignatures(any(), any(), any()) }
-            assertEquals(listOf<Any>(MigrationScheduledArgs), router.forwardedRoutes)
+            assertEquals(listOf<Any>(MigrationScheduledArgs), router.replacedRoutes)
         }
 
     @Test
@@ -287,7 +311,7 @@ class MigrationKeystoneScanVMTest {
             advanceUntilIdle()
 
             assertNotNull(vm.failureSheet.value)
-            assertTrue(router.forwardedRoutes.isEmpty())
+            assertTrue(router.replacedRoutes.isEmpty())
 
             vm.failureSheet.value?.onRetry?.invoke()
             vm.onScanned("frame")
@@ -303,6 +327,7 @@ class MigrationKeystoneScanVMTest {
         pendingSchedule: PendingMigrationScheduleRepositoryImpl,
         pendingPczts: PendingKeystoneMigrationPcztsRepositoryImpl,
         router: FakeNavigationRouter,
+        ownsRound: () -> Boolean = { true },
         unlocked: () -> Boolean = { true },
     ) = MigrationKeystoneScanVM(
         access = mockk { every { capture() } returns unlocked },
@@ -313,7 +338,7 @@ class MigrationKeystoneScanVMTest {
         migrationWrites = mockk<MigrationWalletWrites> {
             val owner = MigrationWriteOwner(testAccountKeyId, 0, 0)
             every { captureSelected() } returns owner
-            every { currentAccount(owner) } returns mockk(relaxed = true)
+            every { currentAccount(owner) } answers { if (ownsRound()) testWalletAccount else null }
             coEvery { updateForOwner(owner, any()) } coAnswers { secondArg<suspend () -> Boolean>().invoke() }
         },
         getSelectedWalletAccount = testGetSelectedWalletAccount,
@@ -363,14 +388,11 @@ class MigrationKeystoneScanVMTest {
         )
 
     private class FakeNavigationRouter : NavigationRouter {
+        var returnedHome = false
         var backCount = 0
             private set
         val replacedRoutes = mutableListOf<Any>()
-        val forwardedRoutes = mutableListOf<Any>()
-
-        override fun forward(vararg routes: Any) {
-            forwardedRoutes.addAll(routes)
-        }
+        override fun forward(vararg routes: Any) = error("Do not keep signed rounds on the stack")
 
         override fun replace(vararg routes: Any) = Unit
 
@@ -400,8 +422,11 @@ class MigrationKeystoneScanVMTest {
             val command = block(entry) as? NavigationCommand.FromEntry ?: return
             beforeDelivery()
             when (val result = command.resolve(entry)) {
-                is NavigationCommand.Replace -> replacedRoutes.addAll(result.routes)
-                is NavigationCommand.Forward -> forwardedRoutes.addAll(result.routes)
+                is NavigationCommand.ReplaceFrom -> {
+                    assertTrue(result.route == MigrationKeystoneSignArgs::class)
+                    replacedRoutes.addAll(result.routes)
+                }
+                NavigationCommand.BackToRoot -> returnedHome = true
                 NavigationCommand.Back -> back()
                 else -> Unit
             }
