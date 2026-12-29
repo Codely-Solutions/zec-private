@@ -350,7 +350,7 @@ private fun SendForm(
 }
 
 private fun AmountState.readyForLink(memo: MemoState) =
-    value.isEmpty() && fiatValue.isEmpty() && memo.text.isEmpty()
+    value.isEmpty() && fiatValue.isEmpty() && memo.text.isEmpty() && !memo.needsReplacement
 
 @Composable
 internal fun PaymentLinkAction(

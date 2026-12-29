@@ -113,7 +113,9 @@ internal fun RequestQrCodeView(
                 Text(stringResource(if (withMemo) R.string.request_share_link_memo else R.string.request_share_link))
             }
             TextButton(onClick = state.onCopyPaymentLink) {
-                val label = if (withMemo) R.string.request_copy_payment_link_memo else R.string.request_copy_payment_link
+                val label = if (withMemo) R.string.request_copy_payment_link_memo else {
+                    R.string.request_copy_payment_link
+                }
                 Text(stringResource(label))
             }
         }

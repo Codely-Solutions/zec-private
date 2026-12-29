@@ -459,7 +459,8 @@ class RequestFiatRecoveryTest {
         )
         val rates = MutableStateFlow<ExchangeRateState>(rate)
         val builder = mockk<Zip321BuildUriUseCase> {
-            every { this@mockk.invoke(any<String>(), any<BigDecimal>(), any<String>()) } returns "zcash:synthetic?amount=1&memo=YWJj"
+            every { this@mockk.invoke(any<String>(), any<BigDecimal>(), any<String>()) } returns
+                "zcash:synthetic?amount=1&memo=YWJj"
         }
         val vm = RequestVM(
             viewOnlyContent = mockk<ViewOnlyContent> { every { receiveNotice } returns stringRes("View only") },

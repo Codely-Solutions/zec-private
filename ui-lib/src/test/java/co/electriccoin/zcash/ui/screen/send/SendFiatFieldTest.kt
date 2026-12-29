@@ -252,10 +252,14 @@ class SendFiatFieldTest {
         compose.runOnIdle {
             assertEquals(0, reviews)
             assertEquals(true, amount.value.fiatValue.isEmpty())
-            memo.value = MemoState.new("draft")
+            val scope = androidx.compose.runtime.saveable.SaverScope { true }
+            memo.value = with(MemoState.Saver) {
+                requireNotNull(restore(requireNotNull(scope.save(MemoState.new("x".repeat(4097))))))
+            }
+            assertIs<MemoState.TooLong>(memo.value)
         }
         compose.onNodeWithText("Clear amount and message").performClick()
-        compose.runOnIdle { assertEquals("", memo.value.text) }
+        compose.runOnIdle { assertEquals(MemoState.new(""), memo.value) }
         compose.onNodeWithText("Review payment link").performClick()
         compose.runOnIdle { assertEquals(1, reviews) }
     }

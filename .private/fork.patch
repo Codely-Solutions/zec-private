@@ -80991,7 +80991,7 @@ index 2e5db5acd..7b658ec24 100644
 +        )
 +        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingSmall))
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt
-index 1fd4028dd..7bcabb142 100644
+index 1fd4028dd..915e3cba9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.screen.request.view
@@ -81018,14 +81018,16 @@ index 1fd4028dd..7bcabb142 100644
 +            )
 +            Spacer(Modifier.height(ZcashTheme.dimens.spacingSmall))
 +        }
-@@ -94,0 +110,10 @@ internal fun RequestQrCodeView(
+@@ -94,0 +110,12 @@ internal fun RequestQrCodeView(
 +        val withMemo = state.request.qrCodeState.memo.isNotBlank()
 +        FlowRow(horizontalArrangement = Arrangement.Center) {
 +            TextButton(onClick = state.onSharePaymentLink) {
 +                Text(stringResource(if (withMemo) R.string.request_share_link_memo else R.string.request_share_link))
 +            }
 +            TextButton(onClick = state.onCopyPaymentLink) {
-+                val label = if (withMemo) R.string.request_copy_payment_link_memo else R.string.request_copy_payment_link
++                val label = if (withMemo) R.string.request_copy_payment_link_memo else {
++                    R.string.request_copy_payment_link
++                }
 +                Text(stringResource(label))
 +            }
 +        }
@@ -86794,7 +86796,7 @@ index 402412266..52ee2604b 100644
 -                color = ZashiColors.Text.textLight
 +                color = ZashiColors.HintTooltips.defaultFg
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt
-index 4e17a4f74..5ed0c5825 100644
+index 4e17a4f74..7ee3ece1e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt
 @@ -45 +44,0 @@ import androidx.compose.ui.semantics.Role
@@ -86907,7 +86909,7 @@ index 4e17a4f74..5ed0c5825 100644
 +        }
 @@ -332,0 +352,54 @@ private fun SendForm(
 +private fun AmountState.readyForLink(memo: MemoState) =
-+    value.isEmpty() && fiatValue.isEmpty() && memo.text.isEmpty()
++    value.isEmpty() && fiatValue.isEmpty() && memo.text.isEmpty() && !memo.needsReplacement
 +
 +@Composable
 +internal fun PaymentLinkAction(
@@ -129998,10 +130000,10 @@ index fcda335bd..1394a825a 100644
 +            vm.display(GiftScreenOrigin(router.entryId) { true })
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestFiatRecoveryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestFiatRecoveryTest.kt
 new file mode 100644
-index 000000000..4b370dea5
+index 000000000..b6a2dcdfd
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestFiatRecoveryTest.kt
-@@ -0,0 +1,494 @@
+@@ -0,0 +1,495 @@
 +package co.electriccoin.zcash.ui.screen.request.viewmodel
 +
 +import androidx.lifecycle.ViewModelStore
@@ -130463,7 +130465,8 @@ index 000000000..4b370dea5
 +        )
 +        val rates = MutableStateFlow<ExchangeRateState>(rate)
 +        val builder = mockk<Zip321BuildUriUseCase> {
-+            every { this@mockk.invoke(any<String>(), any<BigDecimal>(), any<String>()) } returns "zcash:synthetic?amount=1&memo=YWJj"
++            every { this@mockk.invoke(any<String>(), any<BigDecimal>(), any<String>()) } returns
++                "zcash:synthetic?amount=1&memo=YWJj"
 +        }
 +        val vm = RequestVM(
 +            viewOnlyContent = mockk<ViewOnlyContent> { every { receiveNotice } returns stringRes("View only") },
@@ -133123,10 +133126,10 @@ index 000000000..d67f82c39
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendFiatFieldTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendFiatFieldTest.kt
 new file mode 100644
-index 000000000..038dc7c41
+index 000000000..a196a28e5
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendFiatFieldTest.kt
-@@ -0,0 +1,289 @@
+@@ -0,0 +1,293 @@
 +package co.electriccoin.zcash.ui.screen.send
 +
 +import android.text.InputType
@@ -133381,10 +133384,14 @@ index 000000000..038dc7c41
 +        compose.runOnIdle {
 +            assertEquals(0, reviews)
 +            assertEquals(true, amount.value.fiatValue.isEmpty())
-+            memo.value = MemoState.new("draft")
++            val scope = androidx.compose.runtime.saveable.SaverScope { true }
++            memo.value = with(MemoState.Saver) {
++                requireNotNull(restore(requireNotNull(scope.save(MemoState.new("x".repeat(4097))))))
++            }
++            assertIs<MemoState.TooLong>(memo.value)
 +        }
 +        compose.onNodeWithText("Clear amount and message").performClick()
-+        compose.runOnIdle { assertEquals("", memo.value.text) }
++        compose.runOnIdle { assertEquals(MemoState.new(""), memo.value) }
 +        compose.onNodeWithText("Review payment link").performClick()
 +        compose.runOnIdle { assertEquals(1, reviews) }
 +    }
