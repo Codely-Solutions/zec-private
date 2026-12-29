@@ -1667,7 +1667,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSelectedEndpointUseCase.kt": "2a51ca562420e1866014a7e47a3b5a1576b8db416ffc8590d9797071684f06a2",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSelectedWalletAccountUseCase.kt": "199d9b836a52427fccfc8adeaeb7f1bba63c58a6379cb9e1a9cef11c2efda83f",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSupportUseCase.kt": "2dc0ecc0d9cb1ff4134a9ca1d16c7a070f3b18ac50eb5938f36e3331d2705b01",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt": "9a18300228a2880f659ef6d34ff5e2dbfee7a241948556cc0905f88ad8075597",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt": "0f8bd5a5560c0f1633dbc2e9ab3c731700fdbdb004e2cdf2dd9ac97ef0e0fee4",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTotalSpendableBalanceUseCase.kt": "829cc7004a1786c68de3eacb97aea06fece0d8924a84ec0f286352bb75e3110d",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionDetailByIdUseCase.kt": "693303283ce7d27608bce7e8fb588b832edaef4c183da7127040e2c96f167df8",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionFiltersUseCase.kt": "0f83151d28c38f1957bb9c2516c91ce299e078ed220df4990fca7d22f2790f90",

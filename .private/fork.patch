@@ -60796,7 +60796,7 @@ index 9174c2293..1c2415bd7 100644
 @@ -58,0 +59 @@ data class SwapData(
 +    val savedMetadata = data.savedMetadata
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt
-index a33c847ad..a7741876d 100644
+index a33c847ad..8ee18b705 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt
 @@ -2,0 +3,9 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -60897,7 +60897,7 @@ index a33c847ad..a7741876d 100644
 +
 +    private fun unavailable() =
 +        SwapQuoteStatusData(isLoading = false, error = IllegalStateException("Swap unavailable for this wallet"))
-@@ -73 +71,27 @@ class GetSwapStatusUseCase(
+@@ -73 +71,24 @@ class GetSwapStatusUseCase(
 -            awaitClose()
 +    @Suppress("TooGenericExceptionCaught", "LoopWithTooManyJumpStatements")
 +    private suspend fun poll(tracked: TrackedSwap, data: MutableStateFlow<SwapQuoteStatusData>) {
@@ -60923,17 +60923,17 @@ index a33c847ad..a7741876d 100644
 +                data.update { it.copy(isLoading = false, error = e) }
 +            }
 +            delay(30.seconds)
-+        }
+@@ -74,0 +96,4 @@ class GetSwapStatusUseCase(
 +        if (!tracked.current()) {
 +            data.value = unavailable()
-@@ -74,0 +99 @@ class GetSwapStatusUseCase(
++        }
 +    }
 @@ -80,0 +106,4 @@ data class SwapQuoteStatusData(
 +    val savedMetadata: TransactionSwapMetadata? = null,
 +    private val lastReportedRefund: java.math.BigDecimal? = null,
 +    // Equal provider replies should emit once when the one-hour notice changes.
 +    private val noticeAtPoll: ProcessingNotice? = null,
-@@ -81,0 +111,33 @@ data class SwapQuoteStatusData(
+@@ -81,0 +111,36 @@ data class SwapQuoteStatusData(
 +    val recipientAddress: String?
 +        get() {
 +            val address = status?.destinationAddress?.address ?: return null
@@ -60949,9 +60949,12 @@ index a33c847ad..a7741876d 100644
 +    internal fun withTrackedUpdate(saved: TransactionSwapMetadata): SwapQuoteStatusData {
 +        val current = withCurrentSettlement(saved)
 +        if (status?.status?.isSettlement != true || saved.recordedStatus != status.status) return current
-+        val amount = saved.refund ?: return current
-+        if (savedMetadata?.refund?.compareTo(amount) == 0) return current
-+        return current.copy(lastReportedRefund = amount)
++        val amount = saved.refund
++        return if (amount != null && savedMetadata?.refund?.compareTo(amount) != 0) {
++            current.copy(lastReportedRefund = amount)
++        } else {
++            current
++        }
 +    }
 +
 +    // Another observer can settle a refund while this screen finishes polling an older failure.

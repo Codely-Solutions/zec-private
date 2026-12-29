@@ -123,9 +123,12 @@ data class SwapQuoteStatusData(
     internal fun withTrackedUpdate(saved: TransactionSwapMetadata): SwapQuoteStatusData {
         val current = withCurrentSettlement(saved)
         if (status?.status?.isSettlement != true || saved.recordedStatus != status.status) return current
-        val amount = saved.refund ?: return current
-        if (savedMetadata?.refund?.compareTo(amount) == 0) return current
-        return current.copy(lastReportedRefund = amount)
+        val amount = saved.refund
+        return if (amount != null && savedMetadata?.refund?.compareTo(amount) != 0) {
+            current.copy(lastReportedRefund = amount)
+        } else {
+            current
+        }
     }
 
     // Another observer can settle a refund while this screen finishes polling an older failure.
