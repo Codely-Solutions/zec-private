@@ -228,11 +228,26 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                 ), mainAppBarState = appBar,
             )
         }
-        "sprint-send" -> TransactionDetailView(
+        "search-retry" -> co.electriccoin.zcash.ui.screen.transactionhistory.ActivityHistoryView(
+            state = co.electriccoin.zcash.ui.screen.transactionhistory.ActivityHistoryState.Empty(
+                onBack, IconButtonState(icon = R.drawable.ic_transaction_filters, onClick = {}),
+                onClear = {}, retryMemoSearch = {},
+            ),
+            search = TextFieldState(stringRes("invoice")) {},
+            mainAppBarState = appBar,
+        )
+        "memo-retry", "sprint-send" -> TransactionDetailView(
             state = TransactionDetailState(
                 onBack = onBack, bookmarkButton = null,
                 header = TransactionDetailHeaderState(stringRes("Sent"), stringRes("0.01"), listOf(imageRes(R.drawable.ic_transaction_received))),
-                info = SendShieldStateFixture.new().copy(completedTimestamp = stringRes("8 November 2026, 12:00")),
+                info = SendShieldStateFixture.new().let { receipt ->
+                    receipt.copy(
+                        completedTimestamp = stringRes("8 November 2026, 12:00"),
+                        memo = if (screen == "memo-retry") {
+                            co.electriccoin.zcash.ui.screen.transactiondetail.info.TransactionDetailMemosState(null, {})
+                        } else receipt.memo,
+                    )
+                },
                 errorFooter = null, infoFooter = null, primaryButton = null, secondaryButton = null,
                 explorerLinks = listOf(TransactionExplorerLink(stringRes("Zcash transaction"), "ab".repeat(32), {})),
             ), mainAppBarState = appBar,
