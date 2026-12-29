@@ -19,7 +19,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.design.R
 import co.electriccoin.zcash.ui.design.component.BlankSurface
@@ -146,8 +145,6 @@ private fun ContactItemContent(
             text = state.address.getValue(),
             style = ZashiTypography.textXs,
             color = ZashiColors.Text.textTertiary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
         )
     }
 }
