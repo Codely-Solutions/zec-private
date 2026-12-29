@@ -5,6 +5,7 @@ import co.electriccoin.zcash.ui.common.model.SwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.repository.SwapAssetsData
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
@@ -20,10 +21,10 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapQuoteIfAvailableUse
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapRefundWarningUseCase
 import co.electriccoin.zcash.ui.common.usecase.RequestSwapQuoteUseCase
 import co.electriccoin.zcash.ui.common.usecase.ScanResult
-import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
 import co.electriccoin.zcash.ui.design.component.AssetCardState
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.IconButtonState
+import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
 import co.electriccoin.zcash.ui.design.component.NumberTextFieldState
 import co.electriccoin.zcash.ui.design.component.TextFieldState
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -34,6 +35,13 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import io.mockk.withInstanceFactory
+import java.math.BigDecimal
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -46,25 +54,12 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import java.math.BigDecimal
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 
-/**
- * [PayVM] owns the selected asset + slippage. Selecting an asset atomically recomputes the fiat
- * amount in a single state update (no observer feedback loop), the slippage picker round-trips, the
- * exact-output quote is pinned to the asset + slippage at click time, and the cancel-confirmation
- * flow (back while requesting, then confirm/dismiss) drives the cancel sheet.
- */
 @OptIn(ExperimentalCoroutinesApi::class)
-class PayVMTest {
+abstract class PayVMFixture {
     private val mainDispatcher = UnconfinedTestDispatcher()
 
-    private companion object {
+    protected companion object {
         const val BTC_ADDRESS = "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu"
         const val ETH_ADDRESS = "0xde709f2102306220921060314715629080e2fb77"
     }
@@ -78,7 +73,82 @@ class PayVMTest {
     fun tearDown() {
         Dispatchers.resetMain()
     }
+}
 
+class PayVMQuoteOwnershipTest : PayVMFixture() {
+    @Test
+    fun previousAccountCannotStartCrossPay() = runTest {
+        val harness = harness()
+        harness.collectState(this)
+        harness.onAddressChange(BTC_ADDRESS)
+        val old = harness.onRequestSwapQuoteClick
+        harness.selectedAccount.value = mockk<ZodlAccount>(relaxed = true)
+        old(BigDecimal.ONE, null, BTC_ADDRESS)
+        coVerify(exactly = 0) { harness.navigateToSwapRefundWarning(any(), any()) }
+        harness.onRequestSwapQuoteClick(BigDecimal.ONE, null, BTC_ADDRESS)
+        coVerify(exactly = 1) { harness.navigateToSwapRefundWarning(any(), any()) }
+    }
+
+    @Test
+    fun renderedQuoteCallbackRejectsAmountEditUntilCurrentCallbackIsUsed() =
+        runTest {
+            val harness = harness()
+            harness.collectState(this)
+            harness.onAddressChange(BTC_ADDRESS)
+            harness.onTextFieldChange(
+                NumberTextFieldInnerState.fromAmount(BigDecimal.ONE), NumberTextFieldInnerState()
+            )
+            val staleCallback = harness.onRequestSwapQuoteClick
+
+            harness.onTextFieldChange(
+                NumberTextFieldInnerState.fromAmount(BigDecimal("2")), NumberTextFieldInnerState()
+            )
+            staleCallback(BigDecimal.ONE, null, BTC_ADDRESS)
+            coVerify(exactly = 0) {
+                harness.requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any(), any())
+            }
+
+            harness.onRequestSwapQuoteClick(BigDecimal("2"), null, BTC_ADDRESS)
+            coVerify(exactly = 1) {
+                harness.requestSwapQuote.requestExactOutput(BigDecimal("2"), BTC_ADDRESS, any(), any(), any(), null)
+            }
+        }
+
+    @Test
+    fun renderedQuoteCallbackRejectsTokenEditUntilCurrentCallbackIsUsed() =
+        runTest {
+            val eth = SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth", decimals = 18)
+            val wbtc = SwapAssetTestFixture.asset(tokenTicker = "wbtc", chainTicker = "eth")
+            val harness = harness(
+                preselect = eth,
+                assetResult = wbtc,
+                assets = SwapAssetTestFixture.assetsData(data = listOf(eth, wbtc))
+            )
+            harness.collectState(this)
+            harness.onAddressChange(ETH_ADDRESS)
+            val staleCallback = harness.onRequestSwapQuoteClick
+
+            harness.onSwapAssetPickerClick()
+            staleCallback(BigDecimal.ONE, null, ETH_ADDRESS)
+            coVerify(exactly = 0) {
+                harness.requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any(), any())
+            }
+
+            harness.onRequestSwapQuoteClick(BigDecimal.ONE, null, ETH_ADDRESS)
+            coVerify(exactly = 1) {
+                harness.requestSwapQuote.requestExactOutput(BigDecimal.ONE, ETH_ADDRESS, wbtc, any(), any(), null)
+            }
+        }
+}
+
+/**
+ * [PayVM] owns the selected asset + slippage. Selecting an asset atomically recomputes the fiat
+ * amount in a single state update (no observer feedback loop), the slippage picker round-trips, the
+ * exact-output quote is pinned to the asset + slippage at click time, and the cancel-confirmation
+ * flow (back while requesting, then confirm/dismiss) drives the cancel sheet.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class PayVMTest : PayVMFixture() {
     @Test
     fun catalogRefreshCannotSilentlyChangeTokenPrecision() = runTest {
         val selected = SwapAssetTestFixture.asset()
@@ -349,70 +419,6 @@ class PayVMTest {
             harness.requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any(), any())
         }
     }
-
-    @Test
-    fun previousAccountCannotStartCrossPay() = runTest {
-        val harness = harness()
-        harness.collectState(this)
-        harness.onAddressChange(BTC_ADDRESS)
-        val old = harness.onRequestSwapQuoteClick
-        harness.selectedAccount.value = mockk<WalletAccount>(relaxed = true)
-        old(BigDecimal.ONE, null, BTC_ADDRESS)
-        coVerify(exactly = 0) { harness.navigateToSwapRefundWarning(any(), any()) }
-        harness.onRequestSwapQuoteClick(BigDecimal.ONE, null, BTC_ADDRESS)
-        coVerify(exactly = 1) { harness.navigateToSwapRefundWarning(any(), any()) }
-    }
-
-    @Test
-    fun renderedQuoteCallbackRejectsAmountEditUntilCurrentCallbackIsUsed() =
-        runTest {
-            val harness = harness()
-            harness.collectState(this)
-            harness.onAddressChange(BTC_ADDRESS)
-            harness.onTextFieldChange(
-                NumberTextFieldInnerState.fromAmount(BigDecimal.ONE), NumberTextFieldInnerState()
-            )
-            val staleCallback = harness.onRequestSwapQuoteClick
-
-            harness.onTextFieldChange(
-                NumberTextFieldInnerState.fromAmount(BigDecimal("2")), NumberTextFieldInnerState()
-            )
-            staleCallback(BigDecimal.ONE, null, BTC_ADDRESS)
-            coVerify(exactly = 0) {
-                harness.requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any(), any())
-            }
-
-            harness.onRequestSwapQuoteClick(BigDecimal("2"), null, BTC_ADDRESS)
-            coVerify(exactly = 1) {
-                harness.requestSwapQuote.requestExactOutput(BigDecimal("2"), BTC_ADDRESS, any(), any(), any(), null)
-            }
-        }
-
-    @Test
-    fun renderedQuoteCallbackRejectsTokenEditUntilCurrentCallbackIsUsed() =
-        runTest {
-            val eth = SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth", decimals = 18)
-            val wbtc = SwapAssetTestFixture.asset(tokenTicker = "wbtc", chainTicker = "eth")
-            val harness = harness(
-                preselect = eth,
-                assetResult = wbtc,
-                assets = SwapAssetTestFixture.assetsData(data = listOf(eth, wbtc))
-            )
-            harness.collectState(this)
-            harness.onAddressChange(ETH_ADDRESS)
-            val staleCallback = harness.onRequestSwapQuoteClick
-
-            harness.onSwapAssetPickerClick()
-            staleCallback(BigDecimal.ONE, null, ETH_ADDRESS)
-            coVerify(exactly = 0) {
-                harness.requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any(), any())
-            }
-
-            harness.onRequestSwapQuoteClick(BigDecimal.ONE, null, ETH_ADDRESS)
-            coVerify(exactly = 1) {
-                harness.requestSwapQuote.requestExactOutput(BigDecimal.ONE, ETH_ADDRESS, wbtc, any(), any(), null)
-            }
-        }
 
     @Test
     fun priceRefreshDoesNotOverwriteEditedPaymentAmount() =
@@ -839,7 +845,7 @@ private fun harness(
     val navigationRouter = mockk<NavigationRouter>(relaxed = true)
     val getSwapAssets =
         mockk<GetCuratedSwapAssetsUseCase> { every { observe() } returns MutableStateFlow(assets) }
-    val selectedAccount = MutableStateFlow<WalletAccount?>(mockk(relaxed = true))
+    val selectedAccount = MutableStateFlow<WalletAccount?>(mockk<ZodlAccount>(relaxed = true))
     val getSelectedWalletAccount =
         mockk<GetSelectedWalletAccountUseCase> {
             every { observe() } returns selectedAccount
