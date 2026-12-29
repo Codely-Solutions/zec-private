@@ -7829,7 +7829,7 @@ index d4aee1768..c224e3a92 100644
 +        error("Could not read the Tor protection setting")
 +    }
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetOrchardMigrationSdkUseCase.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetOrchardMigrationSdkUseCase.kt
-index 218b10420..fa525cd9a 100644
+index 218b10420..eacfe32fb 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetOrchardMigrationSdkUseCase.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetOrchardMigrationSdkUseCase.kt
 @@ -3,0 +4 @@ import android.content.Context
@@ -7856,21 +7856,20 @@ index 218b10420..fa525cd9a 100644
 -     * a worker retrying forever for an account that no longer exists is a zombie).
 +     * Workers retry until the wallet and accounts load. A hydrated account list can confirm that
 +     * the migration owner is gone. Explicit wallet reset cancels all wallet work.
-@@ -57,3 +67,5 @@ class GetOrchardMigrationSdkUseCase(
+@@ -57,6 +67,15 @@ class GetOrchardMigrationSdkUseCase(
 -        persistableWalletProvider.getPersistableWallet()
 -            ?: return MigrationSdkLookup.Gone // the wallet itself was deleted
 -        val accounts = runCatching { accountDataSource.getAllAccounts() }.getOrNull()
+-        if (accounts.isNullOrEmpty()) return MigrationSdkLookup.NotReady // boot race — accounts not loaded yet
+-        val account = accounts.findByAccountKeyId(accountKeyId) ?: return MigrationSdkLookup.Gone
+-        val sdk = buildFor(account)
 +        val generation = persistableWalletProvider.readGeneration.value
 +        val wallet = persistableWalletProvider.getPersistableWallet()
 +            ?: return MigrationSdkLookup.NotReady
 +        if (!transportGate.isVerified(generation)) return MigrationSdkLookup.NotReady
-+        val accounts = accountDataSource.allAccounts.value
-@@ -61,2 +73,11 @@ class GetOrchardMigrationSdkUseCase(
--        val account = accounts.findByAccountKeyId(accountKeyId) ?: return MigrationSdkLookup.Gone
--        val sdk = buildFor(account)
-+        val account = accounts.findByAccountKeyId(accountKeyId)
++        val account = registeredOwner(accountKeyId)
 +        if (account == null) {
-+            // A missing receiver is not a removal. Cancellation also clears the reminder and alarm.
++            // Only complete rows can confirm removal. Missing receivers and view-only rows cannot drive.
 +            val complete = accountDataSource.completeAccounts.first()
 +            return if (!complete.isNullOrEmpty() && complete.findByAccountKeyId(accountKeyId) == null) {
 +                MigrationSdkLookup.Gone
@@ -7878,13 +7877,13 @@ index 218b10420..fa525cd9a 100644
 +                MigrationSdkLookup.NotReady
 +            }
 +        }
-+        val sdk = buildFor(wallet, account.sdkAccount.accountUuid, generation) ?: return MigrationSdkLookup.NotReady
-@@ -75,2 +96,2 @@ class GetOrchardMigrationSdkUseCase(
++        val sdk = buildFor(wallet, account, generation) ?: return MigrationSdkLookup.NotReady
+@@ -75,2 +94,2 @@ class GetOrchardMigrationSdkUseCase(
 -            accountDataSource.getAllAccounts().findByAccountKeyId(accountKeyId) ?: run {
 -                migrationLog("GetOrchardMigrationSdk: no account for keyId=$accountKeyId")
 +            accountDataSource.resolvedRows(accountKeyId).first().findByAccountKeyId(accountKeyId) ?: run {
 +                migrationLog("GetOrchardMigrationSdk: account unavailable")
-@@ -81,0 +103,21 @@ class GetOrchardMigrationSdkUseCase(
+@@ -81,0 +101,23 @@ class GetOrchardMigrationSdkUseCase(
 +    internal suspend fun fromHydratedAccounts(accountKeyId: String): OrchardMigrationSdk? {
 +        val account = accountDataSource.allAccounts.value?.findByAccountKeyId(accountKeyId)
 +            ?: accountDataSource.completeAccounts.first()?.findByAccountKeyId(accountKeyId)
@@ -7893,9 +7892,11 @@ index 218b10420..fa525cd9a 100644
 +
 +    // Sync and worker repair need only a registered spendable owner, even during receiver derivation.
 +    internal suspend fun forRegisteredOwner(accountKeyId: String): OrchardMigrationSdk? =
++        registeredOwner(accountKeyId)?.let { buildFor(it) }
++
++    private fun registeredOwner(accountKeyId: String): AccountUuid? =
 +        accountDataSource.membership.value?.spendableIds
 +            ?.singleOrNull { it.toStorageKeyId() == accountKeyId }
-+            ?.let { buildFor(it) }
 +
 +    private suspend fun buildFor(account: WalletAccount): OrchardMigrationSdk? =
 +        buildFor(account.sdkAccount.accountUuid)
@@ -20321,10 +20322,10 @@ index 000000000..afdf43f20
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationWorkerReadinessTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationWorkerReadinessTest.kt
 new file mode 100644
-index 000000000..5bd26b281
+index 000000000..c9a1e037a
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationWorkerReadinessTest.kt
-@@ -0,0 +1,206 @@
+@@ -0,0 +1,239 @@
 +package co.electriccoin.zcash.work
 +
 +import android.content.Context
@@ -20334,11 +20335,14 @@ index 000000000..5bd26b281
 +import androidx.work.ListenableWorker.Result
 +import androidx.work.WorkManager
 +import androidx.work.WorkerParameters
++import cash.z.ecc.android.sdk.OrchardMigrationSdk
 +import cash.z.ecc.android.sdk.model.Account
 +import cash.z.ecc.android.sdk.model.AccountUuid
 +import co.electriccoin.zcash.global.WalletSdkTransportGate
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
++import co.electriccoin.zcash.ui.common.model.AccountMembership
 +import co.electriccoin.zcash.ui.common.model.WalletAccount
++import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 +import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 +import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 +import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
@@ -20350,6 +20354,10 @@ index 000000000..5bd26b281
 +import io.mockk.mockkObject
 +import io.mockk.unmockkObject
 +import io.mockk.verify
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFailsWith
++import kotlin.test.assertIs
 +import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.test.runTest
@@ -20358,9 +20366,6 @@ index 000000000..5bd26b281
 +import org.koin.core.context.startKoin
 +import org.koin.core.context.stopKoin
 +import org.koin.dsl.module
-+import kotlin.test.Test
-+import kotlin.test.assertEquals
-+import kotlin.test.assertFailsWith
 +
 +class MigrationWorkerReadinessTest {
 +    @get:Rule
@@ -20438,6 +20443,34 @@ index 000000000..5bd26b281
 +    }
 +
 +    @Test
++    fun workerUsesOnlyTheRegisteredSpendingOwnerBeforeReceiversLoad() = runTest {
++        val id = AccountUuid.new(ByteArray(16) { 3 })
++        val key = id.toStorageKeyId()
++        val other = AccountUuid.new(ByteArray(16) { 4 })
++        val members = MutableStateFlow(AccountMembership(listOf(other, id), false, false, listOf(other)))
++        val accounts = mockk<AccountDataSource> {
++            every { membership } returns members
++            every { allAccounts } returns MutableStateFlow(emptyList())
++            every { completeAccounts } returns MutableStateFlow<List<WalletAccount>?>(null)
++        }
++        val wallet = mockk<PersistableWalletProvider> {
++            every { readGeneration } returns MutableStateFlow(0L)
++            coEvery { getPersistableWallet() } returns mockk(relaxed = true)
++        }
++        val transport = mockk<WalletSdkTransportGate> { every { isVerified(0L) } returns true }
++        val resolver = GetOrchardMigrationSdkUseCase(mockk(), wallet, mockk(), accounts, mockk(), transport)
++        assertEquals(MigrationSdkLookup.NotReady, resolver.lookup(key))
++        members.value = members.value.copy(spendableIds = listOf(other, id))
++        mockkObject(OrchardMigrationSdk.Companion)
++        try {
++            coEvery { OrchardMigrationSdk.new(any(), any(), any(), account = id) } returns mockk()
++            assertIs<MigrationSdkLookup.Ready>(resolver.lookup(key))
++        } finally {
++            unmockkObject(OrchardMigrationSdk.Companion)
++        }
++    }
++
++    @Test
 +    fun coldWorkerKeepsTheReminderUntilTheOwnerIsGone() = runTest {
 +        val owner = "cold-start-fixture-owner"
 +        val wake = "scheduled-wake"
@@ -20465,7 +20498,8 @@ index 000000000..5bd26b281
 +            coEvery { getPersistableWallet() } returns mockk()
 +        }
 +        val accounts = mockk<AccountDataSource> {
-+            every { allAccounts } returns MutableStateFlow<List<WalletAccount>?>(null)
++            every { membership } returns MutableStateFlow<AccountMembership?>(null)
++            every { completeAccounts } returns MutableStateFlow<List<WalletAccount>?>(null)
 +        }
 +        val transport = mockk<WalletSdkTransportGate> {
 +            every { isVerified(0L) } returns true
@@ -20498,7 +20532,6 @@ index 000000000..5bd26b281
 +            verify(exactly = 0) { notifier.cancelStepDue(owner) }
 +
 +            every { transport.isVerified(0L) } returns false
-+            every { accounts.allAccounts } returns MutableStateFlow(listOf(mockk<WalletAccount>()))
 +            assertEquals(Result.retry(), MigrationWorker(context, parameters).doWork())
 +            coVerify(exactly = 0) { drive.run(any(), any(), any(), any(), any()) }
 +            verify(exactly = 0) { notifier.cancel(owner) }
@@ -20515,7 +20548,8 @@ index 000000000..5bd26b281
 +                every { sdkAccount } returns Account.new(AccountUuid.new(ByteArray(16) { 1 }))
 +            }
 +            val complete = MutableStateFlow<List<WalletAccount>?>(null)
-+            every { accounts.allAccounts } returns MutableStateFlow(listOf(remainingAccount))
++            val id = remainingAccount.sdkAccount.accountUuid
++            every { accounts.membership } returns MutableStateFlow(AccountMembership(listOf(id), false, false))
 +            every { accounts.completeAccounts } returns complete
 +            assertEquals(Result.retry(), MigrationWorker(context, parameters).doWork())
 +            verify(exactly = 0) { workManager.cancelUniqueWork(MigrationScheduler.workId(owner)) }

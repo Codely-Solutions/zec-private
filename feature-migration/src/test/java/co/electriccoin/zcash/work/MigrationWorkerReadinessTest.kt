@@ -7,11 +7,14 @@ import androidx.work.Data
 import androidx.work.ListenableWorker.Result
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
 import co.electriccoin.zcash.global.WalletSdkTransportGate
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.model.AccountMembership
 import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
@@ -23,6 +26,10 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
@@ -31,9 +38,6 @@ import org.junit.rules.TemporaryFolder
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 
 class MigrationWorkerReadinessTest {
     @get:Rule
@@ -111,6 +115,34 @@ class MigrationWorkerReadinessTest {
     }
 
     @Test
+    fun workerUsesOnlyTheRegisteredSpendingOwnerBeforeReceiversLoad() = runTest {
+        val id = AccountUuid.new(ByteArray(16) { 3 })
+        val key = id.toStorageKeyId()
+        val other = AccountUuid.new(ByteArray(16) { 4 })
+        val members = MutableStateFlow(AccountMembership(listOf(other, id), false, false, listOf(other)))
+        val accounts = mockk<AccountDataSource> {
+            every { membership } returns members
+            every { allAccounts } returns MutableStateFlow(emptyList())
+            every { completeAccounts } returns MutableStateFlow<List<WalletAccount>?>(null)
+        }
+        val wallet = mockk<PersistableWalletProvider> {
+            every { readGeneration } returns MutableStateFlow(0L)
+            coEvery { getPersistableWallet() } returns mockk(relaxed = true)
+        }
+        val transport = mockk<WalletSdkTransportGate> { every { isVerified(0L) } returns true }
+        val resolver = GetOrchardMigrationSdkUseCase(mockk(), wallet, mockk(), accounts, mockk(), transport)
+        assertEquals(MigrationSdkLookup.NotReady, resolver.lookup(key))
+        members.value = members.value.copy(spendableIds = listOf(other, id))
+        mockkObject(OrchardMigrationSdk.Companion)
+        try {
+            coEvery { OrchardMigrationSdk.new(any(), any(), any(), account = id) } returns mockk()
+            assertIs<MigrationSdkLookup.Ready>(resolver.lookup(key))
+        } finally {
+            unmockkObject(OrchardMigrationSdk.Companion)
+        }
+    }
+
+    @Test
     fun coldWorkerKeepsTheReminderUntilTheOwnerIsGone() = runTest {
         val owner = "cold-start-fixture-owner"
         val wake = "scheduled-wake"
@@ -138,7 +170,8 @@ class MigrationWorkerReadinessTest {
             coEvery { getPersistableWallet() } returns mockk()
         }
         val accounts = mockk<AccountDataSource> {
-            every { allAccounts } returns MutableStateFlow<List<WalletAccount>?>(null)
+            every { membership } returns MutableStateFlow<AccountMembership?>(null)
+            every { completeAccounts } returns MutableStateFlow<List<WalletAccount>?>(null)
         }
         val transport = mockk<WalletSdkTransportGate> {
             every { isVerified(0L) } returns true
@@ -171,7 +204,6 @@ class MigrationWorkerReadinessTest {
             verify(exactly = 0) { notifier.cancelStepDue(owner) }
 
             every { transport.isVerified(0L) } returns false
-            every { accounts.allAccounts } returns MutableStateFlow(listOf(mockk<WalletAccount>()))
             assertEquals(Result.retry(), MigrationWorker(context, parameters).doWork())
             coVerify(exactly = 0) { drive.run(any(), any(), any(), any(), any()) }
             verify(exactly = 0) { notifier.cancel(owner) }
@@ -188,7 +220,8 @@ class MigrationWorkerReadinessTest {
                 every { sdkAccount } returns Account.new(AccountUuid.new(ByteArray(16) { 1 }))
             }
             val complete = MutableStateFlow<List<WalletAccount>?>(null)
-            every { accounts.allAccounts } returns MutableStateFlow(listOf(remainingAccount))
+            val id = remainingAccount.sdkAccount.accountUuid
+            every { accounts.membership } returns MutableStateFlow(AccountMembership(listOf(id), false, false))
             every { accounts.completeAccounts } returns complete
             assertEquals(Result.retry(), MigrationWorker(context, parameters).doWork())
             verify(exactly = 0) { workManager.cancelUniqueWork(MigrationScheduler.workId(owner)) }

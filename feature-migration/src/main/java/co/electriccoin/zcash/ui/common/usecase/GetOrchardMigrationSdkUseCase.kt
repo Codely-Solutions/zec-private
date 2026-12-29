@@ -68,11 +68,9 @@ class GetOrchardMigrationSdkUseCase(
         val wallet = persistableWalletProvider.getPersistableWallet()
             ?: return MigrationSdkLookup.NotReady
         if (!transportGate.isVerified(generation)) return MigrationSdkLookup.NotReady
-        val accounts = accountDataSource.allAccounts.value
-        if (accounts.isNullOrEmpty()) return MigrationSdkLookup.NotReady // boot race — accounts not loaded yet
-        val account = accounts.findByAccountKeyId(accountKeyId)
+        val account = registeredOwner(accountKeyId)
         if (account == null) {
-            // A missing receiver is not a removal. Cancellation also clears the reminder and alarm.
+            // Only complete rows can confirm removal. Missing receivers and view-only rows cannot drive.
             val complete = accountDataSource.completeAccounts.first()
             return if (!complete.isNullOrEmpty() && complete.findByAccountKeyId(accountKeyId) == null) {
                 MigrationSdkLookup.Gone
@@ -80,7 +78,7 @@ class GetOrchardMigrationSdkUseCase(
                 MigrationSdkLookup.NotReady
             }
         }
-        val sdk = buildFor(wallet, account.sdkAccount.accountUuid, generation) ?: return MigrationSdkLookup.NotReady
+        val sdk = buildFor(wallet, account, generation) ?: return MigrationSdkLookup.NotReady
         return MigrationSdkLookup.Ready(sdk)
     }
 
@@ -108,9 +106,11 @@ class GetOrchardMigrationSdkUseCase(
 
     // Sync and worker repair need only a registered spendable owner, even during receiver derivation.
     internal suspend fun forRegisteredOwner(accountKeyId: String): OrchardMigrationSdk? =
+        registeredOwner(accountKeyId)?.let { buildFor(it) }
+
+    private fun registeredOwner(accountKeyId: String): AccountUuid? =
         accountDataSource.membership.value?.spendableIds
             ?.singleOrNull { it.toStorageKeyId() == accountKeyId }
-            ?.let { buildFor(it) }
 
     private suspend fun buildFor(account: WalletAccount): OrchardMigrationSdk? =
         buildFor(account.sdkAccount.accountUuid)
