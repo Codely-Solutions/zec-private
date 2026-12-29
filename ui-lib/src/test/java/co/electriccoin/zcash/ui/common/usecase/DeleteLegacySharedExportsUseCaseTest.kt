@@ -73,6 +73,19 @@ class DeleteLegacySharedExportsUseCaseTest {
     }
 
     @Test
+    fun lateViewingKeyCleanupOnlyDeletesItsOwnImages() = runTest {
+        val context = mockk<Context> { every { cacheDir } returns directory.root }
+        val cache = directory.newFolder(CACHE_SUBDIR)
+        val older = VK_QR_FILENAME_PREFIX + java.util.UUID.randomUUID() + "_"
+        val newer = VK_QR_FILENAME_PREFIX + java.util.UUID.randomUUID() + "_"
+        listOf(older, newer).forEach { cache.resolve(it + "handoff-123.png").writeText("synthetic") }
+        DeleteSharedQRImagesUseCase(context)(older).join()
+        assertEquals(listOf(newer + "handoff-123.png"), cache.list()?.toList())
+        DeleteLegacySharedExportsUseCase(context)()
+        assertEquals(emptyList<String>(), cache.list()?.toList())
+    }
+
+    @Test
     fun resetRemovesCurrentAndLegacyQrFilesAndPreservesUnrelatedFiles() = runTest {
         val context = mockk<Context> { every { cacheDir } returns directory.root }
         val cache = directory.newFolder(CACHE_SUBDIR)

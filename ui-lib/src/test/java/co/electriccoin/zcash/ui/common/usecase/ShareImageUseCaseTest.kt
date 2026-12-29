@@ -22,7 +22,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Rule
@@ -99,6 +98,15 @@ class ShareImageUseCaseTest {
     }
 
     @Test
+    fun missingReservationIsNeverRecreatedAfterCleanup() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        share.scheduleCleanup = { check(it.delete()) }
+        assertFalse(shareDeposit(bitmap()))
+        assertTrue(stagedFiles().isEmpty())
+        verify(exactly = 0) { context.startActivity(any()) }
+    }
+
+    @Test
     fun chooserFailureRemovesTheStagedImageAndPreservesUnrelatedFiles() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val unrelated = createUnrelatedFile()
@@ -161,15 +169,16 @@ class ShareImageUseCaseTest {
     }
 
     @Test
-    fun resetDrainsStagingAndRefusesThePreviousWalletsChooser() = runTest {
+    fun resetCanFinishDuringCleanupAdmissionAndRefusesThePreviousWalletsChooser() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val staged = CompletableDeferred<Unit>()
         val resume = CompletableDeferred<Unit>()
         share.scheduleCleanup = {
             staged.complete(Unit)
-            runBlocking { resume.await() }
+            runBlocking { kotlinx.coroutines.withTimeout(5_000L) { resume.await() } }
         }
-        val sharing = async { shareDeposit(bitmap()) }
+        val image = bitmap()
+        val sharing = async { shareDeposit(image) }
         staged.await()
         val reset = async {
             walletWrites.beginReset()
@@ -177,14 +186,14 @@ class ShareImageUseCaseTest {
             walletWrites.finishReset()
         }
         try {
-            runCurrent()
-            assertFalse(reset.isCompleted)
+            reset.await()
+            assertTrue(stagedFiles().isEmpty())
         } finally {
             resume.complete(Unit)
         }
 
         assertFalse(sharing.await())
-        reset.await()
+        verify(exactly = 0) { image.compress(any(), any(), any()) }
         assertTrue(stagedFiles().isEmpty())
         verify(exactly = 0) { context.startActivity(any()) }
     }

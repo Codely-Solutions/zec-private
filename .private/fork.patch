@@ -65727,7 +65727,7 @@ index 5c148d4ed..a481ac5a8 100644
 +        return current == payment && revision == accounts.selectionRevision &&
 +            selected.sdkAccount.accountUuid == payment.accountUuid && selected.isSpendable
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShareImageUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShareImageUseCase.kt
-index b74cbfd37..a684bf23e 100644
+index b74cbfd37..11aeaff29 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShareImageUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShareImageUseCase.kt
 @@ -4,0 +5 @@ import android.graphics.Bitmap
@@ -65760,7 +65760,7 @@ index b74cbfd37..a684bf23e 100644
 +
 +    internal fun permits(token: Long) = walletWriteAccess.permits(token)
 +
-@@ -24,10 +39,8 @@ class ShareImageUseCase(
+@@ -24,23 +39,11 @@ class ShareImageUseCase(
 -        fileSuffix: String = ""
 -    ) = shareData(
 -        context = context,
@@ -65771,31 +65771,31 @@ index b74cbfd37..a684bf23e 100644
 -        shareText = shareText,
 -        sharePickerText = sharePickerText,
 -    )
-+        fileSuffix: String = "",
-+        isAllowed: (() -> Boolean)? = null,
-+        walletToken: Long = captureWalletToken(),
-+    ): Boolean = walletWriteAccess.write(walletToken) {
-+        shareData(shareImageBitmap, shareText, sharePickerText, filePrefix, fileSuffix) {
-+            walletWriteAccess.permits(walletToken) && isAllowed?.invoke() != false
-+        }
-+    } == true
-@@ -36 +48,0 @@ class ShareImageUseCase(
+-
+-    private suspend fun shareData(
 -        context: Context,
-@@ -40 +51,0 @@ class ShareImageUseCase(
+-        shareImageBitmap: Bitmap,
+-        shareText: String?,
+-        sharePickerText: String,
 -        versionInfo: VersionInfo,
-@@ -43,4 +54,7 @@ class ShareImageUseCase(
+-        filePrefix: String,
+-        fileSuffix: String,
 -    ): Boolean =
 -        runCatching {
 -            val bitmapFile =
 -                withContext(Dispatchers.IO) {
-+        isAllowed: () -> Boolean,
++        fileSuffix: String = "",
++        isAllowed: (() -> Boolean)? = null,
++        walletToken: Long = captureWalletToken(),
 +    ): Boolean {
++        if (!walletWriteAccess.permits(walletToken)) return false
++        val allowed = { walletWriteAccess.permits(walletToken) && isAllowed?.invoke() != false }
 +        var staged: File? = null
 +        var launched = false
 +        try {
 +            return runCatchingRecoverable {
 +                val bitmapFile = withContext(Dispatchers.IO) {
-@@ -48,9 +62,5 @@ class ShareImageUseCase(
+@@ -48,8 +51,19 @@ class ShareImageUseCase(
 -                    if (cacheDir.exists()) cacheDir.listFiles()?.forEach { it.delete() }
 -                    File
 -                        .createTempFile(
@@ -65804,21 +65804,49 @@ index b74cbfd37..a684bf23e 100644
 -                            cacheDir,
 -                        ).also {
 -                            it.storeBitmap(shareImageBitmap)
--                        }
-+                    File.createTempFile(filePrefix + "handoff-", fileSuffix, cacheDir).also { file ->
-+                        staged = file
-+                        runInterruptible { scheduleCleanup(file) }
-+                        file.storeBitmap(shareImageBitmap)
++                    File.createTempFile(filePrefix + "handoff-", fileSuffix, cacheDir).also { staged = it }
++                }
++                // Only the empty reservation exists while WorkManager acknowledges cleanup.
++                runInterruptible(Dispatchers.IO) { scheduleCleanup(bitmapFile) }
++                walletWriteAccess.write(walletToken) {
++                    if (!withContext(Dispatchers.Main.immediate) { allowed() }) return@write false
++                    withContext(Dispatchers.IO) { bitmapFile.storeBitmap(shareImageBitmap) }
++                    val shareIntent = FileShareUtil.newShareContentIntent(
++                        context = context,
++                        dataFilePath = bitmapFile.absolutePath,
++                        fileType = FileShareUtil.ZASHI_QR_CODE_MIME_TYPE,
++                        shareText = shareText,
++                        sharePickerText = sharePickerText,
++                        versionInfo = versionInfoProvider(),
++                    )
++                    withContext(Dispatchers.Main.immediate) {
++                        if (allowed()) {
++                            context.startActivity(shareIntent)
++                            launched = true
+@@ -56,0 +71,11 @@ class ShareImageUseCase(
++                        launched
 +                    }
-@@ -58,3 +68 @@ class ShareImageUseCase(
++                } == true
++            }.getOrElse { false }
++        } finally {
++            if (!launched) {
++                staged?.let { file ->
++                    withContext(NonCancellable + Dispatchers.IO) {
++                        runCatchingRecoverable { Files.deleteIfExists(file.toPath()) }
++                            .onFailure { Twig.warn(it) { "Could not remove an unshared QR image" } }
++                    }
+@@ -58,21 +82,0 @@ class ShareImageUseCase(
 -
 -            val shareIntent =
 -                FileShareUtil.newShareContentIntent(
-+                val shareIntent = FileShareUtil.newShareContentIntent(
-@@ -66 +74 @@ class ShareImageUseCase(
+-                    context = context,
+-                    dataFilePath = bitmapFile.absolutePath,
+-                    fileType = FileShareUtil.ZASHI_QR_CODE_MIME_TYPE,
+-                    shareText = shareText,
+-                    sharePickerText = sharePickerText,
 -                    versionInfo = versionInfo,
-+                    versionInfo = versionInfoProvider(),
-@@ -69,10 +77,16 @@ class ShareImageUseCase(
+-                )
+-
 -            context.startActivity(shareIntent)
 -            true
 -        }.getOrElse { false }
@@ -65829,26 +65857,12 @@ index b74cbfd37..a684bf23e 100644
 -                @Suppress("MagicNumber")
 -                bitmap.compress(Bitmap.CompressFormat.PNG, 100, fOut)
 -                fOut.flush()
-+                withContext(Dispatchers.Main.immediate) {
-+                    if (isAllowed()) {
-+                        context.startActivity(shareIntent)
-+                        launched = true
-+                    }
-+                    launched
-+                }
-+            }.getOrElse { false }
-+        } finally {
-+            if (!launched) {
-+                staged?.let { file ->
-+                    withContext(NonCancellable + Dispatchers.IO) {
-+                        runCatchingRecoverable { Files.deleteIfExists(file.toPath()) }
-+                            .onFailure { Twig.warn(it) { "Could not remove an unshared QR image" } }
-+                    }
-+                }
-@@ -80,0 +95,6 @@ class ShareImageUseCase(
+@@ -80,0 +85,8 @@ class ShareImageUseCase(
 +    }
 +
-+    private fun File.storeBitmap(bitmap: Bitmap) = outputStream().use { output ->
++    private fun File.storeBitmap(bitmap: Bitmap) = Files.newOutputStream(
++        toPath(), java.nio.file.StandardOpenOption.WRITE, java.nio.file.LinkOption.NOFOLLOW_LINKS
++    ).use { output ->
 +        @Suppress("MagicNumber")
 +        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) { "Could not encode the QR image" }
 +    }
@@ -75378,7 +75392,7 @@ index 2905ae45f..6e0b25f06 100644
 +        onDispose { vm.hide() }
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVM.kt
-index 50cce4a54..04ea9c147 100644
+index 50cce4a54..c71341277 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVM.kt
 @@ -6 +5,0 @@ import androidx.lifecycle.viewModelScope
@@ -75401,12 +75415,14 @@ index 50cce4a54..04ea9c147 100644
 +    private val shareText: ShareViewingKeyText,
 @@ -38 +41 @@ internal class VKDetailVM(
 -    private val key = MutableStateFlow<String?>(null)
-+    private class Selection(val material: String?)
++    private val qrPrefix = VK_QR_FILENAME_PREFIX + java.util.UUID.randomUUID() + "_"
 @@ -40 +43 @@ internal class VKDetailVM(
 -    private val isRevealed = MutableStateFlow(false)
-+    private val key = MutableStateFlow<Selection?>(null)
-@@ -42 +45,9 @@ internal class VKDetailVM(
++    private class Selection(val material: String?)
+@@ -42 +45,11 @@ internal class VKDetailVM(
 -    private val tab = MutableStateFlow(Tab.QR)
++    private val key = MutableStateFlow<Selection?>(null)
++
 +    private class Approval(val valid: () -> Boolean)
 +
 +    private val reveal = MutableStateFlow<Approval?>(null)
@@ -75416,15 +75432,15 @@ index 50cce4a54..04ea9c147 100644
 +    private class Page(val tab: Tab)
 +
 +    private val tab = MutableStateFlow(Page(Tab.QR))
-@@ -45,2 +56,2 @@ internal class VKDetailVM(
+@@ -45,2 +58,2 @@ internal class VKDetailVM(
 -        combine(key, isRevealed, tab) { key, isRevealed, tab ->
 -            key?.let { createState(it, isRevealed, tab) }
 +        combine(key, reveal, tab) { key, grant, tab ->
 +            key?.let { createState(it.material, grant?.takeIf { it === reveal.value && it.valid() }, tab) }
-@@ -49 +60 @@ internal class VKDetailVM(
+@@ -49 +62 @@ internal class VKDetailVM(
 -            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 +            started = SharingStarted.Eagerly,
-@@ -55,5 +66,11 @@ internal class VKDetailVM(
+@@ -55,5 +68,11 @@ internal class VKDetailVM(
 -            val loaded = getVK.observe(args.type).first()
 -            if (loaded == null) {
 -                navigationRouter.back()
@@ -75441,17 +75457,17 @@ index 50cce4a54..04ea9c147 100644
 +        viewModelScope.launch {
 +            merge(access.grantChanges(), getVK.selectionChecks).collect {
 +                if (reveal.value?.valid() == false) hide()
-@@ -65,3 +82,3 @@ internal class VKDetailVM(
+@@ -65,3 +84,3 @@ internal class VKDetailVM(
 -        key: String,
 -        isRevealed: Boolean,
 -        tab: Tab
 +        key: String?,
 +        grant: Approval?,
 +        page: Page
-@@ -76 +93 @@ internal class VKDetailVM(
+@@ -76 +95 @@ internal class VKDetailVM(
 -                        isSelected = item == tab,
 +                        isSelected = item == page.tab,
-@@ -80,4 +97,4 @@ internal class VKDetailVM(
+@@ -80,4 +99,4 @@ internal class VKDetailVM(
 -            content = createContent(key, isRevealed, tab),
 -            disclaimer = stringRes(disclaimerRes(tab)),
 -            secondaryButton = createShareButton(isRevealed),
@@ -75460,20 +75476,20 @@ index 50cce4a54..04ea9c147 100644
 +            disclaimer = stringRes(disclaimerRes(page.tab)),
 +            secondaryButton = createShareButton(grant, page),
 +            primaryButton = createRevealButton(grant != null, key != null),
-@@ -112 +129 @@ internal class VKDetailVM(
+@@ -112 +131 @@ internal class VKDetailVM(
 -    private fun createShareButton(isRevealed: Boolean) =
 +    private fun createShareButton(grant: Approval?, page: Page) =
-@@ -116,2 +133,2 @@ internal class VKDetailVM(
+@@ -116,2 +135,2 @@ internal class VKDetailVM(
 -            isEnabled = isRevealed,
 -            onClick = ::onShareClick
 +            isEnabled = grant != null,
 +            onClick = { if (grant != null) onShareClick(grant, page) }
-@@ -120 +137 @@ internal class VKDetailVM(
+@@ -120 +139 @@ internal class VKDetailVM(
 -    private fun createRevealButton(isRevealed: Boolean) =
 +    private fun createRevealButton(isRevealed: Boolean, available: Boolean) =
-@@ -129,0 +147 @@ internal class VKDetailVM(
+@@ -129,0 +149 @@ internal class VKDetailVM(
 +            isEnabled = available,
-@@ -150 +168,10 @@ internal class VKDetailVM(
+@@ -150 +170,10 @@ internal class VKDetailVM(
 -    private fun onTabClick(selected: Tab) = tab.update { selected }
 +    private fun onTabClick(selected: Tab) = tab.update { if (it.tab == selected) it else Page(selected) }
 +
@@ -75485,23 +75501,23 @@ index 50cce4a54..04ea9c147 100644
 +            Approval { unlocked() && owner.canOperate() && key.value?.material == expected }
 +        }
 +    }
-@@ -154 +181,4 @@ internal class VKDetailVM(
+@@ -154 +183,4 @@ internal class VKDetailVM(
 -            if (!isRevealed.value) {
 +            if (reveal.value == null) {
 +                if (prompt != null) return@launch
 +                val request = Any()
 +                prompt = request
-@@ -155,0 +186,3 @@ internal class VKDetailVM(
+@@ -155,0 +188,3 @@ internal class VKDetailVM(
 +                    val approval = confirmOwner() ?: return@launch
 +                    if (prompt !== request || !approval.valid()) return@launch
 +                    authenticating = true
-@@ -165 +198 @@ internal class VKDetailVM(
+@@ -165 +200 @@ internal class VKDetailVM(
 -                    isRevealed.update { true }
 +                    if (prompt === request && approval.valid()) reveal.value = approval
-@@ -167 +200 @@ internal class VKDetailVM(
+@@ -167 +202 @@ internal class VKDetailVM(
 -                    isRevealed.update { false }
 +                    if (prompt === request) hide()
-@@ -169 +202,6 @@ internal class VKDetailVM(
+@@ -169 +204,6 @@ internal class VKDetailVM(
 -                    isRevealed.update { false }
 +                    if (prompt === request) hide()
 +                } finally {
@@ -75509,10 +75525,10 @@ index 50cce4a54..04ea9c147 100644
 +                        authenticating = false
 +                        prompt = null
 +                    }
-@@ -172 +210 @@ internal class VKDetailVM(
+@@ -172 +212 @@ internal class VKDetailVM(
 -                isRevealed.update { false }
 +                hide()
-@@ -176 +214,13 @@ internal class VKDetailVM(
+@@ -176 +216,13 @@ internal class VKDetailVM(
 -    private fun onShareClick() =
 +    // BiometricActivity pauses this screen while the original prompt is still pending.
 +    fun onPause() {
@@ -75527,7 +75543,7 @@ index 50cce4a54..04ea9c147 100644
 +    }
 +
 +    private fun onShareClick(grant: Approval, page: Page) =
-@@ -178,2 +228,7 @@ internal class VKDetailVM(
+@@ -178,2 +230,7 @@ internal class VKDetailVM(
 -            val key = key.value ?: return@launch
 -            if (!isRevealed.value) return@launch
 +            val key = key.value?.material ?: return@launch
@@ -75537,20 +75553,25 @@ index 50cce4a54..04ea9c147 100644
 +                shareText(key, allowed)
 +                return@launch
 +            }
-@@ -182 +237 @@ internal class VKDetailVM(
+@@ -182 +239 @@ internal class VKDetailVM(
 -                shareText = stringRes(key),
 +                shareText = null,
-@@ -185,0 +241 @@ internal class VKDetailVM(
+@@ -184 +241 @@ internal class VKDetailVM(
+-                filenamePrefix = VK_QR_FILENAME_PREFIX,
++                filenamePrefix = qrPrefix,
+@@ -185,0 +243 @@ internal class VKDetailVM(
 +                isAllowed = allowed,
-@@ -189,0 +246 @@ internal class VKDetailVM(
+@@ -190 +248,2 @@ internal class VKDetailVM(
+-        deleteSharedQRImages(VK_QR_FILENAME_PREFIX)
 +        hide()
-@@ -194 +251,4 @@ internal class VKDetailVM(
++        deleteSharedQRImages(qrPrefix)
+@@ -194 +253,4 @@ internal class VKDetailVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() {
 +        hide()
 +        navigationRouter.back()
 +    }
-@@ -230,2 +289,0 @@ private const val HIDDEN_KEY_PLACEHOLDER_LENGTH = 300
+@@ -230,2 +291,0 @@ private const val HIDDEN_KEY_PLACEHOLDER_LENGTH = 300
 -
 -private const val VK_QR_FILENAME_PREFIX = "zodl_viewing_key_qr_"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailView.kt
@@ -114889,10 +114910,10 @@ index 1a8bb1b8b..8bc68fda6 100644
 +private const val SCAN = "scan"
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/DeleteLegacySharedExportsUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/DeleteLegacySharedExportsUseCaseTest.kt
 new file mode 100644
-index 000000000..7abb6fff5
+index 000000000..fd00b0b64
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/DeleteLegacySharedExportsUseCaseTest.kt
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,104 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import android.content.Context
@@ -114965,6 +114986,19 @@ index 000000000..7abb6fff5
 +        assertEquals("keep", directory.root.resolve(current).readText())
 +        assertEquals(listOf("keep.csv"), staged.list()?.toList())
 +        assertEquals(listOf(name), unrelated.list()?.toList())
++    }
++
++    @Test
++    fun lateViewingKeyCleanupOnlyDeletesItsOwnImages() = runTest {
++        val context = mockk<Context> { every { cacheDir } returns directory.root }
++        val cache = directory.newFolder(CACHE_SUBDIR)
++        val older = VK_QR_FILENAME_PREFIX + java.util.UUID.randomUUID() + "_"
++        val newer = VK_QR_FILENAME_PREFIX + java.util.UUID.randomUUID() + "_"
++        listOf(older, newer).forEach { cache.resolve(it + "handoff-123.png").writeText("synthetic") }
++        DeleteSharedQRImagesUseCase(context)(older).join()
++        assertEquals(listOf(newer + "handoff-123.png"), cache.list()?.toList())
++        DeleteLegacySharedExportsUseCase(context)()
++        assertEquals(emptyList<String>(), cache.list()?.toList())
 +    }
 +
 +    @Test
@@ -120553,10 +120587,10 @@ index 000000000..2b50722cb
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShareImageUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShareImageUseCaseTest.kt
 new file mode 100644
-index 000000000..2abf4f31e
+index 000000000..755c21e55
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShareImageUseCaseTest.kt
-@@ -0,0 +1,222 @@
+@@ -0,0 +1,231 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import android.content.ActivityNotFoundException
@@ -120581,7 +120615,6 @@ index 000000000..2abf4f31e
 +import kotlinx.coroutines.runBlocking
 +import kotlinx.coroutines.test.StandardTestDispatcher
 +import kotlinx.coroutines.test.resetMain
-+import kotlinx.coroutines.test.runCurrent
 +import kotlinx.coroutines.test.runTest
 +import kotlinx.coroutines.test.setMain
 +import org.junit.Rule
@@ -120658,6 +120691,15 @@ index 000000000..2abf4f31e
 +    }
 +
 +    @Test
++    fun missingReservationIsNeverRecreatedAfterCleanup() = runTest {
++        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
++        share.scheduleCleanup = { check(it.delete()) }
++        assertFalse(shareDeposit(bitmap()))
++        assertTrue(stagedFiles().isEmpty())
++        verify(exactly = 0) { context.startActivity(any()) }
++    }
++
++    @Test
 +    fun chooserFailureRemovesTheStagedImageAndPreservesUnrelatedFiles() = runTest {
 +        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
 +        val unrelated = createUnrelatedFile()
@@ -120720,15 +120762,16 @@ index 000000000..2abf4f31e
 +    }
 +
 +    @Test
-+    fun resetDrainsStagingAndRefusesThePreviousWalletsChooser() = runTest {
++    fun resetCanFinishDuringCleanupAdmissionAndRefusesThePreviousWalletsChooser() = runTest {
 +        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
 +        val staged = CompletableDeferred<Unit>()
 +        val resume = CompletableDeferred<Unit>()
 +        share.scheduleCleanup = {
 +            staged.complete(Unit)
-+            runBlocking { resume.await() }
++            runBlocking { kotlinx.coroutines.withTimeout(5_000L) { resume.await() } }
 +        }
-+        val sharing = async { shareDeposit(bitmap()) }
++        val image = bitmap()
++        val sharing = async { shareDeposit(image) }
 +        staged.await()
 +        val reset = async {
 +            walletWrites.beginReset()
@@ -120736,14 +120779,14 @@ index 000000000..2abf4f31e
 +            walletWrites.finishReset()
 +        }
 +        try {
-+            runCurrent()
-+            assertFalse(reset.isCompleted)
++            reset.await()
++            assertTrue(stagedFiles().isEmpty())
 +        } finally {
 +            resume.complete(Unit)
 +        }
 +
 +        assertFalse(sharing.await())
-+        reset.await()
++        verify(exactly = 0) { image.compress(any(), any(), any()) }
 +        assertTrue(stagedFiles().isEmpty())
 +        verify(exactly = 0) { context.startActivity(any()) }
 +    }
@@ -126924,7 +126967,7 @@ index 000000000..6787190ad
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVMTest.kt
-index 32b7d3625..b00c067bb 100644
+index 32b7d3625..d7fd300b0 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVMTest.kt
 @@ -11,0 +12,2 @@ import co.electriccoin.zcash.ui.R
@@ -126951,8 +126994,10 @@ index 32b7d3625..b00c067bb 100644
 @@ -239 +236 @@ class VKDetailVMTest {
 -                    shareText = stringRes(KEY),
 +                    shareText = null,
-@@ -242 +239,2 @@ class VKDetailVMTest {
+@@ -241,2 +238,3 @@ class VKDetailVMTest {
+-                    filenamePrefix = "zodl_viewing_key_qr_",
 -                    centerIcon = null
++                    filenamePrefix = match { it.startsWith("zodl_viewing_key_qr_") },
 +                    centerIcon = null,
 +                    isAllowed = any()
 @@ -248 +246 @@ class VKDetailVMTest {
@@ -126975,7 +127020,7 @@ index 32b7d3625..b00c067bb 100644
 +            advanceUntilIdle()
 +            assertFalse(requireNotNull(vm.state.value).secondaryButton.isEnabled)
 +        }
-@@ -255 +262,17 @@ class VKDetailVMTest {
+@@ -255 +262,10 @@ class VKDetailVMTest {
 -            requireNotNull(vm.state.value).secondaryButton.onClick()
 +    @Test
 +    fun hidingWhileEncodingPermanentlyRevokesThePendingShare() =
@@ -126987,14 +127032,14 @@ index 32b7d3625..b00c067bb 100644
 +            reveal(vm)
 +            val previous = requireNotNull(vm.state.value).secondaryButton
 +            previous.onClick()
-+            advanceUntilIdle()
+@@ -256,0 +273,10 @@ class VKDetailVMTest {
 +            assertTrue(permission.captured())
 +            vm.hide()
 +            assertFalse(permission.captured())
 +            advanceUntilIdle()
 +            reveal(vm)
 +            previous.onClick()
-@@ -256,0 +280,3 @@ class VKDetailVMTest {
++            advanceUntilIdle()
 +            assertFalse(permission.captured())
 +            coVerify(exactly = 1) { share(any(), null, any(), any(), any(), any()) }
 +        }
@@ -127031,7 +127076,35 @@ index 32b7d3625..b00c067bb 100644
 +            advanceUntilIdle()
 +            coVerify(exactly = 1) { text(KEY, any()) }
 +            coVerify(exactly = 0) { shareQR(any(), any(), any(), any(), any(), any()) }
-@@ -318,0 +359,66 @@ class VKDetailVMTest {
+@@ -286,7 +326,20 @@ class VKDetailVMTest {
+-            val vm = startedVm(deleteSharedQRImages = deleteSharedQRImages)
+-            val store = ViewModelStore()
+-            ViewModelProvider.create(store, viewModelFactory { initializer { vm } })[VKDetailVM::class]
+-
+-            store.clear()
+-
+-            verify(exactly = 1) { deleteSharedQRImages("zodl_viewing_key_qr_") }
++            val shares = mockk<ShareQRUseCase>(relaxed = true)
++            repeat(2) {
++                val vm = startedVm(
++                    shareQR = shares,
++                    biometricRepository = biometrics(true),
++                    deleteSharedQRImages = deleteSharedQRImages,
++                )
++                val store = ViewModelStore()
++                ViewModelProvider.create(store, viewModelFactory { initializer { vm } })[VKDetailVM::class]
++                reveal(vm)
++                requireNotNull(vm.state.value).secondaryButton.onClick()
++                advanceUntilIdle()
++                store.clear()
++            }
++            val created = mutableListOf<String>()
++            val deleted = mutableListOf<String>()
++            coVerify(exactly = 2) { shares(any(), any(), any(), capture(created), any(), any()) }
++            verify(exactly = 2) { deleteSharedQRImages(capture(deleted)) }
++            assertEquals(2, created.distinct().size)
++            assertEquals(created, deleted)
+@@ -318,0 +372,66 @@ class VKDetailVMTest {
 +    @Test
 +    fun switchingAccountsDuringAuthenticationRequiresFreshApproval() =
 +        runTest(dispatcher) {
@@ -127098,21 +127171,21 @@ index 32b7d3625..b00c067bb 100644
 +            assertFalse(requireNotNull(vm.state.value).content.isRevealed)
 +        }
 +
-@@ -340,0 +447,4 @@ class VKDetailVMTest {
+@@ -340,0 +460,4 @@ class VKDetailVMTest {
 +        keys: MutableStateFlow<String?> = MutableStateFlow(key),
 +        access: AppAccessSession = AppAccessSession().apply { unlock() },
 +        owner: ConfirmedAccountSelection? = ConfirmedAccountSelection { true },
 +        changes: Flow<Unit> = emptyFlow(),
-@@ -342,0 +453 @@ class VKDetailVMTest {
+@@ -342,0 +466 @@ class VKDetailVMTest {
 +        shareText: ShareViewingKeyText = mockk(relaxed = true),
-@@ -348 +459,3 @@ class VKDetailVMTest {
+@@ -348 +472,3 @@ class VKDetailVMTest {
 -                every { observe(type) } returns flowOf(key)
 +                every { observe(type) } returns keys
 +                every { selectionChecks } returns changes
 +                coEvery { confirm(type, any()) } returns owner
-@@ -353,0 +467 @@ class VKDetailVMTest {
+@@ -353,0 +480 @@ class VKDetailVMTest {
 +                access = access,
-@@ -354,0 +469 @@ class VKDetailVMTest {
+@@ -354,0 +482 @@ class VKDetailVMTest {
 +                shareText = shareText,
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/detail/ViewingKeyContentTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/detail/ViewingKeyContentTest.kt
 new file mode 100644

@@ -235,7 +235,7 @@ class VKDetailVMTest {
                     qrData = KEY,
                     shareText = null,
                     sharePickerText = stringRes(R.string.exportViewingKey_share_picker_title),
-                    filenamePrefix = "zodl_viewing_key_qr_",
+                    filenamePrefix = match { it.startsWith("zodl_viewing_key_qr_") },
                     centerIcon = null,
                     isAllowed = any()
                 )
@@ -323,13 +323,26 @@ class VKDetailVMTest {
     fun leavingTheScreenDeletesTheViewingKeyQrPng() =
         runTest(dispatcher) {
             val deleteSharedQRImages = mockk<DeleteSharedQRImagesUseCase>(relaxed = true)
-            val vm = startedVm(deleteSharedQRImages = deleteSharedQRImages)
-            val store = ViewModelStore()
-            ViewModelProvider.create(store, viewModelFactory { initializer { vm } })[VKDetailVM::class]
-
-            store.clear()
-
-            verify(exactly = 1) { deleteSharedQRImages("zodl_viewing_key_qr_") }
+            val shares = mockk<ShareQRUseCase>(relaxed = true)
+            repeat(2) {
+                val vm = startedVm(
+                    shareQR = shares,
+                    biometricRepository = biometrics(true),
+                    deleteSharedQRImages = deleteSharedQRImages,
+                )
+                val store = ViewModelStore()
+                ViewModelProvider.create(store, viewModelFactory { initializer { vm } })[VKDetailVM::class]
+                reveal(vm)
+                requireNotNull(vm.state.value).secondaryButton.onClick()
+                advanceUntilIdle()
+                store.clear()
+            }
+            val created = mutableListOf<String>()
+            val deleted = mutableListOf<String>()
+            coVerify(exactly = 2) { shares(any(), any(), any(), capture(created), any(), any()) }
+            verify(exactly = 2) { deleteSharedQRImages(capture(deleted)) }
+            assertEquals(2, created.distinct().size)
+            assertEquals(created, deleted)
         }
 
     @Test

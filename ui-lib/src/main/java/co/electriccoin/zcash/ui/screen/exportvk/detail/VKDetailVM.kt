@@ -38,6 +38,8 @@ internal class VKDetailVM(
     private val biometricRepository: BiometricRepository,
     private val navigationRouter: NavigationRouter,
 ) : ViewModel() {
+    private val qrPrefix = VK_QR_FILENAME_PREFIX + java.util.UUID.randomUUID() + "_"
+
     private class Selection(val material: String?)
 
     private val key = MutableStateFlow<Selection?>(null)
@@ -236,7 +238,7 @@ internal class VKDetailVM(
                 qrData = key,
                 shareText = null,
                 sharePickerText = stringRes(R.string.exportViewingKey_share_picker_title),
-                filenamePrefix = VK_QR_FILENAME_PREFIX,
+                filenamePrefix = qrPrefix,
                 centerIcon = null,
                 isAllowed = allowed,
             )
@@ -244,7 +246,7 @@ internal class VKDetailVM(
 
     override fun onCleared() {
         hide()
-        deleteSharedQRImages(VK_QR_FILENAME_PREFIX)
+        deleteSharedQRImages(qrPrefix)
         super.onCleared()
     }
 

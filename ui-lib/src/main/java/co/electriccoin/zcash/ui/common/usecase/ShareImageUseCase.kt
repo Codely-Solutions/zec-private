@@ -39,48 +39,38 @@ class ShareImageUseCase(
         fileSuffix: String = "",
         isAllowed: (() -> Boolean)? = null,
         walletToken: Long = captureWalletToken(),
-    ): Boolean = walletWriteAccess.write(walletToken) {
-        shareData(shareImageBitmap, shareText, sharePickerText, filePrefix, fileSuffix) {
-            walletWriteAccess.permits(walletToken) && isAllowed?.invoke() != false
-        }
-    } == true
-
-    private suspend fun shareData(
-        shareImageBitmap: Bitmap,
-        shareText: String?,
-        sharePickerText: String,
-        filePrefix: String,
-        fileSuffix: String,
-        isAllowed: () -> Boolean,
     ): Boolean {
+        if (!walletWriteAccess.permits(walletToken)) return false
+        val allowed = { walletWriteAccess.permits(walletToken) && isAllowed?.invoke() != false }
         var staged: File? = null
         var launched = false
         try {
             return runCatchingRecoverable {
                 val bitmapFile = withContext(Dispatchers.IO) {
                     val cacheDir = context.getInternalCacheDirSuspend(CACHE_SUBDIR)
-                    File.createTempFile(filePrefix + "handoff-", fileSuffix, cacheDir).also { file ->
-                        staged = file
-                        runInterruptible { scheduleCleanup(file) }
-                        file.storeBitmap(shareImageBitmap)
-                    }
+                    File.createTempFile(filePrefix + "handoff-", fileSuffix, cacheDir).also { staged = it }
                 }
-                val shareIntent = FileShareUtil.newShareContentIntent(
-                    context = context,
-                    dataFilePath = bitmapFile.absolutePath,
-                    fileType = FileShareUtil.ZASHI_QR_CODE_MIME_TYPE,
-                    shareText = shareText,
-                    sharePickerText = sharePickerText,
-                    versionInfo = versionInfoProvider(),
-                )
-
-                withContext(Dispatchers.Main.immediate) {
-                    if (isAllowed()) {
-                        context.startActivity(shareIntent)
-                        launched = true
+                // Only the empty reservation exists while WorkManager acknowledges cleanup.
+                runInterruptible(Dispatchers.IO) { scheduleCleanup(bitmapFile) }
+                walletWriteAccess.write(walletToken) {
+                    if (!withContext(Dispatchers.Main.immediate) { allowed() }) return@write false
+                    withContext(Dispatchers.IO) { bitmapFile.storeBitmap(shareImageBitmap) }
+                    val shareIntent = FileShareUtil.newShareContentIntent(
+                        context = context,
+                        dataFilePath = bitmapFile.absolutePath,
+                        fileType = FileShareUtil.ZASHI_QR_CODE_MIME_TYPE,
+                        shareText = shareText,
+                        sharePickerText = sharePickerText,
+                        versionInfo = versionInfoProvider(),
+                    )
+                    withContext(Dispatchers.Main.immediate) {
+                        if (allowed()) {
+                            context.startActivity(shareIntent)
+                            launched = true
+                        }
+                        launched
                     }
-                    launched
-                }
+                } == true
             }.getOrElse { false }
         } finally {
             if (!launched) {
@@ -94,7 +84,9 @@ class ShareImageUseCase(
         }
     }
 
-    private fun File.storeBitmap(bitmap: Bitmap) = outputStream().use { output ->
+    private fun File.storeBitmap(bitmap: Bitmap) = Files.newOutputStream(
+        toPath(), java.nio.file.StandardOpenOption.WRITE, java.nio.file.LinkOption.NOFOLLOW_LINKS
+    ).use { output ->
         @Suppress("MagicNumber")
         check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) { "Could not encode the QR image" }
     }
