@@ -138122,10 +138122,10 @@ index 000000000..5ea41a2da
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapAmountLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapAmountLayoutTest.kt
 new file mode 100644
-index 000000000..09772e0d3
+index 000000000..d3fd1e577
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapAmountLayoutTest.kt
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,72 @@
 +package co.electriccoin.zcash.ui.screen.swap
 +
 +import androidx.compose.foundation.layout.width
@@ -138155,9 +138155,11 @@ index 000000000..09772e0d3
 +import org.junit.runner.RunWith
 +import org.robolectric.RobolectricTestRunner
 +import org.robolectric.annotation.Config
++import org.robolectric.annotation.GraphicsMode
 +
 +@RunWith(RobolectricTestRunner::class)
 +@Config(sdk = [34], qualifiers = "en-w320dp-h640dp")
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
 +class SwapAmountLayoutTest {
 +    @get:Rule
 +    val compose = createComposeRule()
@@ -138189,7 +138191,8 @@ index 000000000..09772e0d3
 +        val compact = field.fetchSemanticsNode().boundsInRoot.width
 +        field.performTextInput(".010000009")
 +        field.assertIsFocused().assertTextEquals("0.010000009")
-+        assertTrue(field.fetchSemanticsNode().boundsInRoot.width > compact)
++        val expanded = field.fetchSemanticsNode().boundsInRoot.width
++        assertTrue(expanded > compact, "Expanded field $expanded must exceed compact width $compact")
 +        field.performTextReplacement("1")
 +        field.assertIsFocused().assertTextEquals("1")
 +        assertTrue(field.fetchSemanticsNode().boundsInRoot.width <= compact)

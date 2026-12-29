@@ -27,9 +27,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "en-w320dp-h640dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SwapAmountLayoutTest {
     @get:Rule
     val compose = createComposeRule()
@@ -61,7 +63,8 @@ class SwapAmountLayoutTest {
         val compact = field.fetchSemanticsNode().boundsInRoot.width
         field.performTextInput(".010000009")
         field.assertIsFocused().assertTextEquals("0.010000009")
-        assertTrue(field.fetchSemanticsNode().boundsInRoot.width > compact)
+        val expanded = field.fetchSemanticsNode().boundsInRoot.width
+        assertTrue(expanded > compact, "Expanded field $expanded must exceed compact width $compact")
         field.performTextReplacement("1")
         field.assertIsFocused().assertTextEquals("1")
         assertTrue(field.fetchSemanticsNode().boundsInRoot.width <= compact)
