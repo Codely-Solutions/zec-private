@@ -3,6 +3,8 @@ package co.electriccoin.zcash.ui.screen.scan
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -71,6 +73,7 @@ class ExternalWarningScreenTest {
         val context = koinApplication { modules(dependencies) }.also { testContext = it }
         lateinit var controller: NavHostController
         lateinit var back: OnBackPressedDispatcher
+        val ready = mutableStateOf(true)
         compose.setContent {
             KoinIsolatedContext(context) {
                 ZcashTheme {
@@ -79,7 +82,7 @@ class ExternalWarningScreenTest {
                     back = requireNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
                     NavHost(nav, startDestination = HomeArgs) {
                         composable<HomeArgs> { Text("Wallet home") }
-                        composable<ThirdPartyScan> { entry -> AndroidThirdPartyScan(entry, walletRoutesAllowed = true) }
+                        composable<ThirdPartyScan> { entry -> AndroidThirdPartyScan(entry, walletRoutesAllowed = ready.value) }
                     }
                 }
             }
@@ -87,7 +90,17 @@ class ExternalWarningScreenTest {
         compose.runOnIdle { controller.navigate(ThirdPartyScan) }
         val caption = RuntimeEnvironment.getApplication().getString(R.string.deeplinkWarning_cta)
         compose.onNodeWithText(caption, ignoreCase = true).assertIsEnabled()
+        val app = RuntimeEnvironment.getApplication()
+        compose.onNodeWithText(app.getString(R.string.deeplinkWarning_desc)).assertExists()
+        compose.runOnIdle { ready.value = false }
+        compose.onNodeWithText(caption, ignoreCase = true).assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.deeplinkWarning_setup)).assertExists()
+        compose.onNodeWithText(app.getString(R.string.deeplinkWarning_back), ignoreCase = true).performClick()
         compose.runOnIdle {
+            val entry = requireNotNull(controller.currentBackStackEntry)
+            val command = assertIs<NavigationCommand.FromEntry>(pending.captured.invoke(entry))
+            assertEquals(NavigationCommand.Back, command.resolve(entry))
+            pending.clear()
             back.onBackPressed()
             val entry = requireNotNull(controller.currentBackStackEntry)
             val command = assertIs<NavigationCommand.FromEntry>(pending.captured.invoke(entry))

@@ -147,6 +147,11 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                 else -> WalletInitializationState.IDLE
             }
         )
+        "payment-link", "payment-setup" -> co.electriccoin.zcash.ui.screen.scan.thirdparty.ThirdPartyScanView(
+            co.electriccoin.zcash.ui.screen.scan.thirdparty.ThirdPartyScanState(
+                onScanClick = {}, onBack = {}, walletRoutesAllowed = screen == "payment-link",
+            )
+        )
         "restore-ready", "restore-width", "reliability-restore-blank", "reliability-restore-paste-error",
         "reliability-restore-word" -> RestoreSeedView(
             state = RestoreSeedState(

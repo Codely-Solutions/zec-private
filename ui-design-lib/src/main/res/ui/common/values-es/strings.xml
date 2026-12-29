@@ -654,10 +654,12 @@
     <string name="scan_pasteLink">Pegar enlace</string>
     <string name="gallery_unavailable">No se pudo abrir la galería. Inténtalo de nuevo o usa la cámara.</string>
     <string name="gallery_content_description">Galería</string>
-    <string name="deeplinkWarning_screenTitle">¡Hola!</string>
-    <string name="deeplinkWarning_title">Parece que utilizaste una aplicación de terceros para escanear un pago.</string>
-    <string name="deeplinkWarning_desc">Para mayor seguridad y protección, vuelve a escanear el código QR con ZEC Private.</string>
-    <string name="deeplinkWarning_cta">Reescanear en ZEC Private</string>
+    <string name="deeplinkWarning_screenTitle">Solicitud de pago</string>
+    <string name="deeplinkWarning_title">Comprueba la solicitud original</string>
+    <string name="deeplinkWarning_desc">Otra aplicación podría haber cambiado el enlace. Escanea el QR original o copia el enlace del remitente y pulsa «Pegar enlace» en la siguiente pantalla. Comprueba la dirección y el importe antes de pagar.</string>
+    <string name="deeplinkWarning_cta">Escanear o pegar enlace</string>
+    <string name="deeplinkWarning_setup">Primero termina de configurar tu billetera. Después abre el escáner para escanear el QR original o pegar el enlace de pago.</string>
+    <string name="deeplinkWarning_back">Volver a la configuración</string>
 
     <!-- ===== scan_keystone ===== -->
     <string name="scan_keystone_failure">Este código QR no es un wallet Keystone válido.</string>

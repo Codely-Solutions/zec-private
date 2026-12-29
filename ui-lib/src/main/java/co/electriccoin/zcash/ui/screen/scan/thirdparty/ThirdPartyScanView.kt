@@ -104,7 +104,9 @@ private fun Content(
         Text(
             modifier = Modifier.fillMaxWidth(),
             textAlign = TextAlign.Center,
-            text = stringResource(R.string.deeplinkWarning_desc),
+            text = stringResource(
+                if (state.walletRoutesAllowed) R.string.deeplinkWarning_desc else R.string.deeplinkWarning_setup
+            ),
             style = ZashiTypography.textSm,
             color = ZashiColors.Text.textPrimary,
         )
@@ -114,7 +116,9 @@ private fun Content(
             modifier = Modifier.fillMaxWidth(),
             onClick = state.onScanClick,
             enabled = state.actionsEnabled,
-            text = stringResource(R.string.deeplinkWarning_cta)
+            text = stringResource(
+                if (state.walletRoutesAllowed) R.string.deeplinkWarning_cta else R.string.deeplinkWarning_back
+            )
         )
     }
 }

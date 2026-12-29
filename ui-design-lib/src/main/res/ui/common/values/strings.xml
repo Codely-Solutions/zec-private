@@ -683,10 +683,12 @@
     <string name="scan_pasteLink">Paste link</string>
     <string name="gallery_unavailable">Couldn’t open the gallery. Try again or scan with the camera.</string>
     <string name="gallery_content_description">Gallery</string>
-    <string name="deeplinkWarning_screenTitle">Hello!</string>
-    <string name="deeplinkWarning_title">Looks like you used a third-party app to scan for payment.</string>
-    <string name="deeplinkWarning_desc">For better safety and security, rescan the QR code with ZEC Private.</string>
-    <string name="deeplinkWarning_cta">Rescan in ZEC Private</string>
+    <string name="deeplinkWarning_screenTitle">Payment request</string>
+    <string name="deeplinkWarning_title">Check the original request</string>
+    <string name="deeplinkWarning_desc">Other apps can change payment links. Scan the original QR code or copy the sender’s link and tap “Paste link” on the next screen. Check the address and amount before paying.</string>
+    <string name="deeplinkWarning_cta">Scan or paste a link</string>
+    <string name="deeplinkWarning_setup">Finish setting up your wallet first. Then open the scanner to scan the original QR code or paste the payment link.</string>
+    <string name="deeplinkWarning_back">Back to setup</string>
 
     <!-- ===== scan_keystone ===== -->
     <string name="scan_keystone_failure">This QR code is not a valid Keystone wallet.</string>

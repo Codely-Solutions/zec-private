@@ -27,6 +27,7 @@ class ThirdPartyScanViewModel(
             onBack = {
                 if (permitted()) navigationRouter.navigateFromVisit(entryId, permitted) { NavigationCommand.Back }
             },
+            walletRoutesAllowed = walletRoutesAllowed,
             actionsEnabled = permitted(),
         )
     }
