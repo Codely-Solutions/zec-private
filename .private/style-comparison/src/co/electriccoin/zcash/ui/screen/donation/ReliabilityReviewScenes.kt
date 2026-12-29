@@ -147,13 +147,17 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                 else -> WalletInitializationState.IDLE
             }
         )
-        "restore-width", "reliability-restore-blank", "reliability-restore-paste-error",
+        "restore-ready", "restore-width", "reliability-restore-blank", "reliability-restore-paste-error",
         "reliability-restore-word" -> RestoreSeedView(
             state = RestoreSeedState(
                 seed = SeedTextFieldState((1..24).map {
                     SeedWordTextFieldState(
                         innerState = SeedWordInnerTextFieldState(
-                            if (screen == "restore-width" && it in setOf(1, 10, 24)) "wideword" else "",
+                            when {
+                                screen == "restore-ready" -> "wideword"
+                                screen == "restore-width" && it in setOf(1, 10, 24) -> "wideword"
+                                else -> ""
+                            },
                             TextSelection.Start,
                         ),
                         isError = screen == "reliability-restore-word" && it == 7, onValueChange = {}
@@ -161,7 +165,9 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                 }),
                 onBack = {},
                 dialogButton = IconButtonState(R.drawable.ic_help) {},
-                nextButton = null,
+                nextButton = if (screen == "restore-ready") {
+                    ButtonState(text = stringRes(R.string.general_next), onClick = {})
+                } else null,
                 pasteButton = ButtonState(
                     stringRes(R.string.restore_seed_paste), style = ButtonStyle.SECONDARY, onClick = {}
                 ),

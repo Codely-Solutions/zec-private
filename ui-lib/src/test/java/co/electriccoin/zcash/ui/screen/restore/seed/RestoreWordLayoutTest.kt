@@ -52,14 +52,18 @@ class RestoreWordLayoutTest {
             }
         }
         fun word(position: Int) = compose.onNodeWithTag("input-${position - 1}")
+        fun checkWidth(position: Int, minimum: Int) {
+            val bounds = word(position).getUnclippedBoundsInRoot()
+            check(bounds.right - bounds.left >= minimum.dp) { "Input $position had bounds $bounds" }
+        }
         word(10).performScrollTo().performClick().assertIsFocused()
-        check(word(10).getUnclippedBoundsInRoot().let { it.right - it.left } >= 144.dp)
+        checkWidth(10, 144)
         compose.runOnIdle { scale.value = 1.5f }
         word(10).assertIsFocused()
-        check(word(10).getUnclippedBoundsInRoot().let { it.right - it.left } >= 216.dp)
+        checkWidth(10, 216)
         word(10).performImeAction()
         word(11).assertIsFocused()
         word(24).performScrollTo().performClick().assertIsFocused()
-        check(word(24).getUnclippedBoundsInRoot().let { it.right - it.left } >= 216.dp)
+        checkWidth(24, 216)
     }
 }

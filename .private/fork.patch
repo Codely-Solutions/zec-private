@@ -37325,7 +37325,7 @@ index 5b408f746..c88b50f94 100644
 -                    }.chunked(3)
 +                    }.chunked(columns)
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiSeedTextField.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiSeedTextField.kt
-index 8da7e200c..6e2f54bb1 100644
+index 8da7e200c..a5ba422d2 100644
 --- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiSeedTextField.kt
 +++ b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiSeedTextField.kt
 @@ -8,0 +9 @@ import androidx.compose.foundation.layout.Arrangement.spacedBy
@@ -37349,6 +37349,9 @@ index 8da7e200c..6e2f54bb1 100644
 -        maxItemsInEachRow = 3,
 +        modifier = Modifier.fillMaxWidth(),
 +        maxItemsInEachRow = columns,
+@@ -119 +133 @@ fun ZashiSeedTextField(
+-                innerModifier = wordModifier(index),
++                innerModifier = wordModifier(index).fillMaxWidth(),
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiSeedWordText.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiSeedWordText.kt
 index ff8725c62..ccb021cad 100644
 --- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiSeedWordText.kt
@@ -82053,7 +82056,7 @@ index b9cced4ff..08baea0b8 100644
 +private fun List<String>.hasPrefix(prefix: String) =
 +    binarySearch { if (it.startsWith(prefix)) 0 else it.compareTo(prefix) } >= 0
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedView.kt
-index 5d0565d6a..eb5204579 100644
+index 5d0565d6a..f112c972e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedView.kt
 @@ -13,0 +14,2 @@ import androidx.compose.foundation.layout.height
@@ -82083,17 +82086,34 @@ index 5d0565d6a..eb5204579 100644
 +            )
 +            Spacer(Modifier.height(12.dp))
 +        }
-@@ -219 +242 @@ private fun BottomBar(
+@@ -160,8 +182,0 @@ private fun Content(
+-        Spacer(Modifier.weight(1f))
+-        state.nextButton?.let {
+-            Spacer(Modifier.height(28.dp))
+-            ZashiButton(
+-                state = state.nextButton,
+-                modifier = Modifier.fillMaxWidth(),
+-            )
+-        }
+@@ -219 +234 @@ private fun BottomBar(
 -                        index >= handle.selectedIndex && (field.innerState.value.isBlank() || field.isError)
 +                        index > handle.selectedIndex && (field.innerState.value.isBlank() || field.isError)
-@@ -234 +257,2 @@ private fun BottomBar(
+@@ -227 +242,6 @@ private fun BottomBar(
+-    if (suggestionsState.isVisible &&
++    if (state.nextButton != null) {
++        ZashiButton(
++            state = state.nextButton,
++            modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
++        )
++    } else if (suggestionsState.isVisible &&
+@@ -234 +254,2 @@ private fun BottomBar(
 -                modifier = modifier
 +                modifier = modifier,
 +                message = stringResource(R.string.restore_seed_check_word, handle.selectedIndex + 1)
-@@ -265 +289 @@ private fun BottomBar(
+@@ -265 +286 @@ private fun BottomBar(
 -                                                        index >= selectedIndex &&
 +                                                        index > selectedIndex &&
-@@ -280,0 +305,10 @@ private fun BottomBar(
+@@ -280,0 +302,10 @@ private fun BottomBar(
 +    } else if (state.isPhraseError) {
 +        val firstError = state.seed.values.indexOfFirst { it.isError }
 +        Warn(
@@ -82104,16 +82124,16 @@ index 5d0565d6a..eb5204579 100644
 +                stringResource(R.string.restore_seed_check_order)
 +            }
 +        )
-@@ -285 +319,4 @@ private fun BottomBar(
+@@ -285 +316,4 @@ private fun BottomBar(
 -private fun Warn(modifier: Modifier = Modifier) {
 +private fun Warn(
 +    modifier: Modifier = Modifier,
 +    message: String,
 +) {
-@@ -306 +343 @@ private fun Warn(modifier: Modifier = Modifier) {
+@@ -306 +340 @@ private fun Warn(modifier: Modifier = Modifier) {
 -                text = stringResource(R.string.restore_seed_warning_suggestions)
 +                text = message
-@@ -321,6 +358,2 @@ private fun getFilteredSuggestions(
+@@ -321,6 +355,2 @@ private fun getFilteredSuggestions(
 -    val autocomplete = suggestionsState.suggestions.filter { it.startsWith(trimmed) }
 -    return when {
 -        trimmed.isBlank() -> suggestionsState.suggestions
@@ -129412,10 +129432,10 @@ index 000000000..f633912f0
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreWordLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreWordLayoutTest.kt
 new file mode 100644
-index 000000000..4329aa2e3
+index 000000000..78735e5de
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreWordLayoutTest.kt
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,69 @@
 +package co.electriccoin.zcash.ui.screen.restore.seed
 +
 +import androidx.compose.foundation.layout.width
@@ -129470,15 +129490,19 @@ index 000000000..4329aa2e3
 +            }
 +        }
 +        fun word(position: Int) = compose.onNodeWithTag("input-${position - 1}")
++        fun checkWidth(position: Int, minimum: Int) {
++            val bounds = word(position).getUnclippedBoundsInRoot()
++            check(bounds.right - bounds.left >= minimum.dp) { "Input $position had bounds $bounds" }
++        }
 +        word(10).performScrollTo().performClick().assertIsFocused()
-+        check(word(10).getUnclippedBoundsInRoot().let { it.right - it.left } >= 144.dp)
++        checkWidth(10, 144)
 +        compose.runOnIdle { scale.value = 1.5f }
 +        word(10).assertIsFocused()
-+        check(word(10).getUnclippedBoundsInRoot().let { it.right - it.left } >= 216.dp)
++        checkWidth(10, 216)
 +        word(10).performImeAction()
 +        word(11).assertIsFocused()
 +        word(24).performScrollTo().performClick().assertIsFocused()
-+        check(word(24).getUnclippedBoundsInRoot().let { it.right - it.left } >= 216.dp)
++        checkWidth(24, 216)
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorSwitchSemanticsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorSwitchSemanticsTest.kt

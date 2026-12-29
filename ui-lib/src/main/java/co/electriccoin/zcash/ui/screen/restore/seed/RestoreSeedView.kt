@@ -180,14 +180,6 @@ private fun Content(
             handle = handle,
             wordModifier = { Modifier.testTag(RestoreSeedTag.SEED_WORD_TEXT_FIELD) }
         )
-        Spacer(Modifier.weight(1f))
-        state.nextButton?.let {
-            Spacer(Modifier.height(28.dp))
-            ZashiButton(
-                state = state.nextButton,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
     }
 }
 
@@ -247,7 +239,12 @@ private fun BottomBar(
         previousIndex = handle.selectedIndex
     }
 
-    if (suggestionsState.isVisible &&
+    if (state.nextButton != null) {
+        ZashiButton(
+            state = state.nextButton,
+            modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+    } else if (suggestionsState.isVisible &&
         handle.selectedIndex >= 0 &&
         !handle.selectedText.isNullOrEmpty() &&
         !(suggestions.size == 1 && suggestions.contains(handle.selectedText))

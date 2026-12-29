@@ -130,7 +130,7 @@ private fun SeedInputs(
                                 }
                             }
                         },
-                innerModifier = wordModifier(index),
+                innerModifier = wordModifier(index).fillMaxWidth(),
                 prefix = (index + 1).toString(),
                 state = wordState,
                 keyboardActions =
