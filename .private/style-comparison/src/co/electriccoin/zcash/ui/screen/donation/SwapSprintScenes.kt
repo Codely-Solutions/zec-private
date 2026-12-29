@@ -58,6 +58,26 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                 }
             }
         }
+        "receive-qr-public", "receive-qr-shielded" -> {
+            val public = screen == "receive-qr-public"
+            val address = androidx.compose.runtime.produceState<cash.z.ecc.android.sdk.model.WalletAddress?>(null) {
+                value = if (public) {
+                    cash.z.ecc.android.sdk.model.WalletAddress.Transparent.new("t1" + "7".repeat(29) + "last")
+                } else {
+                    cash.z.ecc.android.sdk.model.WalletAddress.Unified.new("u1" + "abcde".repeat(34) + "last")
+                }
+            }.value ?: return true
+            co.electriccoin.zcash.ui.screen.qrcode.QrCodeView(
+                state = co.electriccoin.zcash.ui.screen.qrcode.QrCodeState.Prepared(
+                    title = stringRes(if (public) R.string.accounts_zashi_transparentAddress
+                        else R.string.accounts_zashi_shieldedAddress),
+                    walletAddress = address,
+                    onAddressCopy = {}, onQrCodeShare = {},
+                ),
+                snackbarHostState = androidx.compose.material3.SnackbarHostState(),
+                onBack = onBack,
+            )
+        }
         "request-share", "request-share-memo" -> {
             val destination = androidx.compose.runtime.produceState<cash.z.ecc.android.sdk.model.WalletAddress?>(null) {
                 value = cash.z.ecc.android.sdk.model.WalletAddress.Unified.new("synthetic")

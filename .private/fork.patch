@@ -36559,26 +36559,34 @@ index 000000000..d740dd7a2
 +</resources>
 diff --git a/receive-ui-lib/src/commonMain/kotlin/co/electriccoin/zcash/receive/AddressQrText.kt b/receive-ui-lib/src/commonMain/kotlin/co/electriccoin/zcash/receive/AddressQrText.kt
 new file mode 100644
-index 000000000..43e5d37c8
+index 000000000..e941746b8
 --- /dev/null
 +++ b/receive-ui-lib/src/commonMain/kotlin/co/electriccoin/zcash/receive/AddressQrText.kt
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,71 @@
 +package co.electriccoin.zcash.receive
 +
 +import androidx.compose.animation.animateContentSize
 +import androidx.compose.foundation.combinedClickable
++import androidx.compose.foundation.gestures.detectTapGestures
 +import androidx.compose.foundation.interaction.MutableInteractionSource
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.padding
 +import androidx.compose.foundation.text.BasicText
 +import androidx.compose.runtime.Composable
 +import androidx.compose.runtime.getValue
 +import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.runtime.remember
-+import androidx.compose.runtime.saveable.rememberSaveable
 +import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
 +import androidx.compose.ui.Modifier
++import androidx.compose.ui.input.pointer.pointerInput
++import androidx.compose.ui.semantics.onLongClick
++import androidx.compose.ui.semantics.semantics
 +import androidx.compose.ui.text.TextStyle
 +import androidx.compose.ui.text.font.FontFamily
 +import androidx.compose.ui.text.style.TextAlign
++import androidx.compose.ui.text.style.TextDecoration
++import androidx.compose.ui.unit.dp
 +
 +@Composable
 +fun AddressQrText(
@@ -36586,23 +36594,45 @@ index 000000000..43e5d37c8
 +    abbreviate: Boolean,
 +    style: TextStyle,
 +    onCopy: (String) -> Unit,
++    showLabel: String,
++    hideLabel: String,
++    copyLabel: String,
 +    modifier: Modifier = Modifier,
 +) {
-+    var expanded by rememberSaveable { mutableStateOf(false) }
-+    BasicText(
-+        text = if (expanded || !abbreviate) address else compactAddress(address),
-+        style = style.copy(fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center),
-+        maxLines = if (expanded) Int.MAX_VALUE else 2,
-+        modifier =
-+            modifier
-+                .animateContentSize()
-+                .combinedClickable(
-+                    indication = null,
-+                    interactionSource = remember { MutableInteractionSource() },
-+                    onClick = { expanded = !expanded },
-+                    onLongClick = { onCopy(address) },
-+                ),
-+    )
++    val compact = if (abbreviate) compactAddress(address) else address
++    val canExpand = compact != address
++    var expanded by remember(address) { mutableStateOf(false) }
++    val action = if (expanded) hideLabel else showLabel
++    val copy = { onCopy(address) }
++    val gestures = if (canExpand) {
++        Modifier.combinedClickable(
++            indication = null,
++            interactionSource = remember { MutableInteractionSource() },
++            onClickLabel = action,
++            onClick = { expanded = !expanded },
++            onLongClickLabel = copyLabel,
++            onLongClick = copy,
++        )
++    } else {
++        Modifier.pointerInput(address, onCopy) { detectTapGestures(onLongPress = { copy() }) }
++            .semantics { onLongClick(copyLabel) { copy(); true } }
++    }
++    Column(
++        modifier = modifier.animateContentSize().then(gestures),
++        horizontalAlignment = Alignment.CenterHorizontally,
++    ) {
++        BasicText(
++            text = if (expanded) address else compact,
++            style = style.copy(fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center),
++        )
++        if (canExpand) {
++            BasicText(
++                text = action,
++                style = style.copy(textDecoration = TextDecoration.Underline),
++                modifier = Modifier.padding(vertical = 8.dp),
++            )
++        }
++    }
 +}
 diff --git a/receive-ui-lib/src/commonMain/kotlin/co/electriccoin/zcash/receive/ReceiveAddresses.kt b/receive-ui-lib/src/commonMain/kotlin/co/electriccoin/zcash/receive/ReceiveAddresses.kt
 new file mode 100644
@@ -80277,7 +80307,7 @@ index 43d1fbbc0..95eea1de8 100644
 -
 -    private fun onAddressCopyClick(address: String) = copyToClipboard(address)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeView.kt
-index cc8d96654..652d029a4 100644
+index cc8d96654..17883bf14 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeView.kt
 @@ -5,2 +4,0 @@ package co.electriccoin.zcash.ui.screen.qrcode
@@ -80335,7 +80365,7 @@ index cc8d96654..652d029a4 100644
 @@ -262,2 +271,0 @@ private fun QrCodePanel(
 -    var expandedAddress by rememberSaveable { mutableStateOf(false) }
 -
-@@ -299,26 +307,5 @@ private fun QrCodePanel(
+@@ -299,26 +307,8 @@ private fun QrCodePanel(
 -        @OptIn(ExperimentalFoundationApi::class)
 -        Text(
 -            text =
@@ -80367,7 +80397,10 @@ index cc8d96654..652d029a4 100644
 +            abbreviate = addressType != AddressType.TRANSPARENT,
 +            style = ZashiTypography.textSm.copy(color = ZashiColors.Text.textTertiary),
 +            onCopy = state.onAddressCopy,
-@@ -406,0 +394,32 @@ private fun WalletAddress.toAddressType() =
++            showLabel = stringResource(R.string.qr_address_show),
++            hideLabel = stringResource(R.string.qr_address_shorten),
++            copyLabel = stringResource(R.string.addressDetails_copyAddress),
+@@ -406,0 +397,32 @@ private fun WalletAddress.toAddressType() =
 +
 +@Composable
 +internal fun AddressUnavailable(onBack: () -> Unit) {
@@ -100431,12 +100464,14 @@ index 000000000..0bf9af402
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values-es/wallet_reliability_strings.xml b/ui-lib/src/main/res/ui/common/values-es/wallet_reliability_strings.xml
 new file mode 100644
-index 000000000..027a849c6
+index 000000000..d08fbac5e
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values-es/wallet_reliability_strings.xml
-@@ -0,0 +1,20 @@
+@@ -0,0 +1,22 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
++    <string name="qr_address_show">Ver dirección completa</string>
++    <string name="qr_address_shorten">Abreviar dirección</string>
 +    <string name="private_balance_hidden">Los saldos están ocultos. Muéstralos en Inicio para ver los detalles.</string>
 +    <string name="private_balance_transparent_remainder">Queda un pequeño saldo transparente sin proteger.</string>
 +    <string name="private_balance_transparent_row">Transparente (sin proteger)</string>
@@ -100616,12 +100651,14 @@ index 000000000..5d2c05bdb
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/wallet_reliability_strings.xml b/ui-lib/src/main/res/ui/common/values/wallet_reliability_strings.xml
 new file mode 100644
-index 000000000..88112e01f
+index 000000000..e43f209f6
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values/wallet_reliability_strings.xml
-@@ -0,0 +1,20 @@
+@@ -0,0 +1,22 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
++    <string name="qr_address_show">Show full address</string>
++    <string name="qr_address_shorten">Shorten address</string>
 +    <string name="private_balance_hidden">Balances are hidden. Show balances on Home to see the details.</string>
 +    <string name="private_balance_transparent_remainder">A small transparent balance remains unshielded.</string>
 +    <string name="private_balance_transparent_row">Transparent (unshielded)</string>
@@ -103466,12 +103503,13 @@ index b983bc0a2..99f08dda8 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt
 new file mode 100644
-index 000000000..21cc02bc8
+index 000000000..daf5e89fd
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt
-@@ -0,0 +1,155 @@
+@@ -0,0 +1,180 @@
 +package co.electriccoin.zcash.ui
 +
++import androidx.compose.foundation.layout.width
 +import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.ui.Modifier
 +import androidx.compose.ui.graphics.Color
@@ -103483,9 +103521,12 @@ index 000000000..21cc02bc8
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 +import androidx.compose.ui.test.onNodeWithTag
 +import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
 +import androidx.compose.ui.test.performSemanticsAction
++import androidx.compose.ui.text.TextLayoutResult
 +import androidx.compose.ui.text.TextStyle
 +import androidx.compose.ui.unit.dp
++import androidx.compose.ui.unit.sp
 +import co.electriccoin.zcash.receive.AddressQrText
 +import co.electriccoin.zcash.ui.design.component.QrCodeDefaults
 +import co.electriccoin.zcash.ui.design.component.QrState
@@ -103497,6 +103538,9 @@ index 000000000..21cc02bc8
 +import com.google.zxing.qrcode.decoder.Decoder
 +import com.google.zxing.qrcode.decoder.QRCodeDecoderMetaData
 +import com.google.zxing.qrcode.detector.Detector
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertTrue
 +import org.junit.Rule
 +import org.junit.Test
 +import org.junit.runner.RunWith
@@ -103504,9 +103548,6 @@ index 000000000..21cc02bc8
 +import org.robolectric.annotation.Config
 +import org.robolectric.annotation.GraphicsMode
 +import org.robolectric.shadows.ShadowDialog
-+import kotlin.test.assertEquals
-+import kotlin.test.assertFalse
-+import kotlin.test.assertTrue
 +
 +@RunWith(RobolectricTestRunner::class)
 +@Config(sdk = [34], qualifiers = "w360dp-h780dp")
@@ -103520,14 +103561,35 @@ index 000000000..21cc02bc8
 +        val address = "0123456789xabcdefghij"
 +        val copied = mutableListOf<String>()
 +        compose.setContent {
-+            AddressQrText(address, abbreviate = true, style = TextStyle.Default, onCopy = copied::add)
++            AddressQrText(
++                address, true, TextStyle.Default, copied::add, "Show full address", "Shorten address", "Copy address"
++            )
 +        }
 +
 +        val compact = compose.onNodeWithText("0123456789...abcdefghij")
 +        compact.performSemanticsAction(SemanticsActions.OnLongClick) { it() }
-+        compact.performSemanticsAction(SemanticsActions.OnClick) { it() }
++        compose.onNodeWithText("Show full address").performClick()
 +        compose.onNodeWithText(address).assertExists()
++        compose.onNodeWithText("Shorten address").performClick()
++        compact.assertExists()
 +        compose.runOnIdle { assertEquals(listOf(address), copied) }
++    }
++
++    @Test
++    fun publicAddressWrapsWithoutDroppingTheSuffix() {
++        val address = "t1" + "7".repeat(33)
++        compose.setContent {
++            AddressQrText(
++                address, false, TextStyle(fontSize = 24.sp), {}, "Show", "Shorten", "Copy", Modifier.width(160.dp)
++            )
++        }
++        val layouts = mutableListOf<TextLayoutResult>()
++        compose.onNodeWithText(address).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
++        val layout = layouts.single()
++        assertTrue(layout.lineCount > 2)
++        assertFalse(layout.hasVisualOverflow)
++        assertEquals(address.length, layout.getLineEnd(layout.lineCount - 1))
++        compose.onNodeWithText("Show").assertDoesNotExist()
 +    }
 +
 +    @Test

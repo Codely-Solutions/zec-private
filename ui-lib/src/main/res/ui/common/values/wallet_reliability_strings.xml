@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="qr_address_show">Show full address</string>
+    <string name="qr_address_shorten">Shorten address</string>
     <string name="private_balance_hidden">Balances are hidden. Show balances on Home to see the details.</string>
     <string name="private_balance_transparent_remainder">A small transparent balance remains unshielded.</string>
     <string name="private_balance_transparent_row">Transparent (unshielded)</string>

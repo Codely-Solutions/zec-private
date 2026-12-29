@@ -309,6 +309,9 @@ private fun QrCodePanel(
             abbreviate = addressType != AddressType.TRANSPARENT,
             style = ZashiTypography.textSm.copy(color = ZashiColors.Text.textTertiary),
             onCopy = state.onAddressCopy,
+            showLabel = stringResource(R.string.qr_address_show),
+            hideLabel = stringResource(R.string.qr_address_shorten),
+            copyLabel = stringResource(R.string.addressDetails_copyAddress),
         )
     }
 }

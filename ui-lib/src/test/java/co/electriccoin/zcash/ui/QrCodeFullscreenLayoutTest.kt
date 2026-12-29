@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui
 
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -11,9 +12,12 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import co.electriccoin.zcash.receive.AddressQrText
 import co.electriccoin.zcash.ui.design.component.QrCodeDefaults
 import co.electriccoin.zcash.ui.design.component.QrState
@@ -25,6 +29,9 @@ import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.decoder.Decoder
 import com.google.zxing.qrcode.decoder.QRCodeDecoderMetaData
 import com.google.zxing.qrcode.detector.Detector
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,9 +39,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w360dp-h780dp")
@@ -48,14 +52,35 @@ class QrCodeFullscreenLayoutTest {
         val address = "0123456789xabcdefghij"
         val copied = mutableListOf<String>()
         compose.setContent {
-            AddressQrText(address, abbreviate = true, style = TextStyle.Default, onCopy = copied::add)
+            AddressQrText(
+                address, true, TextStyle.Default, copied::add, "Show full address", "Shorten address", "Copy address"
+            )
         }
 
         val compact = compose.onNodeWithText("0123456789...abcdefghij")
         compact.performSemanticsAction(SemanticsActions.OnLongClick) { it() }
-        compact.performSemanticsAction(SemanticsActions.OnClick) { it() }
+        compose.onNodeWithText("Show full address").performClick()
         compose.onNodeWithText(address).assertExists()
+        compose.onNodeWithText("Shorten address").performClick()
+        compact.assertExists()
         compose.runOnIdle { assertEquals(listOf(address), copied) }
+    }
+
+    @Test
+    fun publicAddressWrapsWithoutDroppingTheSuffix() {
+        val address = "t1" + "7".repeat(33)
+        compose.setContent {
+            AddressQrText(
+                address, false, TextStyle(fontSize = 24.sp), {}, "Show", "Shorten", "Copy", Modifier.width(160.dp)
+            )
+        }
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(address).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        assertTrue(layout.lineCount > 2)
+        assertFalse(layout.hasVisualOverflow)
+        assertEquals(address.length, layout.getLineEnd(layout.lineCount - 1))
+        compose.onNodeWithText("Show").assertDoesNotExist()
     }
 
     @Test
