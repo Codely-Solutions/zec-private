@@ -211,6 +211,30 @@ class MigrationKeystoneScanVMTest {
     }
 
     @Test
+    fun missedHandoffRequiresAnExplicitRetryAndAFreshDecoder() = runTest {
+        val sdk = fakeSdk(byteArrayOf(3, 0, 2))
+        val plans = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
+        val batch = PendingKeystoneMigrationPcztsRepositoryImpl().apply { set(testAccountKeyId, pending(0)) }
+        val router = FakeNavigationRouter()
+        val vm = vm(sdk, plans, batch, router)
+        router.skipDelivery = true
+        vm.onScanned("frame")
+        advanceUntilIdle()
+        val retry = assertNotNull(vm.failureSheet.value?.onRetry)
+        assertNull(vm.state.value.progress)
+        assertEquals(0, batch.get(testAccountKeyId)?.roundIndex)
+        router.skipDelivery = false
+        vm.onScanned("same frame")
+        advanceUntilIdle()
+        assertTrue(router.forwardedRoutes.isEmpty())
+        retry()
+        vm.onScanned("fresh scan")
+        advanceUntilIdle()
+        assertEquals(listOf<Any>(MigrationScheduledArgs), router.forwardedRoutes)
+        coVerify(exactly = 2) { sdk.resetKeystoneSignBatchDecoder() }
+    }
+
+    @Test
     fun reEntrantScanAfterCompletedRoundIsIgnored() =
         runTest {
             // The Keystone device doesn't rotate/clear its response QR after being scanned, and
@@ -248,7 +272,8 @@ class MigrationKeystoneScanVMTest {
             // guard at the top of onScanned.
             val sdk = fakeSdk(firmwareVersion = byteArrayOf(3, 0, 2))
             coEvery { sdk.applyKeystoneBatchSignatures(any(), any(), any()) } throws
-                RuntimeException("database is locked")
+                RuntimeException("database is locked") andThenThrows
+                kotlinx.coroutines.CancellationException("Interrupted by worker")
             val pendingSchedule =
                 PendingMigrationScheduleRepositoryImpl()
                     .apply { set(testAccountKeyId, schedule()) }
@@ -268,6 +293,8 @@ class MigrationKeystoneScanVMTest {
             vm.onScanned("frame")
             advanceUntilIdle()
 
+            assertNotNull(vm.failureSheet.value?.onRetry)
+            assertNull(vm.state.value.progress)
             coVerify(exactly = 2) { sdk.decodeKeystoneSignBatchPart(any(), any()) }
         }
 
@@ -365,7 +392,10 @@ class MigrationKeystoneScanVMTest {
 
         var beforeDelivery: () -> Unit = {}
 
+        var skipDelivery = false
+
         override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
+            if (skipDelivery) return
             val entry = mockk<NavBackStackEntry> { every { id } returns "scan" }
             val command = block(entry) as? NavigationCommand.FromEntry ?: return
             beforeDelivery()

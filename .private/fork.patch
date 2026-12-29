@@ -9559,7 +9559,7 @@ index 50c737dbd..04d482275 100644
 +        onPauseOrDispose { vm.endVisit() }
 +    }
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneScanVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneScanVM.kt
-index 2bf341dca..d61678c10 100644
+index 2bf341dca..587c7ada5 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneScanVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneScanVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.viewModelScope
@@ -9575,11 +9575,13 @@ index 2bf341dca..d61678c10 100644
 @@ -15,0 +22,2 @@ import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
 +import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
 +import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
-@@ -32,0 +41 @@ class MigrationKeystoneScanVM(
+@@ -29,0 +38 @@ import kotlinx.coroutines.launch
++import kotlinx.coroutines.ensureActive
+@@ -32,0 +42 @@ class MigrationKeystoneScanVM(
 +    private val access: AppAccessSession,
-@@ -38,0 +48 @@ class MigrationKeystoneScanVM(
+@@ -38,0 +49 @@ class MigrationKeystoneScanVM(
 +    private val migrationWrites: MigrationWalletWrites,
-@@ -51,0 +62,14 @@ class MigrationKeystoneScanVM(
+@@ -51,0 +63,14 @@ class MigrationKeystoneScanVM(
 +    private class Visit(val entryId: String)
 +    private var visit: Visit? = null
 +    private var closing: Visit? = null
@@ -9594,19 +9596,19 @@ index 2bf341dca..d61678c10 100644
 +        closing = null
 +    }
 +
-@@ -53,0 +78 @@ class MigrationKeystoneScanVM(
+@@ -53,0 +79 @@ class MigrationKeystoneScanVM(
 +    private var origin: MigrationWriteOwner? = null
-@@ -59,0 +85,2 @@ class MigrationKeystoneScanVM(
+@@ -59,0 +86,2 @@ class MigrationKeystoneScanVM(
 +    // Native decoder, signing and wallet storage failures have no common SDK exception type.
 +    @Suppress("TooGenericExceptionCaught")
-@@ -61 +88,3 @@ class MigrationKeystoneScanVM(
+@@ -61 +89,3 @@ class MigrationKeystoneScanVM(
 -        if (isProcessing) return
 +        val started = visit?.takeUnless { isProcessing || failureSheet.value != null } ?: return
 +        val unlocked = access.capture() ?: return
 +        val current = { visit === started && unlocked() }
-@@ -63,0 +93 @@ class MigrationKeystoneScanVM(
+@@ -63,0 +94 @@ class MigrationKeystoneScanVM(
 +            var handedOff = false
-@@ -65,26 +95,12 @@ class MigrationKeystoneScanVM(
+@@ -65,25 +96,10 @@ class MigrationKeystoneScanVM(
 -                val accountKeyId = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
 -                val sched = pendingSchedule.get(accountKeyId)
 -                val pending = pendingKeystonePczts.get(accountKeyId)
@@ -9632,20 +9634,21 @@ index 2bf341dca..d61678c10 100644
 -                if (!decoded.complete || data == null) {
 -                    isProcessing = false
 -                    return@launch
--                }
 +                handedOff = processFrame(started, current, result)
-+            } catch (e: CancellationException) {
-+                throw e
 +            } catch (e: Exception) {
++                kotlinx.coroutines.currentCoroutineContext().ensureActive()
 +                if (!current()) return@launch
 +                showFailure(e)
 +            } finally {
 +                isProcessing = handedOff
-+                if (!handedOff && !current()) hasResetDecoder = false
++                if (!handedOff && (!current() || failureSheet.value != null)) {
++                    hasResetDecoder = false
++                    state.update { it.copy(progress = null) }
+@@ -90,0 +107,3 @@ class MigrationKeystoneScanVM(
 +            }
 +        }
 +    }
-@@ -92,30 +108,73 @@ class MigrationKeystoneScanVM(
+@@ -92,30 +111,35 @@ class MigrationKeystoneScanVM(
 -                // Firmware can't change mid-batch (same physical device every round), so checking on
 -                // round 0 only is sufficient and avoids making the user scan through every remaining
 -                // round only to be blocked at the very end.
@@ -9698,7 +9701,7 @@ index 2bf341dca..d61678c10 100644
 +        val data = decode(sdk, pending, result, permitted) ?: return@handoff false
 +        val (signedRound, next) = signRound(sdk, pending, data)
 +        // Keep the old round until the scanner actually hands off the signed response.
-+        migrationWrites.updateForOwner(owner) {
++        val delivered = migrationWrites.updateForOwner(owner) {
 +            navigationRouter.deliverFromVisit(started.entryId, permitted) {
 +                if (pendingSchedule.peek(accountKeyId) === sched &&
 +                    pendingKeystonePczts.get(accountKeyId) === pending
@@ -9708,8 +9711,24 @@ index 2bf341dca..d61678c10 100644
 +                } else null
 +            }
 +        }
++        if (!delivered && permitted()) showFailure(null)
++        delivered
 +    }
-+
+@@ -123,14 +147,25 @@ class MigrationKeystoneScanVM(
+-                // This round's slice only — the scanned response covers exactly what buildBatch()
+-                // built for pending.roundIndex, not the whole (possibly multi-round) batch.
+-                val roundBudget = sdk.keystoneSigningRoundBudget()
+-                val slice =
+-                    keystoneBatchRoundSlice(
+-                        roundIndex = pending.roundIndex,
+-                        hasSplit = pending.splitUnsignedPczt != null,
+-                        prepCount = pending.prepUnsignedPczts.size,
+-                        transferCount = pending.transferUnsignedPczts.size,
+-                        budget = roundBudget,
+-                    )
+-                val prepsForRound = pending.prepUnsignedPczts.slice(slice.prepRange)
+-                val transfersForRound = pending.transferUnsignedPczts.slice(slice.transferRange)
+-                val splitForRound = if (slice.includeSplit) pending.splitUnsignedPczt else null
 +    // Unrelated QR frames and incomplete responses are normal while scanning.
 +    @Suppress("TooGenericExceptionCaught")
 +    private suspend fun decode(
@@ -9735,7 +9754,20 @@ index 2bf341dca..d61678c10 100644
 +            decoded.complete && (pending.roundIndex > 0 || supported(decoded.firmwareVersion))
 +        }
 +    }
-+
+@@ -138,13 +173,13 @@ class MigrationKeystoneScanVM(
+-                val signed =
+-                    sdk.applyKeystoneBatchSignatures(
+-                        splitUnsignedPczt = splitForRound?.let(::Pczt),
+-                        // Same [preps..., transfers...] order the sign screen built the QR with — the
+-                        // response list aligns positionally, split back by the same counts below.
+-                        transferUnsignedPczts = (prepsForRound + transfersForRound).map { Pczt(it.second) },
+-                        batchSignResponse = data,
+-                    )
+-                migrationLog(
+-                    "KeystoneScan: round ${pending.roundIndex} signatures applied " +
+-                        "(split=${signed.splitSignedPczt != null}, preps=${prepsForRound.size}, " +
+-                        "transfers=${transfersForRound.size})"
+-                )
 +    private fun supported(version: ByteArray?): Boolean {
 +        val outcome = KeystoneFirmwarePolicy.evaluate(version?.toKeystoneFwVersion(), requiredFirmware)
 +        if (outcome == KeystoneFirmwarePolicy.Outcome.OK) return true
@@ -9749,21 +9781,16 @@ index 2bf341dca..d61678c10 100644
 +        )
 +        return false
 +    }
-@@ -123,14 +182,19 @@ class MigrationKeystoneScanVM(
--                // This round's slice only — the scanned response covers exactly what buildBatch()
--                // built for pending.roundIndex, not the whole (possibly multi-round) batch.
--                val roundBudget = sdk.keystoneSigningRoundBudget()
--                val slice =
--                    keystoneBatchRoundSlice(
--                        roundIndex = pending.roundIndex,
--                        hasSplit = pending.splitUnsignedPczt != null,
--                        prepCount = pending.prepUnsignedPczts.size,
--                        transferCount = pending.transferUnsignedPczts.size,
--                        budget = roundBudget,
--                    )
--                val prepsForRound = pending.prepUnsignedPczts.slice(slice.prepRange)
--                val transfersForRound = pending.transferUnsignedPczts.slice(slice.transferRange)
--                val splitForRound = if (slice.includeSplit) pending.splitUnsignedPczt else null
+@@ -152,9 +187,19 @@ class MigrationKeystoneScanVM(
+-                val accumulatedSplitSigned = signed.splitSignedPczt?.toByteArray() ?: pending.accumulatedSplitSigned
+-                val signedPreps = signed.transferSignedPczts.take(prepsForRound.size).map { it.toByteArray() }
+-                val signedTransfers = signed.transferSignedPczts.drop(prepsForRound.size).map { it.toByteArray() }
+-                val accumulatedPrepSigned =
+-                    pending.accumulatedPrepSigned +
+-                        prepsForRound.map { it.first }.zip(signedPreps)
+-                val accumulatedTransferSigned =
+-                    pending.accumulatedTransferSigned +
+-                        transfersForRound.map { it.first }.zip(signedTransfers)
 +    private suspend fun signRound(
 +        sdk: OrchardMigrationSdk,
 +        pending: PendingKeystoneMigrationPczts,
@@ -9783,50 +9810,7 @@ index 2bf341dca..d61678c10 100644
 +        val prepsForRound = pending.prepUnsignedPczts.slice(slice.prepRange)
 +        val transfersForRound = pending.transferUnsignedPczts.slice(slice.transferRange)
 +        val splitForRound = if (slice.includeSplit) pending.splitUnsignedPczt else null
-@@ -138,13 +202,8 @@ class MigrationKeystoneScanVM(
--                val signed =
--                    sdk.applyKeystoneBatchSignatures(
--                        splitUnsignedPczt = splitForRound?.let(::Pczt),
--                        // Same [preps..., transfers...] order the sign screen built the QR with — the
--                        // response list aligns positionally, split back by the same counts below.
--                        transferUnsignedPczts = (prepsForRound + transfersForRound).map { Pczt(it.second) },
--                        batchSignResponse = data,
--                    )
--                migrationLog(
--                    "KeystoneScan: round ${pending.roundIndex} signatures applied " +
--                        "(split=${signed.splitSignedPczt != null}, preps=${prepsForRound.size}, " +
--                        "transfers=${transfersForRound.size})"
--                )
-+        val signed =
-+            sdk.applyKeystoneBatchSignatures(
-+                splitUnsignedPczt = splitForRound?.let(::Pczt),
-+                // Same [preps..., transfers...] order the sign screen built the QR with — the
-+                // response list aligns positionally, split back by the same counts below.
-+                transferUnsignedPczts = (prepsForRound + transfersForRound).map { Pczt(it.second) },
-+                batchSignResponse = data,
-+            )
-@@ -152,9 +211,11 @@ class MigrationKeystoneScanVM(
--                val accumulatedSplitSigned = signed.splitSignedPczt?.toByteArray() ?: pending.accumulatedSplitSigned
--                val signedPreps = signed.transferSignedPczts.take(prepsForRound.size).map { it.toByteArray() }
--                val signedTransfers = signed.transferSignedPczts.drop(prepsForRound.size).map { it.toByteArray() }
--                val accumulatedPrepSigned =
--                    pending.accumulatedPrepSigned +
--                        prepsForRound.map { it.first }.zip(signedPreps)
--                val accumulatedTransferSigned =
--                    pending.accumulatedTransferSigned +
--                        transfersForRound.map { it.first }.zip(signedTransfers)
-+        check(signed.transferSignedPczts.size == prepsForRound.size + transfersForRound.size)
-+        check((signed.splitSignedPczt != null) == (splitForRound != null))
-+        val accumulatedSplitSigned = signed.splitSignedPczt?.toByteArray() ?: pending.accumulatedSplitSigned
-+        val signedPreps = signed.transferSignedPczts.take(prepsForRound.size).map { it.toByteArray() }
-+        val signedTransfers = signed.transferSignedPczts.drop(prepsForRound.size).map { it.toByteArray() }
-+        val accumulatedPrepSigned =
-+            pending.accumulatedPrepSigned +
-+                prepsForRound.map { it.first }.zip(signedPreps)
-+        val accumulatedTransferSigned =
-+            pending.accumulatedTransferSigned +
-+                transfersForRound.map { it.first }.zip(signedTransfers)
-@@ -162,38 +223,20 @@ class MigrationKeystoneScanVM(
+@@ -162,38 +207,8 @@ class MigrationKeystoneScanVM(
 -                val totalRounds =
 -                    keystoneBatchTotalRounds(
 -                        hasSplit = pending.splitUnsignedPczt != null,
@@ -9865,27 +9849,15 @@ index 2bf341dca..d61678c10 100644
 -                    navigationRouter.replace(MigrationKeystoneSignArgs(args.mode))
 -                    return@launch
 -                }
-+        val totalRounds =
-+            keystoneBatchTotalRounds(
-+                hasSplit = pending.splitUnsignedPczt != null,
-+                prepCount = pending.prepUnsignedPczts.size,
-+                transferCount = pending.transferUnsignedPczts.size,
-+                budget = roundBudget,
++        val signed =
++            sdk.applyKeystoneBatchSignatures(
++                splitUnsignedPczt = splitForRound?.let(::Pczt),
++                // Same [preps..., transfers...] order the sign screen built the QR with — the
++                // response list aligns positionally, split back by the same counts below.
++                transferUnsignedPczts = (prepsForRound + transfersForRound).map { Pczt(it.second) },
++                batchSignResponse = data,
 +            )
-+        val signedRound = pending.copy(
-+            roundIndex = pending.roundIndex + 1,
-+            accumulatedSplitSigned = accumulatedSplitSigned,
-+            accumulatedPrepSigned = accumulatedPrepSigned,
-+            accumulatedTransferSigned = accumulatedTransferSigned,
-+        )
-+        val next = if (signedRound.roundIndex < totalRounds) {
-+            NavigationCommand.Replace(listOf(MigrationKeystoneSignArgs(args.mode)))
-+        } else {
-+            NavigationCommand.Forward(listOf(MigrationScheduledArgs))
-+        }
-+        return signedRound to next
-+    }
-@@ -201,38 +244,9 @@ class MigrationKeystoneScanVM(
+@@ -201,38 +216,11 @@ class MigrationKeystoneScanVM(
 -                // Last (or only) round — persist the FULL accumulated signed set (not just this
 -                // round's slice) and hand off to MigrationScheduledVM, which performs the actual
 -                // network/JNI work (Tor submit, schedule storage, finalize) while rendering its own
@@ -9924,23 +9896,42 @@ index 2bf341dca..d61678c10 100644
 -                                e.isMigrationPausedUntilNetworkUpgrade() -> {
 -                                    stringRes(DesignR.string.migrationUpgradePaused_message)
 -                                }
-+    private fun showFailure(e: Exception) {
-+        migrationLog("MigrationKeystoneScanVM: scan failed (${e.javaClass.simpleName})")
-+        failureSheet.update {
-+            MigrationTransferFailureState(
-+                message =
-+                    when {
-+                        e.isMigrationPausedUntilNetworkUpgrade() -> {
-+                            stringRes(DesignR.string.migrationUpgradePaused_message)
-+                        }
-@@ -240,3 +254,3 @@ class MigrationKeystoneScanVM(
++        check(signed.transferSignedPczts.size == prepsForRound.size + transfersForRound.size)
++        check((signed.splitSignedPczt != null) == (splitForRound != null))
++        val accumulatedSplitSigned = signed.splitSignedPczt?.toByteArray() ?: pending.accumulatedSplitSigned
++        val signedPreps = signed.transferSignedPczts.take(prepsForRound.size).map { it.toByteArray() }
++        val signedTransfers = signed.transferSignedPczts.drop(prepsForRound.size).map { it.toByteArray() }
++        val accumulatedPrepSigned =
++            pending.accumulatedPrepSigned +
++                prepsForRound.map { it.first }.zip(signedPreps)
++        val accumulatedTransferSigned =
++            pending.accumulatedTransferSigned +
++                transfersForRound.map { it.first }.zip(signedTransfers)
+@@ -240,3 +228,20 @@ class MigrationKeystoneScanVM(
 -                                e.isMigrationWalletTipUnavailable() -> {
 -                                    stringRes(DesignR.string.migrationTipUnavailable_message)
 -                                }
-+                        e.isMigrationWalletTipUnavailable() -> {
-+                            stringRes(DesignR.string.migrationTipUnavailable_message)
-+                        }
-@@ -244,12 +258,10 @@ class MigrationKeystoneScanVM(
++        val totalRounds =
++            keystoneBatchTotalRounds(
++                hasSplit = pending.splitUnsignedPczt != null,
++                prepCount = pending.prepUnsignedPczts.size,
++                transferCount = pending.transferUnsignedPczts.size,
++                budget = roundBudget,
++            )
++        val signedRound = pending.copy(
++            roundIndex = pending.roundIndex + 1,
++            accumulatedSplitSigned = accumulatedSplitSigned,
++            accumulatedPrepSigned = accumulatedPrepSigned,
++            accumulatedTransferSigned = accumulatedTransferSigned,
++        )
++        val next = if (signedRound.roundIndex < totalRounds) {
++            NavigationCommand.Replace(listOf(MigrationKeystoneSignArgs(args.mode)))
++        } else {
++            NavigationCommand.Forward(listOf(MigrationScheduledArgs))
++        }
++        return signedRound to next
++    }
+@@ -244,12 +249,24 @@ class MigrationKeystoneScanVM(
 -                                else -> {
 -                                    stringRes(DesignR.string.migrationKeystoneScan_errorMessage)
 -                                }
@@ -9953,6 +9944,20 @@ index 2bf341dca..d61678c10 100644
 -                    )
 -                }
 -            }
++    private fun showFailure(e: Exception?) {
++        if (e != null) migrationLog("MigrationKeystoneScanVM: scan failed (${e.javaClass.simpleName})")
++        failureSheet.update {
++            MigrationTransferFailureState(
++                message =
++                    when {
++                        e.isMigrationPausedUntilNetworkUpgrade() -> {
++                            stringRes(DesignR.string.migrationUpgradePaused_message)
++                        }
++
++                        e.isMigrationWalletTipUnavailable() -> {
++                            stringRes(DesignR.string.migrationTipUnavailable_message)
++                        }
++
 +                        else -> {
 +                            stringRes(DesignR.string.migrationKeystoneScan_errorMessage)
 +                        }
@@ -9963,7 +9968,7 @@ index 2bf341dca..d61678c10 100644
 +                    onBack()
 +                },
 +            )
-@@ -259 +271,21 @@ class MigrationKeystoneScanVM(
+@@ -259 +276,21 @@ class MigrationKeystoneScanVM(
 -    fun onBack() = navigationRouter.back()
 +    private suspend fun captureOwner(): MigrationWriteOwner {
 +        val selectedKey = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
@@ -17360,7 +17365,7 @@ index 60f75827b..c7c152089 100644
 -                    coEvery { this@mockk(null) } returns snapshot
 +                    coEvery { this@mockk(owner) } returns snapshot
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneScanVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneScanVMTest.kt
-index 7ec2ab46a..c5f12ffca 100644
+index 7ec2ab46a..dc4f2342d 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneScanVMTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneScanVMTest.kt
 @@ -21,0 +22,3 @@ import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
@@ -17460,7 +17465,7 @@ index 7ec2ab46a..c5f12ffca 100644
 +            router.beforeDelivery = {}
 +            vm.onBack()
 +            vm.onBack()
-@@ -158,0 +177,35 @@ class MigrationKeystoneScanVMTest {
+@@ -158,0 +177,59 @@ class MigrationKeystoneScanVMTest {
 +        vm.onScanned("frame")
 +        testScheduler.runCurrent()
 +        assertEquals(0, router.backCount)
@@ -17496,15 +17501,46 @@ index 7ec2ab46a..c5f12ffca 100644
 +        assertEquals(1, batch.get(testAccountKeyId)?.roundIndex)
 +        assertEquals(listOf<Any>(MigrationScheduledArgs), router.forwardedRoutes)
 +    }
-@@ -214,2 +267 @@ class MigrationKeystoneScanVMTest {
++
++    @Test
++    fun missedHandoffRequiresAnExplicitRetryAndAFreshDecoder() = runTest {
++        val sdk = fakeSdk(byteArrayOf(3, 0, 2))
++        val plans = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
++        val batch = PendingKeystoneMigrationPcztsRepositoryImpl().apply { set(testAccountKeyId, pending(0)) }
++        val router = FakeNavigationRouter()
++        val vm = vm(sdk, plans, batch, router)
++        router.skipDelivery = true
++        vm.onScanned("frame")
++        advanceUntilIdle()
++        val retry = assertNotNull(vm.failureSheet.value?.onRetry)
++        assertNull(vm.state.value.progress)
++        assertEquals(0, batch.get(testAccountKeyId)?.roundIndex)
++        router.skipDelivery = false
++        vm.onScanned("same frame")
++        advanceUntilIdle()
++        assertTrue(router.forwardedRoutes.isEmpty())
++        retry()
++        vm.onScanned("fresh scan")
++        advanceUntilIdle()
++        assertEquals(listOf<Any>(MigrationScheduledArgs), router.forwardedRoutes)
++        coVerify(exactly = 2) { sdk.resetKeystoneSignBatchDecoder() }
++    }
+@@ -198 +275,2 @@ class MigrationKeystoneScanVMTest {
+-                RuntimeException("database is locked")
++                RuntimeException("database is locked") andThenThrows
++                kotlinx.coroutines.CancellationException("Interrupted by worker")
+@@ -214,2 +292 @@ class MigrationKeystoneScanVMTest {
 -            // isProcessing reset to false in the catch — a second scan must not be silently
 -            // ignored by the re-entrancy guard.
 +            vm.failureSheet.value?.onRetry?.invoke()
-@@ -226,0 +279 @@ class MigrationKeystoneScanVMTest {
+@@ -218,0 +296,2 @@ class MigrationKeystoneScanVMTest {
++            assertNotNull(vm.failureSheet.value?.onRetry)
++            assertNull(vm.state.value.progress)
+@@ -226,0 +306 @@ class MigrationKeystoneScanVMTest {
 +        unlocked: () -> Boolean = { true },
-@@ -227,0 +281 @@ class MigrationKeystoneScanVMTest {
+@@ -227,0 +308 @@ class MigrationKeystoneScanVMTest {
 +        access = mockk { every { capture() } returns unlocked },
-@@ -229 +283,9 @@ class MigrationKeystoneScanVMTest {
+@@ -229 +310,9 @@ class MigrationKeystoneScanVMTest {
 -        getOrchardMigrationSdk = mockk<GetOrchardMigrationSdkUseCase> { coEvery { this@mockk() } returns sdk },
 +        getOrchardMigrationSdk = mockk<GetOrchardMigrationSdkUseCase> {
 +            coEvery { fromHydratedAccounts(testAccountKeyId) } returns sdk
@@ -17515,12 +17551,12 @@ index 7ec2ab46a..c5f12ffca 100644
 +            every { currentAccount(owner) } returns mockk(relaxed = true)
 +            coEvery { updateForOwner(owner, any()) } coAnswers { secondArg<suspend () -> Boolean>().invoke() }
 +        },
-@@ -234 +296 @@ class MigrationKeystoneScanVMTest {
+@@ -234 +323 @@ class MigrationKeystoneScanVMTest {
 -    )
 +    ).apply { beginVisit("scan") }
-@@ -278,0 +341 @@ class MigrationKeystoneScanVMTest {
+@@ -278,0 +368 @@ class MigrationKeystoneScanVMTest {
 +        val replacedRoutes = mutableListOf<Any>()
-@@ -297 +360,19 @@ class MigrationKeystoneScanVMTest {
+@@ -297 +387,22 @@ class MigrationKeystoneScanVMTest {
 -        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
 +        var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 +        override suspend fun sendVisit(block: (NavBackStackEntry?) -> NavigationCommand?) {
@@ -17530,7 +17566,10 @@ index 7ec2ab46a..c5f12ffca 100644
 +
 +        var beforeDelivery: () -> Unit = {}
 +
++        var skipDelivery = false
++
 +        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
++            if (skipDelivery) return
 +            val entry = mockk<NavBackStackEntry> { every { id } returns "scan" }
 +            val command = block(entry) as? NavigationCommand.FromEntry ?: return
 +            beforeDelivery()

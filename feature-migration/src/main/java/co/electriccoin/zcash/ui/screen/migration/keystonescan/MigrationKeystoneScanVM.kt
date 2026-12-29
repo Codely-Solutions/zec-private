@@ -35,6 +35,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import co.electriccoin.zcash.ui.design.R as DesignR
 
 class MigrationKeystoneScanVM(
@@ -93,14 +94,16 @@ class MigrationKeystoneScanVM(
             var handedOff = false
             try {
                 handedOff = processFrame(started, current, result)
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 if (!current()) return@launch
                 showFailure(e)
             } finally {
                 isProcessing = handedOff
-                if (!handedOff && !current()) hasResetDecoder = false
+                if (!handedOff && (!current() || failureSheet.value != null)) {
+                    hasResetDecoder = false
+                    state.update { it.copy(progress = null) }
+                }
             }
         }
     }
@@ -127,7 +130,7 @@ class MigrationKeystoneScanVM(
         val data = decode(sdk, pending, result, permitted) ?: return@handoff false
         val (signedRound, next) = signRound(sdk, pending, data)
         // Keep the old round until the scanner actually hands off the signed response.
-        migrationWrites.updateForOwner(owner) {
+        val delivered = migrationWrites.updateForOwner(owner) {
             navigationRouter.deliverFromVisit(started.entryId, permitted) {
                 if (pendingSchedule.peek(accountKeyId) === sched &&
                     pendingKeystonePczts.get(accountKeyId) === pending
@@ -137,6 +140,8 @@ class MigrationKeystoneScanVM(
                 } else null
             }
         }
+        if (!delivered && permitted()) showFailure(null)
+        delivered
     }
 
     // Unrelated QR frames and incomplete responses are normal while scanning.
@@ -241,8 +246,8 @@ class MigrationKeystoneScanVM(
         return signedRound to next
     }
 
-    private fun showFailure(e: Exception) {
-        migrationLog("MigrationKeystoneScanVM: scan failed (${e.javaClass.simpleName})")
+    private fun showFailure(e: Exception?) {
+        if (e != null) migrationLog("MigrationKeystoneScanVM: scan failed (${e.javaClass.simpleName})")
         failureSheet.update {
             MigrationTransferFailureState(
                 message =
