@@ -36559,10 +36559,10 @@ index 000000000..d740dd7a2
 +</resources>
 diff --git a/receive-ui-lib/src/commonMain/kotlin/co/electriccoin/zcash/receive/AddressQrText.kt b/receive-ui-lib/src/commonMain/kotlin/co/electriccoin/zcash/receive/AddressQrText.kt
 new file mode 100644
-index 000000000..2bec5a5e8
+index 000000000..761a9e994
 --- /dev/null
 +++ b/receive-ui-lib/src/commonMain/kotlin/co/electriccoin/zcash/receive/AddressQrText.kt
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,82 @@
 +package co.electriccoin.zcash.receive
 +
 +import androidx.compose.foundation.combinedClickable
@@ -36621,7 +36621,12 @@ index 000000000..2bec5a5e8
 +        )
 +    } else {
 +        Modifier.pointerInput(address, onCopy) { detectTapGestures(onLongPress = { copy() }) }
-+            .semantics { onLongClick(copyLabel) { copy(); true } }
++            .semantics(mergeDescendants = true) {
++                onLongClick(copyLabel) {
++                    copy()
++                    true
++                }
++            }
 +    }
 +    Column(
 +        modifier = modifier.bringIntoViewRequester(reveal).then(gestures),
@@ -103525,10 +103530,10 @@ index b983bc0a2..99f08dda8 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt
 new file mode 100644
-index 000000000..2fcd7a38f
+index 000000000..fd1942759
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt
-@@ -0,0 +1,199 @@
+@@ -0,0 +1,203 @@
 +package co.electriccoin.zcash.ui
 +
 +import androidx.compose.foundation.layout.Column
@@ -103619,11 +103624,15 @@ index 000000000..2fcd7a38f
 +    @Test
 +    fun publicAddressWrapsWithoutDroppingTheSuffix() {
 +        val address = "t1" + "7".repeat(33)
++        val copied = mutableListOf<String>()
 +        compose.setContent {
 +            AddressQrText(
-+                address, false, TextStyle(fontSize = 24.sp), {}, "Show", "Shorten", "Copy", Modifier.width(160.dp)
++                address, false, TextStyle(fontSize = 24.sp), copied::add,
++                "Show", "Shorten", "Copy", Modifier.width(160.dp)
 +            )
 +        }
++        compose.onNodeWithText(address).performSemanticsAction(SemanticsActions.OnLongClick) { it() }
++        compose.runOnIdle { assertEquals(listOf(address), copied) }
 +        val layouts = mutableListOf<TextLayoutResult>()
 +        compose.onNodeWithText(address).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
 +        val layout = layouts.single()

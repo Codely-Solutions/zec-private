@@ -56,7 +56,12 @@ fun AddressQrText(
         )
     } else {
         Modifier.pointerInput(address, onCopy) { detectTapGestures(onLongPress = { copy() }) }
-            .semantics { onLongClick(copyLabel) { copy(); true } }
+            .semantics(mergeDescendants = true) {
+                onLongClick(copyLabel) {
+                    copy()
+                    true
+                }
+            }
     }
     Column(
         modifier = modifier.bringIntoViewRequester(reveal).then(gestures),

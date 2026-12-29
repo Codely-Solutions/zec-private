@@ -88,11 +88,15 @@ class QrCodeFullscreenLayoutTest {
     @Test
     fun publicAddressWrapsWithoutDroppingTheSuffix() {
         val address = "t1" + "7".repeat(33)
+        val copied = mutableListOf<String>()
         compose.setContent {
             AddressQrText(
-                address, false, TextStyle(fontSize = 24.sp), {}, "Show", "Shorten", "Copy", Modifier.width(160.dp)
+                address, false, TextStyle(fontSize = 24.sp), copied::add,
+                "Show", "Shorten", "Copy", Modifier.width(160.dp)
             )
         }
+        compose.onNodeWithText(address).performSemanticsAction(SemanticsActions.OnLongClick) { it() }
+        compose.runOnIdle { assertEquals(listOf(address), copied) }
         val layouts = mutableListOf<TextLayoutResult>()
         compose.onNodeWithText(address).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
