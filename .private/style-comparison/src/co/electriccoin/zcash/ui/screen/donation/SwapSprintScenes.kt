@@ -143,7 +143,10 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
             TransactionDetailView(
                 state = TransactionDetailState(
                     onBack = onBack, bookmarkButton = null,
-                    header = TransactionDetailHeaderState(stringRes(if (refunded) "Refunded" else "Paid"), stringRes("0.0101"), listOf(imageRes(R.drawable.ic_transaction_received))),
+                    header = TransactionDetailHeaderState(
+                        if (refunded) stringRes(R.string.private_original_payment) else stringRes("Paid"),
+                        stringRes("0.0101"), listOf(imageRes(R.drawable.ic_transaction_received)),
+                    ),
                     info = SendSwapState(
                         status = if (refunded) SwapStatus.REFUNDED else SwapStatus.SUCCESS,
                         isSavedStatus = refreshing,

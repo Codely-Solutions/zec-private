@@ -632,6 +632,7 @@ internal fun SwapMetadataV3.toBusinessObject(
         hasFundingReservation = fundingReservation != null,
         approvedOutput = approvedOutput,
         approvedRecipientHash = approvedRecipientHash,
-        refund = refund?.takeIf { it.signum() > 0 },
+        // Preserve an explicit correction to zero. Only positive refunds are displayed.
+        refund = refund?.takeIf { it.signum() >= 0 },
     )
 }

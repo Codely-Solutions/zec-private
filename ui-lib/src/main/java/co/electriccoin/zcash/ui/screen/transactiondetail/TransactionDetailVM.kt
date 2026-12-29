@@ -610,7 +610,7 @@ class TransactionDetailVM(
 
                                         SUCCESS -> stringRes(R.string.swapStatus_swapped)
 
-                                        REFUNDED -> stringRes(R.string.swapStatus_swapRefunded)
+                                        REFUNDED -> stringRes(R.string.private_original_payment)
 
                                         FAILED -> stringRes(R.string.swapStatus_swapFailed)
 
@@ -628,7 +628,7 @@ class TransactionDetailVM(
 
                                         SUCCESS -> stringRes(R.string.swapStatus_paid)
 
-                                        REFUNDED -> stringRes(R.string.swapStatus_paymentRefunded)
+                                        REFUNDED -> stringRes(R.string.private_original_payment)
 
                                         FAILED -> stringRes(R.string.swapStatus_paymentFailed)
 

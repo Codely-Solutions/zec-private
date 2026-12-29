@@ -53,7 +53,7 @@ class GetSwapStatusUseCase(
                 }
                 launch {
                     tracked.updates.collect { saved ->
-                        data.update { if (tracked.current()) it.withCurrentSettlement(saved) else it }
+                        data.update { if (tracked.current()) it.withTrackedUpdate(saved) else it }
                     }
                 }
                 poll(tracked, data)
@@ -115,8 +115,18 @@ data class SwapQuoteStatusData(
             return address.takeIf { approved == null || paymentRecipientHash(it) == approved }
         }
 
-    val refund get() = (status?.refundedFormatted ?: lastReportedRefund ?: savedMetadata?.refund)
+    val refund get() = (lastReportedRefund ?: status?.refundedFormatted ?: savedMetadata?.refund)
         ?.takeIf { it.signum() > 0 }
+
+    // Only the ordered updates for this deposit can correct an already settled report.
+    // A linked transaction snapshot may replay older metadata during a refresh.
+    internal fun withTrackedUpdate(saved: TransactionSwapMetadata): SwapQuoteStatusData {
+        val current = withCurrentSettlement(saved)
+        if (status?.status?.isSettlement != true || saved.recordedStatus != status.status) return current
+        val amount = saved.refund ?: return current
+        if (savedMetadata?.refund?.compareTo(amount) == 0) return current
+        return current.copy(lastReportedRefund = amount)
+    }
 
     // Another observer can settle a refund while this screen finishes polling an older failure.
     internal fun hasIdleRefund(address: String?) =

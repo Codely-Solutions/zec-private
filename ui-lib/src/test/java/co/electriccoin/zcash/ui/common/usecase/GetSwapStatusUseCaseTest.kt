@@ -243,6 +243,41 @@ class GetSwapStatusUseCaseTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
+    fun settledReceiptFollowsLaterRefundCorrectionsWithoutPollingAgain() = runTest {
+        fun record(amount: BigDecimal?) = mockk<TransactionSwapMetadata> {
+            every { recordedStatus } returns SwapStatus.REFUNDED
+            every { refund } returns amount
+        }
+        val saved = record(BigDecimal.ONE)
+        val updates = MutableSharedFlow<TransactionSwapMetadata>(extraBufferCapacity = 1)
+        val tracked = TrackedSwap(saved, mockk(), 0L, updates) { true }
+        val metadata = mockk<MetadataRepository>(relaxed = true) {
+            coEvery { trackedSwap("deposit") } returns tracked
+        }
+        val report = swapStatusResult(swapStatus = SwapStatus.REFUNDED)
+        every { report.refundedFormatted } returns BigDecimal.ZERO
+        val remote = mockk<SwapRepository> { coEvery { checkSwapStatus(saved) } returns report }
+        val states = mutableListOf<SwapQuoteStatusData>()
+        backgroundScope.launch {
+            GetSwapStatusUseCase(metadata, remote).observe("deposit").collect { states.add(it) }
+        }
+        runCurrent()
+        updates.emit(saved)
+        runCurrent()
+        assertNull(states.last().refund)
+        for (amount in listOf(BigDecimal.ZERO, BigDecimal.TEN, null, BigDecimal.ONE, BigDecimal.ZERO)) {
+            updates.emit(record(amount))
+            runCurrent()
+            val expected = (amount ?: BigDecimal.TEN).takeIf { it.signum() > 0 }
+            assertEquals(expected, states.last().refund)
+            assertEquals(expected, states.last().withCurrentSettlement(saved).refund)
+            assertSame(report, states.last().status)
+        }
+        coVerify(exactly = 1) { remote.checkSwapStatus(saved) }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
     fun standaloneDetailsRecoverAnotherObserversRefundDuringOutage() = runTest {
         val saved = mockk<TransactionSwapMetadata>()
         val updates = MutableSharedFlow<TransactionSwapMetadata>(extraBufferCapacity = 1)

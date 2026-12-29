@@ -288,6 +288,8 @@ class TransactionDetailVMTest {
         val metadata = swapMetadata(SwapStatus.REFUNDED).copy(refund = BigDecimal("0.00123"))
         val offline = SwapQuoteStatusData(isLoading = false, error = IllegalStateException(), savedMetadata = metadata)
         val idle = state(data(sent, metadata, offline.copy(error = null)))
+        assertEquals(stringRes(R.string.private_original_payment), idle.header.title)
+        assertEquals(stringRes(sent.amount, HIDDEN), idle.header.amount)
         assertEquals(stringRes(R.string.private_refresh_swap), assertNotNull(idle.primaryButton).text)
         val info = assertIs<SendSwapState>(state(data(sent, metadata, offline)).info)
         assertEquals(SwapStatus.REFUNDED, info.status)
@@ -511,6 +513,7 @@ class TransactionDetailVMTest {
         val updated = withTimeout(10_000) {
             vm.state.first { (it.info as? SendSwapState)?.status == SwapStatus.REFUNDED }
         }
+        assertEquals(stringRes(R.string.private_original_payment), updated.header.title)
         assertFalse(assertIs<SendSwapState>(updated.info).isSavedStatus)
         assertNull(updated.errorFooter)
     }

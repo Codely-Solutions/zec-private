@@ -876,6 +876,7 @@
     <string name="swapStatus_swapExpired">Swap expirado</string>
     <string name="swapStatus_swapping">Haciendo swap</string>
     <string name="swapStatus_swapped">Swap realizado</string>
+    <string name="private_original_payment">Pago original</string>
     <string name="swapStatus_swapRefunded">Swap reembolsado</string>
     <string name="swapStatus_swapFailed">Swap fallido</string>
     <string name="swapToZec_swapProcessing">Procesando swap</string>

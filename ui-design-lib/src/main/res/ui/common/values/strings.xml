@@ -920,6 +920,7 @@
     <string name="swapStatus_swapExpired">Swap Expired</string>
     <string name="swapStatus_swapping">Swapping</string>
     <string name="swapStatus_swapped">Swapped</string>
+    <string name="private_original_payment">Original payment</string>
     <string name="swapStatus_swapRefunded">Swap Refunded</string>
     <string name="swapStatus_swapFailed">Swap Failed</string>
     <string name="swapToZec_swapProcessing">Swap processing</string>
