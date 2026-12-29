@@ -139498,11 +139498,14 @@ index 21de45f4b..19d32de49 100644
 @@ -77 +72,0 @@ dependencies {
 -    implementation(projects.featureVoting)
 diff --git a/ui-screenshot-test/src/main/java/co/electroniccoin/zcash/ui/screenshot/ScreenshotTest.kt b/ui-screenshot-test/src/main/java/co/electroniccoin/zcash/ui/screenshot/ScreenshotTest.kt
-index a82dbda56..fc1db790f 100644
+index a82dbda56..72795339d 100644
 --- a/ui-screenshot-test/src/main/java/co/electroniccoin/zcash/ui/screenshot/ScreenshotTest.kt
 +++ b/ui-screenshot-test/src/main/java/co/electroniccoin/zcash/ui/screenshot/ScreenshotTest.kt
 @@ -10,0 +11 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 +import androidx.compose.ui.test.assertIsDisplayed
+@@ -16 +17 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
+-import androidx.compose.ui.test.junit4.createAndroidComposeRule
++import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 @@ -53 +53,0 @@ import co.electriccoin.zcash.ui.screen.editaccount.EditAccountArgs
 -import co.electriccoin.zcash.ui.screen.feedback.FeedbackArgs
 @@ -257,2 +257 @@ class ScreenshotTest : UiTestPrerequisites() {
