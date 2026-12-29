@@ -156,13 +156,13 @@ class MigrationSetupVM(
         )
 
     private fun onConfirm(owner: MigrationWriteOwner, mode: MigrationMode) {
-        val visit = navigationRouter.origins?.captureOrigin(MigrationHowItWorksArgs::class) ?: return
-        if (routeLce.state.value.loading || visit.entryId != entryId) return
-        val active = {
-            visit.isCurrent() && writes.currentAccount(owner) != null &&
-                gate.value?.let { effectiveMigrationMode(selectedMode.value, it) } == mode
-        }
+        if (routeLce.state.value.loading) return
         routeLce.execute {
+            val visit = navigationRouter.origins?.captureVisit(entryId) ?: return@execute
+            val active = {
+                visit.isCurrent() && writes.currentAccount(owner) != null &&
+                    gate.value?.let { effectiveMigrationMode(selectedMode.value, it) } == mode
+            }
             val permit = writes.capturePermit(owner) ?: return@execute
             if (!active()) return@execute
             val destination = when (mode) {

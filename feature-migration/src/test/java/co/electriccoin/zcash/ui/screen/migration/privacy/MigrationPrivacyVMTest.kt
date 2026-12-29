@@ -1,5 +1,7 @@
 package co.electriccoin.zcash.ui.screen.migration.privacy
 
+import co.electriccoin.zcash.ui.common.model.LceError
+import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.NavigationOrigin
 import co.electriccoin.zcash.ui.screen.migration.howitworks.MigrationHowItWorksArgs
 import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
@@ -114,9 +116,14 @@ class MigrationPrivacyVMTest {
             every { captureSelected() } returns selected
             coEvery { capturePermit(selected) } returns { current }
         }
-        every { router.origins?.captureVisit("intro") } returns NavigationOrigin("intro") { true }
+        var resumed = false
+        every { router.origins?.captureVisit("intro") } answers {
+            val visit = resumed
+            NavigationOrigin("intro") { visit == resumed }
+        }
+        val mapper = ErrorMapperUseCase(mockk(relaxed = true), mockk(relaxed = true))
         val vm = MigrationHowItWorksVM(
-            router, mockk(relaxed = true), route, MigrationHowItWorksArgs(owner), "intro", writes,
+            router, mapper, route, MigrationHowItWorksArgs(owner), "intro", writes,
         )
         val observer = launch { vm.state.collect {} }
         advanceUntilIdle()
@@ -126,14 +133,16 @@ class MigrationPrivacyVMTest {
         advanceUntilIdle()
         coVerify(exactly = 1) { route(mode, owner) }
         verify(exactly = 0) { router.custom(any()) }
-        assertNotNull(vm.state.value.error)
+        val error = vm.state.value.error as LceError.BottomSheet
+        resumed = true
         val next = MigrationBatteryArgs(owner, useTor = true)
         coEvery { route(mode, owner) } coAnswers {
             current = false
             next
         }
-        screen.onContinue()
+        error.state.primaryAction.onClick()
         advanceUntilIdle()
+        coVerify(exactly = 2) { route(mode, owner) }
         verify(exactly = 0) { router.custom(any()) }
         current = true
         coEvery { route(mode, owner) } returns next

@@ -112,7 +112,7 @@ class MigrationSetupVMGateTest {
     @Test
     fun switchDuringPrivacyLookupCannotForwardTheEarlierBalance() =
         runTest(UnconfinedTestDispatcher(scheduler)) {
-            every { router.origins?.captureOrigin(any()) } returns NavigationOrigin("setup") { true }
+            every { router.origins?.captureVisit("setup") } returns NavigationOrigin("setup") { true }
             val answer = CompletableDeferred<Any>()
             coEvery { route(MigrationMode.IMMEDIATE, owner.accountKey) } coAnswers { answer.await() }
             val vm = vm { open }

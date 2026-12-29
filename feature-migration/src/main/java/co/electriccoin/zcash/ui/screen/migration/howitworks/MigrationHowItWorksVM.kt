@@ -36,8 +36,8 @@ class MigrationHowItWorksVM(
 
     private fun onContinue() {
         if (lce.state.value.loading) return
-        val visit = navigationRouter.origins?.captureVisit(entryId) ?: return
         lce.execute {
+            val visit = navigationRouter.origins?.captureVisit(entryId) ?: return@execute
             val owner = checkNotNull(writes.captureSelected())
             check(owner.accountKey == args.accountKeyId)
             val permit = checkNotNull(writes.capturePermit(owner))

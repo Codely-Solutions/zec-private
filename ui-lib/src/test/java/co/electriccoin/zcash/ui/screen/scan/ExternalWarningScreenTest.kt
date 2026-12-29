@@ -82,7 +82,9 @@ class ExternalWarningScreenTest {
                     back = requireNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
                     NavHost(nav, startDestination = HomeArgs) {
                         composable<HomeArgs> { Text("Wallet home") }
-                        composable<ThirdPartyScan> { entry -> AndroidThirdPartyScan(entry, walletRoutesAllowed = ready.value) }
+                        composable<ThirdPartyScan> { entry ->
+                            AndroidThirdPartyScan(entry, walletRoutesAllowed = ready.value)
+                        }
                     }
                 }
             }
