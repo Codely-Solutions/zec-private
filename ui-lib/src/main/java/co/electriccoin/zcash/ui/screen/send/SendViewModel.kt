@@ -15,6 +15,9 @@ import co.electriccoin.zcash.ui.screen.send.model.maxMemo
 import cash.z.ecc.android.sdk.type.AddressType
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
+import co.electriccoin.zcash.ui.common.usecase.Zip321ParseUriValidationUseCase
+import co.electriccoin.zcash.ui.common.usecase.Zip321ParseUriValidationUseCase.Zip321ParseUriValidation
+import co.electriccoin.zcash.ui.common.usecase.asPaymentLink
 import co.electriccoin.zcash.ui.common.usecase.CreateProposalUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectRecipientUseCase
@@ -118,6 +121,12 @@ class SendViewModel(
     internal val sendAddressBookState =
         recipientAddressState
             .flatMapLatest { recipientAddressState ->
+                if (recipientAddressState.isLink) {
+                    return@flatMapLatest flow {
+                        val mode = SendAddressBookState.Mode.PICK_FROM_ADDRESS_BOOK
+                        emit(AddressBookAction(recipientAddressState, mode, false))
+                    }
+                }
                 combine(
                     observeWalletAccounts.complete(),
                     observeContactByAddress(recipientAddressState.address)
@@ -183,8 +192,9 @@ class SendViewModel(
     }
 
     internal fun editRecipient(address: String) {
-        onRecipientAddressChanged(RecipientAddressState.new(address))
-        if (address.isEmpty()) return
+        val input = RecipientAddressState.new(address)
+        onRecipientAddressChanged(input)
+        if (address.isEmpty() || input.isLink) return
         validation = viewModelScope.launch {
             val checked = validateAddress(address)
             ensureActive()
@@ -198,7 +208,10 @@ class SendViewModel(
         revision = Any()
         formRevision = Any()
         // Bound the saved draft, never truncate a destination or revive an older route address.
-        savedStateHandle[RECIPIENT] = state.address.takeIf { it.length <= MAX_SAVED_RECIPIENT_CHARS }.orEmpty()
+        // A payment URI may include a private memo. Keep it out of Android saved state.
+        savedStateHandle[RECIPIENT] = state.address.takeIf {
+            it.length <= MAX_SAVED_RECIPIENT_CHARS && ':' !in it && '?' !in it
+        }.orEmpty()
         onCreateZecSendClickJob?.cancel()
         validation?.cancel()
         recipient.value = state
@@ -219,7 +232,7 @@ class SendViewModel(
     }
 
     @Suppress("TooGenericExceptionCaught")
-    internal fun startReview(
+    internal fun launchReview(
         renderedRecipient: RecipientAddressState,
         origin: PaymentReviewOrigin,
         renderedForm: Any,
@@ -230,7 +243,7 @@ class SendViewModel(
             renderedForm === formRevision && origin.isCurrent()
         }
         if (onCreateZecSendClickJob?.isActive == true || !request.isCurrent()) return
-        if (renderedRecipient.type !is AddressType.Valid || renderedRecipient != recipientAddressState.value) return
+        if (renderedRecipient != recipientAddressState.value) return
         onCreateZecSendClickJob =
             viewModelScope.launch {
                 try {
@@ -242,6 +255,41 @@ class SendViewModel(
                 }
             }
     }
+}
+
+internal fun SendViewModel.reviewLink(
+    renderedRecipient: RecipientAddressState,
+    origin: PaymentReviewOrigin,
+    renderedForm: Any,
+    setSendStage: (SendStage) -> Unit,
+    parse: Zip321ParseUriValidationUseCase,
+    onInvalid: () -> Unit,
+) {
+    if (!renderedRecipient.isLink) return
+    launchReview(renderedRecipient, origin, renderedForm, setSendStage) { request ->
+        val uri = renderedRecipient.address.asPaymentLink()
+        val payment = uri?.let { parse(it) }
+        currentCoroutineContext().ensureActive()
+        if (!request.isCurrent()) return@launchReview
+        when {
+            payment is Zip321ParseUriValidation.Valid && payment.isSingle ->
+                open(PaymentDraft.Zip321(payment.zip321Uri), request)
+            payment is Zip321ParseUriValidation.SingleAddress && uri == "zcash:" + payment.address ->
+                editRecipient(payment.address)
+            else -> onInvalid()
+        }
+    }
+}
+
+private fun SendViewModel.startReview(
+    renderedRecipient: RecipientAddressState,
+    origin: PaymentReviewOrigin,
+    renderedForm: Any,
+    setSendStage: (SendStage) -> Unit,
+    prepare: suspend CreateProposalUseCase.(PaymentReviewOrigin) -> Unit,
+) {
+    if (renderedRecipient.type !is AddressType.Valid) return
+    launchReview(renderedRecipient, origin, renderedForm, setSendStage, prepare)
 }
 
 internal fun SendViewModel.reviewShieldedMax(

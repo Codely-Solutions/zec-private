@@ -1,6 +1,8 @@
 package co.electriccoin.zcash.ui.screen.send
 
 import androidx.lifecycle.SavedStateHandle
+import co.electriccoin.zcash.ui.common.usecase.Zip321ParseUriValidationUseCase
+import co.electriccoin.zcash.ui.common.usecase.Zip321ParseUriValidationUseCase.Zip321ParseUriValidation
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.datasource.PaymentDraft
 import co.electriccoin.zcash.ui.screen.send.model.MemoState
@@ -135,9 +137,58 @@ class SendViewModelLedgerTest {
         coVerify(exactly = 1) { proposal.open(any(), any()) }
     }
 
+    @Test
+    fun pastedPaymentKeepsTheEntireRequestOnlyInMemoryAndNeedsACurrentTap() = runTest {
+        val proposal = mockk<CreateProposalUseCase>(relaxed = true)
+        val uri = "zcash:example?amount=1&memo=YWJj"
+        val parser = mockk<Zip321ParseUriValidationUseCase> {
+            coEvery { this@mockk.invoke(uri) } returns Zip321ParseUriValidation.Valid(
+                uri,
+                mockk { every { payments } returns listOf(mockk()) },
+            )
+        }
+        val saved = SavedStateHandle()
+        val vm = vm(proposal, saved)
+        vm.editRecipient(" $uri ")
+        val origin = PaymentReviewOrigin("send", mockk()) { true }
+        val recipient = vm.recipientAddressState.value
+        val revision = vm.formRevision
+        fun tap() = vm.reviewLink(recipient, origin, revision, { error("Failed") }, parser) { error("Invalid") }
+        assertEquals("", saved.get<String>("send_recipient"))
+        coVerify(exactly = 0) { proposal.open(any(), any()) }
+        tap()
+        vm.onAmountOrMemoEdited()
+        tap()
+        coVerify(exactly = 1) { proposal.open(PaymentDraft.Zip321(uri), any()) }
+    }
+
+    @Test
+    fun malformedOrStaleLinksDoNotOpenReviewOrSilentlyDropFields() = runTest {
+        val proposal = mockk<CreateProposalUseCase>(relaxed = true)
+        val vm = vm(proposal)
+        var current = true
+        val origin = PaymentReviewOrigin("send", mockk()) { current }
+        val parser = mockk<Zip321ParseUriValidationUseCase> {
+            coEvery { this@mockk.invoke(any()) } returns Zip321ParseUriValidation.SingleAddress("example")
+        }
+        var failures = 0
+        fun enter(value: String) {
+            vm.editRecipient(value)
+            vm.reviewLink(vm.recipientAddressState.value, origin, vm.formRevision, {}, parser) { failures++ }
+        }
+        enter("zcash:example?memo=YWJj")
+        enter("zcash:example invalid")
+        enter("zcash:" + "a".repeat(4096))
+        assertEquals(3, failures)
+        current = false
+        enter("zcash:example")
+        coVerify(exactly = 1) { parser(any()) }
+        coVerify(exactly = 0) { proposal.open(any(), any()) }
+    }
+
     private fun amountState() = mockk<AmountState>(relaxed = true)
 
-    private fun vm(createProposal: CreateProposalUseCase) =
+    private fun vm(createProposal: CreateProposalUseCase, saved: SavedStateHandle = SavedStateHandle()) =
         SendViewModel(
             exchangeRateRepository = mockk(relaxed = true),
             observeContactByAddress = mockk(relaxed = true),
@@ -145,6 +196,6 @@ class SendViewModelLedgerTest {
             observeWalletAccounts = mockk(relaxed = true),
             navigateToSelectRecipient = mockk(relaxed = true),
             validateAddress = mockk(relaxed = true),
-            savedStateHandle = SavedStateHandle(),
+            savedStateHandle = saved,
         )
 }

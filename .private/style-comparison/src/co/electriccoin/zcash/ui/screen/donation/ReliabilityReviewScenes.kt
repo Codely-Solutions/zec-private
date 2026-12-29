@@ -240,14 +240,19 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                 state = WalletRestoringMessageState(isSpendable = true, progress = 53.1f, onClick = {})
             )
         }
-        "reliability-max" -> Send(
+        "send-link", "send-link-conflict", "send-link-empty", "reliability-max" -> Send(
             balanceWidgetState = BalanceWidgetState(true, Zatoshi(500000L), null, ExchangeRateState.OptedOut),
             sendStage = SendStage.Form, onCreateZecSend = {}, onBack = {}, onQrScannerOpen = {},
             hasCameraFeature = true,
-            recipientAddressState = RecipientAddressState.new("synthetic-shielded-recipient", AddressType.Unified),
+            recipientAddressState = when (screen) {
+                "send-link-empty" -> RecipientAddressState.new("")
+                "reliability-max" -> RecipientAddressState.new("synthetic-shielded-recipient", AddressType.Unified)
+                else -> RecipientAddressState.new("zcash:example?amount=0.1")
+            },
             onRecipientAddressChange = {}, setAmountState = {},
             amountState = AmountState.newFromZec("", "", false, ExchangeRateState.OptedOut),
-            setMemoState = {}, memoState = MemoState.new(""), selectedAccount = originalAccount,
+            setMemoState = {}, memoState = MemoState.new(if (screen == "send-link-conflict") "draft" else ""),
+            selectedAccount = originalAccount, onReviewLink = {},
             exchangeRateState = ExchangeRateState.OptedOut,
             sendAddressBookState = SendAddressBookState(SendAddressBookState.Mode.PICK_FROM_ADDRESS_BOOK, false) {},
             zashiMainTopAppBarState = null, onReviewMax = {}

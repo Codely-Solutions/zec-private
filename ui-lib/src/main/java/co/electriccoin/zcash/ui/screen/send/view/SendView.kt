@@ -124,6 +124,7 @@ fun Send(
     exchangeRateState: ExchangeRateState,
     sendAddressBookState: SendAddressBookState,
     zashiMainTopAppBarState: ZashiMainTopAppBarState?,
+    onReviewLink: (() -> Unit)? = null,
     onReviewMax: (() -> Unit)? = null,
 ) {
     if (selectedAccount == null) {
@@ -172,6 +173,7 @@ fun Send(
                 memoState = memoState,
                 setMemoState = setMemoState,
                 sendState = sendAddressBookState,
+                onReviewLink = onReviewLink,
                 onReviewMax = onReviewMax,
                 modifier = Modifier.scaffoldPadding(paddingValues)
             )
@@ -197,6 +199,7 @@ private fun SendMainContent(
     memoState: MemoState,
     setMemoState: (MemoState) -> Unit,
     sendState: SendAddressBookState,
+    onReviewLink: (() -> Unit)?,
     onReviewMax: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -217,6 +220,7 @@ private fun SendMainContent(
         onQrScannerOpen = onQrScannerOpen,
         hasCameraFeature = hasCameraFeature,
         sendState = sendState,
+        onReviewLink = onReviewLink,
         onReviewMax = onReviewMax,
         modifier = modifier
     )
@@ -250,6 +254,7 @@ private fun SendForm(
     onQrScannerOpen: () -> Unit,
     hasCameraFeature: Boolean,
     sendState: SendAddressBookState,
+    onReviewLink: (() -> Unit)?,
     onReviewMax: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -276,9 +281,16 @@ private fun SendForm(
             hasCameraFeature = hasCameraFeature,
             onQrScannerOpen = onQrScannerOpen,
             recipientAddressState = recipientAddressState,
+            acceptsLinks = onReviewLink != null,
             setRecipientAddress = onRecipientAddressChange,
             sendAddressBookState = sendState
         )
+
+        if (recipientAddressState.isLink) {
+            val empty = amountState.value.isEmpty() && amountState.fiatValue.isEmpty() && memoState.text.isEmpty()
+            PaymentLinkAction(empty, onReviewLink)
+            if (empty) return@Column
+        }
 
         AnimatedVisibility(visible = sendState.isHintVisible) {
             Column {
@@ -290,7 +302,7 @@ private fun SendForm(
         Spacer(Modifier.size(ZcashTheme.dimens.spacingDefault))
 
         val isMemoFieldAvailable =
-            recipientAddressState.address.isEmpty() ||
+            recipientAddressState.address.isEmpty() || recipientAddressState.isLink ||
                 recipientAddressState.type is AddressType.Invalid ||
                 (recipientAddressState.type is AddressType.Valid &&
                     !recipientAddressState.paymentType.isPublicRecipient)
@@ -334,6 +346,25 @@ private fun SendForm(
             onCreateZecSend = onCreateZecSend,
             recipientAddressState = recipientAddressState,
             selectedAccount = selectedAccount,
+        )
+    }
+}
+
+@Composable
+private fun PaymentLinkAction(empty: Boolean, review: (() -> Unit)?) {
+    val hint = when {
+        review == null -> R.string.send_address_only
+        !empty -> R.string.send_link_conflict
+        else -> R.string.send_link_check
+    }
+    Spacer(Modifier.height(12.dp))
+    Text(text = stringResource(hint), style = ZashiTypography.textSm, color = ZashiColors.Text.textPrimary)
+    if (review != null && empty) {
+        Spacer(Modifier.height(16.dp))
+        ZashiButton(
+            text = stringResource(R.string.send_review_link),
+            onClick = review,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
@@ -433,6 +464,7 @@ fun SendFormAddressTextField(
     onQrScannerOpen: () -> Unit,
     recipientAddressState: RecipientAddressState,
     setRecipientAddress: (String) -> Unit,
+    acceptsLinks: Boolean = false,
 ) {
     val focusManager = LocalFocusManager.current
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
@@ -486,7 +518,9 @@ fun SendFormAddressTextField(
             textStyle = ZashiTypography.textMd.copy(fontFamily = RobotoMonoFontFamily),
             placeholder = {
                 Text(
-                    text = stringResource(id = R.string.send_addressPlaceholder),
+                    text = stringResource(
+                        if (acceptsLinks) R.string.send_address_or_link else R.string.send_addressPlaceholder
+                    ),
                     style = ZashiTypography.textMd,
                     color = ZashiColors.Inputs.Default.text
                 )

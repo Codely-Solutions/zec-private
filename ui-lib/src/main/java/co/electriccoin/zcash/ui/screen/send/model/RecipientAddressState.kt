@@ -9,6 +9,8 @@ data class RecipientAddressState(
     val isPqOnly: Boolean = false,
     val lacksShieldedReceiver: Boolean = false,
 ) {
+    internal val isLink get() = address.trimStart().startsWith("zcash:", ignoreCase = true)
+
     // The Send form saves only the address and revalidates it on restore.
     val paymentType get() = if (isPqOnly || lacksShieldedReceiver) AddressType.Transparent else type
 

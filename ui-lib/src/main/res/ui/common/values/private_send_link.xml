@@ -1,0 +1,7 @@
+<resources>
+    <string name="send_address_or_link">Address or payment link</string>
+    <string name="send_review_link">Review payment link</string>
+    <string name="send_link_check">Check the address, amount and memo before you pay.</string>
+    <string name="send_link_conflict">Clear the amount and memo to use this link, or enter an address instead.</string>
+    <string name="send_address_only">Use a Zcash address here. Open a new payment to use a link.</string>
+</resources>

@@ -2,6 +2,10 @@
 
 package co.electriccoin.zcash.ui.screen.send
 
+import co.electriccoin.zcash.ui.R
+import android.widget.Toast
+import co.electriccoin.zcash.ui.common.usecase.Zip321ParseUriValidationUseCase
+import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import android.app.ActivityManager
 import android.content.Context
 import cash.z.ecc.android.sdk.model.TransactionSizeBound
@@ -205,6 +209,7 @@ internal fun WrapSend(
         // TODO [#1146]: https://github.com/Electric-Coin-Company/zashi-android/issues/1146
         CircularScreenProgressIndicator()
     } else {
+        val parse = koinInject<Zip321ParseUriValidationUseCase>()
         val renderedForm = viewModel.formRevision
         val emptyAmount = amountState.value.isEmpty() && amountState.fiatValue.isEmpty()
         val canSweep = selectedAccount is ZodlAccount &&
@@ -219,6 +224,17 @@ internal fun WrapSend(
                         newZecSend, amountState, recipientAddressState, origin, renderedForm, setSendStage
                     )
                 }
+            },
+            onReviewLink = if (sendArguments.isScanZip321Enabled && selectedAccount !is ViewOnlyAccount) {
+                {
+                    capturePaymentOrigin(selectedAccount)?.let { origin ->
+                        viewModel.reviewLink(recipientAddressState, origin, renderedForm, setSendStage, parse) {
+                            Toast.makeText(context, R.string.scan_payment_link_invalid, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            } else {
+                null
             },
             onReviewMax = if (canSweep && emptyAmount && recipientAddressState.maxMemo(memoState) != null) {
                 {

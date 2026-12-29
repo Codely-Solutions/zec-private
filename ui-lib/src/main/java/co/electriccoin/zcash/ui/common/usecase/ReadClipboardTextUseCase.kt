@@ -64,9 +64,11 @@ private fun ClipData.Item.localPasteText(): String? =
 
 internal fun ClipData.paymentLinkText(): String? {
     val item = takeIf { itemCount == 1 }?.getItemAt(0) ?: return null
-    return item.text?.takeIf { item.uri == null && item.intent == null && it.length <= MAX_PAYMENT_LINK_LENGTH }
-        ?.toString()?.trim()
-        ?.takeIf { it.startsWith("zcash:") && it.none(Char::isWhitespace) }
+    return item.text?.takeIf { item.uri == null && item.intent == null }?.asPaymentLink()
 }
+
+internal fun CharSequence.asPaymentLink(): String? =
+    takeIf { it.length <= MAX_PAYMENT_LINK_LENGTH }?.toString()?.trim()
+        ?.takeIf { it.startsWith("zcash:") && it.none(Char::isWhitespace) }
 
 private const val MAX_PAYMENT_LINK_LENGTH = 4096
