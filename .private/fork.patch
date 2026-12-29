@@ -89418,7 +89418,7 @@ index 79f574053..a4db53b8b 100644
 +                if (state.isRequestingQuote || current == null || current == state.swapAsset) state
 +                else state.copy(swapAsset = current)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapper.kt
-index d7080a80c..d16f95551 100644
+index d7080a80c..5e5d729b0 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapper.kt
 @@ -4 +3,0 @@ import cash.z.ecc.android.sdk.ext.Conversions
@@ -89437,20 +89437,21 @@ index d7080a80c..d16f95551 100644
 +                    contentDescription = stringRes(
 +                        if (state.swapDirection == SWAP_FROM_ZEC) R.string.swap_receive_zec else R.string.swap_send_zec
 +                    ),
-@@ -160,0 +167,7 @@ internal class SwapVMMapper {
+@@ -160,0 +167,8 @@ internal class SwapVMMapper {
 +        val converted = if (state.currencyType == TOKEN) amountFiat else originAmount
 +        val positiveInput = state.amountTextState.amount?.signum() == 1
 +        val unavailable = positiveInput && converted == null
 +        val precisionError = state.originAsset?.takeIf { originAmount?.fitsAsset(it) == false }?.let {
 +            stringRes(R.string.private_pay_precision, it.tokenTicker, it.decimals)
 +        }
-+        val canSwitch = precisionError == null && !state.isRequestingQuote && (!positiveInput || converted?.signum() == 1)
-@@ -163 +176 @@ internal class SwapVMMapper {
++        val canSwitch = precisionError == null && !state.isRequestingQuote &&
++            (!positiveInput || converted?.signum() == 1)
+@@ -163 +177 @@ internal class SwapVMMapper {
 -            error =
 +            error = precisionError ?:
-@@ -183 +195,0 @@ internal class SwapVMMapper {
+@@ -183 +196,0 @@ internal class SwapVMMapper {
 -                            smallIcon = imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_shielded),
-@@ -189,15 +201 @@ internal class SwapVMMapper {
+@@ -189,15 +202 @@ internal class SwapVMMapper {
 -                        if (state.swapAsset == null) {
 -                            AssetCardState.Loading(
 -                                onClick = onSwapAssetPickerClick,
@@ -89467,12 +89468,12 @@ index d7080a80c..d16f95551 100644
 -                            )
 -                        }
 +                        assetCard(state, onSwapAssetPickerClick)
-@@ -229 +227,3 @@ internal class SwapVMMapper {
+@@ -229 +228,3 @@ internal class SwapVMMapper {
 -                when (state.currencyType) {
 +                if (unavailable) {
 +                    stringRes(co.electriccoin.zcash.ui.design.R.string.fiat_currency_conversion_rate_unavailable)
 +                } else when (state.currencyType) {
-@@ -250,21 +250 @@ internal class SwapVMMapper {
+@@ -250,21 +251 @@ internal class SwapVMMapper {
 -                when (state.currencyType) {
 -                    TOKEN -> {
 -                        onSwapCurrencyTypeClick(amountFiat.takeIf { it != BigDecimal.ZERO })
@@ -89495,11 +89496,11 @@ index d7080a80c..d16f95551 100644
 -                    }
 -                }
 +                if (canSwitch) onSwapCurrencyTypeClick(converted?.takeIf { it.signum() > 0 })
-@@ -272 +252,2 @@ internal class SwapVMMapper {
+@@ -272 +253,2 @@ internal class SwapVMMapper {
 -            isSwapChangeEnabled = !state.isRequestingQuote
 +            enterFiat = state.currencyType == TOKEN,
 +            isSwapChangeEnabled = canSwitch
-@@ -290,37 +271,5 @@ internal class SwapVMMapper {
+@@ -290,37 +272,5 @@ internal class SwapVMMapper {
 -        return when {
 -            b.totalBalance > b.spendableShieldedBalance &&
 -                b.isShieldedPending &&
@@ -89542,7 +89543,7 @@ index d7080a80c..d16f95551 100644
 +            FIAT -> state.getTotalSpendableFiatBalance(b.paymentBalance)?.let {
 +                stringResByDynamicCurrencyNumber(it, FiatCurrency.USD.symbol)
 +            } ?: stringRes(b.paymentBalance)
-@@ -327,0 +277,20 @@ internal class SwapVMMapper {
+@@ -327,0 +278,20 @@ internal class SwapVMMapper {
 +        return ButtonState(
 +            text = stringRes(R.string.swapAndPay_max, amount.asPrivacySensitive()),
 +            isEnabled = !state.isRequestingQuote,
@@ -89563,7 +89564,7 @@ index d7080a80c..d16f95551 100644
 +            onClick = onClick,
 +            isEnabled = !state.isRequestingQuote
 +        )
-@@ -334,5 +303,4 @@ internal class SwapVMMapper {
+@@ -334,5 +304,4 @@ internal class SwapVMMapper {
 -        val fiatText =
 -            stringResByDynamicCurrencyNumber(
 -                amount = state.getOriginFiatAmount() ?: 0,
@@ -89573,7 +89574,7 @@ index d7080a80c..d16f95551 100644
 +        val unavailable = destination == null && state.amountTextState.amount?.signum() == 1
 +        val displayAmount = destination ?: BigDecimal.ZERO
 +        val fiatText = stringResByDynamicCurrencyNumber(state.getOriginFiatAmount() ?: 0, FiatCurrency.USD.symbol)
-@@ -344,15 +312 @@ internal class SwapVMMapper {
+@@ -344,15 +313 @@ internal class SwapVMMapper {
 -                        if (state.swapAsset == null) {
 -                            AssetCardState.Loading(
 -                                onClick = onSwapAssetPickerClick,
@@ -89590,7 +89591,7 @@ index d7080a80c..d16f95551 100644
 -                            )
 -                        }
 +                        assetCard(state, onSwapAssetPickerClick)
-@@ -372,22 +326,14 @@ internal class SwapVMMapper {
+@@ -372,22 +327,14 @@ internal class SwapVMMapper {
 -            text =
 -                when (state.currencyType) {
 -                    TOKEN -> stringResByDynamicNumber(state.getDestinationAssetAmount() ?: 0)
@@ -89627,18 +89628,18 @@ index d7080a80c..d16f95551 100644
 +                    displayAmount, state.destinationAsset?.tokenTicker.orEmpty()
 +                )
 +            }
-@@ -448 +394 @@ internal class SwapVMMapper {
+@@ -448 +395 @@ internal class SwapVMMapper {
 -        val amount = textField.textField.innerState.amount
 +        val amount = state.getOriginTokenAmount()
-@@ -477 +423 @@ internal class SwapVMMapper {
+@@ -477 +424 @@ internal class SwapVMMapper {
 -                    state.getOriginTokenAmount()?.let {
 +                    amount?.takeIf { it.signum() > 0 && !textField.isError }?.let {
-@@ -495,2 +441,2 @@ internal class SwapVMMapper {
+@@ -495,2 +442,2 @@ internal class SwapVMMapper {
 -                            state.swapAsset.usdPrice != null &&
 -                            state.swapAssets.zecAsset?.usdPrice != null &&
 +                            state.swapAsset.usdPrice?.signum() == 1 &&
 +                            state.swapAssets.zecAsset?.usdPrice?.signum() == 1 &&
-@@ -501 +447,7 @@ internal class SwapVMMapper {
+@@ -501 +448,7 @@ internal class SwapVMMapper {
 -                            !mayContainGiftCardSecret(state.selectedContact?.address ?: state.addressText) &&
 +                            validateSwapRecipient(
 +                                state.selectedContact?.address ?: state.addressText,
@@ -89647,7 +89648,7 @@ index d7080a80c..d16f95551 100644
 +                                state.selectedContact?.blockchain?.chainTicker,
 +                                allowPaymentAmount = false
 +                            ).isValid &&
-@@ -517,6 +469,7 @@ internal class SwapVMMapper {
+@@ -517,6 +470,7 @@ internal class SwapVMMapper {
 -                when {
 -                    text.isEmpty() -> null
 -                    text.isBlank() -> stringRes("")
@@ -89661,7 +89662,7 @@ index d7080a80c..d16f95551 100644
 +                    state.selectedContact?.blockchain?.chainTicker,
 +                    allowPaymentAmount = false
 +                ).errorText(state.swapAsset?.chainTicker),
-@@ -594,12 +547,3 @@ private data class SwapInternalState(
+@@ -594,12 +548,3 @@ private data class SwapInternalState(
 -    fun getTotalSpendableFiatBalance(spendableShieldedBalance: Zatoshi): BigDecimal {
 -        fun Long.convertZatoshiToZecBigDecimal(scale: Int = ZEC_FORMATTER.maximumFractionDigits): BigDecimal =
 -            BigDecimal(this, MathContext.DECIMAL128)
@@ -89677,25 +89678,25 @@ index d7080a80c..d16f95551 100644
 +    fun getTotalSpendableFiatBalance(paymentAmount: Zatoshi): BigDecimal? {
 +        val price = swapAssets.zecAsset?.usdPrice?.takeIf { it.signum() > 0 } ?: return null
 +        return paymentAmount.value.toBigDecimal().divide(Conversions.ONE_ZEC_IN_ZATOSHI).multiply(price)
-@@ -612 +556 @@ private data class SwapInternalState(
+@@ -612 +557 @@ private data class SwapInternalState(
 -                val usdPrice = originAsset?.usdPrice
 +                val usdPrice = originAsset?.usdPrice?.takeIf { it.signum() > 0 }
-@@ -616 +560 @@ private data class SwapInternalState(
+@@ -616 +561 @@ private data class SwapInternalState(
 -                    tokenAmount.multiply(usdPrice, MathContext.DECIMAL128)
 +                    tokenAmount.multiply(usdPrice)
-@@ -633 +577,2 @@ private data class SwapInternalState(
+@@ -633 +578,2 @@ private data class SwapInternalState(
 -                val usdPrice = originAsset?.usdPrice
 +                val asset = originAsset ?: return null
 +                val usdPrice = asset.usdPrice?.takeIf { it.signum() > 0 }
-@@ -637 +582 @@ private data class SwapInternalState(
+@@ -637 +583 @@ private data class SwapInternalState(
 -                    fiatAmount.divide(usdPrice, MathContext.DECIMAL128)
 +                    fiatAmount.divide(usdPrice, asset.decimals, RoundingMode.DOWN)
-@@ -645,2 +590,2 @@ private data class SwapInternalState(
+@@ -645,2 +591,2 @@ private data class SwapInternalState(
 -        val originUsdPrice = originAsset?.usdPrice
 -        val destinationUsdPrice = destinationAsset?.usdPrice
 +        val originUsdPrice = originAsset?.usdPrice?.takeIf { it.signum() > 0 }
 +        val destinationUsdPrice = destinationAsset?.usdPrice?.takeIf { it.signum() > 0 }
-@@ -657,23 +602,3 @@ private data class SwapInternalState(
+@@ -657,23 +603,3 @@ private data class SwapInternalState(
 -        if (originAsset == null || destinationAsset == null) return null
 -
 -        return when (swapDirection) {

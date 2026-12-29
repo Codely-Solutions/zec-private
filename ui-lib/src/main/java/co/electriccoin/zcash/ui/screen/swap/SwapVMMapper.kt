@@ -170,7 +170,8 @@ internal class SwapVMMapper {
         val precisionError = state.originAsset?.takeIf { originAmount?.fitsAsset(it) == false }?.let {
             stringRes(R.string.private_pay_precision, it.tokenTicker, it.decimals)
         }
-        val canSwitch = precisionError == null && !state.isRequestingQuote && (!positiveInput || converted?.signum() == 1)
+        val canSwitch = precisionError == null && !state.isRequestingQuote &&
+            (!positiveInput || converted?.signum() == 1)
         return SwapAmountTextFieldState(
             title = stringRes(R.string.swapAndPay_from),
             error = precisionError ?:
