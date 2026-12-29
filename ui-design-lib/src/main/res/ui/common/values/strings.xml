@@ -1459,6 +1459,8 @@
     <string name="migrationBattery_fixedScheduleBody">Transfers go out at set network-wide times, so they\'re not linked to when you open ZEC Private.</string>
     <string name="migrationBattery_withoutPermissionHint">Without this permission, you\'ll need to open ZEC Private manually at each scheduled time to send.</string>
 
+    <string name="migrationScheduled_summaryUnavailable">Couldn’t load your migration plan</string>
+    <string name="migrationScheduled_reload">Retry to reload the summary. This won’t schedule another transfer.</string>
     <string name="migrationScheduled_schedulingTitle">Scheduling...</string>
     <string name="migrationScheduled_schedulingSubtitle">Your ZEC migration schedule is getting confirmed.</string>
     <string name="migrationScheduled_totalToTransferLabel">Total to transfer</string>

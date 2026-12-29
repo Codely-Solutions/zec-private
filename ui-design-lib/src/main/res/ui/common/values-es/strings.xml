@@ -1336,6 +1336,8 @@
     <string name="migrationBattery_fixedScheduleBody">Las transferencias se envían en horarios fijos de la red, por lo que no están vinculadas a cuándo abres ZEC Private.</string>
     <string name="migrationBattery_withoutPermissionHint">Sin este permiso, tendrás que abrir ZEC Private manualmente en cada horario programado para enviar.</string>
 
+    <string name="migrationScheduled_summaryUnavailable">No se pudo cargar tu plan de migración</string>
+    <string name="migrationScheduled_reload">Vuelve a intentarlo para cargar el resumen. No se programará otra transferencia.</string>
     <string name="migrationScheduled_schedulingTitle">Programando...</string>
     <string name="migrationScheduled_schedulingSubtitle">Se está confirmando el calendario de migración de tus ZEC.</string>
     <string name="migrationScheduled_totalToTransferLabel">Total a transferir</string>

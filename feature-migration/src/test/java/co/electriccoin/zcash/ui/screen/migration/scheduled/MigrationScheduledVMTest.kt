@@ -110,6 +110,26 @@ class MigrationScheduledVMTest {
     }
 
     @Test
+    fun missingSummaryCanReloadWithoutSchedulingAgain() = runTest {
+        val snapshots = mockk<GetMigrationSnapshotUseCase>()
+        val finalize = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true)
+        coEvery { snapshots(testAccountKeyId) } returns null andThen
+            co.electriccoin.zcash.ui.common.model.migration.LiveMigrationSnapshot(emptyList(), emptyList(), 0L)
+        val vm = vm(
+            getMigrationSnapshot = snapshots,
+            errorStateMapper = ErrorMapperUseCase(mockk(), mockk()),
+            finalizeMigrationSchedule = finalize,
+        )
+        val error = vm.state.first { it.error != null }.error
+        val sheet = error as co.electriccoin.zcash.ui.common.model.LceError.BottomSheet
+        sheet.state.primaryAction.onClick()
+        advanceUntilIdle()
+        assertNotNull(vm.state.first { it.content != null }.content)
+        coVerify(exactly = 2) { snapshots(testAccountKeyId) }
+        coVerify(exactly = 0) { finalize.finalizeCommittedSchedule(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
     fun backgroundNotAvailableShowsHint() =
         runTest {
             val backgroundAvailable =
@@ -313,9 +333,7 @@ class MigrationScheduledVMTest {
     private fun vm(
         getMigrationSnapshot: GetMigrationSnapshotUseCase =
             mockk {
-                // A REAL (empty) snapshot: a null return now means "SDK not ready yet" and keeps
-                // the LCE loading (review L3) — these tests assert on the rendered state.
-                coEvery { this@mockk(null) } returns
+                coEvery { this@mockk(testAccountKeyId) } returns
                     co.electriccoin.zcash.ui.common.model.migration
                         .LiveMigrationSnapshot(transfers = emptyList(), preparations = emptyList(), tipHeight = 0L)
             },
@@ -330,6 +348,7 @@ class MigrationScheduledVMTest {
         finalizeMigrationSchedule: FinalizeMigrationScheduleUseCase = mockk(relaxed = true),
         isMigrationTorEnabledStorageProvider: IsMigrationTorEnabledStorageProvider = mockk(relaxed = true),
     ) = MigrationScheduledVM(
+        access = mockk { every { capture() } returns { true } },
         getMigrationSnapshot = getMigrationSnapshot,
         navigationRouter = navigationRouter,
         errorStateMapper = errorStateMapper,

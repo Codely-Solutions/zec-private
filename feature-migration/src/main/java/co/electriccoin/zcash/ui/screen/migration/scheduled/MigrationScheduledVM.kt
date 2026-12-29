@@ -13,7 +13,13 @@ import cash.z.ecc.android.sdk.model.Pczt
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.LceState
+import co.electriccoin.zcash.ui.common.model.exitOnLoadFailure
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.seconds
 import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationSnapshot
 import co.electriccoin.zcash.ui.common.model.migration.MigrationTransferFailureState
 import co.electriccoin.zcash.ui.common.model.migration.formatMigrationDuration
@@ -45,6 +51,7 @@ import co.electriccoin.zcash.ui.design.R as DesignR
 
 @Suppress("LongParameterList")
 class MigrationScheduledVM(
+    private val access: AppAccessSession,
     private val getMigrationSnapshot: GetMigrationSnapshotUseCase,
     private val navigationRouter: NavigationRouter,
     private val errorStateMapper: ErrorMapperUseCase,
@@ -56,7 +63,7 @@ class MigrationScheduledVM(
     private val finalizeMigrationSchedule: FinalizeMigrationScheduleUseCase,
     private val isMigrationTorEnabledStorageProvider: IsMigrationTorEnabledStorageProvider,
 ) : ViewModel() {
-    private val loadLce = mutableLce<LiveMigrationSnapshot?>()
+    private val loadLce = mutableLce<LiveMigrationSnapshot>()
     private var origin: MigrationWriteOwner? = null
 
     // True while a completed Keystone batch's accumulated signatures are still being applied,
@@ -71,23 +78,36 @@ class MigrationScheduledVM(
         // Fires exactly once — isFinalizing only ever transitions true -> false, never back.
         viewModelScope.launch {
             isFinalizing.first { !it }
-            loadLce.execute { getMigrationSnapshot() }
+            loadLce.execute { readSummary() }
         }
+    }
+
+    private suspend fun readSummary(): LiveMigrationSnapshot {
+        val owner = checkNotNull(origin)
+        check(migrationWrites.currentAccount(owner) != null)
+        val summary = try {
+            withTimeoutOrNull(SUMMARY_WAIT) { getMigrationSnapshot(owner.accountKey) }
+        } catch (cancelled: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            null
+        }
+        check(migrationWrites.currentAccount(owner) != null)
+        return checkNotNull(summary)
     }
 
     private suspend fun finalizeIfPendingKeystoneBatch() {
         try {
             val accountKeyId = origin?.accountKey ?: getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
+            val owner = origin ?: checkNotNull(migrationWrites.captureSelected()?.takeIf {
+                it.accountKey == accountKeyId
+            }) { "Migration wallet changed" }
+            origin = owner
             val schedule = pendingSchedule.peek(accountKeyId)
             val pending = pendingKeystonePczts.get(accountKeyId)
             if (schedule == null || pending == null) {
                 isFinalizing.value = false
                 return
             }
-            val owner = origin ?: checkNotNull(migrationWrites.captureSelected()?.takeIf {
-                it.accountKey == accountKeyId
-            }) { "Migration wallet changed" }
-            origin = owner
             val anchorEngine = finalizeMigrationSchedule.awaitAnchorEngine()
             val failure = checkNotNull(migrationWrites.mutate(owner) { sdk ->
                 commitSignedBatch(sdk, schedule, pending, owner, anchorEngine)
@@ -187,8 +207,6 @@ class MigrationScheduledVM(
         loadLce.state
             .map { it.success }
             .map { snapshot ->
-                // Transient null (still loading, or SDK not resolved yet) keeps the LCE loading
-                // instead of rendering zeroed stats (review L3).
                 if (snapshot == null) return@map null
                 val total = snapshot.transfers.sumOf { it.amountZatoshi }
                 val count = snapshot.totalCount
@@ -212,10 +230,21 @@ class MigrationScheduledVM(
                     backgroundHint = backgroundHint,
                     onDone = ::onDone,
                 )
-            }.withLce(loadLce, errorStateMapper::mapToState)
+            }.withLce(loadLce) { error ->
+                errorStateMapper.mapToState(
+                    error.exitOnLoadFailure(loadLce, ::onDone),
+                    title = stringRes(DesignR.string.migrationScheduled_summaryUnavailable),
+                    message = stringRes(DesignR.string.migrationScheduled_reload),
+                    recoveryAccess = { access.capture() != null },
+                )
+            }
             .stateIn(this)
 
     private fun onDone() = navigationRouter.backToRoot()
+
+    private companion object {
+        val SUMMARY_WAIT = 10.seconds
+    }
 }
 
 private fun MigrationTransferState.needsSignature(): Boolean =
