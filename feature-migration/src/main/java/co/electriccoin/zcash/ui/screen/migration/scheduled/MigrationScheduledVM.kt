@@ -99,6 +99,7 @@ class MigrationScheduledVM(
         return summary
     }
 
+    @Suppress("TooGenericExceptionCaught") // SDK finalization failures are retryable while the caller is active.
     private suspend fun finalizeIfPendingKeystoneBatch() {
         try {
             val accountKeyId = origin?.accountKey ?: checkNotNull(withTimeoutOrNull(SUMMARY_WAIT) {

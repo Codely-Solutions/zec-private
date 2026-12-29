@@ -12007,7 +12007,7 @@ index d80cbcdb3..ff925c15d 100644
 @@ -61,0 +63 @@ fun MigrationScheduledScreen() {
 +    BackHandler { vm.onSystemBack() }
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVM.kt
-index c53b8b4a0..031ed0b8f 100644
+index c53b8b4a0..61dcd4398 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVM.kt
 @@ -4,0 +5,3 @@ import androidx.lifecycle.viewModelScope
@@ -12054,7 +12054,7 @@ index c53b8b4a0..031ed0b8f 100644
 @@ -69 +83 @@ class MigrationScheduledVM(
 -            loadLce.execute { getMigrationSnapshot() }
 +            loadLce.execute { readSummary() }
-@@ -72,0 +87,15 @@ class MigrationScheduledVM(
+@@ -72,0 +87,16 @@ class MigrationScheduledVM(
 +    private suspend fun readSummary(): LiveMigrationSnapshot {
 +        val owner = checkNotNull(origin)
 +        check(migrationWrites.currentAccount(owner) != null)
@@ -12070,7 +12070,8 @@ index c53b8b4a0..031ed0b8f 100644
 +        return summary
 +    }
 +
-@@ -75,6 +104,14 @@ class MigrationScheduledVM(
++    @Suppress("TooGenericExceptionCaught") // SDK finalization failures are retryable while the caller is active.
+@@ -75,6 +105,14 @@ class MigrationScheduledVM(
 -            val accountKeyId = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
 -            val sched = pendingSchedule.get(accountKeyId)
 -            val pending = pendingKeystonePczts.get(accountKeyId)
@@ -12091,7 +12092,7 @@ index c53b8b4a0..031ed0b8f 100644
 +            val schedule = originalPlan
 +            val pending = originalBatch
 +            if (schedule == null || pending == null) {
-@@ -84,28 +121,3 @@ class MigrationScheduledVM(
+@@ -84,28 +122,3 @@ class MigrationScheduledVM(
 -            val sdk = getOrchardMigrationSdk()
 -            val splitSignedPczt = pending.accumulatedSplitSigned
 -            if (splitSignedPczt != null) {
@@ -12123,7 +12124,7 @@ index c53b8b4a0..031ed0b8f 100644
 +            if (!ownsBatch(owner, schedule, pending)) {
 +                showExpired()
 +                return
-@@ -113,25 +125,7 @@ class MigrationScheduledVM(
+@@ -113,25 +126,7 @@ class MigrationScheduledVM(
 -            // Kind-agnostic per-id signature application — extra PREPARATIONS of the note-split
 -            // tree go through the same call as the transfers.
 -            sdk.storeSignedSchedulePczts(
@@ -12156,7 +12157,7 @@ index c53b8b4a0..031ed0b8f 100644
 +            failure.result?.let { showFinalizationError(migrationFailureMessage(it)) }
 +        } catch (e: Exception) {
 +            currentCoroutineContext().ensureActive()
-@@ -144,11 +138,53 @@ class MigrationScheduledVM(
+@@ -144,11 +139,53 @@ class MigrationScheduledVM(
 -            migrationLog("MigrationScheduled: finalizeIfPendingKeystoneBatch failed: $e")
 -            failureSheet.update {
 -                MigrationTransferFailureState(
@@ -12221,9 +12222,9 @@ index c53b8b4a0..031ed0b8f 100644
 +            isFinalizing.value = false
 +        } else {
 +            showExpired()
-@@ -155,0 +192 @@ class MigrationScheduledVM(
+@@ -155,0 +193 @@ class MigrationScheduledVM(
 +        return BatchResult(null)
-@@ -157,0 +195,41 @@ class MigrationScheduledVM(
+@@ -157,0 +196,41 @@ class MigrationScheduledVM(
 +    private suspend fun storeSplitIfUnsigned(
 +        sdk: OrchardMigrationSdk,
 +        pending: PendingKeystoneMigrationPczts,
@@ -12265,10 +12266,10 @@ index c53b8b4a0..031ed0b8f 100644
 +
 +    private data class BatchResult(val result: TransferResult?)
 +
-@@ -162,2 +239,0 @@ class MigrationScheduledVM(
+@@ -162,2 +240,0 @@ class MigrationScheduledVM(
 -                // Transient null (still loading, or SDK not resolved yet) keeps the LCE loading
 -                // instead of rendering zeroed stats (review L3).
-@@ -187 +263,13 @@ class MigrationScheduledVM(
+@@ -187 +264,13 @@ class MigrationScheduledVM(
 -            }.withLce(loadLce, errorStateMapper::mapToState)
 +            }.withLce(loadLce) { error ->
 +                val unsigned = error.cause is SignatureRequired
@@ -12283,19 +12284,19 @@ index c53b8b4a0..031ed0b8f 100644
 +                    recoveryAccess = { access.capture() != null },
 +                )
 +            }
-@@ -189,0 +278,4 @@ class MigrationScheduledVM(
+@@ -189,0 +279,4 @@ class MigrationScheduledVM(
 +    internal fun onSystemBack() {
 +        if (!isFinalizing.value && failureSheet.value == null) onDone()
 +    }
 +
-@@ -190,0 +283,6 @@ class MigrationScheduledVM(
+@@ -190,0 +284,6 @@ class MigrationScheduledVM(
 +
 +    private class SignatureRequired : IllegalStateException()
 +
 +    private companion object {
 +        val SUMMARY_WAIT = 10.seconds
 +    }
-@@ -191,0 +290,11 @@ class MigrationScheduledVM(
+@@ -191,0 +291,11 @@ class MigrationScheduledVM(
 +
 +private fun MigrationTransferState.needsSignature(): Boolean =
 +    when (blocker) {
