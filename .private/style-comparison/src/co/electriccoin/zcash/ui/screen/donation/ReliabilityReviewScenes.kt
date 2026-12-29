@@ -250,12 +250,13 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                 state = WalletRestoringMessageState(isSpendable = true, progress = 53.1f, onClick = {})
             )
         }
-        "send-public-memo", "send-link", "send-link-busy", "send-link-conflict", "send-link-empty", "reliability-max" -> Send(
+        "send-retry", "send-public-memo", "send-link", "send-link-busy", "send-link-conflict", "send-link-empty", "reliability-max" -> Send(
             balanceWidgetState = BalanceWidgetState(true, Zatoshi(500000L), null, ExchangeRateState.OptedOut),
             sendStage = if (screen == "send-link-busy") SendStage.Proposing else SendStage.Form,
             onCreateZecSend = {}, onBack = {}, onQrScannerOpen = {},
             hasCameraFeature = true,
             recipientAddressState = when (screen) {
+                "send-retry" -> RecipientAddressState("t1example", AddressType.Invalid(), checkUnavailable = true)
                 "send-public-memo" -> RecipientAddressState.new("t1example", AddressType.Transparent)
                 "send-link-empty" -> RecipientAddressState.new("")
                 "reliability-max" -> RecipientAddressState.new("synthetic-shielded-recipient", AddressType.Unified)

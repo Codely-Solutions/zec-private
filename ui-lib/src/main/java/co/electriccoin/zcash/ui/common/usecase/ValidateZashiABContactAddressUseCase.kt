@@ -36,7 +36,7 @@ class ValidateZashiABContactAddressUseCase(
         exclude: EnhancedABContact? = null
     ): ContactAddressValidationResult {
         if (GiftCardSecretDetector.mayContainGiftCardSecret(address)) return ContactAddressValidationResult.GiftCardLink
-        val validation = checkContactAddress { synchronizerProvider.validatedNativeContactAddress(address.trim()) }
+        val validation = checkWalletAddress { synchronizerProvider.validatedNativeContactAddress(address.trim()) }
         return when {
             validation.isFailure -> ContactAddressValidationResult.Unavailable
 

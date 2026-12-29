@@ -110,6 +110,24 @@ class SendAddressBookAvailabilityTest {
     }
 
     @Test
+    fun interruptedAddressCheckRetriesTheDisplayedInput() {
+        val retries = mutableListOf<String>()
+        compose.setContent {
+            ZcashTheme {
+                SendFormAddressTextField(
+                    sendAddressBookState = SendAddressBookState(SendAddressBookState.Mode.PICK_FROM_ADDRESS_BOOK, false) {},
+                    hasCameraFeature = false,
+                    onQrScannerOpen = {},
+                    recipientAddressState = RecipientAddressState("recipient", AddressType.Invalid(), checkUnavailable = true),
+                    setRecipientAddress = { retries.add(it) }
+                )
+            }
+        }
+        compose.onNodeWithText("Check address again").performClick()
+        compose.runOnIdle { assertEquals(listOf("recipient"), retries) }
+    }
+
+    @Test
     fun pqRecipientShowsMinimumAndPublicPaymentNotice() {
         var value by mutableStateOf(56L)
         val wallet = mockk<ZodlAccount> { every { canSpend(any()) } returns true }

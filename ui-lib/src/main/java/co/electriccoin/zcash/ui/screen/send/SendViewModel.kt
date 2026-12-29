@@ -192,6 +192,11 @@ class SendViewModel(
         }
     }
 
+    internal fun updateRecipient(rendered: RecipientAddressState, input: String) {
+        if (rendered.checkUnavailable && input == rendered.address && rendered != recipient.value) return
+        editRecipient(input)
+    }
+
     internal fun editRecipient(address: String) {
         val input = RecipientAddressState.new(address)
         onRecipientAddressChanged(input)

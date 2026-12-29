@@ -251,7 +251,9 @@ internal fun WrapSend(
             onQrScannerOpen = goToQrScanner,
             hasCameraFeature = hasCameraFeature,
             recipientAddressState = recipientAddressState,
-            onRecipientAddressChange = viewModel::editRecipient,
+            onRecipientAddressChange = { input ->
+                viewModel.updateRecipient(recipientAddressState, input)
+            },
             setAmountState = {
                 viewModel.onAmountOrMemoEdited()
                 setAmountState(it)

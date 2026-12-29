@@ -193,6 +193,14 @@ class SendRecipientActionTest {
             verify(exactly = 1) { navigate("send", any(), "new") }
             verify(exactly = 0) { navigate(any(), any(), "original") }
 
+            val retry = RecipientAddressState("original", AddressType.Invalid(), checkUnavailable = true)
+            vm.onRecipientAddressChanged(retry)
+            vm.updateRecipient(retry, retry.address)
+            runCurrent()
+            assertEquals(AddressType.Unified, vm.recipientAddressState.value.type)
+            vm.editRecipient("other")
+            vm.updateRecipient(retry, retry.address)
+            assertEquals("other", vm.recipientAddressState.value.address)
             val oversized = "x".repeat(500_000)
             vm.editRecipient(oversized)
             assertEquals(oversized, vm.recipientAddressState.value.address)

@@ -18,7 +18,11 @@ class Zip321PaymentCountTest {
     @Test
     fun unifiedPaymentPrivacyFollowsTheReceivers() = runBlocking {
         val sdk = mockk<Synchronizer>()
-        val validate = ValidateAddressUseCase(mockk { coEvery { getSynchronizer() } returns sdk })
+        val validate = ValidateAddressUseCase(mockk {
+            coEvery { getSynchronizer() } returns sdk
+            io.mockk.every { isCurrentSynchronizer(sdk) } returns true
+            io.mockk.every { isAwaitingReplacement(sdk) } returns false
+        })
         coEvery { sdk.validateAddress(any()) } returns AddressType.Unified
         coEvery { sdk.isTPQAddress(any()) } returns false
         coEvery { sdk.canReceiveMemo("transparent-only") } returns false
@@ -28,6 +32,30 @@ class Zip321PaymentCountTest {
         kotlin.test.assertFalse(public.isPqOnly)
         kotlin.test.assertEquals(AddressType.Transparent, public.paymentType)
         kotlin.test.assertEquals(AddressType.Unified, validate("mixed").paymentType)
+    }
+
+    @Test
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun stalledOrInterruptedValidationCanRetryButInvalidAddressesStayInvalid() = kotlinx.coroutines.test.runTest {
+        val sdk = mockk<Synchronizer>()
+        val provider = mockk<co.electriccoin.zcash.ui.common.provider.SynchronizerProvider>()
+        val check = ValidateAddressUseCase(provider)
+        coEvery { provider.getSynchronizer() } coAnswers { kotlinx.coroutines.awaitCancellation() }
+        kotlin.test.assertTrue(check("recipient").checkUnavailable)
+        kotlin.test.assertTrue(testScheduler.currentTime in 1L..10000L)
+        coEvery { provider.getSynchronizer() } returns sdk
+        coEvery { sdk.validateAddress(any()) } throws kotlinx.coroutines.CancellationException()
+        kotlin.test.assertTrue(check("recipient").checkUnavailable)
+        io.mockk.every { provider.isCurrentSynchronizer(sdk) } returns true
+        io.mockk.every { provider.isAwaitingReplacement(sdk) } returns false
+        coEvery { sdk.validateAddress(any()) } returns AddressType.Invalid()
+        val invalid = check("invalid")
+        assertIs<AddressType.Invalid>(invalid.type)
+        kotlin.test.assertFalse(invalid.checkUnavailable)
+        coEvery { sdk.validateAddress(any()) } returns AddressType.Shielded
+        kotlin.test.assertEquals(AddressType.Shielded, check("recipient").type)
+        io.mockk.every { provider.isAwaitingReplacement(sdk) } returns true
+        kotlin.test.assertTrue(check("recipient").checkUnavailable)
     }
 
     @Test

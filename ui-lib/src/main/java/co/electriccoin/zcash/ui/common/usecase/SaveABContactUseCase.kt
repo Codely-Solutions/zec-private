@@ -68,7 +68,7 @@ internal suspend fun SynchronizerProvider.checkSubmittedContactAddress(
     address: String,
     chain: String?,
 ): Result<String?> =
-    checkContactAddress {
+    checkWalletAddress {
         val trimmed = address.trim()
         when {
             trimmed.isEmpty() -> null

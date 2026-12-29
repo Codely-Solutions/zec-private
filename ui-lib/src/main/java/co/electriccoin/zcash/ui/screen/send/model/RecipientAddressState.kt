@@ -8,6 +8,7 @@ data class RecipientAddressState(
     val type: AddressType?,
     val isPqOnly: Boolean = false,
     val lacksShieldedReceiver: Boolean = false,
+    val checkUnavailable: Boolean = false,
 ) {
     internal val isLink get() = address.trimStart().startsWith("zcash:", ignoreCase = true)
 

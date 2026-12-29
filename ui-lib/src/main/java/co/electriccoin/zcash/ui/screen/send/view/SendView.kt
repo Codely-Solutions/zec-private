@@ -451,9 +451,8 @@ fun SendButton(
         onClick = {
             scope.launch {
                 if (!sendButtonEnabled || preparing) return@launch
-                if (amount == null || reviewMemo == null) return@launch
                 val destination = recipientAddressState.destination() ?: return@launch
-                onCreateZecSend(ZecSend(destination, amount, Memo(reviewMemo), null))
+                onCreateZecSend(ZecSend(destination, amountState.zatoshi, Memo(reviewMemo), null))
             }
         },
         text = stringResource(id = co.electriccoin.zcash.ui.design.R.string.send_review),
@@ -503,7 +502,10 @@ fun SendFormAddressTextField(
                 recipientAddressValue.isNotEmpty() &&
                 recipientAddressState.type is AddressType.Invalid
             ) {
-                stringResource(id = R.string.send_error_invalidAddress)
+                stringResource(
+                    if (recipientAddressState.checkUnavailable) R.string.contact_error_addressCheckUnavailable
+                    else R.string.send_error_invalidAddress
+                )
             } else {
                 null
             }
@@ -584,6 +586,11 @@ fun SendFormAddressTextField(
                     }
                 ),
         )
+        if (recipientAddressState.checkUnavailable) {
+            ZashiTextButton(onClick = { setRecipientAddress(recipientAddressValue) }) {
+                Text(stringResource(R.string.send_check_again))
+            }
+        }
     }
 }
 
