@@ -36,7 +36,6 @@ class ActivityWidgetVM(
 ) : ViewModel() {
     val state =
         combine(
-            // updateSwapActivityMetadata.uiPipeline.onStart { emit(Unit) },
             getActivities.observe(),
             getWalletRestoringState.observe(),
         ) { activities, restoringState ->
@@ -90,7 +89,7 @@ class ActivityWidgetVM(
             }
         }.stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
+            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, kotlin.time.Duration.ZERO),
             initialValue = ActivityWidgetState.Loading
         )
 

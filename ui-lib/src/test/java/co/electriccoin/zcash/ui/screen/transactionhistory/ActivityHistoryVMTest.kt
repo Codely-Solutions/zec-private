@@ -1,9 +1,9 @@
 package co.electriccoin.zcash.ui.screen.transactionhistory
 
 import androidx.lifecycle.ViewModelStore
+import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.android.sdk.model.TransactionId
 import cash.z.ecc.android.sdk.model.TransactionOverview
-import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.Zip318Kind
 import co.electriccoin.zcash.ui.NavigationRouter
@@ -13,6 +13,7 @@ import co.electriccoin.zcash.ui.common.mapper.ActivityMapper
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SwapStatus
+import co.electriccoin.zcash.ui.common.model.WalletRestoringState
 import co.electriccoin.zcash.ui.common.repository.SendTransaction
 import co.electriccoin.zcash.ui.common.repository.TransactionFilterRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.TransactionMetadata
@@ -27,6 +28,8 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByCurrencyNumber
 import co.electriccoin.zcash.ui.screen.swap.detail.SwapDetailArgs
 import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionDetailArgs
+import co.electriccoin.zcash.ui.screen.transactionhistory.widget.ActivityWidgetState
+import co.electriccoin.zcash.ui.screen.transactionhistory.widget.ActivityWidgetVM
 import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 import io.mockk.coEvery
 import io.mockk.confirmVerified
@@ -35,6 +38,14 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
+import java.math.BigDecimal
+import java.time.Instant
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.filterIsInstance
@@ -44,16 +55,8 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
-import java.math.BigDecimal
-import java.time.Instant
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertIs
+import kotlinx.coroutines.withTimeout
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ActivityHistoryVMTest {
@@ -224,7 +227,37 @@ class ActivityHistoryVMTest {
         verify(exactly = 1) { updateMetadata(activity) }
     }
 
-    private suspend fun row(activity: ActivityData): ActivityState {
+    @Test
+    fun historyAndHomeReleaseRowsOnceObservationStops() = runTest(dispatcher) {
+        val activity = ActivityData.BySwap(
+            TransactionSwapMetadata(
+                "sample", "near", Zatoshi(0), BigDecimal.ZERO, Instant.EPOCH,
+                SwapAssetTestFixture.simpleAsset(), SwapAssetTestFixture.zecSimpleAsset(),
+                SwapMode.FLEX_INPUT, SwapStatus.PENDING, BigDecimal.ONE,
+            )
+        )
+        val history = history(activity)
+        displayed(history)
+        val home = ActivityWidgetVM(
+            getActivities = mockk { every { observe() } returns flowOf(listOf(activity)) },
+            getWalletRestoringState = mockk {
+                every { observe() } returns kotlinx.coroutines.flow.MutableStateFlow(WalletRestoringState.NONE)
+            },
+            activityMapper = ActivityMapper(),
+            navigationRouter = router,
+            restoreTimestampDataSource = mockk { coEvery { getOrCreate() } returns Instant.EPOCH },
+            navigateToReceive = mockk(),
+            updateSwapActivityMetadata = updateMetadata,
+        )
+        store.put("home", home)
+        home.state.filterIsInstance<ActivityWidgetState.Data>().first()
+        testScheduler.advanceTimeBy(cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT.inWholeMilliseconds)
+        testScheduler.runCurrent()
+        assertIs<ActivityHistoryState.Loading>(history.state.value)
+        assertIs<ActivityWidgetState.Loading>(home.state.value)
+    }
+
+    private fun history(activity: ActivityData): ActivityHistoryVM {
         val filters = TransactionFilterRepositoryImpl()
         val activities = mockk<GetFilteredActivitiesUseCase> {
             every { observe() } returns flowOf(listOf(activity))
@@ -244,6 +277,12 @@ class ActivityHistoryVMTest {
             updateSwapActivityMetadata = updateMetadata
         )
         store.put("history", vm)
+        return vm
+    }
+
+    private suspend fun row(activity: ActivityData) = displayed(history(activity))
+
+    private suspend fun displayed(vm: ActivityHistoryVM): ActivityState {
         // The VM explicitly maps on Dispatchers.Default. Bound that real dispatcher without
         // advancing a virtual timeout ahead of its work.
         val state = withContext(Dispatchers.Default) {

@@ -225,6 +225,23 @@ class ORSwapConfirmationVMTest {
     }
 
     @Test
+    fun retiringTheFundingScreenDropsItsQrUntilTrackingIsReadyAgain() = runTest(dispatcher) {
+        var observer: kotlinx.coroutines.Job? = null
+        val vm = startedVm(onCollect = { observer = it })
+        val old = requireNotNull(vm.state.value)
+        assertEquals(true, vm.canDisplay(old))
+        requireNotNull(observer).cancel()
+        testScheduler.advanceTimeBy(cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT.inWholeMilliseconds)
+        runCurrent()
+        assertEquals(null, vm.state.value)
+        assertFalse(vm.canDisplay(old))
+        backgroundScope.launch { vm.state.collect {} }
+        runCurrent()
+        assertFalse(vm.canDisplay(old))
+        assertEquals(true, vm.canDisplay(requireNotNull(vm.state.value)))
+    }
+
+    @Test
     fun expiredFundingKeepsTrackingActionAndBlocksDepositSharing() = runTest(dispatcher) {
         val copy = mockk<CopyToClipboardUseCase>(relaxed = true)
         val share = mockk<ShareQRUseCase>(relaxed = true)
@@ -253,6 +270,7 @@ class ORSwapConfirmationVMTest {
         deadline: Instant = Instant.parse("2100-01-01T00:00:00Z"),
         quotes: MutableStateFlow<SwapQuoteData?> = MutableStateFlow(null),
         legacy: Boolean = false,
+        onCollect: (kotlinx.coroutines.Job) -> Unit = {},
     ): ORSwapConfirmationVM {
         quotes.value = SwapQuoteData.Success(fundingQuote(AMOUNT_IN, deadline), IncomingOwner(mockk()) { true })
         val swapRepository = mockk<SwapRepository> { every { quote } returns quotes }
@@ -270,7 +288,7 @@ class ORSwapConfirmationVMTest {
                 saveORSwap = saveORSwap,
                 shareQR = shareQR,
             )
-        backgroundScope.launch { vm.state.collect { } }
+        onCollect(backgroundScope.launch { vm.state.collect { } })
         runCurrent()
         return vm
     }

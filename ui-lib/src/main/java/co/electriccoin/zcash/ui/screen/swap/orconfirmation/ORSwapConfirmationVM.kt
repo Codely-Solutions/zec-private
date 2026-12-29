@@ -68,6 +68,10 @@ class ORSwapConfirmationVM(
     fun owns(value: SwapQuoteData?) =
         expected != null && expected === value && publication.value === expected && expected.incoming?.permits() == true
 
+    // A resumed screen can still hold its last frame while the funding clock restarts.
+    internal fun canDisplay(snapshot: ORSwapConfirmationState): Boolean =
+        state.value === snapshot && owns(expected) && (!snapshot.fundingEnabled || expected?.canFund() == true)
+
     fun leaveStale(entryId: String, current: () -> Boolean) {
         navigationRouter.navigateFromVisit(entryId, current) {
             if (owns(publication.value)) null else NavigationCommand.Back
@@ -166,7 +170,7 @@ class ORSwapConfirmationVM(
                 )
             }.stateIn(
                 scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
+                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, kotlin.time.Duration.ZERO),
                 initialValue = null
             )
 

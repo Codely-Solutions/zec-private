@@ -90,6 +90,18 @@ class SwapDetailVMTest {
     }
 
     @Test
+    fun retiredReceiptCannotReplayOrCopyTheOldDeposit() = runTest {
+        val harness = harness(SwapQuoteStatusData(savedMetadata = saved(SwapStatus.PENDING)))
+        val copy = requireNotNull(harness.state().depositTo?.onClick)
+        harness.collector.cancel()
+        testScheduler.advanceTimeBy(cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT.inWholeMilliseconds)
+        runCurrent()
+        assertNull(harness.vm.state.value)
+        copy()
+        verify(exactly = 0) { harness.clipboard(DEPOSIT) }
+    }
+
+    @Test
     fun onlyCurrentMatchingIncomingHistoryCanCopyTheDepositReference() = runTest {
         val incoming = saved(SwapStatus.PENDING)
         val harness = harness(SwapQuoteStatusData())

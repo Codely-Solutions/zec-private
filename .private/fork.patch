@@ -88414,7 +88414,7 @@ index 1ff62de27..8b2389585 100644
 +            navigateToScanAddress.openContact {
 +                AddSwapABContactArgs(address = it.rawInput ?: it.address, network = network)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailScreen.kt
-index 2e9fcdef9..8adafca0b 100644
+index 2e9fcdef9..bb55f555a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailScreen.kt
 @@ -3,0 +4,2 @@ import androidx.activity.compose.BackHandler
@@ -88425,6 +88425,9 @@ index 2e9fcdef9..8adafca0b 100644
 +fun SwapDetailScreen(args: SwapDetailArgs, entry: NavBackStackEntry) {
 @@ -15,0 +18 @@ fun SwapDetailScreen(args: SwapDetailArgs) {
 +    BindHistoryVisit(vm, entry) { vm.captureDetailVisit = it }
+@@ -19 +22 @@ fun SwapDetailScreen(args: SwapDetailArgs) {
+-    BackHandler { state?.onBack() }
++    BackHandler(enabled = state != null) { state?.onBack() }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailState.kt
 index 22fac8c3b..914b3c08c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailState.kt
@@ -88448,7 +88451,7 @@ index 22fac8c3b..914b3c08c 100644
 +    val showExchangePreview get() = showLiveDetails && status.status != SwapStatus.REFUNDED
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
-index a874453ef..65b1bdbf7 100644
+index a874453ef..85e2924ac 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 @@ -3,0 +4 @@ import androidx.lifecycle.ViewModel
@@ -88591,6 +88594,9 @@ index a874453ef..65b1bdbf7 100644
 +                    donationBasisZec = swapData.status?.takeIf {
 +                        it.status == SUCCESS && it.destinationAsset.tokenTicker == "ZEC"
 +                    }?.executedAmountOut?.takeIf { it.signum() > 0 }?.toPlainString(),
+@@ -103 +167 @@ class SwapDetailVM(
+-                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
++                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, kotlin.time.Duration.ZERO),
 @@ -107,2 +171,12 @@ class SwapDetailVM(
 -    private fun onContactSupport(depositAddress: String) {
 -        navigationRouter.forward(SwapSupportArgs(depositAddress))
@@ -89464,7 +89470,7 @@ index 727fbbc9a..af3fc8687 100644
 +            onBack = actions.dismiss,
 +        )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationScreen.kt
-index d0c5cb12f..22f0a8496 100644
+index d0c5cb12f..4a4d41a4c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationScreen.kt
 @@ -3,0 +4,2 @@ import androidx.activity.compose.BackHandler
@@ -89494,7 +89500,7 @@ index d0c5cb12f..22f0a8496 100644
 +        return
 +    }
 +    val allowed = { visit?.isCurrent() == true && access.permits(grant) && vm.owns(current) }
-+    val rendered = state?.withFundingPermission(entry.id, allowed)
++    val rendered = state?.takeIf { allowed() && vm.canDisplay(it) }?.withFundingPermission(entry.id, allowed)
 +    BackHandler(enabled = rendered != null) { rendered?.onBack?.invoke() }
 +    rendered?.let { ORSwapConfirmationView(it) }
 +    dialogState?.let { dialog ->
@@ -89541,7 +89547,7 @@ index 0a91712e5..8d1e5b260 100644
 +    shareButton = shareButton.copy(onClick = { if (isCurrent()) onShareFundingQr?.invoke(isCurrent) }),
 +    expiredBackButton = expiredBackButton?.copy(onClick = { onExpiredBack?.invoke(entryId, isCurrent) }),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVM.kt
-index f13816997..e99a6001d 100644
+index f13816997..5106dc0d7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVM.kt
 @@ -4,0 +5 @@ import androidx.compose.ui.text.font.FontWeight
@@ -89576,7 +89582,7 @@ index f13816997..e99a6001d 100644
 +    private val swapRepository: SwapRepository,
 @@ -47,0 +57 @@ class ORSwapConfirmationVM(
 +    savedState: SavedStateHandle,
-@@ -51,0 +62,16 @@ class ORSwapConfirmationVM(
+@@ -51,0 +62,20 @@ class ORSwapConfirmationVM(
 +    val publication = swapRepository.quote
 +    private val requested = savedState.get<String>("publicationId")
 +    private val expected = (publication.value as? SwapQuoteData.Success)?.takeIf {
@@ -89586,6 +89592,10 @@ index f13816997..e99a6001d 100644
 +    fun owns(value: SwapQuoteData?) =
 +        expected != null && expected === value && publication.value === expected && expected.incoming?.permits() == true
 +
++    // A resumed screen can still hold its last frame while the funding clock restarts.
++    internal fun canDisplay(snapshot: ORSwapConfirmationState): Boolean =
++        state.value === snapshot && owns(expected) && (!snapshot.fundingEnabled || expected?.canFund() == true)
++
 +    fun leaveStale(entryId: String, current: () -> Boolean) {
 +        navigationRouter.navigateFromVisit(entryId, current) {
 +            if (owns(publication.value)) null else NavigationCommand.Back
@@ -89593,7 +89603,7 @@ index f13816997..e99a6001d 100644
 +    }
 +
 +    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-@@ -53,4 +79,15 @@ class ORSwapConfirmationVM(
+@@ -53,4 +83,15 @@ class ORSwapConfirmationVM(
 -        swapRepository.quote
 -            .filterIsInstance<SwapQuoteData.Success>()
 -            .map { it.quote }
@@ -89613,7 +89623,7 @@ index f13816997..e99a6001d 100644
 +                if (result == null || !owns(result)) return@map null
 +                val quote = result.quote
 +                val fundingEnabled = result.canFund()
-@@ -57,0 +95,12 @@ class ORSwapConfirmationVM(
+@@ -57,0 +99,12 @@ class ORSwapConfirmationVM(
 +                    fundingEnabled = fundingEnabled,
 +                    minimumDeposit = if (fundingEnabled) quote.minimumDepositInfo() else null,
 +                    expiryMessage = if (fundingEnabled) null else stringRes(R.string.private_swap_funding_expired),
@@ -89626,13 +89636,13 @@ index f13816997..e99a6001d 100644
 +                            cancelSwapQuote.cancelExpiredFrom(entryId, isCurrent, result)
 +                        }
 +                    },
-@@ -68 +117 @@ class ORSwapConfirmationVM(
+@@ -68 +121 @@ class ORSwapConfirmationVM(
 -                    onAmountClick = { onAmountClick(quote.amountInFormatted) },
 +                    onAmountClick = { copyFundingValue(result, quote.amountInFormatted.toPlainString()) },
-@@ -75 +124 @@ class ORSwapConfirmationVM(
+@@ -75 +128 @@ class ORSwapConfirmationVM(
 -                            onClick = { onCopyAddressClick(quote.depositAddress.address) }
 +                            onClick = { copyFundingValue(result, quote.depositAddress.address) }
-@@ -81,8 +130 @@ class ORSwapConfirmationVM(
+@@ -81,8 +134 @@ class ORSwapConfirmationVM(
 -                            onClick = {
 -                                onShareClick(
 -                                    qrData = quote.depositAddress.address,
@@ -89642,11 +89652,11 @@ index f13816997..e99a6001d 100644
 -                                )
 -                            }
 +                            onClick = {},
-@@ -89,0 +132 @@ class ORSwapConfirmationVM(
+@@ -89,0 +136 @@ class ORSwapConfirmationVM(
 +                    onShareFundingQr = { isCurrent -> onShareClick(result, isCurrent) },
-@@ -102,0 +146 @@ class ORSwapConfirmationVM(
+@@ -102,0 +150 @@ class ORSwapConfirmationVM(
 +                            style = if (fundingEnabled) ButtonStyle.PRIMARY else ButtonStyle.SECONDARY,
-@@ -106,0 +151,16 @@ class ORSwapConfirmationVM(
+@@ -106,0 +155,16 @@ class ORSwapConfirmationVM(
 +            }.catch { error ->
 +                if (error is CancellationException) throw error
 +                emit(null)
@@ -89663,11 +89673,14 @@ index f13816997..e99a6001d 100644
 +                    ),
 +                    onBack = ::onCancelSwapClick,
 +                )
-@@ -113 +172,0 @@ class ORSwapConfirmationVM(
+@@ -109 +173 @@ class ORSwapConfirmationVM(
+-                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
++                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, kotlin.time.Duration.ZERO),
+@@ -113 +176,0 @@ class ORSwapConfirmationVM(
 -    private var onSentFundsClickJob: Job? = null
-@@ -115 +173,0 @@ class ORSwapConfirmationVM(
+@@ -115 +177,0 @@ class ORSwapConfirmationVM(
 -    private fun onAmountClick(amountInFormatted: BigDecimal) = copyToClipboard(amountInFormatted.toPlainString())
-@@ -117 +175,6 @@ class ORSwapConfirmationVM(
+@@ -117 +179,6 @@ class ORSwapConfirmationVM(
 -    private fun onCopyAddressClick(depositAddress: String) = copyToClipboard(depositAddress)
 +    private fun canFund(displayed: SwapQuoteData.Success): Boolean =
 +        owns(displayed) && displayed.canFund()
@@ -89675,51 +89688,51 @@ index f13816997..e99a6001d 100644
 +    private fun copyFundingValue(displayed: SwapQuoteData.Success, value: String) {
 +        if (canFund(displayed)) copyToClipboard(value)
 +    }
-@@ -120 +183 @@ class ORSwapConfirmationVM(
+@@ -120 +187 @@ class ORSwapConfirmationVM(
 -        if (onSentFundsClickJob?.isActive == true) return
 +        if (!owns(publication.value)) return
-@@ -145 +208 @@ class ORSwapConfirmationVM(
+@@ -145 +212 @@ class ORSwapConfirmationVM(
 -        cancelSwapQuote()
 +        expected?.let { cancelSwapQuote.cancelIncoming(it) }
-@@ -149 +212 @@ class ORSwapConfirmationVM(
+@@ -149 +216 @@ class ORSwapConfirmationVM(
 -        if (onSentFundsClickJob?.isActive == true) return
 +        if (!owns(publication.value)) return
-@@ -151 +214 @@ class ORSwapConfirmationVM(
+@@ -151 +218 @@ class ORSwapConfirmationVM(
 -        onSentFundsClickJob = viewModelScope.launch { saveORSwap() }
 +        expected?.let { saveORSwap(it) }
-@@ -154 +217,3 @@ class ORSwapConfirmationVM(
+@@ -154 +221,3 @@ class ORSwapConfirmationVM(
 -    private fun onInfoClick() = navigationRouter.forward(DepositSwapInfoArgs)
 +    private fun onInfoClick() {
 +        if (owns(publication.value)) navigationRouter.forward(DepositSwapInfoArgs)
 +    }
-@@ -157,4 +222,2 @@ class ORSwapConfirmationVM(
+@@ -157,4 +226,2 @@ class ORSwapConfirmationVM(
 -        qrData: String,
 -        amount: BigDecimal,
 -        tokenTicker: String,
 -        chainName: StringResource
 +        displayed: SwapQuoteData.Success,
 +        isCurrent: () -> Boolean,
-@@ -161,0 +225,3 @@ class ORSwapConfirmationVM(
+@@ -161,0 +229,3 @@ class ORSwapConfirmationVM(
 +        val canShare = { isCurrent() && canFund(displayed) }
 +        if (!canShare()) return@launch
 +        val quote = displayed.quote
-@@ -163 +229 @@ class ORSwapConfirmationVM(
+@@ -163 +233 @@ class ORSwapConfirmationVM(
 -            qrData = qrData,
 +            qrData = quote.depositAddress.address,
-@@ -167,3 +233,3 @@ class ORSwapConfirmationVM(
+@@ -167,3 +237,3 @@ class ORSwapConfirmationVM(
 -                    stringResByNumber(amount),
 -                    tokenTicker.uppercase(),
 -                    chainName,
 +                    stringResByNumber(quote.amountInFormatted),
 +                    quote.originAsset.tokenTicker.uppercase(),
 +                    quote.originAsset.chainName,
-@@ -172,2 +238,3 @@ class ORSwapConfirmationVM(
+@@ -172,2 +242,3 @@ class ORSwapConfirmationVM(
 -            sharePickerText = stringRes("Swap Deposit Address"),
 -            filenamePrefix = "swap_deposit_address_"
 +            sharePickerText = stringRes(R.string.swap_deposit_chooser_title),
 +            filenamePrefix = "swap_deposit_address_",
 +            isAllowed = canShare,
-@@ -176,0 +244,2 @@ class ORSwapConfirmationVM(
+@@ -176,0 +248,2 @@ class ORSwapConfirmationVM(
 +
 +private const val FUNDING_CLOCK_INTERVAL_MILLIS = 1_000L
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationView.kt
@@ -92614,7 +92627,7 @@ index 5e542e4a1..7a629a394 100644
 +        override val filterButton: IconButtonState,
 +        val onClear: () -> Unit,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryVM.kt
-index bda79395f..685edaa70 100644
+index bda79395f..357c623da 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryVM.kt
 @@ -85 +84,0 @@ class ActivityHistoryVM(
@@ -92629,8 +92642,10 @@ index bda79395f..685edaa70 100644
 +                        filterButton = filterButton(filters.size),
 +                        onClear = resetTransactionFilters::invoke,
 +                    )
-@@ -113 +116 @@ class ActivityHistoryVM(
+@@ -112,2 +115,2 @@ class ActivityHistoryVM(
+-                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 -                initialValue = createLoadingState(filtersSize = 0)
++                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, kotlin.time.Duration.ZERO),
 +                initialValue = ActivityHistoryState.Loading(::onBack, filterButton(0))
 @@ -182,11 +185 @@ class ActivityHistoryVM(
 -            filterButton =
@@ -92740,7 +92755,7 @@ index b1f6403cd..30ee1cd5d 100644
 +                    stringRes("ZEC"),
 +                )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/widget/ActivityWidgetVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/widget/ActivityWidgetVM.kt
-index 8e7c2ff5c..d0b9c6b2c 100644
+index 8e7c2ff5c..9af570766 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/widget/ActivityWidgetVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/widget/ActivityWidgetVM.kt
 @@ -15 +15 @@ import co.electriccoin.zcash.ui.common.usecase.GetWalletRestoringStateUseCase
@@ -92749,12 +92764,17 @@ index 8e7c2ff5c..d0b9c6b2c 100644
 @@ -34 +34 @@ class ActivityWidgetVM(
 -    private val navigateToRequestShielded: NavigateToRequestShieldedUseCase,
 +    private val navigateToReceive: NavigateToReceiveUseCase,
-@@ -62,0 +63 @@ class ActivityWidgetVM(
+@@ -39 +38,0 @@ class ActivityWidgetVM(
+-            // updateSwapActivityMetadata.uiPipeline.onStart { emit(Unit) },
+@@ -62,0 +62 @@ class ActivityWidgetVM(
 +                    val restored = restoreTimestampDataSource.getOrCreate()
-@@ -81 +82 @@ class ActivityWidgetVM(
+@@ -81 +81 @@ class ActivityWidgetVM(
 -                                        restoreTimestamp = restoreTimestampDataSource.getOrCreate(),
 +                                        restoreTimestamp = restored,
-@@ -108 +109 @@ class ActivityWidgetVM(
+@@ -92 +92 @@ class ActivityWidgetVM(
+-            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
++            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, kotlin.time.Duration.ZERO),
+@@ -108 +108 @@ class ActivityWidgetVM(
 -    private fun onRequestZecClick() = viewModelScope.launch { navigateToRequestShielded() }
 +    private fun onRequestZecClick() = viewModelScope.launch { navigateToReceive.requestShielded() }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/AndroidTransactionNote.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/AndroidTransactionNote.kt
@@ -135448,10 +135468,10 @@ index 000000000..42a2acd64
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
 new file mode 100644
-index 000000000..ad53d58bc
+index 000000000..ecaeea24e
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
-@@ -0,0 +1,633 @@
+@@ -0,0 +1,645 @@
 +package co.electriccoin.zcash.ui.screen.swap.detail
 +
 +import androidx.lifecycle.viewModelScope
@@ -135541,6 +135561,18 @@ index 000000000..ad53d58bc
 +        assertEquals(stringRes(R.string.swapAndPay_status_pendingDeposit), harness.state().transactionHeader.title)
 +        assertNotNull(harness.state().infoFooter)
 +        assertNeutralRetry(harness)
++    }
++
++    @Test
++    fun retiredReceiptCannotReplayOrCopyTheOldDeposit() = runTest {
++        val harness = harness(SwapQuoteStatusData(savedMetadata = saved(SwapStatus.PENDING)))
++        val copy = requireNotNull(harness.state().depositTo?.onClick)
++        harness.collector.cancel()
++        testScheduler.advanceTimeBy(cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT.inWholeMilliseconds)
++        runCurrent()
++        assertNull(harness.vm.state.value)
++        copy()
++        verify(exactly = 0) { harness.clipboard(DEPOSIT) }
 +    }
 +
 +    @Test
@@ -136389,7 +136421,7 @@ index c7e01026d..3f9f9e42d 100644
 +        args, navigationRouter, sendEmailUseCase, AppAccessSession().apply { unlock() }, selection, WalletWriteAccess(),
 +    )
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVMTest.kt
-index 5d715d6d1..e2c374132 100644
+index 5d715d6d1..590642dcf 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVMTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.swap.orconfirmation
@@ -136445,7 +136477,7 @@ index 5d715d6d1..e2c374132 100644
 +
 @@ -104,0 +136 @@ class ORSwapConfirmationVMTest {
 +            requireNotNull(state.minimumDeposit?.subtitle)
-@@ -111,0 +144,104 @@ class ORSwapConfirmationVMTest {
+@@ -111,0 +144,121 @@ class ORSwapConfirmationVMTest {
 +    @Test
 +    fun staleButtonsCannotCopyAfterSameAddressReplacementOrReturn() = runTest(dispatcher) {
 +        val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
@@ -136530,6 +136562,23 @@ index 5d715d6d1..e2c374132 100644
 +    }
 +
 +    @Test
++    fun retiringTheFundingScreenDropsItsQrUntilTrackingIsReadyAgain() = runTest(dispatcher) {
++        var observer: kotlinx.coroutines.Job? = null
++        val vm = startedVm(onCollect = { observer = it })
++        val old = requireNotNull(vm.state.value)
++        assertEquals(true, vm.canDisplay(old))
++        requireNotNull(observer).cancel()
++        testScheduler.advanceTimeBy(cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT.inWholeMilliseconds)
++        runCurrent()
++        assertEquals(null, vm.state.value)
++        assertFalse(vm.canDisplay(old))
++        backgroundScope.launch { vm.state.collect {} }
++        runCurrent()
++        assertFalse(vm.canDisplay(old))
++        assertEquals(true, vm.canDisplay(requireNotNull(vm.state.value)))
++    }
++
++    @Test
 +    fun expiredFundingKeepsTrackingActionAndBlocksDepositSharing() = runTest(dispatcher) {
 +        val copy = mockk<CopyToClipboardUseCase>(relaxed = true)
 +        val share = mockk<ShareQRUseCase>(relaxed = true)
@@ -136550,12 +136599,13 @@ index 5d715d6d1..e2c374132 100644
 +        coVerify(exactly = 0) { share(any(), any(), any(), any(), any(), any()) }
 +    }
 +
-@@ -115,0 +252,4 @@ class ORSwapConfirmationVMTest {
+@@ -115,0 +269,5 @@ class ORSwapConfirmationVMTest {
 +        saveORSwap: SaveORSwapUseCase = mockk(relaxed = true),
 +        deadline: Instant = Instant.parse("2100-01-01T00:00:00Z"),
 +        quotes: MutableStateFlow<SwapQuoteData?> = MutableStateFlow(null),
 +        legacy: Boolean = false,
-@@ -117,16 +257,2 @@ class ORSwapConfirmationVMTest {
++        onCollect: (kotlinx.coroutines.Job) -> Unit = {},
+@@ -117,16 +275,2 @@ class ORSwapConfirmationVMTest {
 -        val quote =
 -            FakeSwapQuote(
 -                originAsset = SwapAssetTestFixture.asset(tokenTicker = "btc", chainTicker = "btc"),
@@ -136574,19 +136624,21 @@ index 5d715d6d1..e2c374132 100644
 -            }
 +        quotes.value = SwapQuoteData.Success(fundingQuote(AMOUNT_IN, deadline), IncomingOwner(mockk()) { true })
 +        val swapRepository = mockk<SwapRepository> { every { quote } returns quotes }
-@@ -135,0 +262,5 @@ class ORSwapConfirmationVMTest {
+@@ -135,0 +280,5 @@ class ORSwapConfirmationVMTest {
 +                savedState = SavedStateHandle(
 +                    if (legacy) emptyMap() else mapOf(
 +                        "publicationId" to (quotes.value as SwapQuoteData.Success).publicationId
 +                    )
 +                ),
-@@ -139 +270 @@ class ORSwapConfirmationVMTest {
+@@ -139 +288 @@ class ORSwapConfirmationVMTest {
 -                saveORSwap = mockk<SaveORSwapUseCase>(relaxed = true),
 +                saveORSwap = saveORSwap,
-@@ -143 +274 @@ class ORSwapConfirmationVMTest {
+@@ -142,2 +291,2 @@ class ORSwapConfirmationVMTest {
+-        backgroundScope.launch { vm.state.collect { } }
 -        advanceUntilIdle()
++        onCollect(backgroundScope.launch { vm.state.collect { } })
 +        runCurrent()
-@@ -145,0 +277,15 @@ class ORSwapConfirmationVMTest {
+@@ -145,0 +295,15 @@ class ORSwapConfirmationVMTest {
 +
 +    private fun fundingQuote(amount: BigDecimal, deadline: Instant = Instant.parse("2100-01-01T00:00:00Z")) =
 +        FakeSwapQuote(
@@ -139224,16 +139276,16 @@ index 000000000..1d6b2fc08
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryVMTest.kt
 new file mode 100644
-index 000000000..5c97a4bed
+index 000000000..dc408c5e7
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryVMTest.kt
-@@ -0,0 +1,254 @@
+@@ -0,0 +1,293 @@
 +package co.electriccoin.zcash.ui.screen.transactionhistory
 +
 +import androidx.lifecycle.ViewModelStore
++import cash.z.ecc.android.sdk.model.FiatCurrency
 +import cash.z.ecc.android.sdk.model.TransactionId
 +import cash.z.ecc.android.sdk.model.TransactionOverview
-+import cash.z.ecc.android.sdk.model.FiatCurrency
 +import cash.z.ecc.android.sdk.model.Zatoshi
 +import cash.z.ecc.android.sdk.model.Zip318Kind
 +import co.electriccoin.zcash.ui.NavigationRouter
@@ -139243,6 +139295,7 @@ index 000000000..5c97a4bed
 +import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 +import co.electriccoin.zcash.ui.common.model.SwapMode
 +import co.electriccoin.zcash.ui.common.model.SwapStatus
++import co.electriccoin.zcash.ui.common.model.WalletRestoringState
 +import co.electriccoin.zcash.ui.common.repository.SendTransaction
 +import co.electriccoin.zcash.ui.common.repository.TransactionFilterRepositoryImpl
 +import co.electriccoin.zcash.ui.common.repository.TransactionMetadata
@@ -139257,6 +139310,8 @@ index 000000000..5c97a4bed
 +import co.electriccoin.zcash.ui.design.util.stringResByCurrencyNumber
 +import co.electriccoin.zcash.ui.screen.swap.detail.SwapDetailArgs
 +import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionDetailArgs
++import co.electriccoin.zcash.ui.screen.transactionhistory.widget.ActivityWidgetState
++import co.electriccoin.zcash.ui.screen.transactionhistory.widget.ActivityWidgetVM
 +import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 +import io.mockk.coEvery
 +import io.mockk.confirmVerified
@@ -139265,6 +139320,14 @@ index 000000000..5c97a4bed
 +import io.mockk.mockkObject
 +import io.mockk.unmockkObject
 +import io.mockk.verify
++import java.math.BigDecimal
++import java.time.Instant
++import kotlin.test.AfterTest
++import kotlin.test.BeforeTest
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertIs
 +import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.flow.filterIsInstance
@@ -139274,16 +139337,8 @@ index 000000000..5c97a4bed
 +import kotlinx.coroutines.test.resetMain
 +import kotlinx.coroutines.test.runTest
 +import kotlinx.coroutines.test.setMain
-+import kotlinx.coroutines.withTimeout
 +import kotlinx.coroutines.withContext
-+import java.math.BigDecimal
-+import java.time.Instant
-+import kotlin.test.AfterTest
-+import kotlin.test.BeforeTest
-+import kotlin.test.Test
-+import kotlin.test.assertEquals
-+import kotlin.test.assertFalse
-+import kotlin.test.assertIs
++import kotlinx.coroutines.withTimeout
 +
 +@OptIn(ExperimentalCoroutinesApi::class)
 +class ActivityHistoryVMTest {
@@ -139454,7 +139509,37 @@ index 000000000..5c97a4bed
 +        verify(exactly = 1) { updateMetadata(activity) }
 +    }
 +
-+    private suspend fun row(activity: ActivityData): ActivityState {
++    @Test
++    fun historyAndHomeReleaseRowsOnceObservationStops() = runTest(dispatcher) {
++        val activity = ActivityData.BySwap(
++            TransactionSwapMetadata(
++                "sample", "near", Zatoshi(0), BigDecimal.ZERO, Instant.EPOCH,
++                SwapAssetTestFixture.simpleAsset(), SwapAssetTestFixture.zecSimpleAsset(),
++                SwapMode.FLEX_INPUT, SwapStatus.PENDING, BigDecimal.ONE,
++            )
++        )
++        val history = history(activity)
++        displayed(history)
++        val home = ActivityWidgetVM(
++            getActivities = mockk { every { observe() } returns flowOf(listOf(activity)) },
++            getWalletRestoringState = mockk {
++                every { observe() } returns kotlinx.coroutines.flow.MutableStateFlow(WalletRestoringState.NONE)
++            },
++            activityMapper = ActivityMapper(),
++            navigationRouter = router,
++            restoreTimestampDataSource = mockk { coEvery { getOrCreate() } returns Instant.EPOCH },
++            navigateToReceive = mockk(),
++            updateSwapActivityMetadata = updateMetadata,
++        )
++        store.put("home", home)
++        home.state.filterIsInstance<ActivityWidgetState.Data>().first()
++        testScheduler.advanceTimeBy(cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT.inWholeMilliseconds)
++        testScheduler.runCurrent()
++        assertIs<ActivityHistoryState.Loading>(history.state.value)
++        assertIs<ActivityWidgetState.Loading>(home.state.value)
++    }
++
++    private fun history(activity: ActivityData): ActivityHistoryVM {
 +        val filters = TransactionFilterRepositoryImpl()
 +        val activities = mockk<GetFilteredActivitiesUseCase> {
 +            every { observe() } returns flowOf(listOf(activity))
@@ -139474,6 +139559,12 @@ index 000000000..5c97a4bed
 +            updateSwapActivityMetadata = updateMetadata
 +        )
 +        store.put("history", vm)
++        return vm
++    }
++
++    private suspend fun row(activity: ActivityData) = displayed(history(activity))
++
++    private suspend fun displayed(vm: ActivityHistoryVM): ActivityState {
 +        // The VM explicitly maps on Dispatchers.Default. Bound that real dispatcher without
 +        // advancing a virtual timeout ahead of its work.
 +        val state = withContext(Dispatchers.Default) {

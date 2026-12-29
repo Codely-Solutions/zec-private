@@ -19,7 +19,7 @@ fun SwapDetailScreen(args: SwapDetailArgs, entry: NavBackStackEntry) {
     val topAppBarViewModel = koinActivityViewModel<ZashiTopAppBarVM>()
     val appBarState by topAppBarViewModel.state.collectAsStateWithLifecycle()
     val state by vm.state.collectAsStateWithLifecycle()
-    BackHandler { state?.onBack() }
+    BackHandler(enabled = state != null) { state?.onBack() }
     state?.let { SwapDetailView(it, appBarState) }
 }
 

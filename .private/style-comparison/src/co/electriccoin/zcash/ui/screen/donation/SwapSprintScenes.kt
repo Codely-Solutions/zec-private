@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.screen.donation
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.screen.transactionhistory.ActivityStateFixture
@@ -31,20 +32,22 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
     val btc = SwapTokenAmountState(stringRes("0.000004"), stringRes("$0.39"), stringRes("BTC"), stringRes("Bitcoin"), imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_btc), imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_btc))
     when (screen) {
         "activity-warnings" -> {
-            androidx.compose.foundation.layout.Column(Modifier.statusBarsPadding().padding(24.dp)) {
-                for ((label, amount) in listOf(
-                    R.string.swapAndPay_status_incompleteDeposit to "12,345,678.12345678 USDC",
-                    R.string.private_payout_unconfirmed to "0.12345678 ZEC",
-                    R.string.swapStatus_paid to "0.01 ZEC",
-                )) {
-                    co.electriccoin.zcash.ui.screen.transactionhistory.Activity(
-                        ActivityStateFixture.new().copy(
-                            title = stringRes(label), value = stringRes(amount).withStyle(),
-                            subtitle = stringRes("10:45"), isShielded = false, isUnread = false,
-                            bigIcon = if (label == R.string.swapStatus_paid) R.drawable.ic_transaction_paid
-                                else R.drawable.ic_transaction_send_pending,
+            BlankSurface(Modifier.fillMaxSize()) {
+                androidx.compose.foundation.layout.Column(Modifier.statusBarsPadding().padding(24.dp)) {
+                    for ((label, amount) in listOf(
+                        R.string.swapAndPay_status_incompleteDeposit to "12,345,678.12345678 USDC",
+                        R.string.private_payout_unconfirmed to "0.12345678 ZEC",
+                        R.string.swapStatus_paid to "0.01 ZEC",
+                    )) {
+                        co.electriccoin.zcash.ui.screen.transactionhistory.Activity(
+                            ActivityStateFixture.new().copy(
+                                title = stringRes(label), value = stringRes(amount).withStyle(),
+                                subtitle = stringRes("10:45"), isShielded = false, isUnread = false,
+                                bigIcon = if (label == R.string.swapStatus_paid) R.drawable.ic_transaction_paid
+                                    else R.drawable.ic_transaction_send_pending,
+                            )
                         )
-                    )
+                    }
                 }
             }
         }

@@ -29,7 +29,7 @@ fun ORSwapConfirmationScreen(entry: NavBackStackEntry) {
         return
     }
     val allowed = { visit?.isCurrent() == true && access.permits(grant) && vm.owns(current) }
-    val rendered = state?.withFundingPermission(entry.id, allowed)
+    val rendered = state?.takeIf { allowed() && vm.canDisplay(it) }?.withFundingPermission(entry.id, allowed)
     BackHandler(enabled = rendered != null) { rendered?.onBack?.invoke() }
     rendered?.let { ORSwapConfirmationView(it) }
     dialogState?.let { dialog ->
