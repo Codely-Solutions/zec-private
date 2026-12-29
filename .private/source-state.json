@@ -2083,7 +2083,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeScreen.kt": "a54744ff41864808f800d74adb8d0479369ac9281885f75188592a3becddf52e",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeState.kt": "deb7bfb7190c13aaa72438696837a0ed12ac73e74141a687d698f474bb551f76",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeVM.kt": "229c50b4ebae169281dea37170ced52174252c8797a9d37843241e40483b505c",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeView.kt": "45ff5abe094a9f9e9a7ca5bcc34f4b28f6f754d1e913f139173eea0d3e2cf699",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeView.kt": "467b7a4f7973825364dc89504d7892a3cb0cb84ecaa91be5382d4ff39a67d45c",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/ext/WalletAddressesExt.kt": "1b5f45af44f4fd8cece2c645334710cae5e4a9b8987a91227f092235e9bca80e",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/receive/ReceiveAddressType.kt": "df82c4e0135df0536f156918d36ec4b2e045e483ed3650aeb66f929479a47e08",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/receive/ReceiveScreen.kt": "8aab9ac9c9c8330476b3aca72bb48df8c803ab26d8082088d3bd18005eadde90",

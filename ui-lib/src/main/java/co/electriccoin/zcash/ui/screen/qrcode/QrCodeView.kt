@@ -272,7 +272,7 @@ private fun QrCodePanel(
     Column(
         modifier =
             modifier
-                .padding(vertical = ZcashTheme.dimens.spacingDefault),
+                .padding(bottom = ZcashTheme.dimens.spacingSmall),
         horizontalAlignment = CenterHorizontally
     ) {
         QrCode(
@@ -282,7 +282,7 @@ private fun QrCodePanel(
                     .padding(horizontal = 24.dp),
         )
 
-        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingUpLarge))
+        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingDefault))
 
         val addressType = state.walletAddress.toAddressType()
 
@@ -292,7 +292,7 @@ private fun QrCodePanel(
             colors = addressType.badgeColors()
         )
 
-        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingDefault))
+        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingSmall))
 
         Text(
             text = state.title.getValue(),
@@ -302,7 +302,7 @@ private fun QrCodePanel(
             textAlign = TextAlign.Center
         )
 
-        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingDefault))
+        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingSmall))
 
         AddressQrText(
             address = state.walletAddress.address,

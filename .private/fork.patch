@@ -80307,7 +80307,7 @@ index 43d1fbbc0..95eea1de8 100644
 -
 -    private fun onAddressCopyClick(address: String) = copyToClipboard(address)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeView.kt
-index cc8d96654..17883bf14 100644
+index cc8d96654..99a729e14 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeView.kt
 @@ -5,2 +4,0 @@ package co.electriccoin.zcash.ui.screen.qrcode
@@ -80365,6 +80365,18 @@ index cc8d96654..17883bf14 100644
 @@ -262,2 +271,0 @@ private fun QrCodePanel(
 -    var expandedAddress by rememberSaveable { mutableStateOf(false) }
 -
+@@ -267 +275 @@ private fun QrCodePanel(
+-                .padding(vertical = ZcashTheme.dimens.spacingDefault),
++                .padding(bottom = ZcashTheme.dimens.spacingSmall),
+@@ -277 +285 @@ private fun QrCodePanel(
+-        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingUpLarge))
++        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingDefault))
+@@ -287 +295 @@ private fun QrCodePanel(
+-        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingDefault))
++        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingSmall))
+@@ -297 +305 @@ private fun QrCodePanel(
+-        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingDefault))
++        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingSmall))
 @@ -299,26 +307,8 @@ private fun QrCodePanel(
 -        @OptIn(ExperimentalFoundationApi::class)
 -        Text(
