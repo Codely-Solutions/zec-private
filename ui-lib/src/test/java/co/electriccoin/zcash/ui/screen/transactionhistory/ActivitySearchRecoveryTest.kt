@@ -2,7 +2,10 @@ package co.electriccoin.zcash.ui.screen.transactionhistory
 
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -15,6 +18,7 @@ import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.component.TextFieldState
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.transactionfilters.TransactionFilterChip
 import co.electriccoin.zcash.ui.screen.transactionfilters.viewmodel.filterChoices
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -29,6 +33,21 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], qualifiers = "en-rUS-w360dp-h640dp")
 class ActivitySearchRecoveryTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun pendingChipExposesSelectionOnTheControlThatTogglesIt() {
+        val selection = mutableStateOf(emptyList<TransactionFilter>())
+        compose.setContent {
+            val choices = filterChoices(selection.value) {
+                selection.value = if (it in selection.value) emptyList() else listOf(it)
+            }
+            ZcashTheme { TransactionFilterChip(choices[TransactionFilter.PENDING.ordinal]) }
+        }
+        val pending = compose.onNodeWithText("Pending")
+        pending.assertIsNotSelected().performClick()
+        pending.assertIsSelected().performClick()
+        pending.assertIsNotSelected()
+    }
 
     @Test
     fun everyFilterHasOneChoiceAndTogglesItsOwnValue() {

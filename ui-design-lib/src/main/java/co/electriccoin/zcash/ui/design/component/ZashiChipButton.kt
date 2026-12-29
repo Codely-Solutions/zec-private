@@ -23,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -48,6 +50,7 @@ fun ZashiChipButton(
     contentPadding: PaddingValues = ZashiChipButtonDefaults.contentPadding,
     textStyle: TextStyle = ZashiChipButtonDefaults.textStyle,
     endIconSpacer: Dp = ZashiChipButtonDefaults.endIconSpacer,
+    isSelected: Boolean? = null,
 ) {
     val normalizedColor by animateColorAsState(color)
     val normalizedTextColor by animateColorAsState(textStyle.color)
@@ -65,9 +68,9 @@ fun ZashiChipButton(
                     enabled = state.isEnabled,
                     interactionSource = interactionSource,
                     indication = ripple()
-                ) then
-                    Modifier.padding
-                        (contentPadding),
+                ).then(
+                    if (isSelected == null) Modifier else Modifier.semantics { selected = isSelected }
+                ).padding(contentPadding),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (state.startIcon != null) {

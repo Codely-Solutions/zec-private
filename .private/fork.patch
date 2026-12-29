@@ -37027,6 +37027,22 @@ index c1524f2de..581efb189 100644
 -                contentDescription = null
 -            )
 +            ZashiSelectionIndicator(isChecked = true, isEnabled = isEnabled)
+diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiChipButton.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiChipButton.kt
+index 2a5cac5d7..78903a866 100644
+--- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiChipButton.kt
++++ b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiChipButton.kt
+@@ -25,0 +26,2 @@ import androidx.compose.ui.res.painterResource
++import androidx.compose.ui.semantics.selected
++import androidx.compose.ui.semantics.semantics
+@@ -50,0 +53 @@ fun ZashiChipButton(
++    isSelected: Boolean? = null,
+@@ -68,3 +71,3 @@ fun ZashiChipButton(
+-                ) then
+-                    Modifier.padding
+-                        (contentPadding),
++                ).then(
++                    if (isSelected == null) Modifier else Modifier.semantics { selected = isSelected }
++                ).padding(contentPadding),
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiFrost.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiFrost.kt
 index 6742c1802..59d7d81e9 100644
 --- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiFrost.kt
@@ -92600,6 +92616,68 @@ index fa3022a69..85113b3b1 100644
 +                    state.pendingLabel?.getValue() ?: if (state.mode == SWAP_INTO_ZEC) {
 @@ -160,0 +160 @@ data class TransactionDetailSwapStatusRowState(
 +    val pendingLabel: StringResource? = null,
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionfilters/TransactionFiltersView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionfilters/TransactionFiltersView.kt
+index 9e18be38a..d03142de8 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionfilters/TransactionFiltersView.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionfilters/TransactionFiltersView.kt
+@@ -99,25 +99 @@ private fun BottomSheetContent(
+-                        ZashiChipButton(
+-                            state =
+-                                ChipButtonState(
+-                                    endIcon = if (filter.isSelected) R.drawable.ic_close_small else null,
+-                                    onClick = filter.onClick,
+-                                    text = filter.text,
+-                                ),
+-                            shape = CircleShape,
+-                            border =
+-                                BorderStroke(1.dp, ZashiColors.Btns.Secondary.btnSecondaryBorder)
+-                                    .takeIf { filter.isSelected },
+-                            color =
+-                                if (filter.isSelected) {
+-                                    ZashiColors.Btns.Secondary.btnSecondaryBg
+-                                } else {
+-                                    ZashiChipButtonDefaults.color
+-                                },
+-                            contentPadding =
+-                                if (filter.isSelected) {
+-                                    PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp)
+-                                } else {
+-                                    PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+-                                },
+-                            endIconSpacer = 10.dp
+-                        )
++                        TransactionFilterChip(filter)
+@@ -170,0 +147,30 @@ private fun BottomSheetContent(
++@Composable
++internal fun TransactionFilterChip(filter: TransactionFilterState) {
++    ZashiChipButton(
++        isSelected = filter.isSelected,
++        state =
++            ChipButtonState(
++                endIcon = if (filter.isSelected) R.drawable.ic_close_small else null,
++                onClick = filter.onClick,
++                text = filter.text,
++            ),
++        shape = CircleShape,
++        border =
++            BorderStroke(1.dp, ZashiColors.Btns.Secondary.btnSecondaryBorder)
++                .takeIf { filter.isSelected },
++        color =
++            if (filter.isSelected) {
++                ZashiColors.Btns.Secondary.btnSecondaryBg
++            } else {
++                ZashiChipButtonDefaults.color
++            },
++        contentPadding =
++            if (filter.isSelected) {
++                PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp)
++            } else {
++                PaddingValues(horizontal = 16.dp, vertical = 10.dp)
++            },
++        endIconSpacer = 10.dp
++    )
++}
++
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionfilters/fixture/TransactionFiltersStateFixture.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionfilters/fixture/TransactionFiltersStateFixture.kt
 index 960c22b2d..d8093e36e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionfilters/fixture/TransactionFiltersStateFixture.kt
@@ -140011,15 +140089,18 @@ index 000000000..220f34fa3
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivitySearchRecoveryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivitySearchRecoveryTest.kt
 new file mode 100644
-index 000000000..9dcb2016c
+index 000000000..c2a6cb494
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivitySearchRecoveryTest.kt
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,94 @@
 +package co.electriccoin.zcash.ui.screen.transactionhistory
 +
 +import androidx.compose.runtime.collectAsState
 +import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertIsNotSelected
++import androidx.compose.ui.test.assertIsSelected
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 +import androidx.compose.ui.test.onNodeWithText
 +import androidx.compose.ui.test.performClick
@@ -140032,6 +140113,7 @@ index 000000000..9dcb2016c
 +import co.electriccoin.zcash.ui.design.component.TextFieldState
 +import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 +import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.screen.transactionfilters.TransactionFilterChip
 +import co.electriccoin.zcash.ui.screen.transactionfilters.viewmodel.filterChoices
 +import kotlin.test.assertEquals
 +import kotlin.test.assertNull
@@ -140046,6 +140128,21 @@ index 000000000..9dcb2016c
 +@Config(sdk = [34], qualifiers = "en-rUS-w360dp-h640dp")
 +class ActivitySearchRecoveryTest {
 +    @get:Rule val compose = createComposeRule()
++
++    @Test
++    fun pendingChipExposesSelectionOnTheControlThatTogglesIt() {
++        val selection = mutableStateOf(emptyList<TransactionFilter>())
++        compose.setContent {
++            val choices = filterChoices(selection.value) {
++                selection.value = if (it in selection.value) emptyList() else listOf(it)
++            }
++            ZcashTheme { TransactionFilterChip(choices[TransactionFilter.PENDING.ordinal]) }
++        }
++        val pending = compose.onNodeWithText("Pending")
++        pending.assertIsNotSelected().performClick()
++        pending.assertIsSelected().performClick()
++        pending.assertIsNotSelected()
++    }
 +
 +    @Test
 +    fun everyFilterHasOneChoiceAndTogglesItsOwnValue() {

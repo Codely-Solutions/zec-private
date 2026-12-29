@@ -96,31 +96,7 @@ private fun BottomSheetContent(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     state.filters.forEach { filter ->
-                        ZashiChipButton(
-                            state =
-                                ChipButtonState(
-                                    endIcon = if (filter.isSelected) R.drawable.ic_close_small else null,
-                                    onClick = filter.onClick,
-                                    text = filter.text,
-                                ),
-                            shape = CircleShape,
-                            border =
-                                BorderStroke(1.dp, ZashiColors.Btns.Secondary.btnSecondaryBorder)
-                                    .takeIf { filter.isSelected },
-                            color =
-                                if (filter.isSelected) {
-                                    ZashiColors.Btns.Secondary.btnSecondaryBg
-                                } else {
-                                    ZashiChipButtonDefaults.color
-                                },
-                            contentPadding =
-                                if (filter.isSelected) {
-                                    PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp)
-                                } else {
-                                    PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-                                },
-                            endIconSpacer = 10.dp
-                        )
+                        TransactionFilterChip(filter)
                     }
                 }
 
@@ -166,6 +142,36 @@ private fun BottomSheetContent(
             }
         )
     }
+}
+
+@Composable
+internal fun TransactionFilterChip(filter: TransactionFilterState) {
+    ZashiChipButton(
+        isSelected = filter.isSelected,
+        state =
+            ChipButtonState(
+                endIcon = if (filter.isSelected) R.drawable.ic_close_small else null,
+                onClick = filter.onClick,
+                text = filter.text,
+            ),
+        shape = CircleShape,
+        border =
+            BorderStroke(1.dp, ZashiColors.Btns.Secondary.btnSecondaryBorder)
+                .takeIf { filter.isSelected },
+        color =
+            if (filter.isSelected) {
+                ZashiColors.Btns.Secondary.btnSecondaryBg
+            } else {
+                ZashiChipButtonDefaults.color
+            },
+        contentPadding =
+            if (filter.isSelected) {
+                PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp)
+            } else {
+                PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+            },
+        endIconSpacer = 10.dp
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
