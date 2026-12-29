@@ -33,6 +33,7 @@ class WalletSnapshotRepositoryTest {
     private val provider = mockk<SynchronizerProvider> {
         every { synchronizer } returns engines
         every { isCurrentSynchronizer(engine) } returns true
+        every { isAwaitingReplacement(engine) } returns false
     }
     private val state = MutableStateFlow(WalletRestoringState.RESTORING)
     private val storage = mockk<WalletRestoringStateProvider> {
@@ -72,6 +73,32 @@ class WalletSnapshotRepositoryTest {
         runCurrent()
         assertEquals(WalletRestoringState.RESTORING, state.value)
         scanned.value = tip.value
+        runCurrent()
+        assertEquals(WalletRestoringState.SYNCING, state.value)
+        coVerify(exactly = 1) { storage.store(any()) }
+    }
+
+    @Test
+    fun oldTipCannotFinishRescanBeforeReplacementCatchesUp() = runTest {
+        tip.value = scanned.value
+        state.value = WalletRestoringState.RESYNCING
+        every { provider.isAwaitingReplacement(engine) } returns true
+        backgroundScope.launch { repository.observeCompletion() }
+        runCurrent()
+        assertEquals(WalletRestoringState.RESYNCING, state.value)
+
+        val progress = MutableStateFlow<BlockHeight?>(BlockHeight.new(80))
+        val replacement = mockk<Synchronizer> {
+            every { networkHeight } returns tip
+            every { fullyScannedHeight } returns progress
+            every { status } returns statusFlow
+        }
+        every { provider.isCurrentSynchronizer(replacement) } returns true
+        every { provider.isAwaitingReplacement(replacement) } returns false
+        engines.value = replacement
+        runCurrent()
+        coVerify(exactly = 0) { storage.store(any()) }
+        progress.value = tip.value
         runCurrent()
         assertEquals(WalletRestoringState.SYNCING, state.value)
         coVerify(exactly = 1) { storage.store(any()) }

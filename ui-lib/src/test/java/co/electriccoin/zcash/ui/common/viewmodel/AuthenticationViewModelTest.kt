@@ -211,6 +211,30 @@ class AuthenticationViewModelTest {
     }
 
     @Test
+    fun anotherTimeoutAfterCancellationStartsOneFreshUnlockAttempt() = runTest {
+        val (auth, _, now) = newViewModel(SecretState.READY)
+        auth.appAccessAuthentication.value = AuthenticationUIState.Successful
+        auth.setShortLock(true)
+        advanceUntilIdle()
+        auth.onEnteredBackground()
+        now(1.minutes.inWholeMilliseconds)
+        auth.runAuthenticationRequiredCheck()
+        advanceUntilIdle()
+        val firstPrompt = auth.unlockGeneration.value
+        assertEquals(AuthenticationUIState.Required, auth.appAccessAuthenticationResultState.value)
+        auth.setAuthFailed()
+        auth.onEnteredBackground()
+        now(2.minutes.inWholeMilliseconds)
+        auth.runAuthenticationRequiredCheck()
+        auth.runAuthenticationRequiredCheck()
+        advanceUntilIdle()
+        assertEquals(firstPrompt + 1, auth.unlockGeneration.value)
+        assertFalse(auth.authFailed.value)
+        assertEquals(AuthenticationUIState.Required, auth.appAccessAuthenticationResultState.value)
+        assertNull(auth.appAccessSession.grant.value)
+    }
+
+    @Test
     fun backgroundTimeoutResetsAuthenticationState() =
         runTest {
             val (viewModel, _, setMonotonicTimeMillis) = newViewModel(secretState = SecretState.READY)

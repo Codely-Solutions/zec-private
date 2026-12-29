@@ -165,6 +165,8 @@ class AuthenticationViewModel(
             AuthenticationUIState.Initial
         )
 
+    internal val unlockGeneration = MutableStateFlow(0L)
+
     private fun resetEntireAuthenticationState() {
         authenticationAttempt++
         biometricPrompt?.cancelAuthentication()
@@ -175,6 +177,7 @@ class AuthenticationViewModel(
         appAccessAuthentication.value = AuthenticationUIState.Initial
         showWelcomeAnimation.value = true
         appAccessSession.lock()
+        unlockGeneration.value++
     }
 
     internal val shortLock =

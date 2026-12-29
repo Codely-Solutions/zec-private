@@ -3,44 +3,45 @@ package co.electriccoin.zcash.ui.screen.resync
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.model.BlockHeight
+import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.WalletRestoringState
 import co.electriccoin.zcash.ui.common.provider.IsKeepScreenOnDuringRestoreProvider
+import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletRestoringStateProvider
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.common.usecase.ConfirmResyncUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetResyncDataFromHeightUseCase
+import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
 import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenArgs
 import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenFlow
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
-import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.common.usecase.ConfirmResyncUseCase
-import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
+import co.electriccoin.zcash.ui.screen.resync.confirm.ResyncConfirmVM
 import co.electriccoin.zcash.ui.screen.resync.estimation.ResyncEstimationArgs
 import co.electriccoin.zcash.ui.screen.resync.estimation.ResyncEstimationVM
 import co.electriccoin.zcash.ui.screen.resync.height.ResyncHeightVM
-import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
-import co.electriccoin.zcash.ui.screen.resync.confirm.ResyncConfirmVM
-import io.mockk.every
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import java.time.YearMonth
+import kotlin.test.Test
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.job
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import java.time.YearMonth
-import kotlin.test.Test
-import kotlin.test.assertNotNull
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ResyncConfirmationTest {
@@ -57,7 +58,8 @@ class ResyncConfirmationTest {
         every { engine.fullyScannedHeight } returns scanned
         every { provider.isCurrentSynchronizer(engine) } returns true
         coEvery { engine.rewindToNearestHeight(requested) } returns null
-        val confirm = ConfirmResyncUseCase(provider, keep, state, router)
+        val access = WalletWriteAccess()
+        val confirm = ConfirmResyncUseCase(provider, keep, state, router, access)
         assertFailsWith<IllegalStateException> { confirm(requested) }
         scanned.value = requested
         assertFailsWith<IllegalStateException> { confirm(requested) }
@@ -87,6 +89,13 @@ class ResyncConfirmationTest {
         coVerify(exactly = 2) { state.store(WalletRestoringState.RESYNCING) }
         coVerify(exactly = 2) { keep.clear() }
         verify(exactly = 4) { provider.resetSynchronizer() }
+        every { provider.isAwaitingReplacement(engine) } returns true
+        assertFailsWith<IllegalStateException> { confirm(requested) }
+        every { provider.isAwaitingReplacement(engine) } returns false
+        access.beginReset()
+        assertFailsWith<IllegalStateException> { confirm(requested) }
+        verify(exactly = 4) { provider.resetSynchronizer() }
+        coVerify(exactly = 2) { state.store(any()) }
         verify(exactly = 2) { router.replaceAll(KeepOpenArgs(KeepOpenFlow.RESYNC)) }
     }
 

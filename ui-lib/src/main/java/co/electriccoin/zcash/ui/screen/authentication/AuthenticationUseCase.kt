@@ -224,8 +224,9 @@ private fun WrapAppAccessAuth(
         }
     }
 
-    // Starting authentication
-    LaunchedEffect(key1 = true) {
+    // The lock screen can stay mounted after cancellation and another background timeout.
+    val generation = authenticationViewModel.unlockGeneration.collectAsStateWithLifecycle().value
+    LaunchedEffect(generation) {
         authenticationViewModel.authenticate(
             activity = activity,
             initialAuthSystemWindowDelay = APP_ACCESS_TRIGGER_DELAY.milliseconds,

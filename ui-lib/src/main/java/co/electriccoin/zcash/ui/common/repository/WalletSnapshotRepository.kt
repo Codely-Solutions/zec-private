@@ -66,7 +66,9 @@ class WalletSnapshotRepositoryImpl(
             }
             val tip = engine.networkHeight.value ?: return@write
             val scanned = engine.fullyScannedHeight.value ?: return@write
-            if (scanned >= tip && synchronizerProvider.isCurrentSynchronizer(engine)) {
+            if (scanned >= tip && synchronizerProvider.isCurrentSynchronizer(engine) &&
+                !synchronizerProvider.isAwaitingReplacement(engine)
+            ) {
                 walletRestoringStateProvider.store(WalletRestoringState.SYNCING)
             }
         }
