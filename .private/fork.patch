@@ -57798,7 +57798,7 @@ index ae774447d..4cb777992 100644
 +    SWAP,
 +    PENDING,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt
-index 26bf877f4..340371c08 100644
+index 26bf877f4..b2673d843 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt
 @@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.common.repository
@@ -58016,7 +58016,7 @@ index 26bf877f4..340371c08 100644
 +    val recipients: List<TransactionRecipient> = emptyList(),
 @@ -533,0 +596 @@ private data class TxDetails(
 +    val recipientKind: RecipientKind = RecipientKind.PAYMENT,
-@@ -567,9 +630,19 @@ internal fun sentTransactionAmount(transaction: TransactionOverview): Zatoshi =
+@@ -567,9 +630,21 @@ internal fun sentTransactionAmount(transaction: TransactionOverview): Zatoshi =
 -/**
 - * Chooses the address to display as a transaction's recipient from its [recipients]. An external
 - * row ([TransactionRecipient.accountUuid] `== null`) is preferred regardless of list order; if
@@ -58033,7 +58033,9 @@ index 26bf877f4..340371c08 100644
 +)
 +
 +internal fun receiptRecipient(recipients: List<TransactionRecipient>, owner: AccountUuid): ReceiptRecipient {
-+    val payments = recipients.filter { it.accountUuid != owner }.ifEmpty { recipients }
++    val payments = recipients.filter { it.accountUuid != owner }
++        .ifEmpty { recipients }
++        .distinctBy { it.accountUuid to it.addressValue }
 +    val external = payments.filter { it.accountUuid == null }
 +    val candidates = external.ifEmpty { payments }
 +    val address = candidates.firstNotNullOfOrNull { it.addressValue?.takeIf(String::isNotBlank) }
@@ -58045,7 +58047,7 @@ index 26bf877f4..340371c08 100644
 +        else -> ReceiptRecipient(account = payments.firstOrNull()?.accountUuid, kind = RecipientKind.WALLET_ADDRESS)
 +    }
 +}
-@@ -577,0 +651,29 @@ private const val TRANSACTIONS_RETRY_DELAY_CAP = 10L
+@@ -577,0 +653,29 @@ private const val TRANSACTIONS_RETRY_DELAY_CAP = 10L
 +
 +internal fun TransactionOverview.activeRejection(verdict: SubmitRejection?): SubmitRejection? =
 +    verdict?.takeIf { (isSentTransaction || isShielding) && minedHeight == null && transactionState == Pending }
@@ -113758,7 +113760,7 @@ index 000000000..a34fedc55
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositorySelectDisplayRecipientTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositorySelectDisplayRecipientTest.kt
-index 53c41e420..4cac0d30e 100644
+index 53c41e420..331bd75e8 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositorySelectDisplayRecipientTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositorySelectDisplayRecipientTest.kt
 @@ -15,2 +15,2 @@ class TransactionRepositorySelectDisplayRecipientTest {
@@ -113772,7 +113774,7 @@ index 53c41e420..4cac0d30e 100644
 @@ -30 +30 @@ class TransactionRepositorySelectDisplayRecipientTest {
 -        assertNull(selectDisplayRecipient(listOf(internal)))
 +        assertNull(receiptRecipient(listOf(internal), accountUuid()).address)
-@@ -35 +35,23 @@ class TransactionRepositorySelectDisplayRecipientTest {
+@@ -35 +35,26 @@ class TransactionRepositorySelectDisplayRecipientTest {
 -        assertNull(selectDisplayRecipient(emptyList()))
 +        assertNull(receiptRecipient(emptyList(), accountUuid()).address)
 +    }
@@ -113788,6 +113790,9 @@ index 53c41e420..4cac0d30e 100644
 +        val transfer = TransactionRecipient(addressValue = null, accountUuid = other)
 +        assertEquals(ReceiptRecipient(), receiptRecipient(listOf(change, unknown), owner))
 +        assertEquals(ReceiptRecipient("first"), receiptRecipient(listOf(change, first), owner))
++        val split = listOf(change, first, first)
++        assertEquals(ReceiptRecipient("first"), receiptRecipient(split, owner))
++        org.junit.Assert.assertFalse(hasOneExternalPayment(split, owner))
 +        assertEquals(
 +            ReceiptRecipient("first", kind = RecipientKind.MULTIPLE),
 +            receiptRecipient(listOf(change, first, second), owner)

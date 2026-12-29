@@ -634,7 +634,9 @@ internal data class ReceiptRecipient(
 )
 
 internal fun receiptRecipient(recipients: List<TransactionRecipient>, owner: AccountUuid): ReceiptRecipient {
-    val payments = recipients.filter { it.accountUuid != owner }.ifEmpty { recipients }
+    val payments = recipients.filter { it.accountUuid != owner }
+        .ifEmpty { recipients }
+        .distinctBy { it.accountUuid to it.addressValue }
     val external = payments.filter { it.accountUuid == null }
     val candidates = external.ifEmpty { payments }
     val address = candidates.firstNotNullOfOrNull { it.addressValue?.takeIf(String::isNotBlank) }

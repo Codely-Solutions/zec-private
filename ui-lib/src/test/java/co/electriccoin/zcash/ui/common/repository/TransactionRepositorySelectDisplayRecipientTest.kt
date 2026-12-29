@@ -46,6 +46,9 @@ class TransactionRepositorySelectDisplayRecipientTest {
         val transfer = TransactionRecipient(addressValue = null, accountUuid = other)
         assertEquals(ReceiptRecipient(), receiptRecipient(listOf(change, unknown), owner))
         assertEquals(ReceiptRecipient("first"), receiptRecipient(listOf(change, first), owner))
+        val split = listOf(change, first, first)
+        assertEquals(ReceiptRecipient("first"), receiptRecipient(split, owner))
+        org.junit.Assert.assertFalse(hasOneExternalPayment(split, owner))
         assertEquals(
             ReceiptRecipient("first", kind = RecipientKind.MULTIPLE),
             receiptRecipient(listOf(change, first, second), owner)
