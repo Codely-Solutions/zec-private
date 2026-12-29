@@ -54651,30 +54651,32 @@ index 42c166e1f..f3d5552ed 100644
 @@ -81,0 +84 @@ class MetadataProviderImpl(
 +            beforeReplace?.invoke()
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/MetadataStorageProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/MetadataStorageProvider.kt
-index c6646448d..14d0fac61 100644
+index c6646448d..b1a942d49 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/MetadataStorageProvider.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/MetadataStorageProvider.kt
 @@ -4 +4,2 @@ import android.content.Context
 -import co.electriccoin.zcash.spackle.Twig
 +import co.electriccoin.zcash.ui.common.serialization.METADATA_FILE_IDENTIFIER_SIZE
 +import co.electriccoin.zcash.ui.common.serialization.metadata.METADATA_FILE_IDENTIFIER_PREFIX
-@@ -10,0 +12 @@ import java.nio.file.Files
+@@ -6 +6,0 @@ import co.electriccoin.zcash.ui.common.serialization.metadata.MetadataKey
+-import kotlinx.coroutines.CancellationException
+@@ -10,0 +11 @@ import java.nio.file.Files
 +import java.nio.file.LinkOption
-@@ -43,3 +45,3 @@ interface MetadataStorageProvider {
+@@ -43,3 +44,3 @@ interface MetadataStorageProvider {
 -     * Deletes every file of [key]: each identifier's own file and its temporary write file by name,
 -     * and the files set aside under it. A failure is logged, never thrown, and a failed listing
 -     * leaves only the set-aside files behind.
 +     * Deletes locally stored account metadata, including files for removed accounts and wallets
 +     * retained by earlier resets. Only direct children matching the generated storage names are
 +     * targets. An unsuccessful deletion or directory sync must fail the reset.
-@@ -47 +49 @@ interface MetadataStorageProvider {
+@@ -47 +48 @@ interface MetadataStorageProvider {
 -    fun deleteStorageFiles(key: MetadataKey)
 +    fun deleteStorageFiles()
-@@ -51,0 +54 @@ class MetadataStorageProviderImpl(
+@@ -51,0 +53 @@ class MetadataStorageProviderImpl(
 +    private val directorySync: DirectorySync,
-@@ -53,0 +57 @@ class MetadataStorageProviderImpl(
+@@ -53,0 +56 @@ class MetadataStorageProviderImpl(
 +    private var parentSynced = false
-@@ -101,11 +105,14 @@ class MetadataStorageProviderImpl(
+@@ -101,11 +104,14 @@ class MetadataStorageProviderImpl(
 -    override fun deleteStorageFiles(key: MetadataKey) {
 -        runCatchingRecoverable {
 -            val dir = getOrCreateMetadataDir()
@@ -54700,24 +54702,24 @@ index c6646448d..14d0fac61 100644
 +                runCatchingRecoverable { Files.deleteIfExists(path) }.isFailure
 +            ) {
 +                failed = true
-@@ -113 +120,3 @@ class MetadataStorageProviderImpl(
+@@ -113 +119,3 @@ class MetadataStorageProviderImpl(
 -        }.onFailure { e -> Twig.error(e) { "Failed to delete metadata files" } }
 +        }
 +        if (failed) throw IOException("Could not remove all wallet metadata")
 +        directorySync.sync(dir)
-@@ -118,3 +127,3 @@ class MetadataStorageProviderImpl(
+@@ -118,3 +126,7 @@ class MetadataStorageProviderImpl(
 -        val addressBookDir = File(filesDir, "metadata")
 -        if (!addressBookDir.exists()) {
 -            addressBookDir.mkdir()
 +        val metadataDir = File(filesDir, "metadata")
 +        if (!metadataDir.exists()) {
 +            Files.createDirectory(metadataDir.toPath())
-@@ -122 +131,12 @@ class MetadataStorageProviderImpl(
--        return addressBookDir
++        }
 +        if (!parentSynced) {
 +            directorySync.sync(filesDir)
 +            parentSynced = true
-+        }
+@@ -122 +134,8 @@ class MetadataStorageProviderImpl(
+-        return addressBookDir
 +        return metadataDir
 +    }
 +
@@ -54726,6 +54728,14 @@ index c6646448d..14d0fac61 100644
 +            "$METADATA_FILE_IDENTIFIER_PREFIX[0-9a-f]{${METADATA_FILE_IDENTIFIER_SIZE * 2}}" +
 +                "(?:${Regex.escape(METADATA_TEMP_FILE_SUFFIX)}|${Regex.escape(UNDECODABLE_INFIX)}-?[0-9]+)?"
 +        )
+@@ -132,7 +150,0 @@ internal const val METADATA_TEMP_FILE_SUFFIX = ".tmp"
+-
+-/**
+- * [runCatching] for metadata file work that rethrows an [Error] or a [CancellationException]
+- * instead of turning it into a failed [Result].
+- */
+-internal inline fun <T> runCatchingRecoverable(block: () -> T): Result<T> =
+-    runCatching(block).onFailure { e -> if (e is Error || e is CancellationException) throw e }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/OrcaMarket.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/OrcaMarket.kt
 new file mode 100644
 index 000000000..85f546267
@@ -55289,6 +55299,32 @@ index 000000000..48c07c931
 +    private companion object {
 +        const val NANOS_PER_MILLISECOND = 1_000_000L
 +    }
++}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/RecoverableOperation.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/RecoverableOperation.kt
+new file mode 100644
+index 000000000..5bef10c8d
+--- /dev/null
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/RecoverableOperation.kt
+@@ -0,0 +1,20 @@
++package co.electriccoin.zcash.ui.common.provider
++
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.ensureActive
++
++internal inline fun <T> runCatchingRecoverable(block: () -> T): Result<T> =
++    runCatching(block).onFailure { e -> if (e is Error || e is CancellationException) throw e }
++
++/** A worker may interrupt a request while its caller is still active. Preserve caller cancellation. */
++@Suppress("TooGenericExceptionCaught")
++internal suspend inline fun <T> runCatchingWhileActive(block: () -> T): Result<T> {
++    val result: Result<T> = try {
++        Result.success(block())
++    } catch (failure: Exception) {
++        Result.failure(failure)
++    }
++    currentCoroutineContext().ensureActive()
++    return result
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/RheaMarket.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/RheaMarket.kt
 new file mode 100644
@@ -66542,30 +66578,31 @@ index 000000000..0ad1f4045
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SaveABContactUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SaveABContactUseCase.kt
-index 30515d3df..9f85bcfcf 100644
+index 30515d3df..df7f6bca3 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SaveABContactUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SaveABContactUseCase.kt
-@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
+@@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.usecase
++import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -3,0 +5,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -3,0 +6,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.navigateFromVisit
 +import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
-@@ -4,0 +9 @@ import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
+@@ -4,0 +10 @@ import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 +import co.electriccoin.zcash.ui.common.repository.ContactMutationExpired
-@@ -5,0 +11 @@ import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
+@@ -5,0 +12 @@ import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
 +import co.electriccoin.zcash.ui.screen.contact.ContactSaveOrigin
-@@ -16,0 +23 @@ class SaveABContactUseCase(
+@@ -16,0 +24 @@ class SaveABContactUseCase(
 +    private val synchronizerProvider: SynchronizerProvider,
-@@ -18 +25,2 @@ class SaveABContactUseCase(
+@@ -18 +26,2 @@ class SaveABContactUseCase(
 -    operator fun invoke(
 +    @Suppress("ReturnCount") // Refusal exits precede all persistence and navigation.
 +    suspend operator fun invoke(
-@@ -21,0 +30 @@ class SaveABContactUseCase(
+@@ -21,0 +31 @@ class SaveABContactUseCase(
 +        origin: ContactSaveOrigin? = null,
-@@ -22,0 +32 @@ class SaveABContactUseCase(
+@@ -22,0 +33 @@ class SaveABContactUseCase(
 +        if (origin?.permits() == false) return ABContactSaveResult.ActionEnded
-@@ -24,3 +34,12 @@ class SaveABContactUseCase(
+@@ -24,3 +35,12 @@ class SaveABContactUseCase(
 -        addressBookRepository.saveContact(name = name, address = address, chain = chain)
 -        navigationRouter.back()
 -        return ABContactSaveResult.Saved
@@ -66581,7 +66618,7 @@ index 30515d3df..9f85bcfcf 100644
 +                canWrite = canWrite,
 +            )
 +        }
-@@ -32 +51,7 @@ sealed interface ABContactSaveResult {
+@@ -32 +52,7 @@ sealed interface ABContactSaveResult {
 -    /** The contact was saved, and the screen was left. */
 +    data object InvalidAddress : ABContactSaveResult
 +
@@ -66590,13 +66627,13 @@ index 30515d3df..9f85bcfcf 100644
 +    data object ActionEnded : ABContactSaveResult
 +
 +    /** The contact was saved. Its originating screen can close if it is still current. */
-@@ -40,0 +66,36 @@ sealed interface ABContactSaveResult {
+@@ -40,0 +67,36 @@ sealed interface ABContactSaveResult {
 +
 +internal suspend fun SynchronizerProvider.checkSubmittedContactAddress(
 +    address: String,
 +    chain: String?,
 +): Result<String?> =
-+    checkWalletAddress {
++    runCatchingWhileActive {
 +        val trimmed = address.trim()
 +        when {
 +            trimmed.isEmpty() -> null
@@ -68574,23 +68611,20 @@ index 3b8538391..7e8ba7aae 100644
 +    private companion object {
 +        val RETRY_DELAY = 15.seconds
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateAddressUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateAddressUseCase.kt
-index d0704adab..f3410ec54 100644
+index d0704adab..36bd44401 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateAddressUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateAddressUseCase.kt
-@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
+@@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.usecase
++import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
 +import cash.z.ecc.android.sdk.type.AddressType
-@@ -3,0 +5,7 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
-+import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
+@@ -3,0 +6,3 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
 +import kotlin.time.Duration.Companion.seconds
-+import kotlinx.coroutines.CancellationException
-+import kotlinx.coroutines.currentCoroutineContext
-+import kotlinx.coroutines.ensureActive
 +import kotlinx.coroutines.withTimeoutOrNull
-@@ -8 +16,14 @@ class ValidateAddressUseCase(
+@@ -8 +13,14 @@ class ValidateAddressUseCase(
 -    suspend operator fun invoke(address: String) = synchronizerProvider.getSynchronizer().validateAddress(address)
 +    suspend operator fun invoke(address: String): RecipientAddressState =
-+        checkWalletAddress {
++        runCatchingWhileActive {
 +            withTimeoutOrNull(10.seconds) { validate(address) }
 +        }.getOrNull() ?: RecipientAddressState(address, AddressType.Invalid(), checkUnavailable = true)
 +
@@ -68603,36 +68637,28 @@ index d0704adab..f3410ec54 100644
 +        check(synchronizerProvider.isCurrentSynchronizer(sdk) && !synchronizerProvider.isAwaitingReplacement(sdk))
 +        return RecipientAddressState(address, type, isPqOnly = pqOnly, lacksShieldedReceiver = lacksShieldedReceiver)
 +    }
-@@ -9,0 +31,9 @@ class ValidateAddressUseCase(
-+
-+internal suspend inline fun <T> checkWalletAddress(check: () -> T): Result<T> =
-+    try {
-+        runCatchingRecoverable(check)
-+    } catch (failure: CancellationException) {
-+        // The SDK may cancel its check while this editor is still active.
-+        currentCoroutineContext().ensureActive()
-+        Result.failure(failure)
-+    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCase.kt
-index 7bda1f0f5..380d58e9d 100644
+index 7bda1f0f5..2d0af84e4 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCase.kt
-@@ -3,0 +4,3 @@ import co.electriccoin.zcash.ui.common.model.SwapBlockchain
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
++import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
+@@ -3,0 +5,3 @@ import co.electriccoin.zcash.ui.common.model.SwapBlockchain
 +import co.electriccoin.zcash.ui.common.model.matchesSuiRecipient
 +import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
 +import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
-@@ -6,0 +10,3 @@ import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
+@@ -6,0 +11,3 @@ import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.flow.Flow
 +import kotlinx.coroutines.flow.combine
-@@ -8,0 +15,4 @@ import kotlinx.coroutines.flow.first
+@@ -8,0 +16,4 @@ import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.flow.flatMapLatest
 +import kotlinx.coroutines.flow.flow
 +import kotlinx.coroutines.flow.flowOf
 +import kotlinx.coroutines.flow.mapLatest
-@@ -11,0 +22 @@ class ValidateSwapABContactAddressUseCase(
+@@ -11,0 +23 @@ class ValidateSwapABContactAddressUseCase(
 +    private val synchronizerProvider: SynchronizerProvider,
-@@ -12,0 +24,16 @@ class ValidateSwapABContactAddressUseCase(
+@@ -12,0 +25,16 @@ class ValidateSwapABContactAddressUseCase(
 +    @OptIn(ExperimentalCoroutinesApi::class)
 +    internal fun observe(
 +        address: Flow<String>,
@@ -68649,7 +68675,7 @@ index 7bda1f0f5..380d58e9d 100644
 +            }
 +        }
 +
-@@ -17,3 +44,13 @@ class ValidateSwapABContactAddressUseCase(
+@@ -17,3 +45,13 @@ class ValidateSwapABContactAddressUseCase(
 -    ): ContactAddressValidationResult =
 -        when {
 -            GiftCardSecretDetector.mayContainGiftCardSecret(address) -> ContactAddressValidationResult.GiftCardLink
@@ -68657,7 +68683,7 @@ index 7bda1f0f5..380d58e9d 100644
 +        if (GiftCardSecretDetector.mayContainGiftCardSecret(address)) return ContactAddressValidationResult.GiftCardLink
 +        val ticker = blockchain?.chainTicker
 +        val validation = ticker?.let {
-+            checkWalletAddress { synchronizerProvider.validatedSwapContactAddress(address, it) }
++            runCatchingWhileActive { synchronizerProvider.validatedSwapContactAddress(address, it) }
 +        }
 +        val parsed = validation?.getOrNull()
 +        return when {
@@ -68666,7 +68692,7 @@ index 7bda1f0f5..380d58e9d 100644
 +            parsed == null -> ContactAddressValidationResult.Invalid
 +
 +            exclude?.contact?.matchesSuiRecipient(parsed, ticker) == true -> ContactAddressValidationResult.Valid
-@@ -24,6 +61,6 @@ class ValidateSwapABContactAddressUseCase(
+@@ -24,6 +62,6 @@ class ValidateSwapABContactAddressUseCase(
 -                .filter { it.blockchain != null }
 -                .filter {
 -                    if (exclude == null) true else it != exclude
@@ -68679,7 +68705,7 @@ index 7bda1f0f5..380d58e9d 100644
 +                            candidate.blockchain?.chainTicker.equals(ticker, ignoreCase = true) &&
 +                            candidate.address == parsed
 +                    )
-@@ -33,0 +71,20 @@ class ValidateSwapABContactAddressUseCase(
+@@ -33,0 +72,20 @@ class ValidateSwapABContactAddressUseCase(
 +    }
 +
 +    private data class ValidationInput(
@@ -68701,18 +68727,20 @@ index 7bda1f0f5..380d58e9d 100644
 +    check(isCurrentSynchronizer(engine)) { "Wallet address validation changed during the check" }
 +    return address.takeIf { valid }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateZashiABContactAddressUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateZashiABContactAddressUseCase.kt
-index 856ef9db2..cfb0c37d6 100644
+index 856ef9db2..1bc963365 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateZashiABContactAddressUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateZashiABContactAddressUseCase.kt
-@@ -6,0 +7,3 @@ import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
++import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
+@@ -6,0 +8,3 @@ import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.flow.Flow
 +import kotlinx.coroutines.flow.combine
-@@ -8,0 +12,3 @@ import kotlinx.coroutines.flow.first
+@@ -8,0 +13,3 @@ import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.flow.flatMapLatest
 +import kotlinx.coroutines.flow.flowOf
 +import kotlinx.coroutines.flow.mapLatest
-@@ -13,0 +20,14 @@ class ValidateZashiABContactAddressUseCase(
+@@ -13,0 +21,14 @@ class ValidateZashiABContactAddressUseCase(
 +    @OptIn(ExperimentalCoroutinesApi::class)
 +    internal fun observe(
 +        address: Flow<String>,
@@ -68727,10 +68755,10 @@ index 856ef9db2..cfb0c37d6 100644
 +            }
 +        }
 +
-@@ -19 +39 @@ class ValidateZashiABContactAddressUseCase(
+@@ -19 +40 @@ class ValidateZashiABContactAddressUseCase(
 -        val result = synchronizerProvider.getSynchronizer().validateAddress(address)
-+        val validation = checkWalletAddress { synchronizerProvider.validatedNativeContactAddress(address.trim()) }
-@@ -21 +41,6 @@ class ValidateZashiABContactAddressUseCase(
++        val validation = runCatchingWhileActive { synchronizerProvider.validatedNativeContactAddress(address.trim()) }
+@@ -21 +42,6 @@ class ValidateZashiABContactAddressUseCase(
 -            result.isNotValid -> ContactAddressValidationResult.Invalid
 +            validation.isFailure -> ContactAddressValidationResult.Unavailable
 +
@@ -68738,10 +68766,10 @@ index 856ef9db2..cfb0c37d6 100644
 +
 +            exclude?.contact?.chain == null && exclude?.address == address.trim() ->
 +                ContactAddressValidationResult.Valid
-@@ -26 +51 @@ class ValidateZashiABContactAddressUseCase(
+@@ -26 +52 @@ class ValidateZashiABContactAddressUseCase(
 -                .filter { it.blockchain == null }
 +                .filter { it.contact.chain == null }
-@@ -40,0 +66,2 @@ sealed interface ContactAddressValidationResult {
+@@ -40,0 +67,2 @@ sealed interface ContactAddressValidationResult {
 +    data object Unavailable : ContactAddressValidationResult
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ViewTransactionsAfterSuccessfulProposalUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ViewTransactionsAfterSuccessfulProposalUseCase.kt
@@ -75205,21 +75233,20 @@ index 9ef5eaea1..ce64c2b5f 100644
 +data class ErrorDialog(val token: String = "")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/DiagnosticReport.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/DiagnosticReport.kt
 new file mode 100644
-index 000000000..2d719e397
+index 000000000..23735587c
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/DiagnosticReport.kt
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,62 @@
 +package co.electriccoin.zcash.ui.screen.error
 +
 +import androidx.lifecycle.ViewModel
 +import androidx.lifecycle.viewModelScope
 +import co.electriccoin.zcash.ui.R
-+import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
++import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
 +import co.electriccoin.zcash.ui.design.component.ButtonState
 +import co.electriccoin.zcash.ui.design.util.stringRes
 +import kotlinx.coroutines.CoroutineStart
 +import kotlinx.coroutines.Job
-+import kotlinx.coroutines.ensureActive
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.asStateFlow
 +import kotlinx.coroutines.launch
@@ -75256,10 +75283,9 @@ index 000000000..2d719e397
 +        progress.value = ReportStatus.PREPARING
 +        val task = owner.viewModelScope.launch(start = CoroutineStart.LAZY) {
 +            try {
-+                val opened = runCatchingRecoverable {
++                val opened = runCatchingWhileActive {
 +                    withTimeoutOrNull(10.seconds) { current() && prepare() } == true
 +                }.getOrDefault(false)
-+                ensureActive()
 +                if (current()) {
 +                    if (opened) close() else progress.value = ReportStatus.FAILED
 +                }
@@ -76435,35 +76461,37 @@ index a46354b9b..000000000
 -    )
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/AndroidExportPrivateData.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/AndroidExportPrivateData.kt
-index e35c24d17..6c837ae4c 100644
+index e35c24d17..b1b958090 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/AndroidExportPrivateData.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/AndroidExportPrivateData.kt
-@@ -6,0 +7,2 @@ import androidx.compose.runtime.Composable
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.exportdata
++import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
+@@ -6,0 +8,2 @@ import androidx.compose.runtime.Composable
 +import androidx.compose.runtime.getValue
 +import androidx.compose.runtime.key
-@@ -9,0 +12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+@@ -9,0 +13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 +import androidx.navigation.NavBackStackEntry
-@@ -13 +16 @@ import cash.z.ecc.sdk.type.fromResources
+@@ -13 +17 @@ import cash.z.ecc.sdk.type.fromResources
 -import co.electriccoin.zcash.di.koinActivityViewModel
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -16,0 +20 @@ import co.electriccoin.zcash.ui.common.compose.LocalActivity
+@@ -16,0 +21 @@ import co.electriccoin.zcash.ui.common.compose.LocalActivity
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
-@@ -18 +22,2 @@ import co.electriccoin.zcash.ui.common.model.VersionInfo
+@@ -18 +23,2 @@ import co.electriccoin.zcash.ui.common.model.VersionInfo
 -import co.electriccoin.zcash.ui.common.viewmodel.WalletViewModel
 +import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-@@ -19,0 +25,2 @@ import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
+@@ -19,0 +26,2 @@ import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
 +import co.electriccoin.zcash.ui.navigateFromVisit
 +import co.electriccoin.zcash.ui.rememberScreenVisit
-@@ -22,3 +29 @@ import co.electriccoin.zcash.ui.util.FileShareUtil
+@@ -22,3 +30 @@ import co.electriccoin.zcash.ui.util.FileShareUtil
 -import kotlinx.coroutines.channels.awaitClose
 -import kotlinx.coroutines.flow.Flow
 -import kotlinx.coroutines.flow.callbackFlow
 +import co.electriccoin.zcash.work.DeleteDiagnosticExportWorker
-@@ -26,0 +32,2 @@ import org.koin.compose.koinInject
+@@ -26,0 +33,2 @@ import org.koin.compose.koinInject
 +import java.io.File
 +import java.util.concurrent.atomic.AtomicBoolean
-@@ -29,9 +36,2 @@ import org.koin.compose.koinInject
+@@ -29,9 +37,2 @@ import org.koin.compose.koinInject
 -internal fun WrapExportPrivateData() {
 -    val walletViewModel = koinActivityViewModel<WalletViewModel>()
 -    val synchronizer = walletViewModel.synchronizer.collectAsStateWithLifecycle().value
@@ -76475,7 +76503,7 @@ index e35c24d17..6c837ae4c 100644
 -    )
 +internal fun WrapExportPrivateData(entry: NavBackStackEntry) {
 +    ExportGate(entry, ExportKind.PRIVATE_DATA) { valid -> ApprovedDataExport(entry, valid) }
-@@ -41,6 +41,10 @@ internal fun WrapExportPrivateData() {
+@@ -41,6 +42,10 @@ internal fun WrapExportPrivateData() {
 -internal fun WrapExportPrivateData(
 -    goBack: () -> Unit,
 -    onShare: () -> Unit,
@@ -76492,7 +76520,7 @@ index e35c24d17..6c837ae4c 100644
 +    val current = { visit?.isCurrent() == true && valid() }
 +    val back = { router.navigateFromVisit(entry.id, current) { NavigationCommand.Back } }
 +    BackHandler { back() }
-@@ -48,8 +52,3 @@ internal fun WrapExportPrivateData(
+@@ -48,8 +53,3 @@ internal fun WrapExportPrivateData(
 -    BackHandler {
 -        goBack()
 -    }
@@ -76504,10 +76532,10 @@ index e35c24d17..6c837ae4c 100644
 +    val owner = selected
 +    val sync = engine
 +    if (owner == null || sync == null) {
-@@ -56,0 +56,2 @@ internal fun WrapExportPrivateData(
+@@ -56,0 +57,2 @@ internal fun WrapExportPrivateData(
 +    } else if (!owner.isSpendable) {
 +        androidx.compose.runtime.LaunchedEffect(visit, valid) { back() }
-@@ -58,2 +59,9 @@ internal fun WrapExportPrivateData(
+@@ -58,2 +60,9 @@ internal fun WrapExportPrivateData(
 -        val snackbarHostState = remember { SnackbarHostState() }
 -        val scope = rememberCoroutineScope()
 +        key(visit, valid, sync, owner.sdkAccount.accountUuid) {
@@ -76519,7 +76547,7 @@ index e35c24d17..6c837ae4c 100644
 +        }
 +    }
 +}
-@@ -61,7 +69,25 @@ internal fun WrapExportPrivateData(
+@@ -61,7 +70,25 @@ internal fun WrapExportPrivateData(
 -        ExportPrivateData(
 -            snackbarHostState = snackbarHostState,
 -            onBack = goBack,
@@ -76552,7 +76580,7 @@ index e35c24d17..6c837ae4c 100644
 +        onConfirm = {
 +            val agreed = consent.get()
 +            if (agreed != null && busy.compareAndSet(false, true)) {
-@@ -69,7 +95,10 @@ internal fun WrapExportPrivateData(
+@@ -69,7 +96,10 @@ internal fun WrapExportPrivateData(
 -                    shareData(
 -                        context = activity.applicationContext,
 -                        synchronizer = synchronizer,
@@ -76560,7 +76588,7 @@ index e35c24d17..6c837ae4c 100644
 -                    ).collect { shareResult ->
 -                        if (shareResult) {
 -                            onShare()
-+                    val sent = exportAttempt {
++                    val sent = runCatchingWhileActive {
 +                        val valid = confirm()
 +                        shareData(context, engine, wallet, token) { consent.get() === agreed && valid() }
 +                    }.getOrDefault(false)
@@ -76570,17 +76598,17 @@ index e35c24d17..6c837ae4c 100644
 +                        busy.set(false)
 +                        if (consent.get() === agreed) {
 +                            snackbar.showSnackbar(context.getString(R.string.export_data_unable_to_share))
-@@ -79,3 +108,3 @@ internal fun WrapExportPrivateData(
+@@ -79,3 +109,3 @@ internal fun WrapExportPrivateData(
 -            },
 -        )
 -    }
 +            }
 +        },
 +    )
-@@ -84 +113 @@ internal fun WrapExportPrivateData(
+@@ -84 +114 @@ internal fun WrapExportPrivateData(
 -fun shareData(
 +private suspend fun shareData(
-@@ -87,29 +116,18 @@ fun shareData(
+@@ -87,29 +117,18 @@ fun shareData(
 -    snackbarHostState: SnackbarHostState,
 -): Flow<Boolean> =
 -    callbackFlow {
@@ -76628,23 +76656,22 @@ index e35c24d17..6c837ae4c 100644
 +        )
 +        val launch = { context.startActivity(intent) }
 +        launch
-@@ -116,0 +135 @@ fun shareData(
+@@ -116,0 +136 @@ fun shareData(
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/ExportGate.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/ExportGate.kt
 new file mode 100644
-index 000000000..bd31d4001
+index 000000000..d1c3e8eff
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/ExportGate.kt
-@@ -0,0 +1,109 @@
+@@ -0,0 +1,95 @@
 +package co.electriccoin.zcash.ui.screen.exportdata
 +
++import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
 +import androidx.activity.compose.BackHandler
 +import androidx.compose.runtime.Composable
 +import androidx.compose.runtime.LaunchedEffect
-+import androidx.compose.runtime.getValue
 +import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.runtime.remember
-+import androidx.compose.runtime.setValue
 +import androidx.compose.runtime.snapshotFlow
 +import androidx.navigation.NavBackStackEntry
 +import co.electriccoin.zcash.ui.NavigationCommand
@@ -76653,30 +76680,17 @@ index 000000000..bd31d4001
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-+import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 +import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 +import co.electriccoin.zcash.ui.common.repository.BiometricRequest
 +import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
 +import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.navigateFromVisit
 +import co.electriccoin.zcash.ui.rememberScreenVisitState
-+import kotlinx.coroutines.CancellationException
-+import kotlinx.coroutines.currentCoroutineContext
-+import kotlinx.coroutines.ensureActive
 +import kotlinx.coroutines.flow.filterNotNull
 +import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.flow.map
 +import kotlinx.coroutines.flow.merge
 +import org.koin.compose.koinInject
-+
-+// An interrupted SDK operation must not leave a live export screen waiting forever.
-+internal suspend inline fun <T> exportAttempt(action: () -> T): Result<T> =
-+    try {
-+        runCatchingRecoverable(action)
-+    } catch (interrupted: CancellationException) {
-+        currentCoroutineContext().ensureActive()
-+        Result.failure(interrupted)
-+    }
 +
 +internal enum class ExportKind(val message: Int) {
 +    HISTORY(R.string.authentication_use_case_tax_export),
@@ -76690,7 +76704,7 @@ index 000000000..bd31d4001
 +    private val biometrics: BiometricRepository,
 +) {
 +    suspend fun request(kind: ExportKind, current: () -> Boolean): (() -> Boolean)? =
-+        exportAttempt {
++        runCatchingWhileActive {
 +            val grant = access.capture() ?: return null
 +            val version = wallet.token()
 +            val account = accounts.allAccounts.value?.singleOrNull { it.isSelected } ?: return null
@@ -85689,7 +85703,7 @@ index 000000000..c62a2437e
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanBottomItems.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanBottomItems.kt
-index 6dc25cfbc..909de3db9 100644
+index 6dc25cfbc..44f1d1fb1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanBottomItems.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanBottomItems.kt
 @@ -37,0 +38,2 @@ fun ScanBottomItems(
@@ -85711,18 +85725,20 @@ index 6dc25cfbc..909de3db9 100644
 +
 @@ -87,0 +100 @@ private fun scanFailureText(
 +    cameraAvailable: Boolean,
-@@ -97 +110 @@ private fun scanFailureText(
+@@ -90,0 +104 @@ private fun scanFailureText(
++            ScanValidationState.UNAVAILABLE -> stringResource(R.string.scan_check_unavailable)
+@@ -97 +111 @@ private fun scanFailureText(
 -    return when (scanState) {
 +    return validationFailureText ?: when (scanState) {
-@@ -106 +119 @@ private fun scanFailureText(
+@@ -106 +120 @@ private fun scanFailureText(
 -            stringResource(id = R.string.scan_state_failed)
 +            if (cameraAvailable) stringResource(id = R.string.scan_state_failed) else null
-@@ -109,3 +122 @@ private fun scanFailureText(
+@@ -109,3 +123 @@ private fun scanFailureText(
 -        ScanScreenState.Scanning -> {
 -            validationFailureText
 -        }
 +        ScanScreenState.Scanning -> null
-@@ -129 +140 @@ private fun ScanInfoRow(
+@@ -129 +141 @@ private fun ScanInfoRow(
 -        Image(painter = painterResource(R.drawable.ic_scan_info), contentDescription = messageText)
 +        Image(painter = painterResource(R.drawable.ic_scan_info), contentDescription = null)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanCamera.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanCamera.kt
@@ -86007,11 +86023,11 @@ index 2bea2d16f..4f8974aa1 100644
 -            }
 +            openScannerSettings(context, scope, snackbarHostState)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressVM.kt
-index 7cbe1420c..813285fcc 100644
+index 7cbe1420c..2c45a3dba 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressVM.kt
 @@ -3,0 +4,5 @@ import androidx.lifecycle.ViewModel
-+import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
++import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
 +import co.electriccoin.zcash.ui.screen.redeemgift.GallerySession
@@ -86033,7 +86049,7 @@ index 7cbe1420c..813285fcc 100644
 -                        when (val zip321Result = parseZip321(result)) {
 -                            is Zip321ParseUriValidation.Valid -> onZip321Scanned(zip321Result)
 -                            is Zip321ParseUriValidation.SingleAddress -> onZip321SingleAddressScanned(zip321Result)
-+                    runCatchingRecoverable {
++                    runCatchingWhileActive {
 +                        val zip321Result = parseZip321(result)
 +                        currentCoroutineContext().ensureActive()
 +                        if (!visit.current()) return@withLock
@@ -86041,6 +86057,9 @@ index 7cbe1420c..813285fcc 100644
 +                            is Zip321ParseUriValidation.Valid -> onZip321Scanned(zip321Result, result)
 +                            is Zip321ParseUriValidation.SingleAddress ->
 +                                onZip321SingleAddressScanned(zip321Result, result)
+@@ -46 +60 @@ internal class ScanGenericAddressVM(
+-                    }
++                    }.onFailure { if (visit.current()) state.value = ScanValidationState.UNAVAILABLE }
 @@ -51,5 +65,2 @@ internal class ScanGenericAddressVM(
 -    private suspend fun onGiftCardScanned(link: String) {
 -        state.update { ScanValidationState.VALID }
@@ -86187,6 +86206,12 @@ index 000000000..467d02bdd
 +        }
 +    }
 +}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanValidationState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanValidationState.kt
+index 6ae7d5c62..b6ea852a7 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanValidationState.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanValidationState.kt
+@@ -5,0 +6 @@ enum class ScanValidationState {
++    UNAVAILABLE,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt
 index b9bf8e78f..113cba24a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt
@@ -86681,14 +86706,14 @@ index aaaf70d12..7961e25ee 100644
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressVM.kt
-index 3ce660e34..1cb67622a 100644
+index 3ce660e34..ab7e052f3 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressVM.kt
 @@ -5,0 +6,2 @@ import cash.z.ecc.android.sdk.type.AddressType
 +import co.electriccoin.zcash.ui.ScreenVisit
 +import co.electriccoin.zcash.ui.screen.redeemgift.GiftScreenOrigin
 @@ -6,0 +9 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
-+import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
++import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
 @@ -9,0 +13,2 @@ import co.electriccoin.zcash.ui.common.usecase.OnZip321ScannedUseCase
 +import co.electriccoin.zcash.ui.common.usecase.OnZip321ScannedUseCase.Delivery
 +import co.electriccoin.zcash.ui.common.usecase.PaymentReviewOrigin
@@ -86722,7 +86747,7 @@ index 3ce660e34..1cb67622a 100644
 +        canDeliver: () -> Boolean = { true },
 +        gift: GiftScreenOrigin? = null,
 +    ) =
-@@ -39,27 +68,44 @@ internal class ScanZashiAddressVM(
+@@ -39,27 +68,24 @@ internal class ScanZashiAddressVM(
 -                if (!hasBeenScannedSuccessfully) {
 -                    if (navigateToRedeemGiftCard.isGiftCardLink(result)) {
 -                        onGiftCardScanned(result)
@@ -86763,14 +86788,18 @@ index 3ce660e34..1cb67622a 100644
 +        // A queued tap must not read a later clipboard or compete with another delivery.
 +        if (!args.acceptsPaymentLink || !mutex.tryLock()) return@launch
 +        try {
-+            if (acceptsScan(visit) && origin.isCurrent()) {
++            if (!acceptsScan(visit) || !origin.isCurrent()) return@launch
++            val current = { visit.isCurrent() && origin.isCurrent() }
++            val handled = runCatchingWhileActive {
 +                val link = readLink()
-+                val current = { visit.isCurrent() && origin.isCurrent() }
-+                val handled = runCatchingRecoverable {
-+                    link != null && acceptPaste(link, origin, visit, current)
-+                }.getOrDefault(false)
-+                if (!handled && current()) onInvalid()
++                link != null && acceptPaste(link, origin, visit, current)
 +            }
++            if (current()) {
++                when (handled.getOrNull()) {
++                    null -> state.value = ScanValidationState.UNAVAILABLE
++                    false -> onInvalid()
++                    true -> Unit
+@@ -67,0 +94,27 @@ internal class ScanZashiAddressVM(
 +        } finally {
 +            mutex.unlock()
 +        }
@@ -86794,11 +86823,11 @@ index 3ce660e34..1cb67622a 100644
 +            is Zip321ParseUriValidation.SingleAddress -> {
 +                if (link == "zcash:" + payment.address) {
 +                    validateAddress(payment.address, origin, current)
-@@ -66,0 +113 @@ internal class ScanZashiAddressVM(
++                }
 +                hasBeenScannedSuccessfully
-@@ -67,0 +115 @@ internal class ScanZashiAddressVM(
++            }
 +            Zip321ParseUriValidation.Invalid -> false
-@@ -69,10 +116,0 @@ internal class ScanZashiAddressVM(
+@@ -69,10 +121,0 @@ internal class ScanZashiAddressVM(
 -
 -    private fun onGiftCardScanned(link: String) {
 -        state.update { ScanValidationState.VALID }
@@ -86809,16 +86838,16 @@ index 3ce660e34..1cb67622a 100644
 -    private fun onInvalidScan() {
 -        hasBeenScannedSuccessfully = false
 -        state.update { ScanValidationState.INVALID }
-@@ -81 +119 @@ internal class ScanZashiAddressVM(
+@@ -81 +124 @@ internal class ScanZashiAddressVM(
 -    private suspend fun onAddressScanned(
 +    private suspend fun handleScan(
-@@ -83 +121,4 @@ internal class ScanZashiAddressVM(
+@@ -83 +126,4 @@ internal class ScanZashiAddressVM(
 -        addressValidationResult: AddressType
 +        origin: PaymentReviewOrigin?,
 +        visit: ScreenVisit?,
 +        canDeliver: () -> Boolean,
 +        gift: GiftScreenOrigin?,
-@@ -85,3 +126,17 @@ internal class ScanZashiAddressVM(
+@@ -85,3 +131,17 @@ internal class ScanZashiAddressVM(
 -        state.update { ScanValidationState.VALID }
 -        onAddressScanned(result, addressValidationResult, args)
 -        hasBeenScannedSuccessfully = true
@@ -86828,18 +86857,18 @@ index 3ce660e34..1cb67622a 100644
 +            onGiftCardScanned(result, gift, isCurrent)
 +            return
 +        }
-+        runCatchingRecoverable {
-+            if (args.flow == ScanFlow.SEND && origin == null) return@runCatchingRecoverable
++        runCatchingWhileActive {
++            if (args.flow == ScanFlow.SEND && origin == null) return@runCatchingWhileActive
 +            val validation = zip321ParseUriValidationUseCase(result)
 +            currentCoroutineContext().ensureActive()
-+            if (!isCurrent()) return@runCatchingRecoverable
++            if (!isCurrent()) return@runCatchingWhileActive
 +            when (validation) {
 +                is Zip321ParseUriValidation.Valid -> onZip321Scanned(validation, origin, visit)
 +                is Zip321ParseUriValidation.SingleAddress -> validateAddress(validation.address, origin, isCurrent)
 +                else -> validateAddress(result, origin, isCurrent)
 +            }
-+        }
-@@ -90,7 +145,18 @@ internal class ScanZashiAddressVM(
++        }.onFailure { if (isCurrent()) state.value = ScanValidationState.UNAVAILABLE }
+@@ -90,7 +150,18 @@ internal class ScanZashiAddressVM(
 -    private suspend fun onZip321SingleAddressScanned(zip321ValidationResult: Zip321ParseUriValidation.SingleAddress) {
 -        val singleAddressValidation =
 -            synchronizerProvider
@@ -86865,13 +86894,13 @@ index 3ce660e34..1cb67622a 100644
 +                state.value = ScanValidationState.VALID
 +                hasBeenScannedSuccessfully = true
 +            }
-@@ -98,2 +164 @@ internal class ScanZashiAddressVM(
+@@ -98,2 +169 @@ internal class ScanZashiAddressVM(
 -            state.update { ScanValidationState.VALID }
 -            onAddressScanned(zip321ValidationResult.address, singleAddressValidation, args)
 +            state.value = ScanValidationState.INVALID
-@@ -101 +165,0 @@ internal class ScanZashiAddressVM(
+@@ -101 +170,0 @@ internal class ScanZashiAddressVM(
 -        hasBeenScannedSuccessfully = true
-@@ -104,5 +168,13 @@ internal class ScanZashiAddressVM(
+@@ -104,5 +173,13 @@ internal class ScanZashiAddressVM(
 -    private suspend fun onZip321Scanned(zip321ValidationResult: Zip321ParseUriValidation.Valid) {
 -        state.update { ScanValidationState.VALID }
 -        zip321Scanned(zip321ValidationResult, args)
@@ -86890,7 +86919,7 @@ index 3ce660e34..1cb67622a 100644
 +                hasBeenScannedSuccessfully = true
 +                state.value = ScanValidationState.VALID
 +            }
-@@ -110,6 +182,3 @@ internal class ScanZashiAddressVM(
+@@ -110,6 +187,3 @@ internal class ScanZashiAddressVM(
 -    fun onScannedError() =
 -        viewModelScope.launch {
 -            mutex.withLock {
@@ -86900,12 +86929,12 @@ index 3ce660e34..1cb67622a 100644
 +            Delivery.OVERLAY_OPENED -> {
 +                overlayVisit = visit
 +                state.value = ScanValidationState.VALID
-@@ -116,0 +186,2 @@ internal class ScanZashiAddressVM(
+@@ -116,0 +191,2 @@ internal class ScanZashiAddressVM(
 +
 +            Delivery.REFUSED -> Unit
-@@ -117,0 +189 @@ internal class ScanZashiAddressVM(
+@@ -117,0 +194 @@ internal class ScanZashiAddressVM(
 +    }
-@@ -119 +191,6 @@ internal class ScanZashiAddressVM(
+@@ -119 +196,6 @@ internal class ScanZashiAddressVM(
 -    fun onImageScanned(result: ImageToQrCodeResult) =
 +    fun onImageScanned(
 +        result: ImageToQrCodeResult,
@@ -86913,13 +86942,13 @@ index 3ce660e34..1cb67622a 100644
 +        visit: ScreenVisit? = null,
 +        gift: GiftScreenOrigin? = null,
 +    ) =
-@@ -122 +199 @@ internal class ScanZashiAddressVM(
+@@ -122 +204 @@ internal class ScanZashiAddressVM(
 -                if (!hasBeenScannedSuccessfully) {
 +                if (acceptsScan(visit)) {
-@@ -125 +202 @@ internal class ScanZashiAddressVM(
+@@ -125 +207 @@ internal class ScanZashiAddressVM(
 -                            onScanned(result.text)
 +                            handleScan(result.text, origin, visit, { true }, gift)
-@@ -140 +217 @@ internal class ScanZashiAddressVM(
+@@ -140 +222 @@ internal class ScanZashiAddressVM(
 -        }
 +        }.also { visit?.cancelOnEnd(it) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/thirdparty/AndroidThirdPartyScan.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/thirdparty/AndroidThirdPartyScan.kt
@@ -100758,10 +100787,10 @@ index 000000000..d7baa70f7
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values-es/private_send_link.xml b/ui-lib/src/main/res/ui/common/values-es/private_send_link.xml
 new file mode 100644
-index 000000000..d617f0f76
+index 000000000..b69d78645
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values-es/private_send_link.xml
-@@ -0,0 +1,10 @@
+@@ -0,0 +1,11 @@
 +<resources>
 +    <string name="send_address_or_link">Dirección o enlace de pago</string>
 +    <string name="send_review_link">Revisar enlace de pago</string>
@@ -100771,6 +100800,7 @@ index 000000000..d617f0f76
 +    <string name="send_link_clear">Borrar importe y mensaje</string>
 +    <string name="send_public_memo_conflict">Esta dirección no admite memos. Usa una dirección blindada o descarta el memo para continuar.</string>
 +    <string name="send_check_again">Volver a comprobar la dirección</string>
++    <string name="scan_check_unavailable">No se pudo verificar el código. Inténtalo de nuevo.</string>
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values-es/private_short_lock.xml b/ui-lib/src/main/res/ui/common/values-es/private_short_lock.xml
 new file mode 100644
@@ -101002,10 +101032,10 @@ index 000000000..a24879619
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/private_send_link.xml b/ui-lib/src/main/res/ui/common/values/private_send_link.xml
 new file mode 100644
-index 000000000..6a1bcf4e0
+index 000000000..728f1c4f1
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values/private_send_link.xml
-@@ -0,0 +1,10 @@
+@@ -0,0 +1,11 @@
 +<resources>
 +    <string name="send_address_or_link">Address or payment link</string>
 +    <string name="send_review_link">Review payment link</string>
@@ -101015,6 +101045,7 @@ index 000000000..6a1bcf4e0
 +    <string name="send_link_clear">Clear amount and message</string>
 +    <string name="send_public_memo_conflict">This address cannot receive your memo. Use a shielded address or discard the memo to continue.</string>
 +    <string name="send_check_again">Check address again</string>
++    <string name="scan_check_unavailable">Could not check the code. Try again.</string>
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/private_short_lock.xml b/ui-lib/src/main/res/ui/common/values/private_short_lock.xml
 new file mode 100644
@@ -104883,10 +104914,10 @@ index 000000000..ba6754440
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/ScanWarningTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/ScanWarningTest.kt
 new file mode 100644
-index 000000000..b1e489ba5
+index 000000000..4188b70e4
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/ScanWarningTest.kt
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,82 @@
 +package co.electriccoin.zcash.ui
 +
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -104919,6 +104950,7 @@ index 000000000..b1e489ba5
 +    @Config(qualifiers = "es-w320dp-h640dp")
 +    fun cameraFreeImportShowsImageFeedbackAndPaymentPasteWithoutSettings() {
 +        val events = mutableListOf<String>()
++        val feedback = androidx.compose.runtime.mutableStateOf(ScanValidationState.INVALID_IMAGE)
 +        val host = SnackbarHostState()
 +        compose.setContent {
 +            CompositionLocalProvider(LocalInspectionMode provides true) {
@@ -104929,7 +104961,7 @@ index 000000000..b1e489ba5
 +                    onImageScan = {},
 +                    onOpenSettings = { error("no camera settings") },
 +                    onScanStateChange = {},
-+                    validationResult = ScanValidationState.INVALID_IMAGE,
++                    validationResult = feedback.value,
 +                    onPaste = { events += "paste" },
 +                    onPickImage = {
 +                        events += "image"
@@ -104941,6 +104973,9 @@ index 000000000..b1e489ba5
 +        }
 +        val app = RuntimeEnvironment.getApplication()
 +        compose.onNodeWithText(app.getString(R.string.scan_invalidImage)).assertIsDisplayed()
++        compose.runOnIdle { feedback.value = ScanValidationState.UNAVAILABLE }
++        compose.onNodeWithText(app.getString(R.string.scan_check_unavailable)).assertIsDisplayed()
++        compose.onNodeWithText(app.getString(R.string.scan_invalidImage)).assertDoesNotExist()
 +        compose.onNodeWithText(app.getString(R.string.scan_openSettings)).assertDoesNotExist()
 +        compose.onNodeWithText(app.getString(R.string.scan_open_qr_image)).assertIsDisplayed().performClick()
 +        compose.onNodeWithText(app.getString(R.string.scan_pasteLink)).assertIsDisplayed().performClick()
@@ -125397,10 +125432,10 @@ index 000000000..d48ef1bd9
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapSupportHandoffTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapSupportHandoffTest.kt
 new file mode 100644
-index 000000000..e9a50fe0a
+index 000000000..0fcf83d81
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapSupportHandoffTest.kt
-@@ -0,0 +1,149 @@
+@@ -0,0 +1,155 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import android.content.Intent
@@ -125513,6 +125548,12 @@ index 000000000..e9a50fe0a
 +            runCurrent()
 +            assertEquals(ReportStatus.FAILED, vm.status.value)
 +            verify(exactly = 0) { router.custom(any()) }
++
++            coEvery { metadata.trackedSwap("test-deposit") } throws kotlinx.coroutines.CancellationException()
++            report()
++            runCurrent()
++            assertEquals(ReportStatus.FAILED, vm.status.value)
++            assertNull(app.nextStartedActivity)
 +
 +            coEvery { metadata.trackedSwap("test-deposit") } returns tracked
 +            every { saved.destination } answers {
@@ -129819,12 +129860,13 @@ index 000000000..c3336dd43
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportdata/ExportApprovalTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportdata/ExportApprovalTest.kt
 new file mode 100644
-index 000000000..179e82ae3
+index 000000000..ac6e87f51
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportdata/ExportApprovalTest.kt
-@@ -0,0 +1,96 @@
+@@ -0,0 +1,100 @@
 +package co.electriccoin.zcash.ui.screen.exportdata
 +
++import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -129907,13 +129949,16 @@ index 000000000..179e82ae3
 +
 +    @Test
 +    fun interruptedShareAllowsRetryButCancellationOfTheScreenStillPropagates() = runTest {
-+        val interrupted = exportAttempt<Boolean> { throw CancellationException("SDK interrupted") }
++        val interrupted = runCatchingWhileActive<Boolean> { throw CancellationException("SDK interrupted") }
 +        assertFalse(interrupted.getOrDefault(false))
-+        assertTrue(exportAttempt { true }.getOrThrow())
++        assertTrue(runCatchingWhileActive { true }.getOrThrow())
++        assertFailsWith<AssertionError> {
++            runCatchingWhileActive<Boolean> { throw AssertionError("fatal") }
++        }
 +        assertFailsWith<CancellationException> {
 +            coroutineScope {
 +                cancel()
-+                exportAttempt<Boolean> { throw CancellationException("left screen") }
++                runCatchingWhileActive<Boolean> { throw CancellationException("left screen") }
 +                error("screen cancellation swallowed")
 +            }
 +        }
@@ -136809,10 +136854,10 @@ index 000000000..dab801c9c
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanPaymentOverlayTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanPaymentOverlayTest.kt
 new file mode 100644
-index 000000000..6b38969d9
+index 000000000..0fd85dd2e
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanPaymentOverlayTest.kt
-@@ -0,0 +1,408 @@
+@@ -0,0 +1,425 @@
 +package co.electriccoin.zcash.ui.screen.scan
 +
 +import androidx.navigation.NavBackStackEntry
@@ -137001,6 +137046,23 @@ index 000000000..6b38969d9
 +        scanner.onImageScanned(ImageToQrCodeResult.NoCode, origin(next), next)
 +        runCurrent()
 +        assertEquals(ScanValidationState.INVALID_IMAGE, scanner.state.value)
++    }
++
++    @Test
++    fun interruptedCameraAndPasteChecksAllowAnImmediateRetry() = runTest(dispatcher) {
++        val parser = mockk<Zip321ParseUriValidationUseCase> {
++            coEvery { this@mockk.invoke(PAYMENT) } throws kotlinx.coroutines.CancellationException()
++        }
++        val scanner = ScanZashiAddressVM(
++            ScanArgs(ScanFlow.SEND, true, "send"), mockk(), parser, mockk(), mockk(),
++            navigateToRedeemGiftCard(GiftCardLinkStoreImpl(), navigation),
++        )
++        scanner.onScanned(PAYMENT, origin(original), original).join()
++        assertEquals(ScanValidationState.UNAVAILABLE, scanner.state.value)
++        scanner.onImageScanned(ImageToQrCodeResult.NoCode, origin(original), original).join()
++        assertEquals(ScanValidationState.INVALID_IMAGE, scanner.state.value)
++        scanner.pastePayment(origin(original), original, { PAYMENT }) { error("Not a clipboard failure") }.join()
++        assertEquals(ScanValidationState.UNAVAILABLE, scanner.state.value)
 +    }
 +
 +    @Test

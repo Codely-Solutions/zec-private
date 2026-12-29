@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
 import co.electriccoin.zcash.ui.common.model.SwapBlockchain
 import co.electriccoin.zcash.ui.common.model.matchesSuiRecipient
 import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
@@ -45,7 +46,7 @@ class ValidateSwapABContactAddressUseCase(
         if (GiftCardSecretDetector.mayContainGiftCardSecret(address)) return ContactAddressValidationResult.GiftCardLink
         val ticker = blockchain?.chainTicker
         val validation = ticker?.let {
-            checkWalletAddress { synchronizerProvider.validatedSwapContactAddress(address, it) }
+            runCatchingWhileActive { synchronizerProvider.validatedSwapContactAddress(address, it) }
         }
         val parsed = validation?.getOrNull()
         return when {

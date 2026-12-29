@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.exportdata
 
+import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -82,13 +83,16 @@ class ExportApprovalTest {
 
     @Test
     fun interruptedShareAllowsRetryButCancellationOfTheScreenStillPropagates() = runTest {
-        val interrupted = exportAttempt<Boolean> { throw CancellationException("SDK interrupted") }
+        val interrupted = runCatchingWhileActive<Boolean> { throw CancellationException("SDK interrupted") }
         assertFalse(interrupted.getOrDefault(false))
-        assertTrue(exportAttempt { true }.getOrThrow())
+        assertTrue(runCatchingWhileActive { true }.getOrThrow())
+        assertFailsWith<AssertionError> {
+            runCatchingWhileActive<Boolean> { throw AssertionError("fatal") }
+        }
         assertFailsWith<CancellationException> {
             coroutineScope {
                 cancel()
-                exportAttempt<Boolean> { throw CancellationException("left screen") }
+                runCatchingWhileActive<Boolean> { throw CancellationException("left screen") }
                 error("screen cancellation swallowed")
             }
         }

@@ -111,6 +111,12 @@ class SwapSupportHandoffTest {
             assertEquals(ReportStatus.FAILED, vm.status.value)
             verify(exactly = 0) { router.custom(any()) }
 
+            coEvery { metadata.trackedSwap("test-deposit") } throws kotlinx.coroutines.CancellationException()
+            report()
+            runCurrent()
+            assertEquals(ReportStatus.FAILED, vm.status.value)
+            assertNull(app.nextStartedActivity)
+
             coEvery { metadata.trackedSwap("test-deposit") } returns tracked
             every { saved.destination } answers {
                 permitted = false

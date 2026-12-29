@@ -1,12 +1,11 @@
 package co.electriccoin.zcash.ui.screen.exportdata
 
+import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.navigation.NavBackStackEntry
 import co.electriccoin.zcash.ui.NavigationCommand
@@ -15,30 +14,17 @@ import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.BiometricRequest
 import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.rememberScreenVisitState
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import org.koin.compose.koinInject
-
-// An interrupted SDK operation must not leave a live export screen waiting forever.
-internal suspend inline fun <T> exportAttempt(action: () -> T): Result<T> =
-    try {
-        runCatchingRecoverable(action)
-    } catch (interrupted: CancellationException) {
-        currentCoroutineContext().ensureActive()
-        Result.failure(interrupted)
-    }
 
 internal enum class ExportKind(val message: Int) {
     HISTORY(R.string.authentication_use_case_tax_export),
@@ -52,7 +38,7 @@ internal class ExportApproval(
     private val biometrics: BiometricRepository,
 ) {
     suspend fun request(kind: ExportKind, current: () -> Boolean): (() -> Boolean)? =
-        exportAttempt {
+        runCatchingWhileActive {
             val grant = access.capture() ?: return null
             val version = wallet.token()
             val account = accounts.allAccounts.value?.singleOrNull { it.isSelected } ?: return null

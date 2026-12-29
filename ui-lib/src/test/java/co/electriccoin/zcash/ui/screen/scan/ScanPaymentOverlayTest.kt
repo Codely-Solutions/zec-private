@@ -189,6 +189,23 @@ class ScanPaymentOverlayTest {
     }
 
     @Test
+    fun interruptedCameraAndPasteChecksAllowAnImmediateRetry() = runTest(dispatcher) {
+        val parser = mockk<Zip321ParseUriValidationUseCase> {
+            coEvery { this@mockk.invoke(PAYMENT) } throws kotlinx.coroutines.CancellationException()
+        }
+        val scanner = ScanZashiAddressVM(
+            ScanArgs(ScanFlow.SEND, true, "send"), mockk(), parser, mockk(), mockk(),
+            navigateToRedeemGiftCard(GiftCardLinkStoreImpl(), navigation),
+        )
+        scanner.onScanned(PAYMENT, origin(original), original).join()
+        assertEquals(ScanValidationState.UNAVAILABLE, scanner.state.value)
+        scanner.onImageScanned(ImageToQrCodeResult.NoCode, origin(original), original).join()
+        assertEquals(ScanValidationState.INVALID_IMAGE, scanner.state.value)
+        scanner.pastePayment(origin(original), original, { PAYMENT }) { error("Not a clipboard failure") }.join()
+        assertEquals(ScanValidationState.UNAVAILABLE, scanner.state.value)
+    }
+
+    @Test
     fun pasteRequiresAnActivePaymentRouteAndPreservesTheSameReview() = runTest(dispatcher) {
         assertEquals(false, ScanArgs(ScanFlow.ADDRESS_BOOK).acceptsPaymentLink)
         assertEquals(false, ScanArgs(ScanFlow.SEND, false, "send").acceptsPaymentLink)

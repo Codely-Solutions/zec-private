@@ -1,7 +1,7 @@
 package co.electriccoin.zcash.ui.screen.scan
 
 import androidx.lifecycle.ViewModel
-import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
+import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import co.electriccoin.zcash.ui.screen.redeemgift.GallerySession
@@ -47,7 +47,7 @@ internal class ScanGenericAddressVM(
                         onGiftCardScanned(result)
                         return@withLock
                     }
-                    runCatchingRecoverable {
+                    runCatchingWhileActive {
                         val zip321Result = parseZip321(result)
                         currentCoroutineContext().ensureActive()
                         if (!visit.current()) return@withLock
@@ -57,7 +57,7 @@ internal class ScanGenericAddressVM(
                                 onZip321SingleAddressScanned(zip321Result, result)
                             else -> onAddressScanned(result)
                         }
-                    }
+                    }.onFailure { if (visit.current()) state.value = ScanValidationState.UNAVAILABLE }
                 }
             }
         }

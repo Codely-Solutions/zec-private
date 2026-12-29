@@ -3,12 +3,11 @@ package co.electriccoin.zcash.ui.screen.error
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.R
-import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
+import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.util.stringRes
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -45,10 +44,9 @@ internal class DiagnosticReport(private val owner: ViewModel) {
         progress.value = ReportStatus.PREPARING
         val task = owner.viewModelScope.launch(start = CoroutineStart.LAZY) {
             try {
-                val opened = runCatchingRecoverable {
+                val opened = runCatchingWhileActive {
                     withTimeoutOrNull(10.seconds) { current() && prepare() } == true
                 }.getOrDefault(false)
-                ensureActive()
                 if (current()) {
                     if (opened) close() else progress.value = ReportStatus.FAILED
                 }

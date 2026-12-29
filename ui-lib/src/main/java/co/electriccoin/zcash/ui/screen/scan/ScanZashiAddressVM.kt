@@ -6,7 +6,7 @@ import cash.z.ecc.android.sdk.type.AddressType
 import co.electriccoin.zcash.ui.ScreenVisit
 import co.electriccoin.zcash.ui.screen.redeemgift.GiftScreenOrigin
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
-import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
+import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
 import co.electriccoin.zcash.ui.common.usecase.NavigateToRedeemGiftCardUseCase
 import co.electriccoin.zcash.ui.common.usecase.OnAddressScannedUseCase
 import co.electriccoin.zcash.ui.common.usecase.OnZip321ScannedUseCase
@@ -78,13 +78,18 @@ internal class ScanZashiAddressVM(
         // A queued tap must not read a later clipboard or compete with another delivery.
         if (!args.acceptsPaymentLink || !mutex.tryLock()) return@launch
         try {
-            if (acceptsScan(visit) && origin.isCurrent()) {
+            if (!acceptsScan(visit) || !origin.isCurrent()) return@launch
+            val current = { visit.isCurrent() && origin.isCurrent() }
+            val handled = runCatchingWhileActive {
                 val link = readLink()
-                val current = { visit.isCurrent() && origin.isCurrent() }
-                val handled = runCatchingRecoverable {
-                    link != null && acceptPaste(link, origin, visit, current)
-                }.getOrDefault(false)
-                if (!handled && current()) onInvalid()
+                link != null && acceptPaste(link, origin, visit, current)
+            }
+            if (current()) {
+                when (handled.getOrNull()) {
+                    null -> state.value = ScanValidationState.UNAVAILABLE
+                    false -> onInvalid()
+                    true -> Unit
+                }
             }
         } finally {
             mutex.unlock()
@@ -129,17 +134,17 @@ internal class ScanZashiAddressVM(
             onGiftCardScanned(result, gift, isCurrent)
             return
         }
-        runCatchingRecoverable {
-            if (args.flow == ScanFlow.SEND && origin == null) return@runCatchingRecoverable
+        runCatchingWhileActive {
+            if (args.flow == ScanFlow.SEND && origin == null) return@runCatchingWhileActive
             val validation = zip321ParseUriValidationUseCase(result)
             currentCoroutineContext().ensureActive()
-            if (!isCurrent()) return@runCatchingRecoverable
+            if (!isCurrent()) return@runCatchingWhileActive
             when (validation) {
                 is Zip321ParseUriValidation.Valid -> onZip321Scanned(validation, origin, visit)
                 is Zip321ParseUriValidation.SingleAddress -> validateAddress(validation.address, origin, isCurrent)
                 else -> validateAddress(result, origin, isCurrent)
             }
-        }
+        }.onFailure { if (isCurrent()) state.value = ScanValidationState.UNAVAILABLE }
     }
 
     private suspend fun onGiftCardScanned(link: String, gift: GiftScreenOrigin?, isCurrent: () -> Boolean) {

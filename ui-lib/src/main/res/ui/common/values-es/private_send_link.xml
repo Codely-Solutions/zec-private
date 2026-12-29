@@ -7,4 +7,5 @@
     <string name="send_link_clear">Borrar importe y mensaje</string>
     <string name="send_public_memo_conflict">Esta dirección no admite memos. Usa una dirección blindada o descarta el memo para continuar.</string>
     <string name="send_check_again">Volver a comprobar la dirección</string>
+    <string name="scan_check_unavailable">No se pudo verificar el código. Inténtalo de nuevo.</string>
 </resources>

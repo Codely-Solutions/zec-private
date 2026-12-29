@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.exportdata
 
+import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.SnackbarHostState
@@ -92,7 +93,7 @@ private fun ExportConsent(
             val agreed = consent.get()
             if (agreed != null && busy.compareAndSet(false, true)) {
                 scope.launch {
-                    val sent = exportAttempt {
+                    val sent = runCatchingWhileActive {
                         val valid = confirm()
                         shareData(context, engine, wallet, token) { consent.get() === agreed && valid() }
                     }.getOrDefault(false)

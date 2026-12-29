@@ -30,6 +30,7 @@ class ScanWarningTest {
     @Config(qualifiers = "es-w320dp-h640dp")
     fun cameraFreeImportShowsImageFeedbackAndPaymentPasteWithoutSettings() {
         val events = mutableListOf<String>()
+        val feedback = androidx.compose.runtime.mutableStateOf(ScanValidationState.INVALID_IMAGE)
         val host = SnackbarHostState()
         compose.setContent {
             CompositionLocalProvider(LocalInspectionMode provides true) {
@@ -40,7 +41,7 @@ class ScanWarningTest {
                     onImageScan = {},
                     onOpenSettings = { error("no camera settings") },
                     onScanStateChange = {},
-                    validationResult = ScanValidationState.INVALID_IMAGE,
+                    validationResult = feedback.value,
                     onPaste = { events += "paste" },
                     onPickImage = {
                         events += "image"
@@ -52,6 +53,9 @@ class ScanWarningTest {
         }
         val app = RuntimeEnvironment.getApplication()
         compose.onNodeWithText(app.getString(R.string.scan_invalidImage)).assertIsDisplayed()
+        compose.runOnIdle { feedback.value = ScanValidationState.UNAVAILABLE }
+        compose.onNodeWithText(app.getString(R.string.scan_check_unavailable)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.scan_invalidImage)).assertDoesNotExist()
         compose.onNodeWithText(app.getString(R.string.scan_openSettings)).assertDoesNotExist()
         compose.onNodeWithText(app.getString(R.string.scan_open_qr_image)).assertIsDisplayed().performClick()
         compose.onNodeWithText(app.getString(R.string.scan_pasteLink)).assertIsDisplayed().performClick()

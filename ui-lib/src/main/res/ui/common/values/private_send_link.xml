@@ -7,4 +7,5 @@
     <string name="send_link_clear">Clear amount and message</string>
     <string name="send_public_memo_conflict">This address cannot receive your memo. Use a shielded address or discard the memo to continue.</string>
     <string name="send_check_again">Check address again</string>
+    <string name="scan_check_unavailable">Could not check the code. Try again.</string>
 </resources>

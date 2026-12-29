@@ -4,7 +4,6 @@ import android.content.Context
 import co.electriccoin.zcash.ui.common.serialization.METADATA_FILE_IDENTIFIER_SIZE
 import co.electriccoin.zcash.ui.common.serialization.metadata.METADATA_FILE_IDENTIFIER_PREFIX
 import co.electriccoin.zcash.ui.common.serialization.metadata.MetadataKey
-import kotlinx.coroutines.CancellationException
 import java.io.File
 import java.io.IOException
 import java.nio.file.FileAlreadyExistsException
@@ -149,10 +148,3 @@ private const val UNDECODABLE_INFIX = ".undecodable-"
  * The suffix of the temporary file a metadata write lands in before it replaces the target.
  */
 internal const val METADATA_TEMP_FILE_SUFFIX = ".tmp"
-
-/**
- * [runCatching] for metadata file work that rethrows an [Error] or a [CancellationException]
- * instead of turning it into a failed [Result].
- */
-internal inline fun <T> runCatchingRecoverable(block: () -> T): Result<T> =
-    runCatching(block).onFailure { e -> if (e is Error || e is CancellationException) throw e }
