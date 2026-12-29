@@ -42391,7 +42391,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..8db3e0939 100644
+index 7b9af8bf7..b763c316e 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -42 +41,0 @@
@@ -42828,7 +42828,7 @@ index 7b9af8bf7..8db3e0939 100644
 -    <string name="send_pendingShieldingInfo">Tus Fondos Protegidos se están procesando.</string>
 +    <string name="swapAndPay_pendingPayInfo">El envío del pago sigue sin confirmar. Consulta su estado en Actividad.</string>
 +    <string name="send_pendingShieldingTitle">Estado de la protección</string>
-+    <string name="send_pendingShieldingInfo">Consulta la actividad antes de volver a proteger estos fondos.</string>
++    <string name="send_pendingShieldingInfo">No pudimos confirmar si se protegieron tus fondos. Consulta la actividad antes de volver a intentarlo.</string>
 @@ -804 +819 @@
 -    <string name="swap_info_message">Haz swap entre %1$s y cualquier moneda o token compatible con NEAR.\n\nSi haces swap HACIA %2$s, enviarás fondos desde una wallet de terceros y deberás proporcionar una dirección donde se puedan reembolsar los fondos.\n\nLos reembolsos solo se aplican a swaps de $300 o más. Los swaps de menos de $300 no son elegibles para reembolso si se envía el activo incorrecto o se envía por la red incorrecta.\n\nSi haces swap DESDE %3$s, debes proporcionar una dirección válida para el activo al que haces swap.</string>
 +    <string name="swap_info_message">Cambia %1$s por un activo compatible o recibe %2$s desde otra red. Para recibir, indica una dirección de reembolso y envía el depósito exacto desde la otra cartera. Al enviar %3$s, comprueba el activo, la red y la dirección de destino.\n\nSi el intercambio falla, el reembolso no está garantizado. NEAR no estudia solicitudes de recuperación por errores del usuario de menos de 300 USD.</string>
@@ -43196,7 +43196,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..e175122ce 100644
+index f41234151..8dd64088d 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -17 +17 @@
@@ -43661,7 +43661,7 @@ index f41234151..e175122ce 100644
 -    <string name="send_pendingShieldingInfo">Your shielding transaction is being processed.</string>
 +    <string name="swapAndPay_pendingPayInfo">Payment submission is unconfirmed. Check Activity for updates.</string>
 +    <string name="send_pendingShieldingTitle">Shielding status</string>
-+    <string name="send_pendingShieldingInfo">Check Activity before trying to shield these funds again.</string>
++    <string name="send_pendingShieldingInfo">We couldn’t confirm whether your funds were shielded. Check Activity before trying again.</string>
 @@ -849,3 +848,0 @@
 -    <string name="coinVote_common_confirmation" tools:ignore="MissingTranslation">Confirmation</string>
 -    <string name="coinVote_delegationSigning_instruction" tools:ignore="MissingTranslation" translatable="false">After you have signed with Keystone, tap on the Scan Signature button below.</string>
@@ -74221,7 +74221,7 @@ index 000000000..0f1fd7e5e
 +    key(visit) { content() }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/ErrorVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/ErrorVM.kt
-index ecf0a7dc2..fccd5bb12 100644
+index ecf0a7dc2..05c7a37d1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/ErrorVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/ErrorVM.kt
 @@ -4 +3,0 @@ import androidx.lifecycle.ViewModel
@@ -74423,25 +74423,12 @@ index ecf0a7dc2..fccd5bb12 100644
 +                }
 +            },
 +            onBack = close,
-@@ -186,4 +59,13 @@ class ErrorVM(
+@@ -186,46 +59,11 @@ class ErrorVM(
 -    private fun createGeneralShieldingErrorState(args: ErrorArgs.ShieldingGeneralError) =
 -        ErrorState(
 -            title = stringRes(R.string.shieldFunds_error_title),
 -            message =
-+    private fun copyFor(args: ErrorArgs): Pair<StringResource, StringResource> = when (args) {
-+        is ErrorArgs.SyncError ->
-+            stringRes(R.string.smartBanner_help_syncError_title) to stringRes(R.string.private_sync_error)
-+        is ErrorArgs.ShieldingError, is ErrorArgs.ShieldingGeneralError -> {
-+            val partial = args is ErrorArgs.ShieldingError && args.error is SubmitResult.Partial
-+            stringRes(R.string.shieldFunds_error_title) to stringRes(
-+                if (partial) R.string.private_shield_partial else R.string.shieldFunds_error_gprc_message
-+            )
-+        }
-+        is ErrorArgs.KeystoneAccountUnsupported ->
-+            stringRes(R.string.error_keystone_account_title) to stringRes(R.string.error_keystone_account_message)
-+        is ErrorArgs.KeystoneFirmwareUpdateRequired -> {
-+            val message = args.exception.detected?.let {
-@@ -191,42 +73,9 @@ class ErrorVM(
+-                stringRes(
 -                    R.string.shieldFunds_error_failure_message,
 -                    stringRes(args.exception.stackTraceToString().take(STACKTRACE_LIMIT))
 -                ),
@@ -74483,7 +74470,23 @@ index ecf0a7dc2..fccd5bb12 100644
 -                        // do nothing
 -                    }
 -                }
--            }
++    private fun copyFor(args: ErrorArgs): Pair<StringResource, StringResource> = when (args) {
++        is ErrorArgs.SyncError ->
++            stringRes(R.string.smartBanner_help_syncError_title) to stringRes(R.string.private_sync_error)
++        is ErrorArgs.ShieldingError, is ErrorArgs.ShieldingGeneralError -> {
++            when ((args as? ErrorArgs.ShieldingError)?.error) {
++                is SubmitResult.GrpcFailure ->
++                    stringRes(R.string.send_pendingShieldingTitle) to stringRes(R.string.send_pendingShieldingInfo)
++                is SubmitResult.Partial ->
++                    stringRes(R.string.shieldFunds_error_title) to stringRes(R.string.private_shield_partial)
++                else ->
++                    stringRes(R.string.shieldFunds_error_title) to stringRes(R.string.shieldFunds_error_gprc_message)
+@@ -233,0 +72,17 @@ class ErrorVM(
++        is ErrorArgs.KeystoneAccountUnsupported ->
++            stringRes(R.string.error_keystone_account_title) to stringRes(R.string.error_keystone_account_message)
++        is ErrorArgs.KeystoneFirmwareUpdateRequired -> {
++            val message = args.exception.detected?.let {
++                stringRes(
 +                    R.string.error_keystone_firmware_message,
 +                    it.toString(),
 +                    KeystoneFirmwareVersion.MINIMUM_SUPPORTED.toString()
@@ -74493,10 +74496,10 @@ index ecf0a7dc2..fccd5bb12 100644
 +                KeystoneFirmwareVersion.MINIMUM_SUPPORTED.toString()
 +            )
 +            stringRes(R.string.error_keystone_firmware_title) to message
-@@ -233,0 +83,2 @@ class ErrorVM(
++        }
 +        is ErrorArgs.General -> generalCopy(args)
 +    }
-@@ -235,6 +86,7 @@ class ErrorVM(
+@@ -235,6 +90,7 @@ class ErrorVM(
 -    private fun sendReportClick(args: ErrorArgs.SyncError) =
 -        viewModelScope.launch {
 -            withContext(NonCancellable) {
@@ -74510,11 +74513,11 @@ index ecf0a7dc2..fccd5bb12 100644
 +            is FreshShieldedAddressUnavailableException -> R.string.private_fresh_address_unavailable
 +            is UnsupportedZip321PaymentCountException -> R.string.private_single_payment_required
 +            else -> args.messageRes ?: R.string.error_general_message
-@@ -241,0 +94,3 @@ class ErrorVM(
+@@ -241,0 +98,3 @@ class ErrorVM(
 +        return (unsupported?.title ?: stringRes(R.string.error_general_title)) to
 +            (unsupported?.message ?: stringRes(message))
 +    }
-@@ -243,6 +98,18 @@ class ErrorVM(
+@@ -243,6 +102,18 @@ class ErrorVM(
 -    private fun sendReportClick(exception: Exception) =
 -        viewModelScope.launch {
 -            withContext(NonCancellable) {
@@ -74539,7 +74542,7 @@ index ecf0a7dc2..fccd5bb12 100644
 +            is SubmitResult.Partial -> sendEmailUseCase(result, allowed)
 +            is SubmitResult.Error -> sendEmailUseCase(result)
 +            is SubmitResult.Success -> false
-@@ -249,0 +117 @@ class ErrorVM(
+@@ -249,0 +121 @@ class ErrorVM(
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/NavigateToErrorUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/NavigateToErrorUseCase.kt
 index 45fe4b8f4..2b20f8136 100644
@@ -127628,10 +127631,10 @@ index 000000000..2f1230207
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/ErrorRestoreTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/ErrorRestoreTest.kt
 new file mode 100644
-index 000000000..50b267c7d
+index 000000000..edbabefdf
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/ErrorRestoreTest.kt
-@@ -0,0 +1,197 @@
+@@ -0,0 +1,207 @@
 +package co.electriccoin.zcash.ui.screen.error
 +
 +import androidx.compose.material3.Text
@@ -127694,6 +127697,16 @@ index 000000000..50b267c7d
 +    fun close() = context.close()
 +
 +    private fun state(args: ErrorArgs) = ErrorVM(args, mockk(), mockk(), mockk()).state("error", null)
++
++    @Test
++    fun uncertainShieldingAsksForAnActivityCheckWithoutDeclaringFailure() {
++        val result = SubmitResult.GrpcFailure(emptyList(), "private", SubmitResult.GrpcFailure.Reason.SDK_STATE_UNCERTAIN)
++        val dialog = state(ErrorArgs.ShieldingError(result) { true })
++        compose.setContent { ZcashTheme { DialogView(dialog) } }
++        compose.onNodeWithText("Shielding status").assertIsDisplayed()
++        compose.onNodeWithText("Check Activity before trying again.", substring = true).assertIsDisplayed()
++        compose.onNodeWithText("private", substring = true).assertDoesNotExist()
++    }
 +
 +    @Test
 +    fun rawErrorsNeverSupplyDialogInstructions() {

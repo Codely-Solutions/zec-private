@@ -62,6 +62,16 @@ class ErrorRestoreTest {
     private fun state(args: ErrorArgs) = ErrorVM(args, mockk(), mockk(), mockk()).state("error", null)
 
     @Test
+    fun uncertainShieldingAsksForAnActivityCheckWithoutDeclaringFailure() {
+        val result = SubmitResult.GrpcFailure(emptyList(), "private", SubmitResult.GrpcFailure.Reason.SDK_STATE_UNCERTAIN)
+        val dialog = state(ErrorArgs.ShieldingError(result) { true })
+        compose.setContent { ZcashTheme { DialogView(dialog) } }
+        compose.onNodeWithText("Shielding status").assertIsDisplayed()
+        compose.onNodeWithText("Check Activity before trying again.", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("private", substring = true).assertDoesNotExist()
+    }
+
+    @Test
     fun rawErrorsNeverSupplyDialogInstructions() {
         val error = IllegalArgumentException("Synthetic private detail")
         val cases = listOf(

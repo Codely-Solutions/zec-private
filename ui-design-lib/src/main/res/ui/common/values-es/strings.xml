@@ -788,7 +788,7 @@
     <string name="swapAndPay_pendingPayTitle">Pago Pendiente</string>
     <string name="swapAndPay_pendingPayInfo">El envío del pago sigue sin confirmar. Consulta su estado en Actividad.</string>
     <string name="send_pendingShieldingTitle">Estado de la protección</string>
-    <string name="send_pendingShieldingInfo">Consulta la actividad antes de volver a proteger estos fondos.</string>
+    <string name="send_pendingShieldingInfo">No pudimos confirmar si se protegieron tus fondos. Consulta la actividad antes de volver a intentarlo.</string>
     <string name="swapAndPay_successPayInfo">Has iniciado un pago entre cadenas exitosamente. Sigue su estado en la pantalla de transacciones.</string>
 
     <!-- ===== settings ===== -->

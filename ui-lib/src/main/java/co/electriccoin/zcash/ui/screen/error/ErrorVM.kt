@@ -60,10 +60,14 @@ class ErrorVM(
         is ErrorArgs.SyncError ->
             stringRes(R.string.smartBanner_help_syncError_title) to stringRes(R.string.private_sync_error)
         is ErrorArgs.ShieldingError, is ErrorArgs.ShieldingGeneralError -> {
-            val partial = args is ErrorArgs.ShieldingError && args.error is SubmitResult.Partial
-            stringRes(R.string.shieldFunds_error_title) to stringRes(
-                if (partial) R.string.private_shield_partial else R.string.shieldFunds_error_gprc_message
-            )
+            when ((args as? ErrorArgs.ShieldingError)?.error) {
+                is SubmitResult.GrpcFailure ->
+                    stringRes(R.string.send_pendingShieldingTitle) to stringRes(R.string.send_pendingShieldingInfo)
+                is SubmitResult.Partial ->
+                    stringRes(R.string.shieldFunds_error_title) to stringRes(R.string.private_shield_partial)
+                else ->
+                    stringRes(R.string.shieldFunds_error_title) to stringRes(R.string.shieldFunds_error_gprc_message)
+            }
         }
         is ErrorArgs.KeystoneAccountUnsupported ->
             stringRes(R.string.error_keystone_account_title) to stringRes(R.string.error_keystone_account_message)
