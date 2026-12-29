@@ -160,6 +160,32 @@ class MigrationKeystoneScanVMTest {
         }
 
     @Test
+    fun leavingOrRelockingBeforeDeliveryPreservesTheUnsignedRound() = runTest {
+        val sdk = fakeSdk(firmwareVersion = byteArrayOf(3, 0, 2))
+        val plans = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
+        val batch = PendingKeystoneMigrationPcztsRepositoryImpl().apply { set(testAccountKeyId, pending(0)) }
+        val router = FakeNavigationRouter()
+        var unlocked = true
+        val vm = vm(sdk, plans, batch, router) { unlocked }
+        router.beforeDelivery = { vm.endVisit() }
+        vm.onScanned("frame")
+        advanceUntilIdle()
+        assertEquals(0, batch.get(testAccountKeyId)?.roundIndex)
+        vm.beginVisit("scan")
+        router.beforeDelivery = { unlocked = false }
+        vm.onScanned("frame")
+        advanceUntilIdle()
+        assertEquals(0, batch.get(testAccountKeyId)?.roundIndex)
+        assertTrue(router.forwardedRoutes.isEmpty())
+        unlocked = true
+        router.beforeDelivery = {}
+        vm.onScanned("frame")
+        advanceUntilIdle()
+        assertEquals(1, batch.get(testAccountKeyId)?.roundIndex)
+        assertEquals(listOf<Any>(MigrationScheduledArgs), router.forwardedRoutes)
+    }
+
+    @Test
     fun reEntrantScanAfterCompletedRoundIsIgnored() =
         runTest {
             // The Keystone device doesn't rotate/clear its response QR after being scanned, and
@@ -213,8 +239,7 @@ class MigrationKeystoneScanVMTest {
             assertNotNull(vm.failureSheet.value)
             assertTrue(router.forwardedRoutes.isEmpty())
 
-            // isProcessing reset to false in the catch — a second scan must not be silently
-            // ignored by the re-entrancy guard.
+            vm.failureSheet.value?.onRetry?.invoke()
             vm.onScanned("frame")
             advanceUntilIdle()
 
@@ -226,7 +251,9 @@ class MigrationKeystoneScanVMTest {
         pendingSchedule: PendingMigrationScheduleRepositoryImpl,
         pendingPczts: PendingKeystoneMigrationPcztsRepositoryImpl,
         router: FakeNavigationRouter,
+        unlocked: () -> Boolean = { true },
     ) = MigrationKeystoneScanVM(
+        access = mockk { every { capture() } returns unlocked },
         args = MigrationKeystoneScanArgs(mode = MigrationMode.IMMEDIATE),
         getOrchardMigrationSdk = mockk<GetOrchardMigrationSdkUseCase> {
             coEvery { fromHydratedAccounts(testAccountKeyId) } returns sdk
@@ -241,7 +268,7 @@ class MigrationKeystoneScanVMTest {
         pendingSchedule = pendingSchedule,
         pendingKeystonePczts = pendingPczts,
         navigationRouter = router,
-    )
+    ).apply { beginVisit("scan") }
 
     private fun fakeSdk(firmwareVersion: ByteArray?): OrchardMigrationSdk =
         mockk(relaxed = true) {
@@ -304,7 +331,18 @@ class MigrationKeystoneScanVMTest {
 
         override fun backTo(route: KClass<*>) = Unit
 
-        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
+        var beforeDelivery: () -> Unit = {}
+
+        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
+            val entry = mockk<NavBackStackEntry> { every { id } returns "scan" }
+            val command = block(entry) as? NavigationCommand.FromEntry ?: return
+            beforeDelivery()
+            when (val result = command.resolve(entry)) {
+                is NavigationCommand.Forward -> forwardedRoutes.addAll(result.routes)
+                NavigationCommand.Back -> back()
+                else -> Unit
+            }
+        }
 
         override fun backToRoot() = Unit
 

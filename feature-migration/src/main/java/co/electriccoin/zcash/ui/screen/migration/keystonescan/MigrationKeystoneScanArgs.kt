@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
@@ -24,7 +25,7 @@ data class MigrationKeystoneScanArgs(
 )
 
 @Composable
-fun MigrationKeystoneScanScreen(args: MigrationKeystoneScanArgs) {
+fun MigrationKeystoneScanScreen(args: MigrationKeystoneScanArgs, entryId: String) {
     val vm = koinViewModel<MigrationKeystoneScanVM> { parametersOf(args) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -33,6 +34,10 @@ fun MigrationKeystoneScanScreen(args: MigrationKeystoneScanArgs) {
     val state by vm.state.collectAsStateWithLifecycle()
     val failureSheet by vm.failureSheet.collectAsStateWithLifecycle()
 
+    LifecycleResumeEffect(vm, entryId) {
+        vm.beginVisit(entryId)
+        onPauseOrDispose { vm.endVisit() }
+    }
     BackHandler { vm.onBack() }
 
     ScanKeystoneView(

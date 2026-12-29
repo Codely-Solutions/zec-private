@@ -4,7 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.Pczt
 import co.electriccoin.zcash.migration.migrationLog
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.deliverFromVisit
+import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.common.model.KeystoneFirmwarePolicy
 import co.electriccoin.zcash.ui.common.model.KeystoneFirmwareVersion
 import co.electriccoin.zcash.ui.common.model.migration.MigrationTransferFailureState
@@ -32,6 +36,7 @@ import kotlinx.coroutines.launch
 import co.electriccoin.zcash.ui.design.R as DesignR
 
 class MigrationKeystoneScanVM(
+    private val access: AppAccessSession,
     private val args: MigrationKeystoneScanArgs,
     private val getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
     private val getSelectedWalletAccount: GetSelectedWalletAccountUseCase,
@@ -52,6 +57,20 @@ class MigrationKeystoneScanVM(
 
     val failureSheet = MutableStateFlow<MigrationTransferFailureState?>(null)
 
+    private class Visit(val entryId: String)
+    private var visit: Visit? = null
+    private var closing: Visit? = null
+
+    internal fun beginVisit(entryId: String) {
+        closing = null
+        visit = Visit(entryId)
+    }
+
+    internal fun endVisit() {
+        visit = null
+        closing = null
+    }
+
     private var isProcessing = false
     private var hasResetDecoder = false
     private var origin: MigrationWriteOwner? = null
@@ -62,22 +81,28 @@ class MigrationKeystoneScanVM(
     private val requiredFirmware = KeystoneFirmwareVersion(displayMajor = 3, minor = 0, build = 2)
 
     fun onScanned(result: String) {
-        if (isProcessing) return
+        val started = visit ?: return
+        val unlocked = access.capture() ?: return
+        val current = { visit === started && unlocked() }
+        if (isProcessing || failureSheet.value != null) return
         isProcessing = true
         viewModelScope.launch {
+            var handedOff = false
             try {
                 val owner = origin ?: captureOwner().also { origin = it }
+                if (!current()) return@launch
                 val accountKeyId = owner.accountKey
                 val sched = pendingSchedule.peek(accountKeyId)
                 val pending = pendingKeystonePczts.get(accountKeyId)
                 if (sched == null || pending == null) {
                     // Edge case only (e.g. process death mid-flow) — bounce back to Confirm Transfer
                     // Plan, which will propose a fresh schedule.
-                    navigationRouter.back()
+                    onBack()
                     return@launch
                 }
                 val sdk = checkNotNull(getOrchardMigrationSdk.fromHydratedAccounts(accountKeyId))
-                check(migrationWrites.currentAccount(owner) != null) { "Migration wallet changed" }
+                val permitted = { current() && migrationWrites.currentAccount(owner) != null }
+                if (!permitted()) return@launch
                 if (!hasResetDecoder) {
                     sdk.resetKeystoneSignBatchDecoder()
                     hasResetDecoder = true
@@ -85,13 +110,12 @@ class MigrationKeystoneScanVM(
                 val decoded =
                     runCatching { sdk.decodeKeystoneSignBatchPart(result, pending.requestId) }
                         .getOrElse {
-                            isProcessing = false
                             return@launch
                         }
+                if (!permitted()) return@launch
                 state.update { it.copy(progress = decoded.progress) }
                 val data = decoded.data
                 if (!decoded.complete || data == null) {
-                    isProcessing = false
                     return@launch
                 }
 
@@ -102,7 +126,6 @@ class MigrationKeystoneScanVM(
                     val detected = decoded.firmwareVersion?.toKeystoneFwVersion()
                     val outcome = KeystoneFirmwarePolicy.evaluate(detected, requiredFirmware)
                     if (outcome != KeystoneFirmwarePolicy.Outcome.OK) {
-                        isProcessing = false
                         failureSheet.update {
                             MigrationTransferFailureState(
                                 message = stringRes(DesignR.string.migrationKeystoneScan_firmwareUnsupported),
@@ -110,11 +133,11 @@ class MigrationKeystoneScanVM(
                                 // just dismiss and back out, unlike the network-failure sheet below.
                                 onRetry = {
                                     failureSheet.value = null
-                                    navigationRouter.back()
+                                    onBack()
                                 },
                                 onDismiss = {
                                     failureSheet.value = null
-                                    navigationRouter.back()
+                                    onBack()
                                 },
                             )
                         }
@@ -169,32 +192,33 @@ class MigrationKeystoneScanVM(
                     accumulatedPrepSigned = accumulatedPrepSigned,
                     accumulatedTransferSigned = accumulatedTransferSigned,
                 )
-                val accepted = migrationWrites.updateForOwner(owner) {
-                    val matches = pendingSchedule.peek(accountKeyId) === sched &&
-                        pendingKeystonePczts.get(accountKeyId) === pending
-                    if (matches) pendingKeystonePczts.set(accountKeyId, signedRound)
-                    matches
-                }
-                if (!accepted || migrationWrites.currentAccount(owner) == null) {
-                    isProcessing = false
-                    return@launch
-                }
-                // Keep frames paused while the accepted round hands off to the next screen.
-                if (signedRound.roundIndex < totalRounds) {
-                    navigationRouter.replace(MigrationKeystoneSignArgs(args.mode))
+                // Keep the old round available until the scanner actually hands off the signed response.
+                val next = if (signedRound.roundIndex < totalRounds) {
+                    NavigationCommand.Replace(listOf(MigrationKeystoneSignArgs(args.mode)))
                 } else {
-                    navigationRouter.forward(MigrationScheduledArgs)
+                    NavigationCommand.Forward(listOf(MigrationScheduledArgs))
                 }
+                val accepted = migrationWrites.updateForOwner(owner) {
+                    navigationRouter.deliverFromVisit(started.entryId, permitted) {
+                        if (pendingSchedule.peek(accountKeyId) === sched &&
+                            pendingKeystonePczts.get(accountKeyId) === pending
+                        ) {
+                            pendingKeystonePczts.set(accountKeyId, signedRound)
+                            next
+                        } else null
+                    }
+                }
+                if (accepted) handedOff = true
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Throwable) {
+            } catch (e: Exception) {
+                if (!current()) return@launch
                 // Any unguarded failure here (e.g. a transient "database is locked" from the
                 // migration-engine mutex) must not crash the app mid-Keystone-ceremony — the user
                 // is holding a hardware device expecting the app to still be there. Leave
                 // isProcessing false so the still-visible QR can be rescanned instead of forcing a
                 // full restart of the batch.
                 migrationLog("MigrationKeystoneScanVM: scan failed (${e.javaClass.simpleName})")
-                isProcessing = false
                 failureSheet.update {
                     MigrationTransferFailureState(
                         message =
@@ -214,10 +238,13 @@ class MigrationKeystoneScanVM(
                         onRetry = { failureSheet.value = null },
                         onDismiss = {
                             failureSheet.value = null
-                            navigationRouter.back()
+                            onBack()
                         },
                     )
                 }
+            } finally {
+                isProcessing = handedOff
+                if (!handedOff && !current()) hasResetDecoder = false
             }
         }
     }
@@ -229,5 +256,10 @@ class MigrationKeystoneScanVM(
         }
     }
 
-    fun onBack() = navigationRouter.back()
+    fun onBack() {
+        val started = visit ?: return
+        closing = started
+        visit = null
+        navigationRouter.navigateFromVisit(started.entryId, { closing === started }) { NavigationCommand.Back }
+    }
 }
