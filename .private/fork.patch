@@ -52643,21 +52643,31 @@ index 58b1c5574..9b6b929f2 100644
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/KeepScreenOnSyncSessionProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/KeepScreenOnSyncSessionProvider.kt
-index 72a88ab38..1a15e42ed 100644
+index 72a88ab38..bd283523b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/KeepScreenOnSyncSessionProvider.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/KeepScreenOnSyncSessionProvider.kt
-@@ -13 +13,3 @@ import co.electriccoin.zcash.preference.model.entry.PreferenceKey
+@@ -6,8 +6,4 @@ import co.electriccoin.zcash.preference.model.entry.PreferenceKey
+-/**
+- * Whether the user asked, on the Keep Zodl Open screen, for the screen to stay on until the sync that
+- * screen announced has finished: a restore, a resync, or the import of a hardware-wallet account.
+- *
+- * Unlike [IsKeepScreenOnDuringRestoreProvider], which remembers the answer itself, this flag is cleared
+- * once that sync completes, so a later routine sync does not keep the screen on.
+- */
 -interface KeepScreenOnSyncSessionProvider : NullableBooleanStorageProvider
++/** Imports need a separate session because they have no wallet recovery state. */
 +interface KeepScreenOnSyncSessionProvider : NullableBooleanStorageProvider {
-+    suspend fun saveChoice(enabled: Boolean)
++    suspend fun saveChoice(enabled: Boolean, forImport: Boolean)
 +}
-@@ -20 +22,8 @@ class KeepScreenOnSyncSessionProviderImpl(
+@@ -20 +16,10 @@ class KeepScreenOnSyncSessionProviderImpl(
 -    KeepScreenOnSyncSessionProvider
 +    KeepScreenOnSyncSessionProvider {
-+    override suspend fun saveChoice(enabled: Boolean) {
-+        val value = enabled.toString()
++    override suspend fun saveChoice(enabled: Boolean, forImport: Boolean) {
 +        preferenceHolder().putStringsWithRollback(
-+            mapOf(IsKeepScreenOnDuringRestoreProvider.choiceKey to value, default.key to value)
++            mapOf(
++                IsKeepScreenOnDuringRestoreProvider.choiceKey to enabled.toString(),
++                default.key to (enabled && forImport).toString()
++            )
 +        )
 +    }
 +}
@@ -61367,6 +61377,22 @@ index b372c3b3a..000000000
 -    UNLOCKING,
 -    UNLOCKED
 -}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/IsScreenTimeoutDisabledDuringRestoreUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/IsScreenTimeoutDisabledDuringRestoreUseCase.kt
+index e212936ce..bba5886cd 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/IsScreenTimeoutDisabledDuringRestoreUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/IsScreenTimeoutDisabledDuringRestoreUseCase.kt
+@@ -17,9 +17,2 @@ import kotlinx.coroutines.flow.flowOf
+- * Whether the screen is kept on: the user asked for it on the Keep Zodl Open screen and the sync that
+- * screen announced has not finished yet.
+- *
+- * The request is the [KeepScreenOnSyncSessionProvider] session, which covers a restore, a resync and a
+- * hardware-wallet account import alike. A wallet restored before that session existed still counts
+- * through the remembered answer and its restoring state. Either way the screen is released as soon as
+- * no sync is running: the synchronizer reports [Synchronizer.Status.SYNCED], or the sync stopped short
+- * of it as [Synchronizer.Status.DISCONNECTED] or [Synchronizer.Status.STOPPED]. It is held again if a
+- * sync resumes while the session is still active.
++ * Recovery uses its persisted phase, so a late confirmation cannot arm a future sync.
++ * Account imports use a separate session. Disconnecting or stopping releases the display.
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/MarkTxMemoAsReadUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/MarkTxMemoAsReadUseCase.kt
 index 87ce9dc4b..e397a6e40 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/MarkTxMemoAsReadUseCase.kt
@@ -77283,7 +77309,7 @@ index a3bdde366..5385674eb 100644
 +    val visit = rememberScreenVisit(LocalLifecycleOwner.current)
 +    SideEffect { viewModel.onVisit(visit) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/keepopen/KeepOpenVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/keepopen/KeepOpenVM.kt
-index 16af70b03..077674a3c 100644
+index 16af70b03..c1d45cd3c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/keepopen/KeepOpenVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/keepopen/KeepOpenVM.kt
 @@ -6 +6 @@ import androidx.lifecycle.viewModelScope
@@ -77345,11 +77371,14 @@ index 16af70b03..077674a3c 100644
 +        // A save completed while paused may already have outlived its sync session.
 +        if (savedChoice == screen.isChecked) return continueAfterSave()
 +        current.value = screen.copy(button = screen.button.copy(isEnabled = false, isLoading = true))
-@@ -135,2 +134,9 @@ class KeepOpenVM(
+@@ -135,2 +134,12 @@ class KeepOpenVM(
 -            isKeepScreenOnDuringRestoreProvider.store(keepScreenOn)
 -            keepScreenOnSyncSessionProvider.store(keepScreenOn)
 +            try {
-+                keepScreenOnSyncSessionProvider.saveChoice(screen.isChecked)
++                keepScreenOnSyncSessionProvider.saveChoice(
++                    enabled = screen.isChecked,
++                    forImport = flow != KeepOpenFlow.RESTORE && flow != KeepOpenFlow.RESYNC
++                )
 +            } catch (_: IOException) {
 +                current.value = screen.copy(button = screen.button.copy(text = stringRes(R.string.keep_open_retry)))
 +                return@launch
@@ -77357,7 +77386,7 @@ index 16af70b03..077674a3c 100644
 +            savedChoice = screen.isChecked
 +            current.value = createState(screen.isChecked)
 +            if (origin.isCurrent() && visit === origin) continueAfterSave()
-@@ -137,0 +144,3 @@ class KeepOpenVM(
+@@ -137,0 +147,3 @@ class KeepOpenVM(
 +    }
 +
 +    private fun continueAfterSave() {
@@ -115108,6 +115137,21 @@ index ecf5e17cb..000000000
 -            blockchain = null
 -        )
 -}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/IsScreenTimeoutDisabledDuringRestoreUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/IsScreenTimeoutDisabledDuringRestoreUseCaseTest.kt
+index d8c51fa39..138799a82 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/IsScreenTimeoutDisabledDuringRestoreUseCaseTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/IsScreenTimeoutDisabledDuringRestoreUseCaseTest.kt
+@@ -108 +108 @@ class IsScreenTimeoutDisabledDuringRestoreUseCaseTest {
+-    fun aRestoreStartedBeforeTheSessionExistedStillKeepsTheScreenOn() =
++    fun recoveryKeepsTheScreenOnOnlyUntilItsOwnScanFinishes() =
+@@ -112 +111,0 @@ class IsScreenTimeoutDisabledDuringRestoreUseCaseTest {
+-
+@@ -113,0 +113,2 @@ class IsScreenTimeoutDisabledDuringRestoreUseCaseTest {
++            restoringState.value = WalletRestoringState.SYNCING
++            assertFalse(isDisabled())
+@@ -117 +118 @@ class IsScreenTimeoutDisabledDuringRestoreUseCaseTest {
+-    fun aRestoreStartedBeforeTheSessionExistedIsReleasedOnceSynced() =
++    fun aRescanReleasesTheScreenOnceSynced() =
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/LedgerProposalDispatchTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/LedgerProposalDispatchTest.kt
 index b26eef1cd..37a4013a7 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/LedgerProposalDispatchTest.kt
@@ -124851,7 +124895,7 @@ index 000000000..f2a009380
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt
-index 60fb65a67..ece17474d 100644
+index 60fb65a67..c3f53b286 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.home
@@ -124947,7 +124991,7 @@ index 60fb65a67..ece17474d 100644
 +        first.cancel()
 +        advanceTimeBy(2_000)
 +        observeHome()
-+        verify(exactly = 1) { navigation.forward(any<SyncErrorArgs>()) }
++        verify(exactly = 1) { navigation.forward(ofType<SyncErrorArgs>()) }
 +        verify(exactly = 0) { navigation.forward(KeepOpenArgs(KeepOpenFlow.RESTORE)) }
 +        messages.value = null
 +        snapshot.value = interrupted.copy(synchronizerError = null)
@@ -124956,7 +125000,7 @@ index 60fb65a67..ece17474d 100644
 +        snapshot.value = interrupted
 +        messages.value = failure
 +        advanceTimeBy(1_100)
-+        verify(exactly = 2) { navigation.forward(any<SyncErrorArgs>()) }
++        verify(exactly = 2) { navigation.forward(ofType<SyncErrorArgs>()) }
 +    }
 +
 +    @Test
@@ -125728,7 +125772,7 @@ index acc8741c2..000000000
 -    private fun StringResource.resourceId(): Int = (this as StringResource.ByResource).resource
 -}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/keepopen/KeepOpenVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/keepopen/KeepOpenVMTest.kt
-index 3b41d249a..48c90758a 100644
+index 3b41d249a..98a487232 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/keepopen/KeepOpenVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/keepopen/KeepOpenVMTest.kt
 @@ -3,0 +4,7 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -125743,19 +125787,25 @@ index 3b41d249a..48c90758a 100644
 +import io.mockk.coEvery
 @@ -16,0 +25 @@ import io.mockk.verify
 +import kotlinx.coroutines.CompletableDeferred
-@@ -118 +127 @@ class KeepOpenVMTest {
+@@ -102 +111,2 @@ class KeepOpenVMTest {
+-            vm(flow, navigationRouter)
++            val session = mockk<KeepScreenOnSyncSessionProvider>(relaxed = true)
++            vm(flow, navigationRouter, session)
+@@ -105,0 +116 @@ class KeepOpenVMTest {
++            coVerify(exactly = 1) { session.saveChoice(true, false) }
+@@ -118 +129 @@ class KeepOpenVMTest {
 -        coVerify(exactly = 1) { session.store(true) }
-+        coVerify(exactly = 1) { session.saveChoice(true) }
-@@ -130 +139,82 @@ class KeepOpenVMTest {
++        coVerify(exactly = 1) { session.saveChoice(true, true) }
+@@ -130 +141,87 @@ class KeepOpenVMTest {
 -        coVerify(exactly = 1) { session.store(false) }
-+        coVerify(exactly = 1) { session.saveChoice(false) }
++        coVerify(exactly = 1) { session.saveChoice(false, true) }
 +    }
 +
 +    @Test
 +    fun delayedSessionWriteDoesNotLoseTheChoiceOrNavigateTwice() {
 +        val saved = CompletableDeferred<Unit>()
 +        val session = mockk<KeepScreenOnSyncSessionProvider>()
-+        coEvery { session.saveChoice(any()) } coAnswers { saved.await() }
++        coEvery { session.saveChoice(any(), any()) } coAnswers { saved.await() }
 +        val router = mockk<NavigationRouter>(relaxed = true)
 +        val model = vm(KeepOpenFlow.RESTORE, navigationRouter = router, session = session)
 +        val original = model.state.value
@@ -125763,8 +125813,8 @@ index 3b41d249a..48c90758a 100644
 +        repeat(2) { original.button.onClick() }
 +
 +        verify(exactly = 0) { router.backToRoot() }
-+        coVerify(exactly = 1) { session.saveChoice(false) }
-+        coVerify(exactly = 0) { session.saveChoice(true) }
++        coVerify(exactly = 1) { session.saveChoice(false, false) }
++        coVerify(exactly = 0) { session.saveChoice(true, false) }
 +        saved.complete(Unit)
 +        verify(exactly = 1) { router.backToRoot() }
 +    }
@@ -125774,7 +125824,7 @@ index 3b41d249a..48c90758a 100644
 +        val saved = CompletableDeferred<Unit>()
 +        val session = mockk<KeepScreenOnSyncSessionProvider>()
 +        var attempts = 0
-+        coEvery { session.saveChoice(false) } coAnswers {
++        coEvery { session.saveChoice(false, false) } coAnswers {
 +            if (++attempts == 1) throw IOException()
 +            saved.await()
 +        }
@@ -125801,23 +125851,28 @@ index 3b41d249a..48c90758a 100644
 +        val holder = mockk<StandardPreferenceProvider>()
 +        coEvery { holder() } returns preferences
 +
-+        KeepScreenOnSyncSessionProviderImpl(holder).saveChoice(false)
-+
-+        coVerify(exactly = 1) {
-+            preferences.putStringsWithRollback(
-+                mapOf(
-+                    PreferenceKey("is_keep_screen_on_during_sync") to "false",
-+                    PreferenceKey("keep_screen_on_sync_session") to "false"
++        val provider = KeepScreenOnSyncSessionProviderImpl(holder)
++        suspend fun checkWrite(enabled: Boolean, forImport: Boolean, session: Boolean) {
++            provider.saveChoice(enabled, forImport)
++            coVerify(exactly = 1) {
++                preferences.putStringsWithRollback(
++                    mapOf(
++                        PreferenceKey("is_keep_screen_on_during_sync") to enabled.toString(),
++                        PreferenceKey("keep_screen_on_sync_session") to session.toString()
++                    )
 +                )
-+            )
++            }
 +        }
++        checkWrite(enabled = true, forImport = false, session = false)
++        checkWrite(enabled = true, forImport = true, session = true)
++        checkWrite(enabled = false, forImport = true, session = false)
 +    }
 +
 +    @Test
 +    fun returningAfterTheWriteDoesNotRearmACompletedSession() {
 +        val saved = CompletableDeferred<Unit>()
 +        val session = mockk<KeepScreenOnSyncSessionProvider>()
-+        coEvery { session.saveChoice(true) } coAnswers { saved.await() }
++        coEvery { session.saveChoice(true, false) } coAnswers { saved.await() }
 +        val router = mockk<NavigationRouter>(relaxed = true)
 +        val model = vm(KeepOpenFlow.RESTORE, navigationRouter = router, session = session)
 +        model.state.value.button.onClick()
@@ -125828,11 +125883,11 @@ index 3b41d249a..48c90758a 100644
 +        model.onVisit(ScreenVisit())
 +        model.state.value.button.onClick()
 +
-+        coVerify(exactly = 1) { session.saveChoice(true) }
++        coVerify(exactly = 1) { session.saveChoice(true, false) }
 +        verify(exactly = 1) { router.backToRoot() }
-@@ -142 +231,0 @@ class KeepOpenVMTest {
+@@ -142 +238,0 @@ class KeepOpenVMTest {
 -        isKeepScreenOnDuringRestoreProvider = mockk(relaxed = true),
-@@ -154 +243 @@ class KeepOpenVMTest {
+@@ -154 +250 @@ class KeepOpenVMTest {
 -    )
 +    ).apply { onVisit(ScreenVisit()) }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/more/MoreMenuTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/more/MoreMenuTest.kt

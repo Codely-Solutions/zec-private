@@ -14,15 +14,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 
 /**
- * Whether the screen is kept on: the user asked for it on the Keep Zodl Open screen and the sync that
- * screen announced has not finished yet.
- *
- * The request is the [KeepScreenOnSyncSessionProvider] session, which covers a restore, a resync and a
- * hardware-wallet account import alike. A wallet restored before that session existed still counts
- * through the remembered answer and its restoring state. Either way the screen is released as soon as
- * no sync is running: the synchronizer reports [Synchronizer.Status.SYNCED], or the sync stopped short
- * of it as [Synchronizer.Status.DISCONNECTED] or [Synchronizer.Status.STOPPED]. It is held again if a
- * sync resumes while the session is still active.
+ * Recovery uses its persisted phase, so a late confirmation cannot arm a future sync.
+ * Account imports use a separate session. Disconnecting or stopping releases the display.
  */
 class IsScreenTimeoutDisabledDuringRestoreUseCase(
     private val walletRepository: WalletRepository,

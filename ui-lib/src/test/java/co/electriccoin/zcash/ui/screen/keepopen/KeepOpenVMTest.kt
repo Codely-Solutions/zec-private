@@ -108,10 +108,12 @@ class KeepOpenVMTest {
         listOf(KeepOpenFlow.RESTORE, KeepOpenFlow.RESYNC).forEach { flow ->
             val navigationRouter = mockk<NavigationRouter>(relaxed = true)
 
-            vm(flow, navigationRouter)
+            val session = mockk<KeepScreenOnSyncSessionProvider>(relaxed = true)
+            vm(flow, navigationRouter, session)
                 .state.value.button
                 .onClick()
 
+            coVerify(exactly = 1) { session.saveChoice(true, false) }
             verify(exactly = 1) { navigationRouter.backToRoot() }
         }
     }
@@ -124,7 +126,7 @@ class KeepOpenVMTest {
             .state.value.button
             .onClick()
 
-        coVerify(exactly = 1) { session.saveChoice(true) }
+        coVerify(exactly = 1) { session.saveChoice(true, true) }
     }
 
     @Test
@@ -136,14 +138,14 @@ class KeepOpenVMTest {
         vm.state.value.button
             .onClick()
 
-        coVerify(exactly = 1) { session.saveChoice(false) }
+        coVerify(exactly = 1) { session.saveChoice(false, true) }
     }
 
     @Test
     fun delayedSessionWriteDoesNotLoseTheChoiceOrNavigateTwice() {
         val saved = CompletableDeferred<Unit>()
         val session = mockk<KeepScreenOnSyncSessionProvider>()
-        coEvery { session.saveChoice(any()) } coAnswers { saved.await() }
+        coEvery { session.saveChoice(any(), any()) } coAnswers { saved.await() }
         val router = mockk<NavigationRouter>(relaxed = true)
         val model = vm(KeepOpenFlow.RESTORE, navigationRouter = router, session = session)
         val original = model.state.value
@@ -151,8 +153,8 @@ class KeepOpenVMTest {
         repeat(2) { original.button.onClick() }
 
         verify(exactly = 0) { router.backToRoot() }
-        coVerify(exactly = 1) { session.saveChoice(false) }
-        coVerify(exactly = 0) { session.saveChoice(true) }
+        coVerify(exactly = 1) { session.saveChoice(false, false) }
+        coVerify(exactly = 0) { session.saveChoice(true, false) }
         saved.complete(Unit)
         verify(exactly = 1) { router.backToRoot() }
     }
@@ -162,7 +164,7 @@ class KeepOpenVMTest {
         val saved = CompletableDeferred<Unit>()
         val session = mockk<KeepScreenOnSyncSessionProvider>()
         var attempts = 0
-        coEvery { session.saveChoice(false) } coAnswers {
+        coEvery { session.saveChoice(false, false) } coAnswers {
             if (++attempts == 1) throw IOException()
             saved.await()
         }
@@ -189,23 +191,28 @@ class KeepOpenVMTest {
         val holder = mockk<StandardPreferenceProvider>()
         coEvery { holder() } returns preferences
 
-        KeepScreenOnSyncSessionProviderImpl(holder).saveChoice(false)
-
-        coVerify(exactly = 1) {
-            preferences.putStringsWithRollback(
-                mapOf(
-                    PreferenceKey("is_keep_screen_on_during_sync") to "false",
-                    PreferenceKey("keep_screen_on_sync_session") to "false"
+        val provider = KeepScreenOnSyncSessionProviderImpl(holder)
+        suspend fun checkWrite(enabled: Boolean, forImport: Boolean, session: Boolean) {
+            provider.saveChoice(enabled, forImport)
+            coVerify(exactly = 1) {
+                preferences.putStringsWithRollback(
+                    mapOf(
+                        PreferenceKey("is_keep_screen_on_during_sync") to enabled.toString(),
+                        PreferenceKey("keep_screen_on_sync_session") to session.toString()
+                    )
                 )
-            )
+            }
         }
+        checkWrite(enabled = true, forImport = false, session = false)
+        checkWrite(enabled = true, forImport = true, session = true)
+        checkWrite(enabled = false, forImport = true, session = false)
     }
 
     @Test
     fun returningAfterTheWriteDoesNotRearmACompletedSession() {
         val saved = CompletableDeferred<Unit>()
         val session = mockk<KeepScreenOnSyncSessionProvider>()
-        coEvery { session.saveChoice(true) } coAnswers { saved.await() }
+        coEvery { session.saveChoice(true, false) } coAnswers { saved.await() }
         val router = mockk<NavigationRouter>(relaxed = true)
         val model = vm(KeepOpenFlow.RESTORE, navigationRouter = router, session = session)
         model.state.value.button.onClick()
@@ -216,7 +223,7 @@ class KeepOpenVMTest {
         model.onVisit(ScreenVisit())
         model.state.value.button.onClick()
 
-        coVerify(exactly = 1) { session.saveChoice(true) }
+        coVerify(exactly = 1) { session.saveChoice(true, false) }
         verify(exactly = 1) { router.backToRoot() }
     }
 

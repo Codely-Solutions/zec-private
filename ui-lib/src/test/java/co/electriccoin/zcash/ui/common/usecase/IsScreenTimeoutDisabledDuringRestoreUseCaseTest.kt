@@ -105,16 +105,17 @@ class IsScreenTimeoutDisabledDuringRestoreUseCaseTest {
         }
 
     @Test
-    fun aRestoreStartedBeforeTheSessionExistedStillKeepsTheScreenOn() =
+    fun recoveryKeepsTheScreenOnOnlyUntilItsOwnScanFinishes() =
         runTest {
             keepScreenOnDuringRestore.value = true
             restoringState.value = WalletRestoringState.RESTORING
-
             assertTrue(isDisabled())
+            restoringState.value = WalletRestoringState.SYNCING
+            assertFalse(isDisabled())
         }
 
     @Test
-    fun aRestoreStartedBeforeTheSessionExistedIsReleasedOnceSynced() =
+    fun aRescanReleasesTheScreenOnceSynced() =
         runTest {
             keepScreenOnDuringRestore.value = true
             restoringState.value = WalletRestoringState.RESYNCING

@@ -3,15 +3,9 @@ package co.electriccoin.zcash.ui.common.provider
 import co.electriccoin.zcash.preference.StandardPreferenceProvider
 import co.electriccoin.zcash.preference.model.entry.PreferenceKey
 
-/**
- * Whether the user asked, on the Keep Zodl Open screen, for the screen to stay on until the sync that
- * screen announced has finished: a restore, a resync, or the import of a hardware-wallet account.
- *
- * Unlike [IsKeepScreenOnDuringRestoreProvider], which remembers the answer itself, this flag is cleared
- * once that sync completes, so a later routine sync does not keep the screen on.
- */
+/** Imports need a separate session because they have no wallet recovery state. */
 interface KeepScreenOnSyncSessionProvider : NullableBooleanStorageProvider {
-    suspend fun saveChoice(enabled: Boolean)
+    suspend fun saveChoice(enabled: Boolean, forImport: Boolean)
 }
 
 class KeepScreenOnSyncSessionProviderImpl(
@@ -20,10 +14,12 @@ class KeepScreenOnSyncSessionProviderImpl(
         key = PreferenceKey("keep_screen_on_sync_session"),
     ),
     KeepScreenOnSyncSessionProvider {
-    override suspend fun saveChoice(enabled: Boolean) {
-        val value = enabled.toString()
+    override suspend fun saveChoice(enabled: Boolean, forImport: Boolean) {
         preferenceHolder().putStringsWithRollback(
-            mapOf(IsKeepScreenOnDuringRestoreProvider.choiceKey to value, default.key to value)
+            mapOf(
+                IsKeepScreenOnDuringRestoreProvider.choiceKey to enabled.toString(),
+                default.key to (enabled && forImport).toString()
+            )
         )
     }
 }

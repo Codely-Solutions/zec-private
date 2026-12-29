@@ -126,7 +126,7 @@ class HomeVMButtonsTest {
         first.cancel()
         advanceTimeBy(2_000)
         observeHome()
-        verify(exactly = 1) { navigation.forward(any<SyncErrorArgs>()) }
+        verify(exactly = 1) { navigation.forward(ofType<SyncErrorArgs>()) }
         verify(exactly = 0) { navigation.forward(KeepOpenArgs(KeepOpenFlow.RESTORE)) }
         messages.value = null
         snapshot.value = interrupted.copy(synchronizerError = null)
@@ -135,7 +135,7 @@ class HomeVMButtonsTest {
         snapshot.value = interrupted
         messages.value = failure
         advanceTimeBy(1_100)
-        verify(exactly = 2) { navigation.forward(any<SyncErrorArgs>()) }
+        verify(exactly = 2) { navigation.forward(ofType<SyncErrorArgs>()) }
     }
 
     @Test

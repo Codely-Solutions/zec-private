@@ -132,7 +132,10 @@ class KeepOpenVM(
         current.value = screen.copy(button = screen.button.copy(isEnabled = false, isLoading = true))
         viewModelScope.launch {
             try {
-                keepScreenOnSyncSessionProvider.saveChoice(screen.isChecked)
+                keepScreenOnSyncSessionProvider.saveChoice(
+                    enabled = screen.isChecked,
+                    forImport = flow != KeepOpenFlow.RESTORE && flow != KeepOpenFlow.RESYNC
+                )
             } catch (_: IOException) {
                 current.value = screen.copy(button = screen.button.copy(text = stringRes(R.string.keep_open_retry)))
                 return@launch
