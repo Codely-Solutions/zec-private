@@ -42,7 +42,6 @@ private fun SwapQuoteStatus.withConfirmedOutput(target: java.math.BigDecimal): S
     require(target.signum() > 0) { "Invalid approved minimum" }
     val received = executedAmountOut
     if (received != null && received >= target) return this
-    require(received != null || refundedFormatted?.signum() == 1) { "Payment amount unconfirmed" }
     // Keep polling for the missing payment or a refund without announcing success.
     return UnconfirmedPayout(this)
 }

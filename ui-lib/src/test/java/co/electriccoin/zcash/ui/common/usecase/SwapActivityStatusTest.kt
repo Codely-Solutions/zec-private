@@ -35,6 +35,9 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.coVerify
 import kotlinx.coroutines.flow.MutableStateFlow
+import co.electriccoin.zcash.ui.common.model.UnconfirmedPayout
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.emptyFlow
@@ -256,6 +259,54 @@ class SwapActivityStatusTest {
         assertEquals(stringRes(R.string.swapStatus_paymentFailed), paymentFailed.title)
         assertEquals(R.drawable.ic_transaction_pay_failed, paymentFailed.bigIcon)
         assertEquals(StringResourceColor.NEGATIVE, paymentFailed.amountColor())
+    }
+
+    @Test
+    fun bothReceiptsKeepThePayoutWarningAcrossFailedManualRefreshUntilCorrected() = runTest {
+        val stored = swap(SwapStatus.PENDING)
+        val payment = TransactionMetadata(false, true, null, stored)
+        val metadata = mockk<MetadataRepository>(relaxed = true) {
+            coEvery { trackedSwap(deposit) } returns TrackedSwap(stored, mockk(), 0L) { true }
+            every { observeTransactionMetadata(confirmed) } returns flowOf(payment)
+        }
+        val transactions = mockk<TransactionRepository> {
+            every { observeTransaction(id.txIdString()) } returns flowOf(confirmed)
+            coEvery { getMemos(confirmed) } returns emptyList()
+            coEvery { resolveWalletAddress(deposit) } returns null
+        }
+        val contacts = mockk<AddressBookRepository> { every { this@mockk.contacts } returns flowOf(emptyList()) }
+        val corrected = mockk<SwapQuoteStatus>(relaxed = true) {
+            every { status } returns SwapStatus.SUCCESS
+            every { statusUpdatedAt } returns Instant.EPOCH
+            every { refundedFormatted } returns null
+        }
+        val short = UnconfirmedPayout(corrected)
+        for (linked in listOf(true, false)) {
+            val swaps = mockk<SwapRepository> {
+                coEvery { checkSwapStatus(stored) } returns short andThenThrows
+                    IllegalStateException("offline") andThen corrected
+            }
+            val lookup = GetSwapStatusUseCase(metadata, swaps)
+            val receipts = if (linked) {
+                GetTransactionDetailByIdUseCase(transactions, contacts, metadata, lookup)
+                    .observe(id.txIdString()).filterNotNull().map { it.swap to it.reloadHandle }
+            } else {
+                GetReloadableSwapQuoteUseCase(lookup).observe(deposit).map { it.data to it.handle }
+            }
+            val updates = receipts.filter { it.first?.isLoading == false }.produceIn(backgroundScope)
+            val initial = updates.receive()
+            assertEquals(short, initial.first?.status)
+            initial.second.requestReload()
+            val offline = updates.receive()
+            assertEquals("offline", offline.first?.error?.message)
+            assertEquals(short, offline.first?.status)
+            offline.second.requestReload()
+            val paid = updates.receive()
+            assertEquals(corrected, paid.first?.status)
+            assertEquals(null, paid.first?.error)
+            updates.cancel()
+        }
+        coVerify(exactly = 2) { metadata.trackedSwap(deposit) }
     }
 
     private fun swap(status: SwapStatus?) =

@@ -30,7 +30,9 @@ class ExactPaymentSettlementTest {
                 every { executedAmountOut } returns null
                 every { refundedFormatted } returns null
             }
-            assertFailsWith<IllegalArgumentException> { saved.verifySettlement(report) }
+            assertEquals(SwapStatus.PROCESSING, saved.verifySettlement(report).status)
+            every { report.refundedFormatted } returns BigDecimal.ZERO
+            assertEquals(SwapStatus.PROCESSING, saved.verifySettlement(report).status)
             every { report.executedAmountOut } returns BigDecimal("0.96999999")
             val short = saved.verifySettlement(report)
             assertEquals(SwapStatus.PROCESSING, short.status)
@@ -80,7 +82,7 @@ class ExactPaymentSettlementTest {
         every { report.executedAmountOut } returns null
         assertEquals(SwapStatus.PROCESSING, saved.verifySettlement(report).status)
         every { report.refundedFormatted } returns null
-        assertFailsWith<IllegalArgumentException> { saved.verifySettlement(report) }
+        assertEquals(SwapStatus.PROCESSING, saved.verifySettlement(report).status)
         every { report.executedAmountOut } returns BigDecimal("2.00")
         assertEquals(SwapStatus.SUCCESS, saved.verifySettlement(report).status)
         every { report.destinationAddress } returns DynamicSwapAddress("elsewhere")

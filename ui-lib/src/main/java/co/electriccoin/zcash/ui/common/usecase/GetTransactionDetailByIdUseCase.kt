@@ -99,15 +99,16 @@ class GetTransactionDetailByIdUseCase(
                 swapFlow,
                 recipientFlow
             ) { transaction, memos, metadata, contact, swap, recipient ->
+                val receipt = swap?.withCurrentSettlement(metadata.swapMetadata)
                 DetailedTransactionData(
                     transaction = transaction,
                     memos = memos,
                     contact = contact?.match,
                     contactLoaded = contact != null,
                     metadata = metadata,
-                    swap = swap?.withCurrentSettlement(metadata.swapMetadata),
+                    swap = receipt,
                     recipient = recipient,
-                    reloadHandle = reloadHandle,
+                    reloadHandle = receipt?.payoutRetry ?: reloadHandle,
                 )
             }.collect {
                 send(it)

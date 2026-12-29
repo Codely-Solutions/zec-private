@@ -15,6 +15,9 @@ import co.electriccoin.zcash.ui.common.repository.SwapRepository
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.CancellationException
+import co.electriccoin.zcash.ui.common.model.UnconfirmedPayout
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,18 +53,32 @@ class GetSwapStatusUseCase(
             val detach = tracked.settlements.listen(tracked) { report, refund ->
                 data.update { it.withReport(report).copy(lastReportedRefund = refund) }
             }
+            // Wake this poller instead of discarding the last warning during a manual refresh.
+            val wake = Channel<Unit>(Channel.CONFLATED)
+            val retry = object : ReloadHandle {
+                override fun requestReload() {
+                    wake.trySend(Unit)
+                }
+            }
             val observation = launch {
                 launch {
-                    data.collect { send(if (tracked.current()) it else unavailable()) }
+                    data.collect {
+                        val retryable = it.status is UnconfirmedPayout
+                        val report = if (retryable) it.copy(payoutRetry = retry) else it
+                        send(if (tracked.current()) report else unavailable())
+                    }
                 }
                 launch {
                     tracked.updates.collect { saved ->
                         data.update { if (tracked.current()) it.withCurrentSettlement(saved) else it }
                     }
                 }
-                poll(tracked, data)
+                poll(tracked, data, wake)
             }
-            observation.invokeOnCompletion { detach() }
+            observation.invokeOnCompletion {
+                wake.close()
+                detach()
+            }
             // A terminal report stops polling, but its addresses are still on screen.
             tracked.ownershipChecks.firstOrNull { !tracked.current() }?.let {
                 observation.cancel()
@@ -87,7 +104,11 @@ class GetSwapStatusUseCase(
     }
 
     @Suppress("TooGenericExceptionCaught", "LoopWithTooManyJumpStatements")
-    private suspend fun poll(tracked: TrackedSwap, data: MutableStateFlow<SwapQuoteStatusData>) {
+    private suspend fun poll(
+        tracked: TrackedSwap,
+        data: MutableStateFlow<SwapQuoteStatusData>,
+        wake: Channel<Unit>,
+    ) {
         while (tracked.current()) {
             try {
                 pollOnce(tracked, data)
@@ -98,7 +119,11 @@ class GetSwapStatusUseCase(
                 data.update { if (it.settled) it else it.copy(isLoading = false, error = e) }
             }
             if (!tracked.current() || data.value.status?.status?.isTerminal == true) break
-            delay(30.seconds)
+            if (data.value.status is UnconfirmedPayout) {
+                withTimeoutOrNull(30.seconds) { wake.receive() }
+            } else {
+                delay(30.seconds)
+            }
         }
         if (!tracked.current()) {
             data.value = unavailable()
@@ -114,6 +139,7 @@ data class SwapQuoteStatusData(
     private val lastReportedRefund: java.math.BigDecimal? = null,
     // Equal provider replies should emit once when the one-hour notice changes.
     private val noticeAtPoll: ProcessingNotice? = null,
+    internal val payoutRetry: ReloadHandle? = null,
 ) {
     val recipientAddress: String?
         get() {

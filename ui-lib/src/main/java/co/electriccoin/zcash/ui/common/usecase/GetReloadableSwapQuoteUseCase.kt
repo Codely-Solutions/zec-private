@@ -37,7 +37,7 @@ class GetReloadableSwapQuoteUseCase(
                 .map { status ->
                     SwapData(
                         data = status,
-                        handle = reloadHandle
+                        handle = status.payoutRetry ?: reloadHandle
                     )
                 }.collect {
                     send(it)

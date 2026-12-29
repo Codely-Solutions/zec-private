@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.screen.swap.detail
 
 import androidx.lifecycle.ViewModel
+import co.electriccoin.zcash.ui.common.model.UnconfirmedPayout
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationCommand
@@ -354,11 +355,14 @@ private val SwapData.refunded get() = (status?.status ?: savedMetadata?.status) 
 private val SwapData.originTicker get() = status?.originAsset?.tokenTicker ?: savedMetadata?.origin?.tokenTicker
 
 private fun SwapData.headlineTicker(): String = when {
+    status is UnconfirmedPayout && status.executedAmountOut == null -> ""
     refunded -> originTicker.takeIf { data.refund != null }.orEmpty()
     else -> status?.destinationAsset?.tokenTicker ?: savedMetadata?.destination?.tokenTicker.orEmpty()
 }
 
 private fun SwapData.headlineAmount(): StringResource? = when {
+    status is UnconfirmedPayout && status.executedAmountOut == null ->
+        stringRes(R.string.private_swap_status_unavailable)
     refunded -> data.refund?.let { stringResByNumber(it) } ?: stringRes(R.string.private_swap_status_unavailable)
     else -> (status?.amountOutFormatted ?: savedMetadata?.amountOutFormatted?.takeIf { it.signum() > 0 })
         ?.let { stringResByNumber(it) }
