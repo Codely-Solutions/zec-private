@@ -1,13 +1,15 @@
 package co.electriccoin.zcash.receive
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +41,10 @@ fun AddressQrText(
     var expanded by remember(address) { mutableStateOf(false) }
     val action = if (expanded) hideLabel else showLabel
     val copy = { onCopy(address) }
+    val reveal = remember { BringIntoViewRequester() }
+    LaunchedEffect(expanded) {
+        if (expanded) reveal.bringIntoView()
+    }
     val gestures = if (canExpand) {
         Modifier.combinedClickable(
             indication = null,
@@ -53,7 +59,7 @@ fun AddressQrText(
             .semantics { onLongClick(copyLabel) { copy(); true } }
     }
     Column(
-        modifier = modifier.animateContentSize().then(gestures),
+        modifier = modifier.bringIntoViewRequester(reveal).then(gestures),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         BasicText(

@@ -242,8 +242,8 @@ private fun QrCodeContents(
         modifier =
             Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
                 .then(modifier)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = ZcashTheme.dimens.screenHorizontalSpacingRegular),
     ) {
         Spacer(Modifier.height(ZcashTheme.dimens.spacingDefault))

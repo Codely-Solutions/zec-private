@@ -1,12 +1,18 @@
 package co.electriccoin.zcash.ui
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -64,6 +70,19 @@ class QrCodeFullscreenLayoutTest {
         compose.onNodeWithText("Shorten address").performClick()
         compact.assertExists()
         compose.runOnIdle { assertEquals(listOf(address), copied) }
+    }
+
+    @Test
+    fun expandingBringsTheEndOfTheAddressIntoView() {
+        val address = "u1" + "abcde".repeat(32)
+        compose.setContent {
+            Column(Modifier.width(280.dp).height(200.dp).verticalScroll(rememberScrollState())) {
+                Spacer(Modifier.height(140.dp))
+                AddressQrText(address, true, TextStyle(fontSize = 12.sp), {}, "Show", "Shorten", "Copy")
+            }
+        }
+        compose.onNodeWithText("Show").performClick()
+        compose.onNodeWithText("Shorten", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test

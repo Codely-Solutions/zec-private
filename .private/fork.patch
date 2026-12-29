@@ -36559,20 +36559,22 @@ index 000000000..d740dd7a2
 +</resources>
 diff --git a/receive-ui-lib/src/commonMain/kotlin/co/electriccoin/zcash/receive/AddressQrText.kt b/receive-ui-lib/src/commonMain/kotlin/co/electriccoin/zcash/receive/AddressQrText.kt
 new file mode 100644
-index 000000000..e941746b8
+index 000000000..2bec5a5e8
 --- /dev/null
 +++ b/receive-ui-lib/src/commonMain/kotlin/co/electriccoin/zcash/receive/AddressQrText.kt
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,77 @@
 +package co.electriccoin.zcash.receive
 +
-+import androidx.compose.animation.animateContentSize
 +import androidx.compose.foundation.combinedClickable
 +import androidx.compose.foundation.gestures.detectTapGestures
 +import androidx.compose.foundation.interaction.MutableInteractionSource
 +import androidx.compose.foundation.layout.Column
 +import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.relocation.BringIntoViewRequester
++import androidx.compose.foundation.relocation.bringIntoViewRequester
 +import androidx.compose.foundation.text.BasicText
 +import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
 +import androidx.compose.runtime.getValue
 +import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.runtime.remember
@@ -36604,6 +36606,10 @@ index 000000000..e941746b8
 +    var expanded by remember(address) { mutableStateOf(false) }
 +    val action = if (expanded) hideLabel else showLabel
 +    val copy = { onCopy(address) }
++    val reveal = remember { BringIntoViewRequester() }
++    LaunchedEffect(expanded) {
++        if (expanded) reveal.bringIntoView()
++    }
 +    val gestures = if (canExpand) {
 +        Modifier.combinedClickable(
 +            indication = null,
@@ -36618,7 +36624,7 @@ index 000000000..e941746b8
 +            .semantics { onLongClick(copyLabel) { copy(); true } }
 +    }
 +    Column(
-+        modifier = modifier.animateContentSize().then(gestures),
++        modifier = modifier.bringIntoViewRequester(reveal).then(gestures),
 +        horizontalAlignment = Alignment.CenterHorizontally,
 +    ) {
 +        BasicText(
@@ -80307,7 +80313,7 @@ index 43d1fbbc0..95eea1de8 100644
 -
 -    private fun onAddressCopyClick(address: String) = copyToClipboard(address)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeView.kt
-index cc8d96654..99a729e14 100644
+index cc8d96654..bfaf0bdb8 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeView.kt
 @@ -5,2 +4,0 @@ package co.electriccoin.zcash.ui.screen.qrcode
@@ -80348,6 +80354,10 @@ index cc8d96654..99a729e14 100644
 @@ -130 +128 @@ internal fun QrCodeView(
 -                        onBack = state.onBack,
 +                        onBack = onBack,
+@@ -247 +244,0 @@ private fun QrCodeContents(
+-                .verticalScroll(rememberScrollState())
+@@ -248,0 +246 @@ private fun QrCodeContents(
++                .verticalScroll(rememberScrollState())
 @@ -252,0 +251 @@ private fun QrCodeContents(
 +        state.receiverNotice?.let { ViewOnlyReceiverNotice(it.getValue()) }
 @@ -256,0 +256,11 @@ private fun QrCodeContents(
@@ -103515,19 +103525,25 @@ index b983bc0a2..99f08dda8 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt
 new file mode 100644
-index 000000000..daf5e89fd
+index 000000000..2fcd7a38f
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt
-@@ -0,0 +1,180 @@
+@@ -0,0 +1,199 @@
 +package co.electriccoin.zcash.ui
 +
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Spacer
++import androidx.compose.foundation.layout.height
 +import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
 +import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.ui.Modifier
 +import androidx.compose.ui.graphics.Color
 +import androidx.compose.ui.graphics.asAndroidBitmap
 +import androidx.compose.ui.platform.testTag
 +import androidx.compose.ui.semantics.SemanticsActions
++import androidx.compose.ui.test.assertIsDisplayed
 +import androidx.compose.ui.test.captureToImage
 +import androidx.compose.ui.test.isDialog
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -103585,6 +103601,19 @@ index 000000000..daf5e89fd
 +        compose.onNodeWithText("Shorten address").performClick()
 +        compact.assertExists()
 +        compose.runOnIdle { assertEquals(listOf(address), copied) }
++    }
++
++    @Test
++    fun expandingBringsTheEndOfTheAddressIntoView() {
++        val address = "u1" + "abcde".repeat(32)
++        compose.setContent {
++            Column(Modifier.width(280.dp).height(200.dp).verticalScroll(rememberScrollState())) {
++                Spacer(Modifier.height(140.dp))
++                AddressQrText(address, true, TextStyle(fontSize = 12.sp), {}, "Show", "Shorten", "Copy")
++            }
++        }
++        compose.onNodeWithText("Show").performClick()
++        compose.onNodeWithText("Shorten", useUnmergedTree = true).assertIsDisplayed()
 +    }
 +
 +    @Test
