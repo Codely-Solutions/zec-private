@@ -454,18 +454,24 @@ class TransactionDetailVM(
                 }
             }
 
-            else -> {
-                if (data.canSendAgain) {
-                    ButtonState(
-                        text = stringRes(R.string.transactionHistory_sendAgain),
-                        onClick = { onSendAgainClick(data) }
-                    )
-                } else {
-                    null
-                }
-            }
+            else -> repeatAction(data)
         }
     }
+
+    private fun repeatAction(data: DetailedTransactionData): ButtonState? =
+        when {
+            data.canSendAgain -> ButtonState(
+                text = stringRes(R.string.transactionHistory_sendAgain),
+                onClick = { onSendAgainClick(data) }
+            )
+
+            data.recipient is WalletAddress.Transparent && data.repeatCandidate && data.transaction.memoCount == 0 ->
+                memoState(data).onRetry?.let {
+                    ButtonState(text = stringRes(R.string.transaction_retry_details), onClick = it)
+                }
+
+            else -> null
+        }
 
     private fun liveDiagnostics(data: DetailedTransactionData): ButtonState? {
         val report = data.swap?.status?.takeIf { it.depositAddress.address == data.transaction.recipient }

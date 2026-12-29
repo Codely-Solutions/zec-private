@@ -154,19 +154,23 @@ data class DetailedTransactionData(
     val contactLoaded: Boolean = true,
     val memoRetry: ReloadHandle? = null,
 ) {
-    val canSendAgain: Boolean
+    internal val repeatCandidate: Boolean
         get() {
             val sent = transaction as? SendTransaction.Success ?: return false
             val fee = sent.fee ?: return false
-            // Send has one memo field. Never guess which reference to use or omit a missing one.
-            val messages = memos ?: return false
-            if (messages.size > 1 || sent.memoCount > messages.size) return false
-            val public = recipient is WalletAddress.Transparent || recipient is WalletAddress.Tex ||
-                recipient is WalletAddress.TPQ
-            if (messages.isNotEmpty() && public) return false
             return sent.canRepeatPayment && recipient != null &&
                 recipient.address == sent.recipient && sent.amount > fee &&
                 metadata.swapMetadata == null && swap == null
+        }
+
+    val canSendAgain: Boolean
+        get() {
+            // Send has one memo field. Never guess which reference to use or omit a missing one.
+            val messages = memos ?: return false
+            if (messages.size > 1 || transaction.memoCount > messages.size) return false
+            val public = recipient is WalletAddress.Transparent || recipient is WalletAddress.Tex ||
+                recipient is WalletAddress.TPQ
+            return repeatCandidate && (!public || messages.isEmpty())
         }
 }
 

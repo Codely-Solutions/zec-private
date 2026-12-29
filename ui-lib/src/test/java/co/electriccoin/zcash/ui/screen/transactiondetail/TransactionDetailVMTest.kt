@@ -150,6 +150,28 @@ class TransactionDetailVMTest {
     }
 
     @Test
+    fun transparentReceiptCanRecoverBeforeOfferingSendAgain() = runTest(dispatcher) {
+        val complete = data(sent.copy(canRepeatPayment = true)).copy(
+            recipient = WalletAddress.Transparent.new("fixture-deposit"),
+            contact = mockk { every { name } returns "fixture" },
+        )
+        val initial = complete.copy(memos = null, memoRetry = reload)
+        val source = MutableStateFlow<DetailedTransactionData?>(initial)
+        val vm = viewModel(initial, source)
+        vm.captureDetailVisit = { "details" to { true } }
+        backgroundScope.launch { vm.state.collect {} }
+        val retry = assertNotNull(vm.state.first { it.info != null }.primaryButton)
+        assertEquals(stringRes(R.string.transaction_retry_details), retry.text)
+        retry.onClick()
+        verify(exactly = 1) { reload.requestReload() }
+        source.value = complete
+        vm.state.first { it.primaryButton?.text == stringRes(R.string.transactionHistory_sendAgain) }
+        retry.onClick()
+        verify(exactly = 1) { reload.requestReload() }
+        assertNull(state(initial.copy(transaction = sent)).primaryButton)
+    }
+
+    @Test
     fun retryNeedsAnOpenReceiptAndTheSameFailure() = runTest(dispatcher) {
         val initial = data(sent).copy(memos = null, memoRetry = reload)
         val source = MutableStateFlow<DetailedTransactionData?>(initial)
