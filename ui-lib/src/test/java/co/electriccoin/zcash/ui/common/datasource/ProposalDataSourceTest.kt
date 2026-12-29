@@ -248,17 +248,13 @@ class ProposalDataSourceTest {
         coVerify(exactly = 1) { broadcaster.submit(transaction, target) }
     }
 
-    @Test
-    fun revokedApprovalRefreshesCreatedTransactionWithoutBroadcasting() = runBlocking {
+    private class ApprovedPayment {
         val target = LightWalletEndpoint(host = "test.example", port = 443, isSecure = true)
         val proposal = mockk<Proposal>()
         val payment = ApprovedSdkPayment.Software(proposal, PaymentSigner(mockk(), { true }) { byteArrayOf(1) })
         val id = FirstClassByteArray(byteArrayOf(1))
         val transaction = CreatedTransaction(txId = id, raw = FirstClassByteArray(byteArrayOf(2)), expiryHeight = null)
         val synchronizer = mockk<SdkSynchronizer>(relaxUnitFun = true)
-        every { synchronizer.broadcaster } returns mockk {
-            coEvery { createProposedTransactions(proposal, any(), any()) } returns listOf(transaction)
-        }
         val dataSource = ProposalDataSourceImpl(
             synchronizerProvider = mockk {
                 coEvery { getSynchronizer() } returns synchronizer
@@ -271,13 +267,68 @@ class ProposalDataSourceTest {
             },
         )
 
-        val result = dataSource.submitApprovedTransaction(payment, PaymentSubmissionAdmission({}, { error("Locked") }))
-        val pending = assertIs<SubmitResult.GrpcFailure>(result)
-        assertEquals(listOf(TransactionSubmitResult.NotAttempted(id).txIdString()), pending.txIds)
-        val broadcaster = synchronizer.broadcaster
-        coVerify(exactly = 0) { broadcaster.submit(any(), any()) }
-        coVerify(exactly = 1) { synchronizer.refreshTransactions() }
-        coVerify(exactly = 1) { synchronizer.refreshAllBalances() }
+        val broadcaster = mockk<cash.z.ecc.android.sdk.Broadcaster>()
+
+        init {
+            every { synchronizer.broadcaster } returns broadcaster
+            coEvery { broadcaster.createProposedTransactions(proposal, any(), any()) } returns listOf(transaction)
+            coEvery { broadcaster.submit(transaction, target) } returns TransactionSubmitResult.Success(id)
+        }
+    }
+
+    @Test
+    fun revokedApprovalRefreshesCreatedTransactionWithoutBroadcasting() = runBlocking {
+        with(ApprovedPayment()) {
+            val admission = PaymentSubmissionAdmission({}, { error("Locked") })
+            val result = dataSource.submitApprovedTransaction(payment, admission)
+            val pending = assertIs<SubmitResult.GrpcFailure>(result)
+            assertEquals(listOf(TransactionSubmitResult.NotAttempted(id).txIdString()), pending.txIds)
+            coVerify(exactly = 0) { broadcaster.submit(any(), any()) }
+            coVerify(exactly = 1) { synchronizer.refreshTransactions() }
+            coVerify(exactly = 1) { synchronizer.refreshAllBalances() }
+        }
+    }
+
+    @Test
+    fun interruptedRefreshPreservesTheAcceptedSubmission() = runBlocking {
+        with(ApprovedPayment()) {
+            coEvery { synchronizer.refreshTransactions() } throws kotlinx.coroutines.CancellationException()
+            val result = dataSource.submitApprovedTransaction(payment, PaymentSubmissionAdmission({}, {}))
+            val success = assertIs<SubmitResult.Success>(result)
+            assertEquals(listOf(TransactionSubmitResult.Success(id).txIdString()), success.txIds)
+            coVerify(exactly = 1) { broadcaster.submit(transaction, target) }
+        }
+    }
+
+    @Test
+    fun interruptedCreationWithAnActiveCallerIsUncertainAndNeverBroadcasts() = runBlocking {
+        with(ApprovedPayment()) {
+            coEvery { broadcaster.createProposedTransactions(proposal, any(), any()) } throws
+                kotlinx.coroutines.CancellationException()
+            val result = dataSource.submitApprovedTransaction(payment, PaymentSubmissionAdmission({}, {}))
+            assertEquals(
+                SubmitResult.GrpcFailure.Reason.SDK_STATE_UNCERTAIN,
+                assertIs<SubmitResult.GrpcFailure>(result).reason
+            )
+            coVerify(exactly = 0) { broadcaster.submit(any(), any()) }
+        }
+    }
+
+    @Test
+    fun cancellingTheCallerDuringCreationStillStopsTheOperation() = runBlocking {
+        with(ApprovedPayment()) {
+            val entered = CompletableDeferred<Unit>()
+            coEvery { broadcaster.createProposedTransactions(proposal, any(), any()) } coAnswers {
+                entered.complete(Unit)
+                kotlinx.coroutines.awaitCancellation()
+            }
+            val pending = async { dataSource.submitApprovedTransaction(payment, PaymentSubmissionAdmission({}, {})) }
+            kotlinx.coroutines.withTimeout(5_000) { entered.await() }
+            pending.cancel()
+            assertFailsWith<kotlinx.coroutines.CancellationException> { pending.await() }
+            coVerify(exactly = 0) { broadcaster.submit(any(), any()) }
+            coVerify(exactly = 0) { synchronizer.refreshTransactions() }
+        }
     }
 
     @Test

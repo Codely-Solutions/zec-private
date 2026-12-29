@@ -107316,7 +107316,7 @@ index 000000000..57595f579
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt
-index 4c13e2085..333e4d41c 100644
+index 4c13e2085..009102825 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -107345,7 +107345,7 @@ index 4c13e2085..333e4d41c 100644
 +import kotlin.test.assertEquals
 @@ -17,0 +34 @@ import kotlin.test.assertFailsWith
 +import kotlin.test.assertIs
-@@ -32,0 +50,268 @@ class ProposalDataSourceTest {
+@@ -32,0 +50,319 @@ class ProposalDataSourceTest {
 +    @Test
 +    fun refusedRelayStopsBeforePaymentCreationWithoutUsingAutomaticServers() = runBlocking {
 +        val refused = LightWalletEndpoint("ohttp.zec-private.invalid", 443, true)
@@ -107547,17 +107547,13 @@ index 4c13e2085..333e4d41c 100644
 +        coVerify(exactly = 1) { broadcaster.submit(transaction, target) }
 +    }
 +
-+    @Test
-+    fun revokedApprovalRefreshesCreatedTransactionWithoutBroadcasting() = runBlocking {
++    private class ApprovedPayment {
 +        val target = LightWalletEndpoint(host = "test.example", port = 443, isSecure = true)
 +        val proposal = mockk<Proposal>()
 +        val payment = ApprovedSdkPayment.Software(proposal, PaymentSigner(mockk(), { true }) { byteArrayOf(1) })
 +        val id = FirstClassByteArray(byteArrayOf(1))
 +        val transaction = CreatedTransaction(txId = id, raw = FirstClassByteArray(byteArrayOf(2)), expiryHeight = null)
 +        val synchronizer = mockk<SdkSynchronizer>(relaxUnitFun = true)
-+        every { synchronizer.broadcaster } returns mockk {
-+            coEvery { createProposedTransactions(proposal, any(), any()) } returns listOf(transaction)
-+        }
 +        val dataSource = ProposalDataSourceImpl(
 +            synchronizerProvider = mockk {
 +                coEvery { getSynchronizer() } returns synchronizer
@@ -107570,13 +107566,68 @@ index 4c13e2085..333e4d41c 100644
 +            },
 +        )
 +
-+        val result = dataSource.submitApprovedTransaction(payment, PaymentSubmissionAdmission({}, { error("Locked") }))
-+        val pending = assertIs<SubmitResult.GrpcFailure>(result)
-+        assertEquals(listOf(TransactionSubmitResult.NotAttempted(id).txIdString()), pending.txIds)
-+        val broadcaster = synchronizer.broadcaster
-+        coVerify(exactly = 0) { broadcaster.submit(any(), any()) }
-+        coVerify(exactly = 1) { synchronizer.refreshTransactions() }
-+        coVerify(exactly = 1) { synchronizer.refreshAllBalances() }
++        val broadcaster = mockk<cash.z.ecc.android.sdk.Broadcaster>()
++
++        init {
++            every { synchronizer.broadcaster } returns broadcaster
++            coEvery { broadcaster.createProposedTransactions(proposal, any(), any()) } returns listOf(transaction)
++            coEvery { broadcaster.submit(transaction, target) } returns TransactionSubmitResult.Success(id)
++        }
++    }
++
++    @Test
++    fun revokedApprovalRefreshesCreatedTransactionWithoutBroadcasting() = runBlocking {
++        with(ApprovedPayment()) {
++            val admission = PaymentSubmissionAdmission({}, { error("Locked") })
++            val result = dataSource.submitApprovedTransaction(payment, admission)
++            val pending = assertIs<SubmitResult.GrpcFailure>(result)
++            assertEquals(listOf(TransactionSubmitResult.NotAttempted(id).txIdString()), pending.txIds)
++            coVerify(exactly = 0) { broadcaster.submit(any(), any()) }
++            coVerify(exactly = 1) { synchronizer.refreshTransactions() }
++            coVerify(exactly = 1) { synchronizer.refreshAllBalances() }
++        }
++    }
++
++    @Test
++    fun interruptedRefreshPreservesTheAcceptedSubmission() = runBlocking {
++        with(ApprovedPayment()) {
++            coEvery { synchronizer.refreshTransactions() } throws kotlinx.coroutines.CancellationException()
++            val result = dataSource.submitApprovedTransaction(payment, PaymentSubmissionAdmission({}, {}))
++            val success = assertIs<SubmitResult.Success>(result)
++            assertEquals(listOf(TransactionSubmitResult.Success(id).txIdString()), success.txIds)
++            coVerify(exactly = 1) { broadcaster.submit(transaction, target) }
++        }
++    }
++
++    @Test
++    fun interruptedCreationWithAnActiveCallerIsUncertainAndNeverBroadcasts() = runBlocking {
++        with(ApprovedPayment()) {
++            coEvery { broadcaster.createProposedTransactions(proposal, any(), any()) } throws
++                kotlinx.coroutines.CancellationException()
++            val result = dataSource.submitApprovedTransaction(payment, PaymentSubmissionAdmission({}, {}))
++            assertEquals(
++                SubmitResult.GrpcFailure.Reason.SDK_STATE_UNCERTAIN,
++                assertIs<SubmitResult.GrpcFailure>(result).reason
++            )
++            coVerify(exactly = 0) { broadcaster.submit(any(), any()) }
++        }
++    }
++
++    @Test
++    fun cancellingTheCallerDuringCreationStillStopsTheOperation() = runBlocking {
++        with(ApprovedPayment()) {
++            val entered = CompletableDeferred<Unit>()
++            coEvery { broadcaster.createProposedTransactions(proposal, any(), any()) } coAnswers {
++                entered.complete(Unit)
++                kotlinx.coroutines.awaitCancellation()
++            }
++            val pending = async { dataSource.submitApprovedTransaction(payment, PaymentSubmissionAdmission({}, {})) }
++            kotlinx.coroutines.withTimeout(5_000) { entered.await() }
++            pending.cancel()
++            assertFailsWith<kotlinx.coroutines.CancellationException> { pending.await() }
++            coVerify(exactly = 0) { broadcaster.submit(any(), any()) }
++            coVerify(exactly = 0) { synchronizer.refreshTransactions() }
++        }
 +    }
 +
 +    @Test
@@ -107614,7 +107665,7 @@ index 4c13e2085..333e4d41c 100644
 +            coVerify(exactly = 1) { synchronizer.proposeFulfillingPaymentUri(sdkAccount, uri) }
 +        }
 +
-@@ -134,2 +419,64 @@ class ProposalDataSourceTest {
+@@ -134,2 +470,64 @@ class ProposalDataSourceTest {
 -    private fun dataSource(synchronizer: Synchronizer): ProposalDataSource =
 -        ProposalDataSourceImpl(
 +    @Test
@@ -107681,9 +107732,9 @@ index 4c13e2085..333e4d41c 100644
 +        coEvery { synchronizer.isTPQAddress(RECIPIENT) } returns false
 +        coEvery { synchronizer.canReceiveMemo(RECIPIENT) } returns true
 +        return ProposalDataSourceImpl(
-@@ -140,0 +488 @@ class ProposalDataSourceTest {
+@@ -140,0 +539 @@ class ProposalDataSourceTest {
 +    }
-@@ -150,0 +499 @@ class ProposalDataSourceTest {
+@@ -150,0 +550 @@ class ProposalDataSourceTest {
 +        const val ZIP321_RECIPIENT = "t1Rv4exT7bqhZqi2j7xz8bUHDMxwosrjADU"
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ServerSelectionPolicyTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ServerSelectionPolicyTest.kt
 index 88e66c26a..517291d9c 100644
