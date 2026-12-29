@@ -34,6 +34,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -346,19 +350,25 @@ class MetadataRepositoryImpl(
         if (!tracked.current()) return
         val saved = updateMetadataLocked(tracked.version, tracked.account) { key ->
             if (!tracked.current()) return@updateMetadataLocked false
-            metadataDataSource.updateSwap(
-                depositAddress = tracked.saved.depositAddress,
-                amountOutFormatted = result.amountOutFormatted,
-                status = result.status,
-                mode = result.mode,
-                origin = simpleSwapAssetProvider.get(result.originAsset.tokenTicker, result.originAsset.chainTicker),
-                destination = simpleSwapAssetProvider.get(
-                    result.destinationAsset.tokenTicker, result.destinationAsset.chainTicker
-                ),
-                key = key,
-                refund = result.refundedFormatted,
-            ).also { written ->
-                if (written && result.status.isSettlement) tracked.settlements.publish(tracked, result)
+            // Closing the polling screen must not split an admitted local write from its notification.
+            currentCoroutineContext().ensureActive()
+            withContext(NonCancellable) {
+                metadataDataSource.updateSwap(
+                    depositAddress = tracked.saved.depositAddress,
+                    amountOutFormatted = result.amountOutFormatted,
+                    status = result.status,
+                    mode = result.mode,
+                    origin = simpleSwapAssetProvider.get(
+                        result.originAsset.tokenTicker, result.originAsset.chainTicker
+                    ),
+                    destination = simpleSwapAssetProvider.get(
+                        result.destinationAsset.tokenTicker, result.destinationAsset.chainTicker
+                    ),
+                    key = key,
+                    refund = result.refundedFormatted,
+                ) { refund ->
+                    if (result.status.isSettlement) tracked.settlements.publish(tracked, result, refund)
+                }
             }
         }
         if (result.status != SwapStatus.REFUNDED) {

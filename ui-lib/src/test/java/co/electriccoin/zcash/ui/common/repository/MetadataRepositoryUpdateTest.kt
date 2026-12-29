@@ -17,6 +17,8 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import java.io.IOException
@@ -191,13 +193,13 @@ class MetadataRepositoryUpdateTest {
             every { refundedFormatted } returns null
         }
         coEvery {
-            metadataDataSource.updateSwap("deposit", any(), any(), any(), any(), any(), key, null)
+            metadataDataSource.updateSwap("deposit", any(), any(), any(), any(), any(), key, null, any())
         } returns false
         assertFailsWith<IllegalStateException> { repository.updateSwap(tracked, remote) }
     }
 
     @Test
-    fun statusWritesUseTheOriginalKeyAndStopAtWalletReset() = runTest {
+    fun committedRefundReachesOnlyCurrentObserversEvenWhenItsWriterLeaves() = runTest {
         val saved = mockk<TransactionSwapMetadata> { every { depositAddress } returns "deposit" }
         val tracked = TrackedSwap(saved, owner, access.token()) { true }
         val remote = mockk<SwapQuoteStatus>(relaxed = true) {
@@ -209,26 +211,40 @@ class MetadataRepositoryUpdateTest {
         val delivered = mutableListOf<SwapQuoteStatus>()
         val feed = tracked.settlements
         fun watch(account: WalletAccount, version: Long) =
-            feed.listen(TrackedSwap(saved, account, version, settlements = feed) { true }) { delivered.add(it) }
+            feed.listen(TrackedSwap(saved, account, version, settlements = feed) { true }) { report, _ ->
+                delivered.add(report)
+            }
         val detach = watch(owner, access.token())
         val unrelated = mockk<TransactionSwapMetadata> { every { depositAddress } returns "different" }
-        feed.listen(TrackedSwap(unrelated, owner, access.token()) { true }) { delivered.add(it) }
-        feed.listen(TrackedSwap(saved, owner, access.token()) { false }) { delivered.add(it) }
+        feed.listen(TrackedSwap(unrelated, owner, access.token()) { true }) { report, _ -> delivered.add(report) }
+        feed.listen(TrackedSwap(saved, owner, access.token()) { false }) { report, _ -> delivered.add(report) }
         watch(otherOwner, access.token())
         watch(owner, access.token() + 1)
         selected.value = otherOwner
+        val stored = CompletableDeferred<Unit>()
+        val resumeCaller = CompletableDeferred<Unit>()
         coEvery {
-            metadataDataSource.updateSwap("deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN)
-        } returns true
-        repository.updateSwap(tracked, remote)
+            metadataDataSource.updateSwap("deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN, any())
+        } coAnswers {
+            stored.complete(Unit)
+            resumeCaller.await()
+            lastArg<(BigDecimal?) -> Unit>()(BigDecimal.TEN)
+            true
+        }
+        val writer = launch { repository.updateSwap(tracked, remote) }
+        stored.await()
+        writer.cancel()
+        resumeCaller.complete(Unit)
+        writer.join()
+        assertTrue(writer.isCancelled)
         assertEquals(listOf(remote), delivered)
         detach()
-        feed.publish(tracked, remote)
+        feed.publish(tracked, remote, BigDecimal.TEN)
         assertEquals(listOf(remote), delivered)
         access.beginReset()
         repository.updateSwap(tracked, remote)
         coVerify(exactly = 1) {
-            metadataDataSource.updateSwap("deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN)
+            metadataDataSource.updateSwap("deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN, any())
         }
     }
 

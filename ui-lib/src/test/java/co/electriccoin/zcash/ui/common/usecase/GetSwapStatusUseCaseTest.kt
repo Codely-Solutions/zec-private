@@ -268,7 +268,7 @@ class GetSwapStatusUseCaseTest {
         fun commit(outcome: SwapStatus, amount: BigDecimal?) {
             val next = swapStatusResult(swapStatus = outcome)
             every { next.refundedFormatted } returns amount
-            tracked.settlements.publish(tracked, next)
+            tracked.settlements.publish(tracked, next, amount ?: BigDecimal.ONE)
         }
         // The metadata StateFlow can skip both writes when a value changes and changes back.
         commit(SwapStatus.REFUNDED, BigDecimal.ZERO)
@@ -280,7 +280,8 @@ class GetSwapStatusUseCaseTest {
         assertEquals(SwapStatus.SUCCESS, states.last().withCurrentSettlement(saved).status?.status)
         commit(SwapStatus.REFUNDED, null)
         runCurrent()
-        assertEquals(BigDecimal.TEN, states.last().refund)
+        // Another poll corrected the refund during processing. The final reply omits the amount.
+        assertEquals(BigDecimal.ONE, states.last().refund)
         assertEquals(SwapStatus.REFUNDED, states.last().status?.status)
         commit(SwapStatus.REFUNDED, BigDecimal.ZERO)
         runCurrent()

@@ -97,6 +97,7 @@ interface MetadataDataSource {
         destination: SimpleSwapAsset,
         key: MetadataKey,
         refund: BigDecimal? = null,
+        onSaved: (BigDecimal?) -> Unit = {},
     ): Boolean
 
     /** Stores [color] as the account's icon colour. */
@@ -318,9 +319,11 @@ class MetadataDataSourceImpl(
         destination: SimpleSwapAsset,
         key: MetadataKey,
         refund: BigDecimal?,
+        onSaved: (BigDecimal?) -> Unit,
     ): Boolean =
         mutex.withLock {
-            updateMetadata(
+            var effectiveRefund = refund
+            val written = updateMetadata(
                 key = key,
                 transform = { metadata ->
                     // A different poll may have learned the payment mode since this observer started.
@@ -329,6 +332,7 @@ class MetadataDataSourceImpl(
                     if (current == null || (status == SwapStatus.SUCCESS && lostTarget)) return@updateMetadata null
                     // A late poll can report expiry or failure even after a payment or refund settled.
                     if (current.blocksStaleReport(status, mode)) return@updateMetadata null
+                    effectiveRefund = refund ?: current.refund
                     metadata.copy(
                         swaps =
                             metadata.swaps.copy(
@@ -339,7 +343,7 @@ class MetadataDataSourceImpl(
                                                 status = status,
                                                 outputVerified = status == SwapStatus.SUCCESS &&
                                                     mode == SwapMode.EXACT_OUTPUT,
-                                                refund = refund ?: it.refund,
+                                                refund = effectiveRefund,
                                                 amountOutFormatted = amountOutFormatted,
                                                 exactInput = if (
                                                     it.fundingReservation == null && it.exactInput != false
@@ -364,6 +368,8 @@ class MetadataDataSourceImpl(
                     )
                 }
             )
+            if (written) onSaved(effectiveRefund)
+            written
         }
 
     override suspend fun setAccountColor(color: Color, key: MetadataKey) =

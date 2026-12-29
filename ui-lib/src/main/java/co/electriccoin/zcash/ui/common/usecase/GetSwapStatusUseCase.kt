@@ -47,8 +47,8 @@ class GetSwapStatusUseCase(
                 return@channelFlow
             }
             val data = MutableStateFlow(SwapQuoteStatusData(savedMetadata = tracked.saved))
-            val detach = tracked.settlements.listen(tracked) { report ->
-                data.update { it.withReport(report) }
+            val detach = tracked.settlements.listen(tracked) { report, refund ->
+                data.update { it.withReport(report).copy(lastReportedRefund = refund) }
             }
             val observation = launch {
                 launch {

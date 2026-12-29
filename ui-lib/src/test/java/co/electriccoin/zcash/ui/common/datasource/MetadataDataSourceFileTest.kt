@@ -322,6 +322,7 @@ class MetadataDataSourceFileTest {
         val swaps = account.swaps.copy(swapIds = listOf(legacy))
         write(canonicalName, existing.copy(accountMetadata = account.copy(swaps = swaps)))
         val refund = BigDecimal("0.1")
+        val delivered = mutableListOf<BigDecimal?>()
         suspend fun report(status: SwapStatus, amount: String, returned: BigDecimal?) = source.updateSwap(
             depositAddress = "deposit",
             amountOutFormatted = BigDecimal(amount),
@@ -331,6 +332,7 @@ class MetadataDataSourceFileTest {
             destination = swapAsset("usdc", "near"),
             key = key,
             refund = returned,
+            onSaved = { delivered.add(it) },
         )
         assertFalse(report(SwapStatus.PENDING, "1.5", null))
         assertTrue(report(SwapStatus.PROCESSING, "1.5", null))
@@ -344,6 +346,7 @@ class MetadataDataSourceFileTest {
         assertFalse(report(SwapStatus.PROCESSING, "1.5", refund))
         assertFalse(report(SwapStatus.EXPIRED, "0", null))
         assertFalse(report(SwapStatus.FAILED, "0", null))
+        assertEquals(listOf(null, refund, refund), delivered)
         assertTrue(storedSwaps().swapIds.single().outputVerified)
         assertEquals(SwapStatus.SUCCESS, storedSwaps().swapIds.single().status)
     }
