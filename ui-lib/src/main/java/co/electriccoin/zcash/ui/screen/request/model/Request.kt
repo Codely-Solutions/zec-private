@@ -45,6 +45,9 @@ data class AmountState(
         }
     }
 
+    internal fun exceedsLimit(conversion: FiatCurrencyConversion?): Boolean =
+        isValid == false || convertedZecAmount(conversion)?.let { it > BigDecimal(MAX_ZCASH_SUPPLY) } == true
+
     internal fun isBelowMinimum(conversion: FiatCurrencyConversion?): Boolean =
         convertedZecAmount(conversion)?.let { it.signum() > 0 && it < minimumZecAmount } == true
 

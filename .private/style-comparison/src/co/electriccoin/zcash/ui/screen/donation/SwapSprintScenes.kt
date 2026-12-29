@@ -79,13 +79,18 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                 snackbarHostState = androidx.compose.material3.SnackbarHostState(),
             )
         }
-        "fiat-request-rounded", "fiat-request-exact" -> {
+        "request-precision", "request-limit", "fiat-request-rounded", "fiat-request-exact" -> {
+            val draft = when (screen) {
+                "request-precision" -> AmountState("1.000000009", RequestCurrency.ZEC, false)
+                "request-limit" -> AmountState("21000001", RequestCurrency.ZEC, true)
+                else -> AmountState("1", RequestCurrency.FIAT, true, FiatCurrency.USD)
+            }
             val price = if (screen == "fiat-request-rounded") 300.0 else 100.0
             val rate = FiatCurrencyConversion(kotlin.time.Clock.System.now(), price, FiatCurrency.USD)
             RequestView(
                 state = RequestState.Amount(
                     request = Request(
-                        AmountState("1", RequestCurrency.FIAT, true, FiatCurrency.USD),
+                        draft,
                         MemoState.Valid("", 0, ""),
                         QrCodeState("", "", ""),
                     ),
@@ -93,6 +98,7 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                         isLoading = false, currencyConversion = rate, onRefresh = {}
                     ),
                     zcashCurrency = ZcashCurrency.ZEC,
+                    canContinue = draft.validZecAmount(rate) != null,
                     onAmount = {}, onSwitch = {}, onBack = onBack, onDone = {}
                 ),
                 snackbarHostState = androidx.compose.material3.SnackbarHostState(),

@@ -82129,7 +82129,7 @@ index 09793ccec..d42c017aa 100644
 +        snackbarHostState = snackbarHostState,
 +        onBack = back,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/model/Request.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/model/Request.kt
-index 02df13d1e..17a7efdb4 100644
+index 02df13d1e..63546e87c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/model/Request.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/model/Request.kt
 @@ -3,0 +4,2 @@ import android.content.Context
@@ -82143,7 +82143,7 @@ index 02df13d1e..17a7efdb4 100644
 -    val isValid: Boolean?
 +    val isValid: Boolean?,
 +    val fiatCurrency: FiatCurrency? = null,
-@@ -27,0 +33,37 @@ data class AmountState(
+@@ -27,0 +33,40 @@ data class AmountState(
 +    internal fun validZecAmount(conversion: FiatCurrencyConversion?): BigDecimal? {
 +        val zec = convertedZecAmount(conversion) ?: return null
 +        return zec.takeIf { isValid == true && it <= BigDecimal(MAX_ZCASH_SUPPLY) }
@@ -82158,6 +82158,9 @@ index 02df13d1e..17a7efdb4 100644
 +            amount.toBigDecimalLocalized()?.let { conversion.lowerFiatEstimate(zec, it) }
 +        }
 +    }
++
++    internal fun exceedsLimit(conversion: FiatCurrencyConversion?): Boolean =
++        isValid == false || convertedZecAmount(conversion)?.let { it > BigDecimal(MAX_ZCASH_SUPPLY) } == true
 +
 +    internal fun isBelowMinimum(conversion: FiatCurrencyConversion?): Boolean =
 +        convertedZecAmount(conversion)?.let { it.signum() > 0 && it < minimumZecAmount } == true
@@ -82181,11 +82184,11 @@ index 02df13d1e..17a7efdb4 100644
 +        }
 +    }
 +
-@@ -47,2 +89 @@ data class AmountState(
+@@ -47,2 +92 @@ data class AmountState(
 -        val priceOfZec = BigDecimal(conversion.priceOfZec)
 -        val fiat = zecAmount.multiply(priceOfZec, MathContext.DECIMAL128)
 +        val fiat = conversion.fiatFor(zecAmount)
-@@ -88,0 +130,7 @@ data class QrCodeState(
+@@ -88,0 +133,7 @@ data class QrCodeState(
 +
 +internal const val MAX_ZCASH_SUPPLY = 21_000_000
 +
@@ -82213,7 +82216,7 @@ index 95367ce69..5198afe3f 100644
 @@ -46,0 +52 @@ internal sealed class RequestState {
 +        val receiverNotice: StringResource? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestAmountView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestAmountView.kt
-index 3a3ccf0e0..c16e11dad 100644
+index 3a3ccf0e0..410b5d1cc 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestAmountView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestAmountView.kt
 @@ -11,0 +12 @@ import androidx.compose.foundation.layout.height
@@ -82251,7 +82254,7 @@ index 3a3ccf0e0..c16e11dad 100644
 +                color = ZashiColors.Text.textSecondary,
 +            )
 +        } else {
-+            InvalidAmountView(amount, amount.isBelowMinimum(conversion))
++            InvalidAmountView(amount, amount.isBelowMinimum(conversion), amount.exceedsLimit(conversion))
 +        }
 @@ -91,0 +117,6 @@ internal fun RequestAmountView(
 +        state.onStartZecAmount?.let { startZecAmount ->
@@ -82306,7 +82309,7 @@ index 3a3ccf0e0..c16e11dad 100644
 @@ -170,0 +174,2 @@ private fun RequestAmountWithMainFiatView(
 +            return@Column
 +        }
-@@ -172,7 +177,9 @@ private fun RequestAmountWithMainFiatView(
+@@ -172,7 +177,10 @@ private fun RequestAmountWithMainFiatView(
 -            Spacer(modifier = Modifier.width(10.dp))
 -
 -            Image(
@@ -82314,6 +82317,7 @@ index 3a3ccf0e0..c16e11dad 100644
 -                contentDescription = null,
 -                modifier = Modifier.clickable { onFiatPreferenceSwitch() }
 -            )
++        if (state.request.amountState.exceedsLimit(conversion)) return@Column
 +        val ticker = state.zcashCurrency.localizedName(context)
 +        val confirmedAmount = state.request.amountState.validZecAmount(conversion)
 +        val zecText = buildAnnotatedString {
@@ -82323,9 +82327,9 @@ index 3a3ccf0e0..c16e11dad 100644
 +            withStyle(style = SpanStyle(color = ZashiColors.Text.textQuaternary)) {
 +                append(" $ticker")
 +            }
-@@ -179,0 +187 @@ private fun RequestAmountWithMainFiatView(
+@@ -179,0 +188 @@ private fun RequestAmountWithMainFiatView(
 +        RequestConversion(zecText, ticker, onFiatPreferenceSwitch)
-@@ -215,23 +223,2 @@ private fun RequestAmountWithMainZecView(
+@@ -215,23 +224,2 @@ private fun RequestAmountWithMainZecView(
 -        Row(
 -            verticalAlignment = Alignment.CenterVertically
 -        ) {
@@ -82351,7 +82355,7 @@ index 3a3ccf0e0..c16e11dad 100644
 -
 +        val rate = state.exchangeRateState.currencyConversion
 +        if (rate == null) {
-@@ -239,4 +226,3 @@ private fun RequestAmountWithMainZecView(
+@@ -239,4 +227,3 @@ private fun RequestAmountWithMainZecView(
 -                text = fiatText,
 -                style = ZashiTypography.textLg,
 -                fontWeight = FontWeight.Medium,
@@ -82359,9 +82363,10 @@ index 3a3ccf0e0..c16e11dad 100644
 +                text = stringResource(R.string.request_fiat_rate_unavailable),
 +                style = ZashiTypography.textMd,
 +                color = ZashiColors.Text.textTertiary,
-@@ -243,0 +230,15 @@ private fun RequestAmountWithMainZecView(
+@@ -243,0 +231,16 @@ private fun RequestAmountWithMainZecView(
 +            return@Column
 +        }
++        if (state.request.amountState.exceedsLimit(rate)) return@Column
 +        val currency = state.exchangeRateState.expectedCurrency
 +        val fiatText = buildAnnotatedString {
 +            withStyle(style = SpanStyle(color = ZashiColors.Text.textQuaternary)) {
@@ -82375,7 +82380,7 @@ index 3a3ccf0e0..c16e11dad 100644
 +        RequestConversion(fiatText, currency.code, onFiatPreferenceSwitch)
 +    }
 +}
-@@ -245,2 +246,9 @@ private fun RequestAmountWithMainZecView(
+@@ -245,2 +248,9 @@ private fun RequestAmountWithMainZecView(
 -            Spacer(modifier = Modifier.width(10.dp))
 -
 +@Composable
@@ -82387,26 +82392,28 @@ index 3a3ccf0e0..c16e11dad 100644
 +            style = ZashiTypography.textLg.copy(fontWeight = FontWeight.Medium)
 +        )
 +        IconButton(onClick = onSwitch) {
-@@ -249,2 +257 @@ private fun RequestAmountWithMainZecView(
+@@ -249,2 +259 @@ private fun RequestAmountWithMainZecView(
 -                contentDescription = null,
 -                modifier = Modifier.clickable { onFiatPreferenceSwitch() }
 +                contentDescription = stringResource(R.string.request_switch_currency, currency),
-@@ -418,0 +426 @@ private fun InvalidAmountView(
+@@ -418,0 +428,2 @@ private fun InvalidAmountView(
 +    isBelowMinimum: Boolean,
-@@ -426 +434,2 @@ private fun InvalidAmountView(
++    exceedsLimit: Boolean,
+@@ -426 +437,2 @@ private fun InvalidAmountView(
 -                .requiredHeight(48.dp)
 +                .padding(horizontal = ZcashTheme.dimens.screenHorizontalSpacingRegular)
 +                .heightIn(min = 48.dp)
-@@ -428 +437 @@ private fun InvalidAmountView(
+@@ -428 +440 @@ private fun InvalidAmountView(
 -        if (amountState.isValid == false) {
-+        if (amountState.isValid == false || isBelowMinimum) {
-@@ -437 +446,7 @@ private fun InvalidAmountView(
++        if (exceedsLimit || isBelowMinimum) {
+@@ -437 +449,8 @@ private fun InvalidAmountView(
 -                text = stringResource(id = R.string.zecKeyboard_invalid),
 +                text = stringResource(
-+                    id = if (isBelowMinimum && amountState.currency == RequestCurrency.FIAT) {
-+                        R.string.request_fiat_below_minimum
-+                    } else {
-+                        R.string.zecKeyboard_invalid
++                    id = when {
++                        amountState.isValid == false -> R.string.request_decimal_limit
++                        exceedsLimit -> R.string.request_supply_limit
++                        amountState.currency == RequestCurrency.FIAT -> R.string.request_fiat_below_minimum
++                        else -> R.string.zecKeyboard_invalid
 +                    },
 +                ),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestMemoView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestMemoView.kt
@@ -82564,7 +82571,7 @@ index 6b8fdedf6..b0e5d074d 100644
 +            maxFontSize = style.fontSize,
 +        ),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVM.kt
-index d088550af..821b6eeb1 100644
+index d088550af..5183f39f3 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVM.kt
 @@ -3,0 +4,2 @@ import android.app.Application
@@ -82592,52 +82599,49 @@ index d088550af..821b6eeb1 100644
 +import co.electriccoin.zcash.ui.common.wallet.usableConversion
 @@ -22,0 +32 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.navigateFromVisit
-@@ -26,0 +37 @@ import co.electriccoin.zcash.ui.screen.request.model.AmountState
-+import co.electriccoin.zcash.ui.screen.request.model.MAX_ZCASH_SUPPLY
-@@ -33,0 +45 @@ import co.electriccoin.zcash.ui.screen.request.model.RequestState
+@@ -33,0 +44 @@ import co.electriccoin.zcash.ui.screen.request.model.RequestState
 +import co.electriccoin.zcash.ui.screen.request.model.formatRequestZec
-@@ -34,0 +47,2 @@ import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
-+import java.math.MathContext
+@@ -34,0 +46 @@ import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 +import java.text.DecimalFormatSymbols
-@@ -37 +50,0 @@ import kotlinx.coroutines.flow.SharingStarted
+@@ -37 +48,0 @@ import kotlinx.coroutines.flow.SharingStarted
 -import kotlinx.coroutines.flow.WhileSubscribed
-@@ -38,0 +52,2 @@ import kotlinx.coroutines.flow.combine
+@@ -38,0 +50,2 @@ import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.flow.flatMapLatest
 +import kotlinx.coroutines.flow.flowOf
-@@ -42,2 +56,0 @@ import kotlinx.coroutines.launch
+@@ -42,2 +54,0 @@ import kotlinx.coroutines.launch
 -import java.math.MathContext
 -import java.text.DecimalFormatSymbols
-@@ -47,0 +61 @@ class RequestVM(
+@@ -47,0 +59 @@ class RequestVM(
 +    private val entryId: String,
-@@ -49 +63 @@ class RequestVM(
+@@ -49 +61 @@ class RequestVM(
 -    exchangeRateRepository: ExchangeRateRepository,
 +    private val exchangeRateRepository: ExchangeRateRepository,
-@@ -52 +66,3 @@ class RequestVM(
+@@ -52 +64,3 @@ class RequestVM(
 -    observeSelectedWalletAccount: ObserveSelectedWalletAccountUseCase,
 +    accounts: AccountDataSource,
 +    access: AppAccessSession,
 +    writes: WalletWriteAccess,
-@@ -54,0 +71 @@ class RequestVM(
+@@ -54,0 +69 @@ class RequestVM(
 +    private val copyToClipboard: CopyToClipboardUseCase,
-@@ -55,0 +73 @@ class RequestVM(
+@@ -55,0 +71 @@ class RequestVM(
 +    private val viewOnlyContent: ViewOnlyContent,
-@@ -58 +75,0 @@ class RequestVM(
+@@ -58 +73,0 @@ class RequestVM(
 -        private const val MAX_ZCASH_SUPPLY = 21_000_000
-@@ -69,3 +85,0 @@ class RequestVM(
+@@ -69,3 +83,0 @@ class RequestVM(
 -    private val grouping: String
 -        get() = Regex.escape(decimalFormatSymbols.groupingSeparator.toString())
 -
-@@ -88 +102,2 @@ class RequestVM(
+@@ -88 +100,7 @@ class RequestVM(
 -    private val stage = MutableStateFlow(RequestStage.AMOUNT)
 +    // Reopening the same step must retire its old callbacks even when the draft is unchanged.
 +    private class Step(val stage: RequestStage)
-@@ -90 +105,34 @@ class RequestVM(
--    internal val state =
++
 +    private val step = MutableStateFlow(Step(RequestStage.AMOUNT))
 +
 +    internal val visit = MutableStateFlow<ScreenVisit?>(null)
 +    private val emptyRequest = request.value
-+
+@@ -90 +108,29 @@ class RequestVM(
+-    internal val state =
 +    private data class Owner(
 +        val id: cash.z.ecc.android.sdk.model.AccountUuid,
 +        val address: String,
@@ -82667,13 +82671,13 @@ index d088550af..821b6eeb1 100644
 +        if (account == null || walletAddress == null || selected == null) {
 +            return@flatMapLatest flowOf(if (account == null) RequestState.Loading else RequestState.Unavailable)
 +        }
-@@ -93 +141 @@ class RequestVM(
+@@ -93 +139 @@ class RequestVM(
 -            stage,
 +            step,
-@@ -95 +143 @@ class RequestVM(
+@@ -95 +141 @@ class RequestVM(
 -            observeSelectedWalletAccount.require(),
 +            visit,
-@@ -97,4 +145,12 @@ class RequestVM(
+@@ -97,4 +143,12 @@ class RequestVM(
 -        ) { request, currentStage, exchangeRateUsd, account, colors ->
 -            val walletAddress =
 -                account.fromReceiveAddressType(ReceiveAddressType.fromOrdinal(addressTypeOrdinal))
@@ -82690,16 +82694,16 @@ index d088550af..821b6eeb1 100644
 +            }
 +            val allowed = { canEdit() && this.request.value === request }
 +            if (!allowed()) return@combine RequestState.Loading
-@@ -102 +158 @@ class RequestVM(
+@@ -102 +156 @@ class RequestVM(
 -            when (currentStage) {
 +            when (currentStep.stage) {
-@@ -103,0 +160,2 @@ class RequestVM(
+@@ -103,0 +158,2 @@ class RequestVM(
 +                    val entered = request.amountState
 +                    val conversion = requestRate(exchangeRateUsd, entered)
-@@ -106 +164 @@ class RequestVM(
+@@ -106 +162 @@ class RequestVM(
 -                        exchangeRateState = exchangeRateUsd,
 +                        exchangeRateState = displayRate(exchangeRateUsd, entered, conversion),
-@@ -108,4 +166,20 @@ class RequestVM(
+@@ -108,4 +164,20 @@ class RequestVM(
 -                        onAmount = { onAmount(resolveExchangeRateValue(exchangeRateUsd), it) },
 -                        onSwitch = { onSwitch(resolveExchangeRateValue(exchangeRateUsd), it) },
 -                        onBack = { onBack() },
@@ -82724,7 +82728,7 @@ index d088550af..821b6eeb1 100644
 +                            { if (allowed()) action() }
 +                        },
 +                    ) { if (allowed()) onNextClick(walletAddress, zip321BuildUriUseCase, entered, conversion) }
-@@ -124,3 +198,5 @@ class RequestVM(
+@@ -124,3 +196,5 @@ class RequestVM(
 -                        onMemo = { onMemo(it) },
 -                        onDone = { onMemoDone(walletAddress.address, zip321BuildUriUseCase) },
 -                        onBack = ::onBack,
@@ -82733,12 +82737,12 @@ index d088550af..821b6eeb1 100644
 +                        },
 +                        onDone = { if (allowed()) onMemoDone(walletAddress.address, zip321BuildUriUseCase) },
 +                        onBack = { if (allowed()) onBack() },
-@@ -132,0 +209 @@ class RequestVM(
+@@ -132,0 +207 @@ class RequestVM(
 +                        receiverNotice = if (account.isSpendable) null else viewOnlyContent.receiveNotice,
-@@ -141 +218 @@ class RequestVM(
+@@ -141 +216 @@ class RequestVM(
 -                        onQrCodeShare = { _, _, uri ->
 +                        onSharePaymentLink = {
-@@ -142,0 +220,14 @@ class RequestVM(
+@@ -142,0 +218,14 @@ class RequestVM(
 +                                val uri = request.qrCodeState.requestUri.asPaymentLink() ?: return@launch
 +                                application.shareWalletText(
 +                                    writes, uri, R.string.request_share_link, R.string.request_link_failed, allowed
@@ -82753,16 +82757,16 @@ index d088550af..821b6eeb1 100644
 +                            viewModelScope.launch {
 +                                val uri = request.qrCodeState.requestUri
 +                                if (!allowed() || uri.isBlank()) return@launch
-@@ -145 +236,2 @@ class RequestVM(
+@@ -145 +234,2 @@ class RequestVM(
 -                                    shareText = stringRes(R.string.request_qr_code_share_chooser_text, CURRENCY_TICKER),
 +                                    isAllowed = allowed,
 +                                    shareText = stringRes(R.string.qr_code_share_chooser_text, CURRENCY_TICKER),
-@@ -158,2 +250,2 @@ class RequestVM(
+@@ -158,2 +248,2 @@ class RequestVM(
 -                        onBack = ::onBack,
 -                        onClose = ::onClose,
 +                        onBack = { if (allowed()) onBack() },
 +                        onClose = { if (allowed()) onClose() },
-@@ -164,5 +256,2 @@ class RequestVM(
+@@ -164,5 +254,2 @@ class RequestVM(
 -        }.stateIn(
 -            scope = viewModelScope,
 -            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
@@ -82770,18 +82774,18 @@ index d088550af..821b6eeb1 100644
 -        )
 +        }
 +    }.stateIn(viewModelScope, SharingStarted.Eagerly, RequestState.Loading)
-@@ -173 +262,2 @@ class RequestVM(
+@@ -173 +260,2 @@ class RequestVM(
 -        exchangeRateUsd: ExchangeRateState
 +        entered: AmountState,
 +        displayedConversion: FiatCurrencyConversion?,
-@@ -174,0 +265,6 @@ class RequestVM(
+@@ -174,0 +263,6 @@ class RequestVM(
 +        val conversion = requestRate(exchangeRateRepository.state.value, entered)
 +        val matchesRate = entered.currency == RequestCurrency.ZEC || conversion == displayedConversion
 +        val zec = entered.validZecAmount(conversion)?.takeIf { matchesRate && ownsAmount(entered) } ?: return
 +        val formatted = if (entered.currency == RequestCurrency.ZEC) entered.amount else {
 +            zec.formatRequestZec(application)
 +        }
-@@ -176,7 +272,5 @@ class RequestVM(
+@@ -176,7 +270,5 @@ class RequestVM(
 -            is WalletAddress.Transparent -> {
 -                onAmountAndMemoDone(
 -                    walletAddress.address,
@@ -82794,20 +82798,20 @@ index d088550af..821b6eeb1 100644
 +            else -> error("Unexpected address type")
 +        }
 +    }
-@@ -184,3 +278,2 @@ class RequestVM(
+@@ -184,3 +276,2 @@ class RequestVM(
 -            is WalletAddress.Unified, is WalletAddress.Sapling -> {
 -                onAmountDone(resolveExchangeRateValue(exchangeRateUsd))
 -            }
 +    private fun ownsAmount(entered: AmountState) =
 +        step.value.stage == RequestStage.AMOUNT && request.value.amountState === entered
-@@ -188,3 +281,3 @@ class RequestVM(
+@@ -188,3 +279,3 @@ class RequestVM(
 -            else -> {
 -                error("Unexpected address type")
 -            }
 +    private fun requestRate(state: ExchangeRateState, entered: AmountState): FiatCurrencyConversion? {
 +        return state.usableConversion()?.takeIf {
 +            entered.currency != RequestCurrency.FIAT || entered.fiatCurrency == it.fiatCurrency
-@@ -194,10 +287,15 @@ class RequestVM(
+@@ -194,10 +285,15 @@ class RequestVM(
 -    private fun resolveExchangeRateValue(exchangeRateUsd: ExchangeRateState): FiatCurrencyConversion? =
 -        when (exchangeRateUsd) {
 -            is ExchangeRateState.Data -> {
@@ -82833,7 +82837,7 @@ index d088550af..821b6eeb1 100644
 +            onRefresh = {},
 +        )
 +    }
-@@ -205,4 +303,5 @@ class RequestVM(
+@@ -205,4 +301,5 @@ class RequestVM(
 -            else -> {
 -                // Should not happen as the conversion rate related use cases should not be available
 -                Twig.error { "Unexpected screen state" }
@@ -82843,35 +82847,97 @@ index d088550af..821b6eeb1 100644
 +        return {
 +            if (ownsAmount(entered) && requestRate(exchangeRateRepository.state.value, entered) == null) {
 +                request.update { it.copy(amountState = AmountState(defaultAmount, RequestCurrency.ZEC, null)) }
-@@ -210,0 +310 @@ class RequestVM(
+@@ -210,0 +308 @@ class RequestVM(
 +    }
-@@ -232,5 +332 @@ class RequestVM(
+@@ -213,43 +311,8 @@ class RequestVM(
+-        request.update {
+-            val newState =
+-                when (onAmount) {
+-                    is OnAmount.Number -> {
+-                        if (it.amountState.amount == defaultAmount) {
+-                            // Special case with current value only zero
+-                            validateAmountState(conversion, onAmount.number.toString())
+-                        } else {
+-                            // Adding new number to the result string
+-                            validateAmountState(
+-                                conversion,
+-                                it.amountState.amount + onAmount.number
+-                            )
+-                        }
+-                    }
+-
+-                    is OnAmount.Delete -> {
+-                        if (it.amountState.amount.length == 1) {
+-                            // Deleting up to the last character
 -                            AmountState(
 -                                amount = defaultAmount,
 -                                currency = it.amountState.currency,
 -                                isValid = null
 -                            )
-+                            it.amountState.copy(amount = defaultAmount, isValid = null)
-@@ -265,6 +361,2 @@ class RequestVM(
+-                        } else {
+-                            validateAmountState(
+-                                conversion,
+-                                it.amountState.amount.dropLast(1)
+-                            )
+-                        }
+-                    }
+-
+-                    is OnAmount.Separator -> {
+-                        if (it.amountState.amount.contains(onAmount.separator)) {
+-                            // Separator already present
+-                            validateAmountState(conversion, it.amountState.amount)
+-                        } else {
+-                            validateAmountState(
+-                                conversion,
+-                                it.amountState.amount + onAmount.separator
+-                            )
+-                        }
+-                    }
++        request.update { draft ->
++            val current = draft.amountState
++            val value = current.amount
++            // Show the first excess digit and let Delete correct it. Never invoice a shorter prefix.
++            if (onAmount != OnAmount.Delete && current.exceedsLimit(conversion)) return@update draft
++            val edited = when (onAmount) {
++                is OnAmount.Number -> {
++                    value.takeUnless { it == defaultAmount }.orEmpty() + onAmount.number
+@@ -257,2 +320,9 @@ class RequestVM(
+-
+-            it.copy(amountState = newState)
++                is OnAmount.Delete -> value.dropLast(1).ifEmpty { defaultAmount }
++                is OnAmount.Separator -> if (value.contains(onAmount.separator)) value else value + onAmount.separator
++            }
++            val valid = when {
++                !edited.matches(allowedNumberFormatValidationRegex) -> false
++                edited.matches(defaultAmountValidationRegex) -> null
++                else -> true
++            }
++            draft.copy(amountState = current.copy(amount = edited, isValid = valid))
+@@ -262 +331,0 @@ class RequestVM(
+-    // Validates only zeros and decimal separator
+@@ -264,56 +333 @@ class RequestVM(
+-
 -    // Validates only numbers the properly use grouping and decimal separators
 -    // Note that this regex aligns with the one from ZcashSDK (sdk-incubator-lib/src/main/res/values/strings-regex.xml)
 -    // It only adds check for 0-8 digits after the decimal separator at maximum
 -    @Suppress("MaxLineLength", "ktlint:standard:max-line-length")
 -    private val allowedNumberFormatValidationRegex =
 -        "^([0-9]*([0-9]+([$grouping]\$|[$grouping][0-9]+))*([$decimal]\$|[$decimal][0-9]{0,8})?)?\$".toRegex()
-+    // The keypad edits plain digits with at most eight fractional places.
-+    private val allowedNumberFormatValidationRegex = Regex("[0-9]+(?:$decimal[0-9]{0,8})?")
-@@ -275,0 +368 @@ class RequestVM(
-+        val current = request.value.amountState
-@@ -278 +371 @@ class RequestVM(
+-
+-    private fun validateAmountState(
+-        conversion: FiatCurrencyConversion?,
+-        resultAmount: String,
+-    ): AmountState {
+-        val newAmount =
+-            if (resultAmount.contains(defaultAmountValidationRegex)) {
 -                AmountState(
-+                current.copy(
-@@ -281,2 +374,2 @@ class RequestVM(
+-                    // Check for the max decimals in the default (i.e. 0.000) number, too
+-                    amount =
 -                        if (!resultAmount.contains(allowedNumberFormatValidationRegex)) {
 -                            request.value.amountState.amount
-+                        if (!resultAmount.matches(allowedNumberFormatValidationRegex)) {
-+                            current.amount
-@@ -286,8 +379 @@ class RequestVM(
+-                        } else {
+-                            resultAmount
+-                        },
 -                    currency = request.value.amountState.currency,
 -                    isValid = null
 -                )
@@ -82880,38 +82946,49 @@ index d088550af..821b6eeb1 100644
 -                    amount = request.value.amountState.amount,
 -                    currency = request.value.amountState.currency,
 -                    isValid = true
-+                    isValid = null,
-@@ -294,0 +381,2 @@ class RequestVM(
-+            } else if (!resultAmount.matches(allowedNumberFormatValidationRegex)) {
-+                current.copy(isValid = true)
-@@ -296,5 +384 @@ class RequestVM(
+-                )
+-            } else {
 -                AmountState(
 -                    amount = resultAmount,
 -                    currency = request.value.amountState.currency,
 -                    isValid = true
 -                )
-+                current.copy(amount = resultAmount, isValid = true)
-@@ -313,2 +397,2 @@ class RequestVM(
+-            }
+-
+-        // Check for max Zcash supply
+-        return newAmount.amount
+-            .toBigDecimalLocalized()
+-            ?.let { currentValue ->
+-                val zecValue =
+-                    if (newAmount.currency == RequestCurrency.FIAT && conversion != null) {
+-                        currentValue.divide(conversion.priceOfZec.toBigDecimal(), MathContext.DECIMAL128)
+-                    } else {
+-                        currentValue
+-                    }
 -                if (zecValue > MAX_ZCASH_SUPPLY.toBigDecimal()) {
 -                    newAmount.copy(amount = request.value.amountState.amount)
-+                if (zecValue > MAX_ZCASH_SUPPLY.toBigDecimal() && resultAmount.length >= current.amount.length) {
-+                    newAmount.copy(amount = current.amount)
-@@ -322 +406 @@ class RequestVM(
+-                } else {
+-                    newAmount
+-                }
+-            } ?: newAmount
+-    }
++    private val allowedNumberFormatValidationRegex = Regex("[0-9]+(?:$decimal[0-9]{0,8})?")
+@@ -322 +336 @@ class RequestVM(
 -        when (stage.value) {
 +        when (step.value.stage) {
-@@ -324 +408 @@ class RequestVM(
+@@ -324 +338 @@ class RequestVM(
 -                navigationRouter.back()
 +                onClose()
-@@ -328 +412 @@ class RequestVM(
+@@ -328 +342 @@ class RequestVM(
 -                stage.update { RequestStage.AMOUNT }
 +                step.value = Step(RequestStage.AMOUNT)
-@@ -333,2 +417,3 @@ class RequestVM(
+@@ -333,2 +347,3 @@ class RequestVM(
 -                    ReceiveAddressType.Transparent -> stage.update { RequestStage.AMOUNT }
 -                    ReceiveAddressType.Unified, ReceiveAddressType.Sapling -> stage.update { RequestStage.MEMO }
 +                    null -> onClose()
 +                    ReceiveAddressType.Transparent -> step.value = Step(RequestStage.AMOUNT)
 +                    ReceiveAddressType.Unified, ReceiveAddressType.Sapling -> step.value = Step(RequestStage.MEMO)
-@@ -340,22 +425,7 @@ class RequestVM(
+@@ -340,22 +355,7 @@ class RequestVM(
 -    private fun onClose() = navigationRouter.back()
 -
 -    private fun onAmountDone(conversion: FiatCurrencyConversion?) {
@@ -82941,22 +83018,22 @@ index d088550af..821b6eeb1 100644
 +            screen.isCurrent() && visit.value === screen && step.value === currentStep
 +        }) { NavigationCommand.Back }
 +    }
-@@ -363,3 +433,3 @@ class RequestVM(
+@@ -363,3 +363,3 @@ class RequestVM(
 -            it.copy(memoState = MemoState.new(DEFAULT_MEMO, memoAmount))
 -        }
 -        stage.update { RequestStage.MEMO }
 +    private fun onAmountDone(zecAmount: String) {
 +        request.update { it.copy(memoState = MemoState.new(it.memoState.text, zecAmount)) }
 +        step.value = Step(RequestStage.MEMO)
-@@ -368,0 +439 @@ class RequestVM(
+@@ -368,0 +369 @@ class RequestVM(
 +        if (!request.value.memoState.isValid()) return
-@@ -385 +456 @@ class RequestVM(
+@@ -385 +386 @@ class RequestVM(
 -        stage.update { RequestStage.QR_CODE }
 +        step.value = Step(RequestStage.QR_CODE)
-@@ -391 +462 @@ class RequestVM(
+@@ -391 +392 @@ class RequestVM(
 -        conversion: FiatCurrencyConversion?
 +        qrCodeAmount: String,
-@@ -394,18 +464,0 @@ class RequestVM(
+@@ -394,18 +394,0 @@ class RequestVM(
 -            val qrCodeAmount =
 -                when (it.amountState.currency) {
 -                    RequestCurrency.FIAT -> {
@@ -82975,37 +83052,38 @@ index d088550af..821b6eeb1 100644
 -                        it.amountState.amount
 -                    }
 -                }
-@@ -428 +481 @@ class RequestVM(
+@@ -428 +411 @@ class RequestVM(
 -        stage.update { RequestStage.QR_CODE }
 +        step.value = Step(RequestStage.QR_CODE)
-@@ -434,2 +487,2 @@ class RequestVM(
+@@ -434,2 +417,3 @@ class RequestVM(
 -    ) = viewModelScope.launch {
 -        if (conversion == null) return@launch
 +    ) {
-+        if (conversion == null || request.value.amountState.currency == onSwitchTo) return
-@@ -448,4 +501,2 @@ class RequestVM(
++        val amount = request.value.amountState
++        if (conversion == null || amount.currency == onSwitchTo || amount.exceedsLimit(conversion)) return
+@@ -448,4 +432,2 @@ class RequestVM(
 -                        it.amountState.toZecString(
 -                            conversion,
 -                            application
 -                        )
 +                        it.amountState.validZecAmount(conversion)?.formatRequestZec(application)
 +                            ?: it.amountState.toZecString(conversion, application)
-@@ -454,0 +506,2 @@ class RequestVM(
+@@ -454,0 +437,2 @@ class RequestVM(
 +            // Keep display grouping out of the editable buffer when switching currencies.
 +            val editable = newAmount.replace(decimalFormatSymbols.groupingSeparator.toString(), "")
-@@ -457,2 +510,2 @@ class RequestVM(
+@@ -457,2 +441,2 @@ class RequestVM(
 -                    if (newAmount.contains(defaultAmountValidationRegex)) {
 -                        it.amountState.copy(amount = defaultAmount, currency = onSwitchTo)
 +                    if (editable.contains(defaultAmountValidationRegex)) {
 +                        AmountState(defaultAmount, onSwitchTo, null, conversion.fiatCurrency)
-@@ -460 +513,5 @@ class RequestVM(
+@@ -460 +444,5 @@ class RequestVM(
 -                        it.amountState.copy(amount = newAmount, currency = onSwitchTo)
 +                        it.amountState.copy(
 +                            amount = editable,
 +                            currency = onSwitchTo,
 +                            fiatCurrency = conversion.fiatCurrency,
 +                        )
-@@ -487,0 +545,2 @@ class RequestVM(
+@@ -487,0 +476,2 @@ class RequestVM(
 +
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateScreen.kt
@@ -100198,12 +100276,14 @@ index 000000000..b0066076b
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values-es/request_rate_strings.xml b/ui-lib/src/main/res/ui/common/values-es/request_rate_strings.xml
 new file mode 100644
-index 000000000..10eb1f7a3
+index 000000000..8734e0392
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values-es/request_rate_strings.xml
-@@ -0,0 +1,11 @@
+@@ -0,0 +1,13 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
++    <string name="request_decimal_limit">Borra el último dígito. Usa hasta 8 decimales.</string>
++    <string name="request_supply_limit">Introduce un importe de hasta 21 millones de ZEC.</string>
 +    <string name="request_start_new_zec_amount">Introduce un nuevo importe en ZEC</string>
 +    <string name="request_fiat_rate_unavailable">Tipo de cambio no disponible</string>
 +    <string name="request_fiat_below_minimum">Introduce un importe equivalente al menos a 0,00005 ZEC.</string>
@@ -100380,12 +100460,14 @@ index 000000000..d12978e14
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/request_rate_strings.xml b/ui-lib/src/main/res/ui/common/values/request_rate_strings.xml
 new file mode 100644
-index 000000000..eaa96ad50
+index 000000000..1171a7b60
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values/request_rate_strings.xml
-@@ -0,0 +1,11 @@
+@@ -0,0 +1,13 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
++    <string name="request_decimal_limit">Delete the last digit. Use up to 8 decimal places.</string>
++    <string name="request_supply_limit">Enter an amount of 21 million ZEC or less.</string>
 +    <string name="request_start_new_zec_amount">Enter a new ZEC amount</string>
 +    <string name="request_fiat_rate_unavailable">Exchange rate unavailable</string>
 +    <string name="request_fiat_below_minimum">Enter a fiat amount worth at least 0.00005 ZEC.</string>
@@ -133619,10 +133701,10 @@ index fcda335bd..1394a825a 100644
 +            vm.display(GiftScreenOrigin(router.entryId) { true })
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestFiatRecoveryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestFiatRecoveryTest.kt
 new file mode 100644
-index 000000000..9ed01e5a5
+index 000000000..3a93c33cf
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestFiatRecoveryTest.kt
-@@ -0,0 +1,519 @@
+@@ -0,0 +1,540 @@
 +package co.electriccoin.zcash.ui.screen.request.viewmodel
 +
 +import androidx.lifecycle.ViewModelStore
@@ -133795,6 +133877,27 @@ index 000000000..9ed01e5a5
 +                assertEquals(input.dropLast(1), corrected.request.amountState.amount)
 +                assertEquals(input.dropLast(1).toBigDecimal().signum() > 0, corrected.canContinue)
 +            }
++        }
++    }
++
++    @Test
++    fun fiatRequestsRecheckTheMaximumWhenTheRateChanges() = runTest {
++        fixture(ReceiveAddressType.Transparent) { vm, rates, builder ->
++            amount(vm).onSwitch(RequestCurrency.FIAT)
++            "2100000000".forEach { amount(vm).onAmount(OnAmount.Number(it.digitToInt())) }
++            val atLimit = amount(vm)
++            assertTrue(atLimit.canContinue)
++            rates.value = ExchangeRateState.Data(
++                isLoading = false,
++                currencyConversion = FiatCurrencyConversion(Clock.System.now(), 99.0, FiatCurrency.USD),
++                onRefresh = {},
++            )
++            assertFalse(amount(vm).canContinue)
++            atLimit.onDone()
++            amount(vm).onDone()
++            verify(exactly = 0) { builder.invoke(any(), any(), any()) }
++            amount(vm).onAmount(OnAmount.Delete)
++            assertTrue(amount(vm).canContinue)
 +        }
 +    }
 +

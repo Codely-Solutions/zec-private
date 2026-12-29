@@ -84,7 +84,7 @@ internal fun RequestAmountView(
                 color = ZashiColors.Text.textSecondary,
             )
         } else {
-            InvalidAmountView(amount, amount.isBelowMinimum(conversion))
+            InvalidAmountView(amount, amount.isBelowMinimum(conversion), amount.exceedsLimit(conversion))
         }
 
         Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingDefault))
@@ -174,6 +174,7 @@ private fun RequestAmountWithMainFiatView(
             return@Column
         }
 
+        if (state.request.amountState.exceedsLimit(conversion)) return@Column
         val ticker = state.zcashCurrency.localizedName(context)
         val confirmedAmount = state.request.amountState.validZecAmount(conversion)
         val zecText = buildAnnotatedString {
@@ -229,6 +230,7 @@ private fun RequestAmountWithMainZecView(
             )
             return@Column
         }
+        if (state.request.amountState.exceedsLimit(rate)) return@Column
         val currency = state.exchangeRateState.expectedCurrency
         val fiatText = buildAnnotatedString {
             withStyle(style = SpanStyle(color = ZashiColors.Text.textQuaternary)) {
@@ -424,6 +426,7 @@ private fun RequestAmountKeyboardIconButton(
 private fun InvalidAmountView(
     amountState: AmountState,
     isBelowMinimum: Boolean,
+    exceedsLimit: Boolean,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -434,7 +437,7 @@ private fun InvalidAmountView(
                 .padding(horizontal = ZcashTheme.dimens.screenHorizontalSpacingRegular)
                 .heightIn(min = 48.dp)
     ) {
-        if (amountState.isValid == false || isBelowMinimum) {
+        if (exceedsLimit || isBelowMinimum) {
             Image(
                 painter = painterResource(id = R.drawable.ic_alert_outline),
                 contentDescription = null
@@ -444,10 +447,11 @@ private fun InvalidAmountView(
 
             Text(
                 text = stringResource(
-                    id = if (isBelowMinimum && amountState.currency == RequestCurrency.FIAT) {
-                        R.string.request_fiat_below_minimum
-                    } else {
-                        R.string.zecKeyboard_invalid
+                    id = when {
+                        amountState.isValid == false -> R.string.request_decimal_limit
+                        exceedsLimit -> R.string.request_supply_limit
+                        amountState.currency == RequestCurrency.FIAT -> R.string.request_fiat_below_minimum
+                        else -> R.string.zecKeyboard_invalid
                     },
                 ),
                 color = ZashiColors.Utility.WarningYellow.utilityOrange700,

@@ -174,6 +174,27 @@ class RequestFiatRecoveryTest {
     }
 
     @Test
+    fun fiatRequestsRecheckTheMaximumWhenTheRateChanges() = runTest {
+        fixture(ReceiveAddressType.Transparent) { vm, rates, builder ->
+            amount(vm).onSwitch(RequestCurrency.FIAT)
+            "2100000000".forEach { amount(vm).onAmount(OnAmount.Number(it.digitToInt())) }
+            val atLimit = amount(vm)
+            assertTrue(atLimit.canContinue)
+            rates.value = ExchangeRateState.Data(
+                isLoading = false,
+                currencyConversion = FiatCurrencyConversion(Clock.System.now(), 99.0, FiatCurrency.USD),
+                onRefresh = {},
+            )
+            assertFalse(amount(vm).canContinue)
+            atLimit.onDone()
+            amount(vm).onDone()
+            verify(exactly = 0) { builder.invoke(any(), any(), any()) }
+            amount(vm).onAmount(OnAmount.Delete)
+            assertTrue(amount(vm).canContinue)
+        }
+    }
+
+    @Test
     fun anUnavailableRateDoesNotTrapALargeFiatDraft() = runTest {
         fixture(ReceiveAddressType.Transparent) { vm, rates, builder ->
             val draft = amount(vm)

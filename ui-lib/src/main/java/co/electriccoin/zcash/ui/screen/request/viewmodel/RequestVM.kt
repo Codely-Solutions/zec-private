@@ -34,7 +34,6 @@ import co.electriccoin.zcash.ui.screen.qrcode.ext.fromReceiveAddressType
 import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType
 import co.electriccoin.zcash.ui.screen.request.ext.toBigDecimalLocalized
 import co.electriccoin.zcash.ui.screen.request.model.AmountState
-import co.electriccoin.zcash.ui.screen.request.model.MAX_ZCASH_SUPPLY
 import co.electriccoin.zcash.ui.screen.request.model.MemoState
 import co.electriccoin.zcash.ui.screen.request.model.OnAmount
 import co.electriccoin.zcash.ui.screen.request.model.QrCodeState
@@ -44,7 +43,6 @@ import co.electriccoin.zcash.ui.screen.request.model.RequestStage
 import co.electriccoin.zcash.ui.screen.request.model.RequestState
 import co.electriccoin.zcash.ui.screen.request.model.formatRequestZec
 import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
-import java.math.MathContext
 import java.text.DecimalFormatSymbols
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -310,97 +308,29 @@ class RequestVM(
     }
 
     private fun onAmount(conversion: FiatCurrencyConversion?, onAmount: OnAmount) {
-        request.update {
-            val newState =
-                when (onAmount) {
-                    is OnAmount.Number -> {
-                        if (it.amountState.amount == defaultAmount) {
-                            // Special case with current value only zero
-                            validateAmountState(conversion, onAmount.number.toString())
-                        } else {
-                            // Adding new number to the result string
-                            validateAmountState(
-                                conversion,
-                                it.amountState.amount + onAmount.number
-                            )
-                        }
-                    }
-
-                    is OnAmount.Delete -> {
-                        if (it.amountState.amount.length == 1) {
-                            // Deleting up to the last character
-                            it.amountState.copy(amount = defaultAmount, isValid = null)
-                        } else {
-                            validateAmountState(
-                                conversion,
-                                it.amountState.amount.dropLast(1)
-                            )
-                        }
-                    }
-
-                    is OnAmount.Separator -> {
-                        if (it.amountState.amount.contains(onAmount.separator)) {
-                            // Separator already present
-                            validateAmountState(conversion, it.amountState.amount)
-                        } else {
-                            validateAmountState(
-                                conversion,
-                                it.amountState.amount + onAmount.separator
-                            )
-                        }
-                    }
+        request.update { draft ->
+            val current = draft.amountState
+            val value = current.amount
+            // Show the first excess digit and let Delete correct it. Never invoice a shorter prefix.
+            if (onAmount != OnAmount.Delete && current.exceedsLimit(conversion)) return@update draft
+            val edited = when (onAmount) {
+                is OnAmount.Number -> {
+                    value.takeUnless { it == defaultAmount }.orEmpty() + onAmount.number
                 }
-
-            it.copy(amountState = newState)
+                is OnAmount.Delete -> value.dropLast(1).ifEmpty { defaultAmount }
+                is OnAmount.Separator -> if (value.contains(onAmount.separator)) value else value + onAmount.separator
+            }
+            val valid = when {
+                !edited.matches(allowedNumberFormatValidationRegex) -> false
+                edited.matches(defaultAmountValidationRegex) -> null
+                else -> true
+            }
+            draft.copy(amountState = current.copy(amount = edited, isValid = valid))
         }
     }
 
-    // Validates only zeros and decimal separator
     private val defaultAmountValidationRegex = "^[${defaultAmount}$decimal]*$".toRegex()
-
-    // The keypad edits plain digits with at most eight fractional places.
     private val allowedNumberFormatValidationRegex = Regex("[0-9]+(?:$decimal[0-9]{0,8})?")
-
-    private fun validateAmountState(
-        conversion: FiatCurrencyConversion?,
-        resultAmount: String,
-    ): AmountState {
-        val current = request.value.amountState
-        val newAmount =
-            if (resultAmount.contains(defaultAmountValidationRegex)) {
-                current.copy(
-                    // Check for the max decimals in the default (i.e. 0.000) number, too
-                    amount =
-                        if (!resultAmount.matches(allowedNumberFormatValidationRegex)) {
-                            current.amount
-                        } else {
-                            resultAmount
-                        },
-                    isValid = null,
-                )
-            } else if (!resultAmount.matches(allowedNumberFormatValidationRegex)) {
-                current.copy(isValid = true)
-            } else {
-                current.copy(amount = resultAmount, isValid = true)
-            }
-
-        // Check for max Zcash supply
-        return newAmount.amount
-            .toBigDecimalLocalized()
-            ?.let { currentValue ->
-                val zecValue =
-                    if (newAmount.currency == RequestCurrency.FIAT && conversion != null) {
-                        currentValue.divide(conversion.priceOfZec.toBigDecimal(), MathContext.DECIMAL128)
-                    } else {
-                        currentValue
-                    }
-                if (zecValue > MAX_ZCASH_SUPPLY.toBigDecimal() && resultAmount.length >= current.amount.length) {
-                    newAmount.copy(amount = current.amount)
-                } else {
-                    newAmount
-                }
-            } ?: newAmount
-    }
 
     internal fun onBack() {
         when (step.value.stage) {
@@ -485,7 +415,8 @@ class RequestVM(
         conversion: FiatCurrencyConversion?,
         onSwitchTo: RequestCurrency
     ) {
-        if (conversion == null || request.value.amountState.currency == onSwitchTo) return
+        val amount = request.value.amountState
+        if (conversion == null || amount.currency == onSwitchTo || amount.exceedsLimit(conversion)) return
 
         request.update {
             val newAmount =
