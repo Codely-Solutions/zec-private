@@ -48023,10 +48023,10 @@ index a93926c57..36065ad8e 100644
 +            hooks.notificationChanges.collect { hooks.presentNotification(canPresent, navigator::executeWhen) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/ScreenVisit.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/ScreenVisit.kt
 new file mode 100644
-index 000000000..ef5404341
+index 000000000..81b2bd42c
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/ScreenVisit.kt
-@@ -0,0 +1,99 @@
+@@ -0,0 +1,106 @@
 +package co.electriccoin.zcash.ui
 +
 +import androidx.compose.runtime.Composable
@@ -48036,22 +48036,29 @@ index 000000000..ef5404341
 +import androidx.navigation.NavBackStackEntry
 +import androidx.lifecycle.LifecycleOwner
 +import androidx.lifecycle.compose.LifecycleResumeEffect
-+import java.util.concurrent.atomic.AtomicBoolean
 +import kotlin.time.Duration.Companion.seconds
 +import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.CoroutineScope
 +import kotlinx.coroutines.CoroutineStart
++import kotlinx.coroutines.Job
 +import kotlinx.coroutines.isActive
 +import kotlinx.coroutines.launch
 +import kotlinx.coroutines.withTimeoutOrNull
 +
 +/** A callback rendered on one resumed visit loses its authority when that visit ends. */
 +internal class ScreenVisit {
-+    private val current = AtomicBoolean(true)
++    private val ended = CompletableDeferred<Unit>()
 +
-+    fun isCurrent() = current.get()
++    fun isCurrent() = !ended.isCompleted
 +
-+    fun end() = current.set(false)
++    fun end() {
++        ended.complete(Unit)
++    }
++
++    fun cancelOnEnd(job: Job) {
++        val registration = ended.invokeOnCompletion { job.cancel() }
++        job.invokeOnCompletion { registration.dispose() }
++    }
 +}
 +
 +@Composable
@@ -86674,7 +86681,7 @@ index aaaf70d12..7961e25ee 100644
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressVM.kt
-index 3ce660e34..211812395 100644
+index 3ce660e34..1cb67622a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressVM.kt
 @@ -5,0 +6,2 @@ import cash.z.ecc.android.sdk.type.AddressType
@@ -86715,7 +86722,7 @@ index 3ce660e34..211812395 100644
 +        canDeliver: () -> Boolean = { true },
 +        gift: GiftScreenOrigin? = null,
 +    ) =
-@@ -39,28 +68 @@ internal class ScanZashiAddressVM(
+@@ -39,27 +68,44 @@ internal class ScanZashiAddressVM(
 -                if (!hasBeenScannedSuccessfully) {
 -                    if (navigateToRedeemGiftCard.isGiftCardLink(result)) {
 -                        onGiftCardScanned(result)
@@ -86743,13 +86750,10 @@ index 3ce660e34..211812395 100644
 -                            }
 -                        }
 -                    }
--                }
 +                handleScan(result, origin, visit, canDeliver, gift)
-@@ -70,4 +72,20 @@ internal class ScanZashiAddressVM(
--    private fun onGiftCardScanned(link: String) {
--        state.update { ScanValidationState.VALID }
--        hasBeenScannedSuccessfully = true
--        navigateToRedeemGiftCard.replaceWithRedeem(link.trim())
++            }
++        }.also { visit?.cancelOnEnd(it) }
++
 +    internal fun pastePayment(
 +        origin: PaymentReviewOrigin,
 +        visit: ScreenVisit,
@@ -86770,10 +86774,8 @@ index 3ce660e34..211812395 100644
 +        } finally {
 +            mutex.unlock()
 +        }
-@@ -76,3 +94,23 @@ internal class ScanZashiAddressVM(
--    private fun onInvalidScan() {
--        hasBeenScannedSuccessfully = false
--        state.update { ScanValidationState.INVALID }
++    }.also(visit::cancelOnEnd)
++
 +    private suspend fun acceptPaste(
 +        link: String,
 +        origin: PaymentReviewOrigin,
@@ -86792,11 +86794,21 @@ index 3ce660e34..211812395 100644
 +            is Zip321ParseUriValidation.SingleAddress -> {
 +                if (link == "zcash:" + payment.address) {
 +                    validateAddress(payment.address, origin, current)
-+                }
+@@ -66,0 +113 @@ internal class ScanZashiAddressVM(
 +                hasBeenScannedSuccessfully
-+            }
+@@ -67,0 +115 @@ internal class ScanZashiAddressVM(
 +            Zip321ParseUriValidation.Invalid -> false
-+        }
+@@ -69,10 +116,0 @@ internal class ScanZashiAddressVM(
+-
+-    private fun onGiftCardScanned(link: String) {
+-        state.update { ScanValidationState.VALID }
+-        hasBeenScannedSuccessfully = true
+-        navigateToRedeemGiftCard.replaceWithRedeem(link.trim())
+-    }
+-
+-    private fun onInvalidScan() {
+-        hasBeenScannedSuccessfully = false
+-        state.update { ScanValidationState.INVALID }
 @@ -81 +119 @@ internal class ScanZashiAddressVM(
 -    private suspend fun onAddressScanned(
 +    private suspend fun handleScan(
@@ -86907,6 +86919,9 @@ index 3ce660e34..211812395 100644
 @@ -125 +202 @@ internal class ScanZashiAddressVM(
 -                            onScanned(result.text)
 +                            handleScan(result.text, origin, visit, { true }, gift)
+@@ -140 +217 @@ internal class ScanZashiAddressVM(
+-        }
++        }.also { visit?.cancelOnEnd(it) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/thirdparty/AndroidThirdPartyScan.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/thirdparty/AndroidThirdPartyScan.kt
 index fc595044a..0431e6571 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/thirdparty/AndroidThirdPartyScan.kt
@@ -136794,10 +136809,10 @@ index 000000000..dab801c9c
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanPaymentOverlayTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanPaymentOverlayTest.kt
 new file mode 100644
-index 000000000..7bf5acd7e
+index 000000000..6b38969d9
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanPaymentOverlayTest.kt
-@@ -0,0 +1,379 @@
+@@ -0,0 +1,408 @@
 +package co.electriccoin.zcash.ui.screen.scan
 +
 +import androidx.navigation.NavBackStackEntry
@@ -136957,6 +136972,35 @@ index 000000000..7bf5acd7e
 +        assertEquals(3, invalid)
 +        assertEquals(ScanValidationState.VALID, scanner.state.value)
 +        io.mockk.coVerify(exactly = 1) { address("recipient", type, args, from) }
++    }
++
++    @Test
++    fun leavingScannerReleasesSuspendedChecksForTheNextVisit() = runTest(dispatcher) {
++        val parser = mockk<Zip321ParseUriValidationUseCase> {
++            coEvery { this@mockk.invoke(PAYMENT) } coAnswers { kotlinx.coroutines.awaitCancellation() }
++        }
++        val scanner = ScanZashiAddressVM(
++            ScanArgs(ScanFlow.SEND, true, "send"), mockk(), parser, mockk(), mockk(),
++            navigateToRedeemGiftCard(GiftCardLinkStoreImpl(), navigation),
++        )
++        val paste = scanner.pastePayment(origin(original), original, { PAYMENT }) { error("Cancelled") }
++        runCurrent()
++        val queued = scanner.onScanned(PAYMENT, origin(original), original)
++        runCurrent()
++        original.end()
++        runCurrent()
++        assertEquals(true, paste.isCancelled)
++        assertEquals(true, queued.isCancelled)
++        val gallery = ScreenVisit()
++        val image = scanner.onImageScanned(ImageToQrCodeResult.SingleCode(PAYMENT), origin(gallery), gallery)
++        runCurrent()
++        gallery.end()
++        runCurrent()
++        assertEquals(true, image.isCancelled)
++        val next = ScreenVisit()
++        scanner.onImageScanned(ImageToQrCodeResult.NoCode, origin(next), next)
++        runCurrent()
++        assertEquals(ScanValidationState.INVALID_IMAGE, scanner.state.value)
 +    }
 +
 +    @Test

@@ -7,22 +7,29 @@ import androidx.compose.runtime.remember
 import androidx.navigation.NavBackStackEntry
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** A callback rendered on one resumed visit loses its authority when that visit ends. */
 internal class ScreenVisit {
-    private val current = AtomicBoolean(true)
+    private val ended = CompletableDeferred<Unit>()
 
-    fun isCurrent() = current.get()
+    fun isCurrent() = !ended.isCompleted
 
-    fun end() = current.set(false)
+    fun end() {
+        ended.complete(Unit)
+    }
+
+    fun cancelOnEnd(job: Job) {
+        val registration = ended.invokeOnCompletion { job.cancel() }
+        job.invokeOnCompletion { registration.dispose() }
+    }
 }
 
 @Composable

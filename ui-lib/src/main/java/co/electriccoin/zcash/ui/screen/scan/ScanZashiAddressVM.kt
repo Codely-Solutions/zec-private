@@ -67,7 +67,7 @@ internal class ScanZashiAddressVM(
             mutex.withLock {
                 handleScan(result, origin, visit, canDeliver, gift)
             }
-        }
+        }.also { visit?.cancelOnEnd(it) }
 
     internal fun pastePayment(
         origin: PaymentReviewOrigin,
@@ -89,7 +89,7 @@ internal class ScanZashiAddressVM(
         } finally {
             mutex.unlock()
         }
-    }
+    }.also(visit::cancelOnEnd)
 
     private suspend fun acceptPaste(
         link: String,
@@ -214,5 +214,5 @@ internal class ScanZashiAddressVM(
                     }
                 }
             }
-        }
+        }.also { visit?.cancelOnEnd(it) }
 }

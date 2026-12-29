@@ -160,6 +160,35 @@ class ScanPaymentOverlayTest {
     }
 
     @Test
+    fun leavingScannerReleasesSuspendedChecksForTheNextVisit() = runTest(dispatcher) {
+        val parser = mockk<Zip321ParseUriValidationUseCase> {
+            coEvery { this@mockk.invoke(PAYMENT) } coAnswers { kotlinx.coroutines.awaitCancellation() }
+        }
+        val scanner = ScanZashiAddressVM(
+            ScanArgs(ScanFlow.SEND, true, "send"), mockk(), parser, mockk(), mockk(),
+            navigateToRedeemGiftCard(GiftCardLinkStoreImpl(), navigation),
+        )
+        val paste = scanner.pastePayment(origin(original), original, { PAYMENT }) { error("Cancelled") }
+        runCurrent()
+        val queued = scanner.onScanned(PAYMENT, origin(original), original)
+        runCurrent()
+        original.end()
+        runCurrent()
+        assertEquals(true, paste.isCancelled)
+        assertEquals(true, queued.isCancelled)
+        val gallery = ScreenVisit()
+        val image = scanner.onImageScanned(ImageToQrCodeResult.SingleCode(PAYMENT), origin(gallery), gallery)
+        runCurrent()
+        gallery.end()
+        runCurrent()
+        assertEquals(true, image.isCancelled)
+        val next = ScreenVisit()
+        scanner.onImageScanned(ImageToQrCodeResult.NoCode, origin(next), next)
+        runCurrent()
+        assertEquals(ScanValidationState.INVALID_IMAGE, scanner.state.value)
+    }
+
+    @Test
     fun pasteRequiresAnActivePaymentRouteAndPreservesTheSameReview() = runTest(dispatcher) {
         assertEquals(false, ScanArgs(ScanFlow.ADDRESS_BOOK).acceptsPaymentLink)
         assertEquals(false, ScanArgs(ScanFlow.SEND, false, "send").acceptsPaymentLink)
