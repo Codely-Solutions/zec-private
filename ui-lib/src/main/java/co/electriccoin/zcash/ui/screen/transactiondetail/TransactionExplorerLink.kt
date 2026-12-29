@@ -11,9 +11,7 @@ import co.electriccoin.zcash.ui.common.usecase.DetailedTransactionData
 import co.electriccoin.zcash.ui.design.component.ExternalLinkRow
 import co.electriccoin.zcash.ui.design.component.ZashiHorizontalDivider
 import co.electriccoin.zcash.ui.design.util.stringResByTransactionId
-import co.electriccoin.zcash.ui.design.util.withStyle
-import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoRow
-import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoRowState
+import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionIdRow
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.getValue
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -32,6 +30,7 @@ internal fun NavigationRouter.createExplorerLinks(
 ): List<TransactionExplorerLink> {
     val testnet = co.electriccoin.zcash.ui.common.model.VersionInfo.NETWORK ==
         cash.z.ecc.android.sdk.model.ZcashNetwork.Testnet
+    // The wallet transaction already has a copy row on the receipt.
     val deposit = explorerLinks(
         chain = "zec",
         ids = listOf(data.transaction.id.txIdString()),
@@ -40,7 +39,6 @@ internal fun NavigationRouter.createExplorerLinks(
         ),
         testnet = testnet,
         router = this,
-        copy = copy,
     )
     val status = data.swap?.status ?: return deposit
     val otherOriginTransactions = explorerLinks(
@@ -74,7 +72,7 @@ fun explorerLinks(
     val open = TransactionExplorer.url(chain, id, testnet)?.let { url ->
         { router.forward(ExternalUrl(url)) }
     }
-    val onCopy = if (open == null && copy != null && TransactionExplorer.canCopy(chain, id)) {
+    val onCopy = if (copy != null && (open != null || TransactionExplorer.canCopy(chain, id))) {
         copy(id)
     } else {
         null
@@ -93,14 +91,10 @@ internal fun SwapTransactionIds(links: List<TransactionExplorerLink>) {
                     stringRes(R.string.private_copy_chain_id_numbered, label, index + 1)
                 }
                 ZashiHorizontalDivider()
-                TransactionDetailInfoRow(
-                    state = TransactionDetailInfoRowState(
-                        title = title,
-                        message = stringResByTransactionId(link.transactionId, abbreviated = true).withStyle(),
-                        trailingIcon = R.drawable.ic_transaction_detail_info_copy,
-                        onClick = link.onCopy,
-                    ),
-                    stacked = true,
+                TransactionIdRow(
+                    id = stringResByTransactionId(link.transactionId, abbreviated = false),
+                    onCopy = checkNotNull(link.onCopy),
+                    title = title,
                 )
             }
         }

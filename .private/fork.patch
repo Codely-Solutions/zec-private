@@ -2290,7 +2290,7 @@ index 000000000..3a82cb929
 +See the [wallet guide](WALLET-GUIDE.md) for instructions and [privacy](PRIVACY.md) before sharing diagnostics.
 diff --git a/docs/WALLET-GUIDE.md b/docs/WALLET-GUIDE.md
 new file mode 100644
-index 000000000..81c367f88
+index 000000000..53b5c3cc4
 --- /dev/null
 +++ b/docs/WALLET-GUIDE.md
 @@ -0,0 +1,103 @@
@@ -2346,7 +2346,7 @@ index 000000000..81c367f88
 +
 +For a reported refund, check the wallet that owns your refund address. Fees can reduce the amount.
 +
-+Under **Swap Details**, tap **More**, then tap the deposit address to copy it. If the wallet has no explorer for a network, tap the transaction ID under **More** to copy it when available. If **Export diagnostics** appears, you can review what to share. Keep the record until the swap or refund finishes. You can see saved refund amounts offline.
++Under **Swap Details**, tap **More**, then tap the deposit address to copy it. Tap a transaction ID under **More** to copy it without opening a website. When available, **View** opens the network’s explorer. If **Export diagnostics** appears, you can review what to share. Keep the record until the swap or refund finishes. You can see saved refund amounts offline.
 +
 +[NEAR’s terms](https://near.com/terms) exclude recovery requests for mistaken transfers under USD 300. Recovery above that amount and refunds for failed swaps are never guaranteed.
 +
@@ -92065,7 +92065,7 @@ index a7daa6d5b..f9dd7ff3e 100644
 +    val secondaryButton: ButtonState?,
 +    val unreadMemoOwner: TransactionNoteOwner? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
-index 00fe60557..7dd59ea7a 100644
+index 00fe60557..a15b43db4 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.screen.transactiondetail
@@ -92269,6 +92269,9 @@ index 00fe60557..7dd59ea7a 100644
 +                            depositAddress = address?.let { stringResByAddress(it, Ellipsize.NONE) },
 +                            totalFees = createFeeStringRes(transaction),
 +                            recipientAddress = recipient?.let { stringResByAddress(it, Ellipsize.NONE) },
+@@ -198 +253 @@ class TransactionDetailVM(
+-                                    abbreviated = true
++                                    abbreviated = false
 @@ -201,2 +256 @@ class TransactionDetailVM(
 -                                transaction.swap.status
 -                                    ?.refundedFormatted
@@ -92307,12 +92310,18 @@ index 00fe60557..7dd59ea7a 100644
 +                                            co.electriccoin.zcash.ui.common.model.SwapStatus.SUCCESS
 +                                    }?.toPlainString()
 +                            },
+@@ -239 +305 @@ class TransactionDetailVM(
+-                                    abbreviated = true
++                                    abbreviated = false
 @@ -255,4 +321 @@ class TransactionDetailVM(
 -                            address =
 -                                stringResByAddress(
 -                                    value = transaction.recipient?.address.orEmpty()
 -                                ),
 +                            address = address?.let { stringResByAddress(it) },
+@@ -262 +325 @@ class TransactionDetailVM(
+-                                    abbreviated = true
++                                    abbreviated = false
 @@ -267,3 +330 @@ class TransactionDetailVM(
 -                            onTransactionAddressClick = {
 -                                onCopyToClipboard(transaction.recipient?.address.orEmpty())
@@ -92329,6 +92338,12 @@ index 00fe60557..7dd59ea7a 100644
 -                                    }
 -                                ),
 +                            memo = memoState(transaction),
+@@ -294 +347 @@ class TransactionDetailVM(
+-                                abbreviated = true
++                                abbreviated = false
+@@ -308 +361 @@ class TransactionDetailVM(
+-                                abbreviated = true
++                                abbreviated = false
 @@ -314,9 +367 @@ class TransactionDetailVM(
 -                        memo =
 -                            TransactionDetailMemosState(
@@ -92340,6 +92355,9 @@ index 00fe60557..7dd59ea7a 100644
 -                                }
 -                            ),
 +                        memo = memoState(transaction),
+@@ -334 +379 @@ class TransactionDetailVM(
+-                            abbreviated = true
++                            abbreviated = false
 @@ -348,7 +393,2 @@ class TransactionDetailVM(
 -    private fun createFeeStringRes(data: DetailedTransactionData): StringResource {
 -        val feePaid =
@@ -92591,10 +92609,10 @@ index 9c9ef5fc6..861c19513 100644
 +                    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionExplorerLink.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionExplorerLink.kt
 new file mode 100644
-index 000000000..608083324
+index 000000000..ac7820f75
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionExplorerLink.kt
-@@ -0,0 +1,125 @@
+@@ -0,0 +1,119 @@
 +package co.electriccoin.zcash.ui.screen.transactiondetail
 +
 +import androidx.compose.foundation.layout.Column
@@ -92608,9 +92626,7 @@ index 000000000..608083324
 +import co.electriccoin.zcash.ui.design.component.ExternalLinkRow
 +import co.electriccoin.zcash.ui.design.component.ZashiHorizontalDivider
 +import co.electriccoin.zcash.ui.design.util.stringResByTransactionId
-+import co.electriccoin.zcash.ui.design.util.withStyle
-+import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoRow
-+import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoRowState
++import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionIdRow
 +import co.electriccoin.zcash.ui.design.util.StringResource
 +import co.electriccoin.zcash.ui.design.util.getValue
 +import co.electriccoin.zcash.ui.design.util.stringRes
@@ -92629,6 +92645,7 @@ index 000000000..608083324
 +): List<TransactionExplorerLink> {
 +    val testnet = co.electriccoin.zcash.ui.common.model.VersionInfo.NETWORK ==
 +        cash.z.ecc.android.sdk.model.ZcashNetwork.Testnet
++    // The wallet transaction already has a copy row on the receipt.
 +    val deposit = explorerLinks(
 +        chain = "zec",
 +        ids = listOf(data.transaction.id.txIdString()),
@@ -92637,7 +92654,6 @@ index 000000000..608083324
 +        ),
 +        testnet = testnet,
 +        router = this,
-+        copy = copy,
 +    )
 +    val status = data.swap?.status ?: return deposit
 +    val otherOriginTransactions = explorerLinks(
@@ -92671,7 +92687,7 @@ index 000000000..608083324
 +    val open = TransactionExplorer.url(chain, id, testnet)?.let { url ->
 +        { router.forward(ExternalUrl(url)) }
 +    }
-+    val onCopy = if (open == null && copy != null && TransactionExplorer.canCopy(chain, id)) {
++    val onCopy = if (copy != null && (open != null || TransactionExplorer.canCopy(chain, id))) {
 +        copy(id)
 +    } else {
 +        null
@@ -92690,14 +92706,10 @@ index 000000000..608083324
 +                    stringRes(R.string.private_copy_chain_id_numbered, label, index + 1)
 +                }
 +                ZashiHorizontalDivider()
-+                TransactionDetailInfoRow(
-+                    state = TransactionDetailInfoRowState(
-+                        title = title,
-+                        message = stringResByTransactionId(link.transactionId, abbreviated = true).withStyle(),
-+                        trailingIcon = R.drawable.ic_transaction_detail_info_copy,
-+                        onClick = link.onCopy,
-+                    ),
-+                    stacked = true,
++                TransactionIdRow(
++                    id = stringResByTransactionId(link.transactionId, abbreviated = false),
++                    onCopy = checkNotNull(link.onCopy),
++                    title = title,
 +                )
 +            }
 +        }
@@ -92720,13 +92732,51 @@ index 000000000..608083324
 +        }
 +    }
 +}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/ReceiveShielded.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/ReceiveShielded.kt
+index 074898cf6..2d9c21771 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/ReceiveShielded.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/ReceiveShielded.kt
+@@ -25,0 +26 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
++import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionIdRow
+@@ -57,10 +58 @@ fun ReceiveShielded(
+-            TransactionDetailInfoRow(
+-                modifier = Modifier.fillMaxWidth(),
+-                state =
+-                    TransactionDetailInfoRowState(
+-                        title = stringRes(R.string.transactionList_transactionId),
+-                        message = state.transactionId.withStyle(),
+-                        trailingIcon = R.drawable.ic_transaction_detail_info_copy,
+-                        onClick = state.onTransactionIdClick
+-                    )
+-            )
++            TransactionIdRow(state.transactionId, state.onTransactionIdClick)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/ReceiveTransparent.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/ReceiveTransparent.kt
+index ce1446078..016bd2db3 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/ReceiveTransparent.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/ReceiveTransparent.kt
+@@ -25,0 +26 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
++import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionIdRow
+@@ -45,10 +46 @@ fun ReceiveTransparent(
+-            TransactionDetailInfoRow(
+-                modifier = Modifier.fillMaxWidth(),
+-                state =
+-                    TransactionDetailInfoRowState(
+-                        title = stringRes(R.string.transactionList_transactionId),
+-                        message = state.transactionId.withStyle(),
+-                        trailingIcon = R.drawable.ic_transaction_detail_info_copy,
+-                        onClick = state.onTransactionIdClick
+-                    )
+-            )
++            TransactionIdRow(state.transactionId, state.onTransactionIdClick)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendShielded.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendShielded.kt
-index 13b042bd7..442251b7c 100644
+index 13b042bd7..ff8ef08ad 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendShielded.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendShielded.kt
-@@ -54,0 +55 @@ fun SendShielded(
+@@ -33,0 +34 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
++import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionIdRow
+@@ -54,0 +56 @@ fun SendShielded(
 +        val hasRecipient = state.address != null || state.contact != null
-@@ -56,13 +57,15 @@ fun SendShielded(
+@@ -56,13 +58,15 @@ fun SendShielded(
 -            CompositionLocalProvider(
 -                LocalBalancesAvailable provides (state.contact != null || LocalBalancesAvailable.current)
 -            ) {
@@ -92755,17 +92805,28 @@ index 13b042bd7..442251b7c 100644
 +                            ),
 +                    )
 +                }
-@@ -76 +79 @@ fun SendShielded(
+@@ -76,11 +80,2 @@ fun SendShielded(
 -                    ZashiHorizontalDivider(thickness = 2.dp)
+-                    TransactionDetailInfoRow(
+-                        modifier = Modifier.fillMaxWidth(),
+-                        state =
+-                            TransactionDetailInfoRowState(
+-                                title = stringRes(R.string.transactionList_transactionId),
+-                                message = state.transactionId.withStyle(),
+-                                trailingIcon = R.drawable.ic_transaction_detail_info_copy,
+-                                onClick = state.onTransactionIdClick
+-                            )
+-                    )
 +                    if (hasRecipient) ZashiHorizontalDivider(thickness = 2.dp)
-@@ -93 +96 @@ fun SendShielded(
++                    TransactionIdRow(state.transactionId, state.onTransactionIdClick)
+@@ -93 +88 @@ fun SendShielded(
 -                                    stringRes(R.string.transactionDetail_feeSummary),
 +                                    stringRes(R.string.private_wallet_transaction_fee),
-@@ -118 +121 @@ fun SendShielded(
+@@ -118 +113 @@ fun SendShielded(
 -                ZashiHorizontalDivider(thickness = 2.dp)
 +                if (hasRecipient || isExpanded) ZashiHorizontalDivider(thickness = 2.dp)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt
-index ad8bc8549..d232fa7c1 100644
+index ad8bc8549..0e46af685 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt
 @@ -17,0 +18,2 @@ import co.electriccoin.zcash.ui.R
@@ -92773,14 +92834,16 @@ index ad8bc8549..d232fa7c1 100644
 +import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionExplorerLink
 @@ -21,0 +24 @@ import co.electriccoin.zcash.ui.design.component.SwapQuoteHeaderState
 +import co.electriccoin.zcash.ui.design.component.ZashiButton
-@@ -42 +45,5 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
+@@ -36,0 +40 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
++import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionIdRow
+@@ -42 +46,5 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
 -fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 +fun SendSwap(
 +    state: SendSwapState,
 +    modifier: Modifier = Modifier,
 +    links: List<TransactionExplorerLink> = emptyList(),
 +) {
-@@ -47,4 +54,5 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -47,4 +55,5 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -        ZashiSwapQuoteHeader(
 -            state = state.quoteHeader
 -        )
@@ -92790,7 +92853,7 @@ index ad8bc8549..d232fa7c1 100644
 +            ZashiSwapQuoteHeader(state = state.quoteHeader)
 +            Spacer(20.dp)
 +        }
-@@ -62,2 +70,5 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -62,2 +71,5 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -                        title = stringRes(R.string.swapAndPay_status),
 -                        status = state.status
 +                        title = stringRes(
@@ -92798,7 +92861,7 @@ index ad8bc8549..d232fa7c1 100644
 +                        ),
 +                        status = state.status,
 +                        pendingLabel = state.pendingLabel,
-@@ -66,11 +77,13 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -66,11 +78,13 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -            ZashiHorizontalDivider(thickness = 2.dp)
 -            TransactionDetailInfoRow(
 -                modifier = Modifier.fillMaxWidth(),
@@ -92823,7 +92886,7 @@ index ad8bc8549..d232fa7c1 100644
 +                    stacked = true,
 +                )
 +            }
-@@ -83,12 +96,3 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -83,12 +97,3 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -                    if (state.status == SwapStatus.REFUNDED) {
 -                        ZashiHorizontalDivider(thickness = 2.dp)
 -                        TransactionDetailInfoRow(
@@ -92839,18 +92902,30 @@ index ad8bc8549..d232fa7c1 100644
 +                    RefundQuote(state.status, state.quoteHeader)
 +                    SwapTransactionIds(links)
 +                    if (state.status != SwapStatus.REFUNDED && state.recipientAddress != null) {
-@@ -96,0 +101 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -96,0 +102 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 +                            stacked = true,
-@@ -119,0 +125,2 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -108,10 +114 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+-                    TransactionDetailInfoRow(
+-                        modifier = Modifier.fillMaxWidth(),
+-                        state =
+-                            TransactionDetailInfoRowState(
+-                                title = stringRes(R.string.transactionList_transactionId),
+-                                message = state.transactionId.withStyle(),
+-                                trailingIcon = R.drawable.ic_transaction_detail_info_copy,
+-                                onClick = state.onTransactionIdClick
+-                            )
+-                    )
++                    TransactionIdRow(state.transactionId, state.onTransactionIdClick)
+@@ -119,0 +117,2 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 +                        selectableValue = true,
 +                        stacked = true,
-@@ -123 +130 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -123 +122 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -                                title = stringRes(R.string.swapAndPay_totalFees),
 +                                title = stringRes(R.string.private_wallet_transaction_fee),
-@@ -144,0 +152,2 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -144,0 +144,2 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 +                        selectableValue = true,
 +                        stacked = true,
-@@ -170,0 +180,30 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -170,0 +172,30 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 +        if (isExpanded) {
 +            state.diagnostics?.let {
 +                Spacer(8.dp)
@@ -92881,20 +92956,48 @@ index ad8bc8549..d232fa7c1 100644
 +internal fun RefundQuote(status: SwapStatus?, quote: SwapQuoteHeaderState) {
 +    if (status == SwapStatus.REFUNDED && quote.from != null) {
 +        ZashiSwapQuoteHeader(state = quote)
-@@ -191 +229,0 @@ private fun Preview() =
+@@ -191 +221,0 @@ private fun Preview() =
 -                        onDepositAddressClick = {},
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendTransparent.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendTransparent.kt
-index 4dc191b75..c21b7c20a 100644
+index 4dc191b75..5402264e9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendTransparent.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendTransparent.kt
-@@ -90 +90 @@ fun SendTransparent(
+@@ -32,0 +33 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
++import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionIdRow
+@@ -75,10 +76 @@ fun SendTransparent(
+-                    TransactionDetailInfoRow(
+-                        modifier = Modifier.fillMaxWidth(),
+-                        state =
+-                            TransactionDetailInfoRowState(
+-                                title = stringRes(R.string.transactionList_transactionId),
+-                                message = state.transactionId.withStyle(),
+-                                trailingIcon = R.drawable.ic_transaction_detail_info_copy,
+-                                onClick = state.onTransactionIdClick
+-                            )
+-                    )
++                    TransactionIdRow(state.transactionId, state.onTransactionIdClick)
+@@ -90 +82 @@ fun SendTransparent(
 -                                title = stringRes(R.string.transactionDetail_feeSummary),
 +                                title = stringRes(R.string.private_wallet_transaction_fee),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/Shielding.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/Shielding.kt
-index bf4730e36..791e10475 100644
+index bf4730e36..59b0e300c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/Shielding.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/Shielding.kt
-@@ -60 +60 @@ fun Shielding(
+@@ -25,0 +26 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
++import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionIdRow
+@@ -45,10 +46 @@ fun Shielding(
+-            TransactionDetailInfoRow(
+-                modifier = Modifier.fillMaxWidth(),
+-                state =
+-                    TransactionDetailInfoRowState(
+-                        title = stringRes(R.string.transactionList_transactionId),
+-                        message = state.transactionId.withStyle(),
+-                        trailingIcon = R.drawable.ic_transaction_detail_info_copy,
+-                        onClick = state.onTransactionIdClick
+-                    )
+-            )
++            TransactionIdRow(state.transactionId, state.onTransactionIdClick)
+@@ -60 +52 @@ fun Shielding(
 -                        title = stringRes(R.string.transactionDetail_feeSummary),
 +                        title = stringRes(R.string.private_wallet_transaction_fee),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/TransactionDetailInfoState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/TransactionDetailInfoState.kt
@@ -92939,16 +93042,37 @@ index 51e635541..f2a61262f 100644
 +            )
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/infoitems/TransactionDetailInfoRow.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/infoitems/TransactionDetailInfoRow.kt
-index d9b22b066..9913fd508 100644
+index d9b22b066..7c07820ad 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/infoitems/TransactionDetailInfoRow.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/infoitems/TransactionDetailInfoRow.kt
 @@ -7,0 +8 @@ import androidx.compose.foundation.layout.Box
 +import androidx.compose.foundation.layout.Column
-@@ -49,0 +51,3 @@ fun TransactionDetailInfoRow(
+@@ -11,0 +13 @@ import androidx.compose.foundation.layout.Spacer
++import androidx.compose.foundation.layout.fillMaxWidth
+@@ -44,0 +47,18 @@ import com.valentinilk.shimmer.shimmer
++@Composable
++internal fun TransactionIdRow(
++    id: StringResource,
++    onCopy: () -> Unit,
++    title: StringResource = stringRes(R.string.transactionList_transactionId),
++) {
++    TransactionDetailInfoRow(
++        modifier = Modifier.fillMaxWidth(),
++        stacked = true,
++        state = TransactionDetailInfoRowState(
++            title = title,
++            message = id.withStyle(),
++            trailingIcon = R.drawable.ic_transaction_detail_info_copy,
++            onClick = onCopy,
++        ),
++    )
++}
++
+@@ -49,0 +70,3 @@ fun TransactionDetailInfoRow(
 +    wrapMessage: Boolean = false,
 +    stacked: Boolean = false,
 +    selectableValue: Boolean = false,
-@@ -56,15 +60,6 @@ fun TransactionDetailInfoRow(
+@@ -56,15 +79,6 @@ fun TransactionDetailInfoRow(
 -        Text(
 -            maxLines = 1,
 -            text = state.title.getValue(),
@@ -92970,7 +93094,7 @@ index d9b22b066..9913fd508 100644
 +                val value: @Composable () -> Unit = {
 +                    Text(
 +                        text = state.message orHiddenString
-@@ -72,5 +67,5 @@ fun TransactionDetailInfoRow(
+@@ -72,5 +86,5 @@ fun TransactionDetailInfoRow(
 -                    style = ZashiTypography.textSm,
 -                    color = ZashiColors.Text.textPrimary,
 -                    fontWeight = FontWeight.Medium,
@@ -92981,7 +93105,7 @@ index d9b22b066..9913fd508 100644
 +                    )
 +                }
 +                if (selectableValue) SelectionContainer(content = value) else value()
-@@ -79,11 +74,20 @@ fun TransactionDetailInfoRow(
+@@ -79,11 +93,20 @@ fun TransactionDetailInfoRow(
 -            Spacer(Modifier.width(16.dp))
 -            Box(
 -                modifier =
@@ -93013,7 +93137,7 @@ index d9b22b066..9913fd508 100644
 +                        color = ZashiColors.Text.textPrimary,
 +                        fontWeight = FontWeight.Medium,
 +                        textAlign = TextAlign.End
-@@ -90,0 +95,14 @@ fun TransactionDetailInfoRow(
+@@ -90,0 +114,14 @@ fun TransactionDetailInfoRow(
 +                }
 +            } else {
 +                Spacer(Modifier.width(16.dp))
@@ -93028,7 +93152,7 @@ index d9b22b066..9913fd508 100644
 +                        measureTextStyle(
 +                            style = ZashiTypography.textSm.copy(fontWeight = FontWeight.Medium)
 +                        )
-@@ -92,5 +110,6 @@ fun TransactionDetailInfoRow(
+@@ -92,5 +129,6 @@ fun TransactionDetailInfoRow(
 -                ShimmerRectangle(
 -                    width = 64.dp,
 -                    height = textSize.size.heightDp,
@@ -139639,10 +139763,10 @@ index 000000000..5d3a27e16
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailRowLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailRowLayoutTest.kt
 new file mode 100644
-index 000000000..20bc50813
+index 000000000..0b89ef30b
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailRowLayoutTest.kt
-@@ -0,0 +1,88 @@
+@@ -0,0 +1,115 @@
 +package co.electriccoin.zcash.ui.screen.transactiondetail
 +
 +import androidx.compose.foundation.layout.width
@@ -139668,6 +139792,7 @@ index 000000000..20bc50813
 +import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoRow
 +import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoRowState
 +import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailMemo
++import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionIdRow
 +import kotlin.test.Test
 +import kotlin.test.assertFalse
 +import kotlin.test.assertTrue
@@ -139700,6 +139825,32 @@ index 000000000..20bc50813
 +        }
 +        compose.onNodeWithText("Try loading the memo again").performClick()
 +        compose.onNodeWithText("sample").assertIsDisplayed()
++    }
++
++    @Test
++    fun fullIdWrapsAndRespectsHiddenBalances() {
++        val id = "a1".repeat(32)
++        val visible = mutableStateOf(true)
++        compose.setContent {
++            val density = LocalDensity.current
++            CompositionLocalProvider(
++                LocalDensity provides Density(density.density, 1.4f),
++                LocalBalancesAvailable provides visible.value,
++            ) {
++                ZcashTheme {
++                    androidx.compose.foundation.layout.Box(Modifier.width(272.dp)) {
++                        TransactionIdRow(stringRes(id), {})
++                    }
++                }
++            }
++        }
++        val layouts = mutableListOf<TextLayoutResult>()
++        compose.onNodeWithText(id, useUnmergedTree = true)
++            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
++        assertTrue(layouts.single().lineCount > 1)
++        assertFalse(layouts.single().hasVisualOverflow)
++        compose.runOnIdle { visible.value = false }
++        compose.onNodeWithText(id, useUnmergedTree = true).assertDoesNotExist()
 +    }
 +
 +    @Test
@@ -139799,7 +139950,7 @@ index 000000000..ef7052842
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
 new file mode 100644
-index 000000000..568efea36
+index 000000000..103334921
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
 @@ -0,0 +1,690 @@
@@ -139939,7 +140090,7 @@ index 000000000..568efea36
 +        assertNull(info.onTransactionAddressClick)
 +        assertFalse(info.isPending)
 +        assertEquals(stringRes(Zatoshi(10_000)), info.fee)
-+        assertEquals(stringResByTransactionId(sent.id.txIdString(), abbreviated = true), info.transactionId)
++        assertEquals(stringResByTransactionId(sent.id.txIdString(), abbreviated = false), info.transactionId)
 +        assertNull(state.errorFooter)
 +        assertNull(state.infoFooter)
 +        assertEquals(listOf(sent.id.txIdString()), state.explorerLinks.map { it.transactionId })
@@ -140045,7 +140196,7 @@ index 000000000..568efea36
 +        assertEquals(stringRes(received.amount, HIDDEN), state.header.amount)
 +        val info = assertIs<ReceiveTransparentState>(state.info)
 +        assertFalse(info.isPending)
-+        assertEquals(stringResByTransactionId(received.id.txIdString(), abbreviated = true), info.transactionId)
++        assertEquals(stringResByTransactionId(received.id.txIdString(), abbreviated = false), info.transactionId)
 +        assertNull(state.primaryButton)
 +        assertNull(state.errorFooter)
 +        assertNotNull(state.secondaryButton).onClick()
@@ -140182,7 +140333,7 @@ index 000000000..568efea36
 +        assertNull(info.status)
 +        assertNull(info.message)
 +        assertEquals(stringRes(Zatoshi(10_000)), info.totalFees)
-+        assertEquals(stringResByTransactionId(sent.id.txIdString(), abbreviated = true), info.transactionId)
++        assertEquals(stringResByTransactionId(sent.id.txIdString(), abbreviated = false), info.transactionId)
 +        assertNull(info.donationBasisZec)
 +        assertNotNull(state.errorFooter)
 +        assertEquals(listOf(sent.id.txIdString()), state.explorerLinks.map { it.transactionId })
@@ -140409,7 +140560,7 @@ index 000000000..568efea36
 +        assertEquals(stringRes(sent.amount, HIDDEN), state.header.amount, assetId)
 +        val info = assertIs<SendSwapState>(state.info, assetId)
 +        assertEquals(stringRes(Zatoshi(10_000)), info.totalFees, assetId)
-+        assertEquals(stringResByTransactionId(sent.id.txIdString(), abbreviated = true), info.transactionId, assetId)
++        assertEquals(stringResByTransactionId(sent.id.txIdString(), abbreviated = false), info.transactionId, assetId)
 +        assertEquals(listOf(sent.id.txIdString()), state.explorerLinks.map { it.transactionId }, assetId)
 +    }
 +
@@ -140495,10 +140646,10 @@ index 000000000..568efea36
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionExplorerLinksTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionExplorerLinksTest.kt
 new file mode 100644
-index 000000000..1d6b2fc08
+index 000000000..089fd487f
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionExplorerLinksTest.kt
-@@ -0,0 +1,109 @@
+@@ -0,0 +1,129 @@
 +package co.electriccoin.zcash.ui.screen.transactiondetail
 +
 +import androidx.compose.ui.test.assertCountEquals
@@ -140576,6 +140727,26 @@ index 000000000..1d6b2fc08
 +        compose.onNodeWithText("ZEC deposit").assertDoesNotExist()
 +        compose.onNodeWithText(TRANSACTION_ID, useUnmergedTree = true).assertDoesNotExist()
 +        compose.onAllNodes(hasClickAction(), useUnmergedTree = true).assertCountEquals(0)
++    }
++
++    @Test
++    fun bitcoinIdCanBeCheckedAndCopiedLocallyWithoutOpeningAnExplorer() {
++        val copied = mutableListOf<String>()
++        val router = io.mockk.mockk<co.electriccoin.zcash.ui.NavigationRouter>()
++        val ids = listOf(TRANSACTION_ID, TRANSACTION_ID, "$TRANSACTION_ID/other")
++        val label = stringRes("Bitcoin transaction")
++        val links = explorerLinks("btc", ids, label, false, router) { id -> { copied.add(id) } }
++        assertEquals(1, links.count { it.onOpen != null })
++        assertEquals(1, links.count { it.onCopy != null })
++        val unavailable = explorerLinks("btc", ids, label, true, router) { id -> { copied.add(id) } }
++        assertEquals(0, unavailable.count { it.onOpen != null || it.onCopy != null })
++        compose.setContent {
++            ZcashTheme { androidx.compose.foundation.layout.Column { SwapTransactionIds(links) } }
++        }
++        compose.onNodeWithText(TRANSACTION_ID).performClick()
++        compose.onAllNodes(hasClickAction(), useUnmergedTree = true).assertCountEquals(1)
++        compose.runOnIdle { assertEquals(listOf(TRANSACTION_ID), copied) }
++        io.mockk.confirmVerified(router)
 +    }
 +
 +    @Test

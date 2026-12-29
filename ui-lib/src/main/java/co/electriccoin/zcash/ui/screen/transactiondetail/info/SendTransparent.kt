@@ -30,6 +30,7 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoContainer
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoRow
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoRowState
+import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionIdRow
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailRowHeader
 
 @Composable
@@ -72,16 +73,7 @@ fun SendTransparent(
             ) {
                 Column {
                     ZashiHorizontalDivider(thickness = 2.dp)
-                    TransactionDetailInfoRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        state =
-                            TransactionDetailInfoRowState(
-                                title = stringRes(R.string.transactionList_transactionId),
-                                message = state.transactionId.withStyle(),
-                                trailingIcon = R.drawable.ic_transaction_detail_info_copy,
-                                onClick = state.onTransactionIdClick
-                            )
-                    )
+                    TransactionIdRow(state.transactionId, state.onTransactionIdClick)
                     ZashiHorizontalDivider(thickness = 2.dp)
                     TransactionDetailInfoRow(
                         modifier = Modifier.fillMaxWidth(),

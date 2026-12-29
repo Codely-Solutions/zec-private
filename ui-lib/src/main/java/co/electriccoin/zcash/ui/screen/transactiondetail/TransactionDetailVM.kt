@@ -250,7 +250,7 @@ class TransactionDetailVM(
                             transactionId =
                                 stringResByTransactionId(
                                     value = transaction.transaction.id.txIdString(),
-                                    abbreviated = true
+                                    abbreviated = false
                                 ),
                             refundedAmount =
                                 swap.refund
@@ -302,7 +302,7 @@ class TransactionDetailVM(
                             transactionId =
                                 stringResByTransactionId(
                                     value = transaction.transaction.id.txIdString(),
-                                    abbreviated = true
+                                    abbreviated = false
                                 ),
                             onTransactionIdClick = {
                                 onCopyToClipboard(transaction.transaction.id.txIdString())
@@ -322,7 +322,7 @@ class TransactionDetailVM(
                             transactionId =
                                 stringResByTransactionId(
                                     value = transaction.transaction.id.txIdString(),
-                                    abbreviated = true
+                                    abbreviated = false
                                 ),
                             onTransactionIdClick = {
                                 onCopyToClipboard(transaction.transaction.id.txIdString())
@@ -344,7 +344,7 @@ class TransactionDetailVM(
                         transactionId =
                             stringResByTransactionId(
                                 value = transaction.transaction.id.txIdString(),
-                                abbreviated = true
+                                abbreviated = false
                             ),
                         onTransactionIdClick = {
                             onCopyToClipboard(transaction.transaction.id.txIdString())
@@ -358,7 +358,7 @@ class TransactionDetailVM(
                         transactionId =
                             stringResByTransactionId(
                                 value = transaction.transaction.id.txIdString(),
-                                abbreviated = true
+                                abbreviated = false
                             ),
                         onTransactionIdClick = {
                             onCopyToClipboard(transaction.transaction.id.txIdString())
@@ -376,7 +376,7 @@ class TransactionDetailVM(
                     transactionId =
                         stringResByTransactionId(
                             value = transaction.transaction.id.txIdString(),
-                            abbreviated = true
+                            abbreviated = false
                         ),
                     onTransactionIdClick = {
                         onCopyToClipboard(transaction.transaction.id.txIdString())

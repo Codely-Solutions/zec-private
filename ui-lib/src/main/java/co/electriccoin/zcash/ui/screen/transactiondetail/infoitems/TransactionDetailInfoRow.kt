@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -42,6 +43,24 @@ import co.electriccoin.zcash.ui.design.util.orHiddenString
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.withStyle
 import com.valentinilk.shimmer.shimmer
+
+@Composable
+internal fun TransactionIdRow(
+    id: StringResource,
+    onCopy: () -> Unit,
+    title: StringResource = stringRes(R.string.transactionList_transactionId),
+) {
+    TransactionDetailInfoRow(
+        modifier = Modifier.fillMaxWidth(),
+        stacked = true,
+        state = TransactionDetailInfoRowState(
+            title = title,
+            message = id.withStyle(),
+            trailingIcon = R.drawable.ic_transaction_detail_info_copy,
+            onClick = onCopy,
+        ),
+    )
+}
 
 @Composable
 fun TransactionDetailInfoRow(

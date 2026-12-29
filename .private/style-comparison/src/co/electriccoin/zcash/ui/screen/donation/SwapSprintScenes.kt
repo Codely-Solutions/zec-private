@@ -254,6 +254,18 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
             search = TextFieldState(stringRes("invoice")) {},
             mainAppBarState = appBar,
         )
+        "receipt-identifier" -> TransactionDetailView(
+            state = TransactionDetailState(
+                onBack = onBack, bookmarkButton = null,
+                header = TransactionDetailHeaderState(
+                    stringRes("Received"), stringRes("0.01"), listOf(imageRes(R.drawable.ic_transaction_received))
+                ),
+                info = ReceiveTransparentStateFixture.new().copy(
+                    transactionId = stringRes("0123456789abcdef".repeat(4)), note = null,
+                ),
+                errorFooter = null, infoFooter = null, primaryButton = null, secondaryButton = null,
+            ), mainAppBarState = appBar,
+        )
         "memo-retry", "sprint-send" -> TransactionDetailView(
             state = TransactionDetailState(
                 onBack = onBack, bookmarkButton = null,

@@ -23,6 +23,7 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.info.TransactionDetailM
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoRow
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoRowState
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailMemo
+import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionIdRow
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -55,6 +56,32 @@ class TransactionDetailRowLayoutTest {
         }
         compose.onNodeWithText("Try loading the memo again").performClick()
         compose.onNodeWithText("sample").assertIsDisplayed()
+    }
+
+    @Test
+    fun fullIdWrapsAndRespectsHiddenBalances() {
+        val id = "a1".repeat(32)
+        val visible = mutableStateOf(true)
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density.density, 1.4f),
+                LocalBalancesAvailable provides visible.value,
+            ) {
+                ZcashTheme {
+                    androidx.compose.foundation.layout.Box(Modifier.width(272.dp)) {
+                        TransactionIdRow(stringRes(id), {})
+                    }
+                }
+            }
+        }
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(id, useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertTrue(layouts.single().lineCount > 1)
+        assertFalse(layouts.single().hasVisualOverflow)
+        compose.runOnIdle { visible.value = false }
+        compose.onNodeWithText(id, useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test

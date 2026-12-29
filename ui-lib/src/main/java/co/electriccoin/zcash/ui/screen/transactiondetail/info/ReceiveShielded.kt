@@ -23,6 +23,7 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoHeaderState
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoRow
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoRowState
+import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionIdRow
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailMemo
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailTitleHeader
 
@@ -54,16 +55,7 @@ fun ReceiveShielded(
         )
         Spacer(Modifier.height(8.dp))
         TransactionDetailInfoContainer {
-            TransactionDetailInfoRow(
-                modifier = Modifier.fillMaxWidth(),
-                state =
-                    TransactionDetailInfoRowState(
-                        title = stringRes(R.string.transactionList_transactionId),
-                        message = state.transactionId.withStyle(),
-                        trailingIcon = R.drawable.ic_transaction_detail_info_copy,
-                        onClick = state.onTransactionIdClick
-                    )
-            )
+            TransactionIdRow(state.transactionId, state.onTransactionIdClick)
             if (state.note != null) {
                 ZashiHorizontalDivider(thickness = 2.dp)
                 TransactionDetailInfoColumn(

@@ -78,6 +78,26 @@ class TransactionExplorerLinksTest {
     }
 
     @Test
+    fun bitcoinIdCanBeCheckedAndCopiedLocallyWithoutOpeningAnExplorer() {
+        val copied = mutableListOf<String>()
+        val router = io.mockk.mockk<co.electriccoin.zcash.ui.NavigationRouter>()
+        val ids = listOf(TRANSACTION_ID, TRANSACTION_ID, "$TRANSACTION_ID/other")
+        val label = stringRes("Bitcoin transaction")
+        val links = explorerLinks("btc", ids, label, false, router) { id -> { copied.add(id) } }
+        assertEquals(1, links.count { it.onOpen != null })
+        assertEquals(1, links.count { it.onCopy != null })
+        val unavailable = explorerLinks("btc", ids, label, true, router) { id -> { copied.add(id) } }
+        assertEquals(0, unavailable.count { it.onOpen != null || it.onCopy != null })
+        compose.setContent {
+            ZcashTheme { androidx.compose.foundation.layout.Column { SwapTransactionIds(links) } }
+        }
+        compose.onNodeWithText(TRANSACTION_ID).performClick()
+        compose.onAllNodes(hasClickAction(), useUnmergedTree = true).assertCountEquals(1)
+        compose.runOnIdle { assertEquals(listOf(TRANSACTION_ID), copied) }
+        io.mockk.confirmVerified(router)
+    }
+
+    @Test
     fun unsupportedChainDetailsCopyOnlyTheSelectedIdAndNeverOpenALink() {
         val copied = mutableListOf<String>()
         val links = explorerLinks(
