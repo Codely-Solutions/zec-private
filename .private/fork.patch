@@ -17094,10 +17094,10 @@ index 000000000..62da51bb7
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationRecoveryViewTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationRecoveryViewTest.kt
 new file mode 100644
-index 000000000..e2ae43dc6
+index 000000000..e9278ef4e
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationRecoveryViewTest.kt
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,72 @@
 +package co.electriccoin.zcash.ui.screen.migration.invalid
 +
 +import androidx.compose.runtime.mutableStateOf
@@ -17105,9 +17105,14 @@ index 000000000..e2ae43dc6
 +import androidx.compose.ui.test.onNodeWithText
 +import androidx.compose.ui.test.performClick
 +import androidx.compose.ui.test.performScrollTo
++import co.electriccoin.zcash.ui.common.model.LceContent
 +import co.electriccoin.zcash.ui.common.model.migration.MigrationAttentionKind
++import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
++import co.electriccoin.zcash.ui.design.R as DesignR
 +import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 +import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.screen.common.LceErrorRenderer
++import io.mockk.mockk
 +import kotlin.test.assertEquals
 +import org.junit.Rule
 +import org.junit.Test
@@ -17119,6 +17124,28 @@ index 000000000..e2ae43dc6
 +@Config(sdk = [34], qualifiers = "es-w320dp-h540dp")
 +class MigrationRecoveryViewTest {
 +    @get:Rule val compose = createComposeRule()
++
++    @Test
++    fun unsignedPlanExplainsRestartAndKeepsCloseSeparateFromReload() {
++        var reads = 0
++        var exits = 0
++        val sheet = ErrorMapperUseCase(mockk(), mockk()).mapToState(
++            error = LceContent.Error(IllegalStateException(), { reads++ }, { exits++ }),
++            title = stringRes(DesignR.string.migrationScheduled_signatureTitle),
++            message = stringRes(DesignR.string.migrationScheduled_signatureBody),
++            recoveryAccess = { true },
++        )
++        compose.setContent { ZcashTheme { LceErrorRenderer(sheet) } }
++        compose.onNodeWithText("Reiniciar migración", substring = true).assertExists()
++        compose.onNodeWithText("«Intentar de nuevo»", substring = true).assertExists()
++        compose.onNodeWithText("Intentar de nuevo", ignoreCase = true).performScrollTo().performClick()
++        compose.runOnIdle {
++            assertEquals(1, reads)
++            assertEquals(0, exits)
++        }
++        compose.onNodeWithText("Cerrar", ignoreCase = true).performScrollTo().performClick()
++        compose.runOnIdle { assertEquals(1, exits) }
++    }
 +
 +    @Test
 +    fun recoveryDoesNotNeedACrossingLabelToContinue() {
@@ -43158,7 +43185,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..27cecff7e 100644
+index 7b9af8bf7..4c040a2b7 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -42 +41,0 @@
@@ -43889,7 +43916,7 @@ index 7b9af8bf7..27cecff7e 100644
 +    <string name="migrationScheduled_summaryUnavailable">No se pudo cargar tu plan de migración</string>
 +    <string name="migrationScheduled_reload">Vuelve a intentarlo para cargar el resumen. No se programará otra transferencia.</string>
 +    <string name="migrationScheduled_signatureTitle">Falta una firma para la migración</string>
-+    <string name="migrationScheduled_signatureBody">Pulsa Cerrar y abre Configuración avanzada → Reiniciar migración para revisar las opciones. Confirmar el reinicio cancela el plan actual. Reintentar solo consulta el estado.</string>
++    <string name="migrationScheduled_signatureBody">Pulsa Cerrar y abre Configuración avanzada → Reiniciar migración para revisar las opciones. Confirmar el reinicio cancela el plan actual. «Intentar de nuevo» solo consulta el estado.</string>
 @@ -1298,0 +1356,4 @@
 +    <string name="migrationHome_details">Toca para ver los detalles</string>
 +    <string name="migrationHome_expiredRange">Transferencia caducada (%1$s)</string>
@@ -43968,7 +43995,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..c7b3739a2 100644
+index f41234151..56510356f 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -17 +17 @@
@@ -44906,9 +44933,9 @@ index f41234151..c7b3739a2 100644
 +    <string name="migrationBattery_withoutPermissionHint">Without this permission, you\'ll need to open ZEC Private manually at each scheduled time to send.</string>
 @@ -1584,0 +1462,4 @@ Your vote can no longer be submitted.</string>
 +    <string name="migrationScheduled_summaryUnavailable">Couldn’t load your migration plan</string>
-+    <string name="migrationScheduled_reload">Retry to reload the summary. This won’t schedule another transfer.</string>
++    <string name="migrationScheduled_reload">Tap Try again to reload the summary. This won’t schedule another transfer.</string>
 +    <string name="migrationScheduled_signatureTitle">Migration needs a signature</string>
-+    <string name="migrationScheduled_signatureBody">Tap Close, then open Advanced Settings → Restart Migration to review your options. Confirming a restart cancels the current plan. Retry only checks the status.</string>
++    <string name="migrationScheduled_signatureBody">Tap Close, then open Advanced Settings → Restart Migration to review your options. Confirming a restart cancels the current plan. “Try again” only checks the status.</string>
 @@ -1597,0 +1479,4 @@ Your vote can no longer be submitted.</string>
 +    <string name="migrationHome_details">Tap to review the details</string>
 +    <string name="migrationHome_expiredRange">Transfer %1$s expired</string>
