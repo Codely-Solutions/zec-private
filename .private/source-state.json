@@ -2202,7 +2202,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt": "a4b1af12f7961f1a2fa0716ac965bf9ef19973730d980323cbd8759060e273e0",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/Send.kt": "c8e9b3939613d78539b49d33ba5029a7c2bf7878a0b6dbd41aa6345bb607bf68",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendTag.kt": "d8bf188cb0ec793b03a2187f28c1d86c9fbb8bcb5853d5b23bb2ae38f3871963",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendViewModel.kt": "f0bd745574cc7ad78efcea4ebcf833c322fd43fd3993d9a2e67b0d94697723af",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendViewModel.kt": "940281dbdac41d433e1f782ede12241294a9a032284b51a7fb87c7702e2c1571",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/ext/MemoExt.kt": "acc46178cb094b762aeb6c3c9e955893e977c327102e9ab2ccd7197f9c763dc3",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/ext/WalletAddressExt.kt": "56b2f76256a8ccdfb27915ee3c6c209846d5487ff945e98a51db144e84b84eef",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/ext/ZecSendExt.kt": "29e50b0ca25731046905bd46206670597447822e0317b9ad7e10263c6fbef4f3",

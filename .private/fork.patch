@@ -87948,7 +87948,7 @@ index fd16f97b7..c8a836b9c 100644
 @@ -9,0 +11 @@ object SendTag {
 +    const val SEND_IMPORT_BUTTON = "SEND_IMPORT_BUTTON"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendViewModel.kt
-index fb69233f2..2cc6dc004 100644
+index fb69233f2..1aacbb7f7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendViewModel.kt
 @@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.screen.send
@@ -88142,7 +88142,7 @@ index fb69233f2..2cc6dc004 100644
 +                }
 @@ -122,0 +186 @@ class SendViewModel(
 +        }
-@@ -124,3 +188,20 @@ class SendViewModel(
+@@ -124,3 +188,15 @@ class SendViewModel(
 -            SendAddressBookState.Mode.ADD_TO_ADDRESS_BOOK -> {
 -                navigationRouter.forward(AddZashiABContactArgs(recipient.address))
 -            }
@@ -88153,11 +88153,6 @@ index fb69233f2..2cc6dc004 100644
 +        }
 +    }
 +
-+    internal fun updateRecipient(rendered: RecipientAddressState, input: String) {
-+        if (rendered.checkUnavailable && input == rendered.address && rendered != recipient.value) return
-+        editRecipient(input)
-+    }
-+
 +    internal fun editRecipient(address: String) {
 +        val input = RecipientAddressState.new(address)
 +        onRecipientAddressChanged(input)
@@ -88166,7 +88161,7 @@ index fb69233f2..2cc6dc004 100644
 +            val checked = validateAddress(address)
 +            ensureActive()
 +            recipient.value = checked
-@@ -131 +212,12 @@ class SendViewModel(
+@@ -131 +207,12 @@ class SendViewModel(
 -        recipientAddressState.update { state }
 +        validatingDraft?.cancel()
 +        validatingDraft = null
@@ -88180,15 +88175,15 @@ index fb69233f2..2cc6dc004 100644
 +        onCreateZecSendClickJob?.cancel()
 +        validation?.cancel()
 +        recipient.value = state
-@@ -134,2 +226 @@ class SendViewModel(
+@@ -134,2 +221 @@ class SendViewModel(
 -    @Suppress("TooGenericExceptionCaught")
 -    fun onCreateZecSendClick(
 +    internal fun onCreateZecSendClick(
-@@ -137,0 +229,3 @@ class SendViewModel(
+@@ -137,0 +224,3 @@ class SendViewModel(
 +        renderedRecipient: RecipientAddressState,
 +        origin: PaymentReviewOrigin,
 +        renderedForm: Any,
-@@ -140 +234,19 @@ class SendViewModel(
+@@ -140 +229,19 @@ class SendViewModel(
 -        if (onCreateZecSendClickJob?.isActive == true) return
 +        if (newZecSend.destination.address != renderedRecipient.address) return
 +        startReview(renderedRecipient, origin, renderedForm, setSendStage) { request ->
@@ -88209,10 +88204,10 @@ index fb69233f2..2cc6dc004 100644
 +        }
 +        if (onCreateZecSendClickJob?.isActive == true || !request.isCurrent()) return
 +        if (renderedRecipient != recipientAddressState.value) return
-@@ -142,0 +255,2 @@ class SendViewModel(
+@@ -142,0 +250,2 @@ class SendViewModel(
 +                val attempt = Any()
 +                preparing = attempt
-@@ -144,4 +258,34 @@ class SendViewModel(
+@@ -144,4 +253,6 @@ class SendViewModel(
 -                    createProposal(newZecSend, amountState.lastFieldChangedByUser == AmountField.FIAT)
 -                } catch (e: Exception) {
 -                    setSendStage(SendStage.SendFailure(e.cause?.message ?: e.message ?: ""))
@@ -88223,9 +88218,11 @@ index fb69233f2..2cc6dc004 100644
 +                    if (request.isCurrent()) setSendStage(SendStage.SendFailure)
 +                } finally {
 +                    if (preparing === attempt) preparing = null
-+                }
-+            }
-+    }
+@@ -151,0 +263,63 @@ class SendViewModel(
++
++internal fun SendViewModel.updateRecipient(rendered: RecipientAddressState, input: String) {
++    if (rendered.checkUnavailable && input == rendered.address && rendered != recipientAddressState.value) return
++    editRecipient(input)
 +}
 +
 +internal fun SendViewModel.reviewLink(
@@ -88251,7 +88248,8 @@ index fb69233f2..2cc6dc004 100644
 +                    setMemo(MemoState.new(draft.memos?.singleOrNull().orEmpty()))
 +                } else {
 +                    open(PaymentDraft.Zip321(payment.zip321Uri), request)
-@@ -149,0 +294,30 @@ class SendViewModel(
++                }
++            }
 +            payment is Zip321ParseUriValidation.SingleAddress && uri == "zcash:" + payment.address ->
 +                editRecipient(payment.address)
 +            else -> onInvalid()
@@ -88282,6 +88280,8 @@ index fb69233f2..2cc6dc004 100644
 +    val text = recipient.maxMemo(memo) ?: return
 +    startReview(recipient, origin, renderedForm, setSendStage) { request ->
 +        open(PaymentDraft.ShieldedMax(recipient.address, text, bound()), request)
++    }
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/AmountState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/AmountState.kt
 index 8efabf05c..bbe1a4b88 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/AmountState.kt
