@@ -197,6 +197,9 @@ class SwapActivityStatusTest {
         assertEquals(BigDecimal.TEN, updated.refund)
         assertEquals(SwapStatus.REFUNDED, saved.outgoingStatus(confirmed, updated.status?.status))
         assertEquals(stale, details.withCurrentSettlement(swap(SwapStatus.PENDING)).status)
+        val warning = swap(SwapStatus.PROCESSING).copy(payoutUnconfirmed = true)
+        assertEquals(null, details.withCurrentSettlement(warning).status)
+        assertEquals(warning, details.withCurrentSettlement(warning).savedMetadata)
         for (late in listOf(SwapStatus.FAILED, SwapStatus.EXPIRED)) {
             every { stale.status } returns late
             assertEquals(null, details.withCurrentSettlement(saved).status)

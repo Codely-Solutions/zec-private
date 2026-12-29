@@ -18,7 +18,6 @@ import kotlinx.coroutines.CancellationException
 import co.electriccoin.zcash.ui.common.model.UnconfirmedPayout
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.channelFlow
@@ -57,7 +56,7 @@ class GetSwapStatusUseCase(
             val wake = Channel<Unit>(Channel.CONFLATED)
             val retry = object : ReloadHandle {
                 override fun requestReload() {
-                    wake.trySend(Unit)
+                    if (data.value.status is UnconfirmedPayout) wake.trySend(Unit)
                 }
             }
             val observation = launch {
@@ -99,7 +98,10 @@ class GetSwapStatusUseCase(
             if (!tracked.current()) return
             if (result.status == SwapStatus.SUCCESS) donationPreferences?.recordSuccessfulTransaction()
             // A concurrent commit may already have superseded this response.
-            data.update { if (it.settled) it else it.withReport(result) }
+            data.update {
+                val stale = it.status is UnconfirmedPayout && result !is UnconfirmedPayout && !result.status.isSettlement
+                if (it.settled || stale) it else it.withReport(result)
+            }
         }
     }
 
@@ -119,11 +121,7 @@ class GetSwapStatusUseCase(
                 data.update { if (it.settled) it else it.copy(isLoading = false, error = e) }
             }
             if (!tracked.current() || data.value.status?.status?.isTerminal == true) break
-            if (data.value.status is UnconfirmedPayout) {
-                withTimeoutOrNull(30.seconds) { wake.receive() }
-            } else {
-                delay(30.seconds)
-            }
+            withTimeoutOrNull(30.seconds) { wake.receive() }
         }
         if (!tracked.current()) {
             data.value = unavailable()

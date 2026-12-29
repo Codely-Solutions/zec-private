@@ -146,7 +146,9 @@ data class SwapMetadataV3(
     val totalFeesUsd: BigDecimal = checkNotNull(totalFeesUsdInternal ?: totalUSDFeesInternal)
 
     // Fresh exact-output reports can correct older clients' unverified Paid label.
-    internal fun blocksStaleReport(next: SwapStatus, mode: SwapMode): Boolean {
+    internal fun blocksStaleReport(next: SwapStatus, mode: SwapMode, unconfirmed: Boolean): Boolean {
+        // A parallel poll cannot resolve a disputed payout without a payment or refund.
+        if (payoutUnconfirmed && status == SwapStatus.PROCESSING) return !unconfirmed && !next.isSettlement
         if (next.isSettlement || status?.isSettlement != true) return false
         val uncheckedPayment = status == SwapStatus.SUCCESS && exactInput == false && !outputVerified
         val correction = next == SwapStatus.PROCESSING || next.isTerminal

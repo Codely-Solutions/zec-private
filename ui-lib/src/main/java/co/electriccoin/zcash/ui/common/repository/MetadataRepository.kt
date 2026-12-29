@@ -321,7 +321,9 @@ class MetadataRepositoryImpl(
                     refund = result.refundedFormatted,
                     payoutUnconfirmed = result is UnconfirmedPayout,
                 ) { refund ->
-                    if (result.status.isSettlement) tracked.settlements.publish(tracked, result, refund)
+                    if (result.status.isSettlement || result is UnconfirmedPayout) {
+                        tracked.settlements.publish(tracked, result, refund)
+                    }
                 }
             }
         }

@@ -1,5 +1,7 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import co.electriccoin.zcash.ui.common.model.SwapStatus
+import co.electriccoin.zcash.ui.common.model.UnconfirmedPayout
 import co.electriccoin.zcash.ui.common.repository.SendTransaction
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 import cash.z.ecc.android.sdk.model.WalletAddress
@@ -147,7 +149,9 @@ interface ReloadHandle {
 // A background poll can settle the payment while the detail observer is offline.
 internal fun SwapQuoteStatusData.withCurrentSettlement(saved: TransactionSwapMetadata?): SwapQuoteStatusData {
     val settled = saved?.recordedStatus?.isSettlement == true
-    return if (settled && status?.status?.isSettlement == false) {
+    val warning = saved?.recordedStatus == SwapStatus.PROCESSING && saved.payoutUnconfirmed &&
+        status !is UnconfirmedPayout
+    return if ((settled || warning) && status?.status?.isSettlement == false) {
         SwapQuoteStatusData(isLoading = false, error = error, savedMetadata = saved)
     } else {
         copy(savedMetadata = saved ?: savedMetadata)

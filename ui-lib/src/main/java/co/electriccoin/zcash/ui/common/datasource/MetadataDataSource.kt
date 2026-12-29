@@ -337,7 +337,7 @@ class MetadataDataSourceImpl(
                     val lostTarget = origin is ZecSimpleSwapAsset && current?.exactInput == false && mode == EXACT_INPUT
                     if (current == null || (status == SwapStatus.SUCCESS && lostTarget)) return@updateMetadata null
                     // A late poll can report expiry or failure even after a payment or refund settled.
-                    if (current.blocksStaleReport(status, mode)) return@updateMetadata null
+                    if (current.blocksStaleReport(status, mode, payoutUnconfirmed)) return@updateMetadata null
                     effectiveRefund = refund ?: current.refund
                     metadata.copy(
                         swaps =

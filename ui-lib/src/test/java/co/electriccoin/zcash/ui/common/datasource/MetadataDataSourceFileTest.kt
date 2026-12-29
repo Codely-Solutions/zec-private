@@ -392,30 +392,25 @@ class MetadataDataSourceFileTest {
     fun outgoingMinimumSurvivesAnInterimReport() = runTest {
         val source = dataSource()
         markSwap(source, "near", SwapMode.EXACT_INPUT, "approval", minimum = BigDecimal("1.97"))
-        source.updateSwap(
+        suspend fun report(status: SwapStatus, warning: Boolean = false) = source.updateSwap(
             depositAddress = "deposit",
-            amountOutFormatted = BigDecimal.ONE,
-            status = SwapStatus.PROCESSING,
+            amountOutFormatted = if (status == SwapStatus.SUCCESS) BigDecimal.TEN else BigDecimal.ONE,
+            status = status,
             mode = SwapMode.EXACT_INPUT,
             origin = swapAsset("zec", "zec"),
             destination = swapAsset("usdc", "near"),
             key = key,
-            payoutUnconfirmed = true,
+            payoutUnconfirmed = warning,
         )
-        assertTrue(storedSwaps().swapIds.single().payoutUnconfirmed)
-        source.updateSwap(
-            depositAddress = "deposit",
-            amountOutFormatted = BigDecimal.ONE,
-            status = SwapStatus.PROCESSING,
-            mode = SwapMode.EXACT_INPUT,
-            origin = swapAsset("zec", "zec"),
-            destination = swapAsset("usdc", "near"),
-            key = key,
-        )
+        assertTrue(report(SwapStatus.PROCESSING, warning = true))
+        assertFalse(report(SwapStatus.PROCESSING))
+        assertFalse(report(SwapStatus.PENDING))
         val saved = storedSwaps().swapIds.single()
         assertEquals(BigDecimal.ONE, saved.amountOutFormatted)
         assertEquals(BigDecimal("1.97"), saved.approvedOutput)
-        assertFalse(saved.payoutUnconfirmed)
+        assertTrue(saved.payoutUnconfirmed)
+        assertTrue(report(SwapStatus.SUCCESS))
+        assertFalse(storedSwaps().swapIds.single().payoutUnconfirmed)
     }
 
     private suspend fun markSwap(
