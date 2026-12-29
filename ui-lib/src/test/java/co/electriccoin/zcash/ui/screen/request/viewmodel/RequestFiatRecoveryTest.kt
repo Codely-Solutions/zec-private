@@ -150,6 +150,30 @@ class RequestFiatRecoveryTest {
     }
 
     @Test
+    fun requestsCannotSilentlyDropAnExcessDigit() = runTest {
+        for (input in listOf("21000001", "1.000000009", "0.000000001")) {
+            fixture(ReceiveAddressType.Transparent) { vm, _, builder ->
+                val start = amount(vm)
+                input.forEach {
+                    start.onAmount(if (it == '.') OnAmount.Separator(".") else OnAmount.Number(it.digitToInt()))
+                }
+                val invalid = amount(vm)
+                assertEquals(input, invalid.request.amountState.amount)
+                assertFalse(invalid.canContinue)
+                invalid.onDone()
+                invalid.onSwitch(RequestCurrency.FIAT)
+                assertEquals(input, amount(vm).request.amountState.amount)
+                verify(exactly = 0) { builder.invoke(any(), any(), any()) }
+
+                invalid.onAmount(OnAmount.Delete)
+                val corrected = amount(vm)
+                assertEquals(input.dropLast(1), corrected.request.amountState.amount)
+                assertEquals(input.dropLast(1).toBigDecimal().signum() > 0, corrected.canContinue)
+            }
+        }
+    }
+
+    @Test
     fun anUnavailableRateDoesNotTrapALargeFiatDraft() = runTest {
         fixture(ReceiveAddressType.Transparent) { vm, rates, builder ->
             val draft = amount(vm)

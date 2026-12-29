@@ -3094,7 +3094,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardVMTest.kt": "0da802f19076b670c92ce9c330661644f78ef69acb241febac022e23647a952f",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkScreenBackTest.kt": "e390cac982c246eab6644af7b5e8929ffd01be414d8c9e9955f73af376127ab7",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVMTest.kt": "8840c649d126bb453d9d2f4654231ad16bb9aa754d6f07f5ca2ef74b86aeb209",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestFiatRecoveryTest.kt": "32efddc75fb1ad7d218536f28a3a89b2bdcfbd058b00b5df1d49fba5c6be5857",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestFiatRecoveryTest.kt": "21e4d3cda0151af53acaa0897d2adb35fdfec5ce207ce646f4e5d97bda651854",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVMTest.kt": "7899ca20005204e863c0aee61bd74fc3b51d0f1a824e7eb22ff565d7801ba007",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedPasteTest.kt": "e207e1c4b8ae0d72a384e5b42d3623ad61709398286ca2c469c4f299d16f4be4",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreWordLayoutTest.kt": "ad14cde9ce8f9bd1ce879849f506b6fc3ed878cd90b214dc2d3c6a85aa5c9841",

@@ -133619,10 +133619,10 @@ index fcda335bd..1394a825a 100644
 +            vm.display(GiftScreenOrigin(router.entryId) { true })
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestFiatRecoveryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestFiatRecoveryTest.kt
 new file mode 100644
-index 000000000..b6a2dcdfd
+index 000000000..9ed01e5a5
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestFiatRecoveryTest.kt
-@@ -0,0 +1,495 @@
+@@ -0,0 +1,519 @@
 +package co.electriccoin.zcash.ui.screen.request.viewmodel
 +
 +import androidx.lifecycle.ViewModelStore
@@ -133771,6 +133771,30 @@ index 000000000..b6a2dcdfd
 +            amount(vm).onAmount(OnAmount.Number(1))
 +            amount(vm).onSwitch(RequestCurrency.FIAT)
 +            assertEquals("1.02", amount(vm).request.amountState.amount)
++        }
++    }
++
++    @Test
++    fun requestsCannotSilentlyDropAnExcessDigit() = runTest {
++        for (input in listOf("21000001", "1.000000009", "0.000000001")) {
++            fixture(ReceiveAddressType.Transparent) { vm, _, builder ->
++                val start = amount(vm)
++                input.forEach {
++                    start.onAmount(if (it == '.') OnAmount.Separator(".") else OnAmount.Number(it.digitToInt()))
++                }
++                val invalid = amount(vm)
++                assertEquals(input, invalid.request.amountState.amount)
++                assertFalse(invalid.canContinue)
++                invalid.onDone()
++                invalid.onSwitch(RequestCurrency.FIAT)
++                assertEquals(input, amount(vm).request.amountState.amount)
++                verify(exactly = 0) { builder.invoke(any(), any(), any()) }
++
++                invalid.onAmount(OnAmount.Delete)
++                val corrected = amount(vm)
++                assertEquals(input.dropLast(1), corrected.request.amountState.amount)
++                assertEquals(input.dropLast(1).toBigDecimal().signum() > 0, corrected.canContinue)
++            }
 +        }
 +    }
 +
