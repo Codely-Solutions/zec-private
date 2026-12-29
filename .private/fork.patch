@@ -101043,10 +101043,10 @@ index 000000000..07ea3c036
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationScreensTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationScreensTest.kt
 new file mode 100644
-index 000000000..10c4f1e31
+index 000000000..ba6754440
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationScreensTest.kt
-@@ -0,0 +1,324 @@
+@@ -0,0 +1,326 @@
 +package co.electriccoin.zcash.ui
 +
 +import android.app.Activity
@@ -101230,7 +101230,9 @@ index 000000000..10c4f1e31
 +            assertTrue(request.changes.value)
 +            assertTrue(controller.popBackStack<RestoreSeedArgs>(inclusive = false))
 +        }
-+        awaitSeedEntry()
++        val show = RuntimeEnvironment.getApplication().getString(R.string.restore_show_words)
++        compose.onNodeWithText(show).assertIsDisplayed()
++        compose.onNodeWithTag(RestoreSeedTag.PASTE).assertDoesNotExist()
 +        compose.runOnIdle {
 +            assertTrue(request.changes.value)
 +            assertTrue(controller.popBackStack())

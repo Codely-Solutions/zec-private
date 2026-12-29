@@ -181,7 +181,9 @@ class RestoreNavigationScreensTest {
             assertTrue(request.changes.value)
             assertTrue(controller.popBackStack<RestoreSeedArgs>(inclusive = false))
         }
-        awaitSeedEntry()
+        val show = RuntimeEnvironment.getApplication().getString(R.string.restore_show_words)
+        compose.onNodeWithText(show).assertIsDisplayed()
+        compose.onNodeWithTag(RestoreSeedTag.PASTE).assertDoesNotExist()
         compose.runOnIdle {
             assertTrue(request.changes.value)
             assertTrue(controller.popBackStack())
