@@ -26,8 +26,7 @@ sealed class SendStage {
                             } else {
                                 val sendStageString = (it[KEY_TYPE] as String)
                                 when (sendStageString) {
-                                    TYPE_FORM -> Form
-                                    TYPE_PROPOSING -> Proposing
+                                    TYPE_FORM, TYPE_PROPOSING -> Form
                                     TYPE_FAILURE -> SendFailure
                                     else -> null
                                 }
@@ -39,12 +38,8 @@ sealed class SendStage {
         private fun SendStage.toSaverMap(): HashMap<String, String> {
             val saverMap = HashMap<String, String>()
             when (this) {
-                Form -> {
+                Form, Proposing -> {
                     saverMap[KEY_TYPE] = TYPE_FORM
-                }
-
-                Proposing -> {
-                    saverMap[KEY_TYPE] = TYPE_PROPOSING
                 }
 
                 is SendFailure -> {

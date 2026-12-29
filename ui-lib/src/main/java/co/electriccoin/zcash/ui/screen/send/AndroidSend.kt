@@ -193,13 +193,7 @@ internal fun WrapSend(
 
     val onBackAction = {
         when (sendStage) {
-            SendStage.Form -> {
-                goBack()
-            }
-
-            SendStage.Proposing -> {
-                // no action - wait until the sending is done
-            }
+            SendStage.Form, SendStage.Proposing -> goBack()
 
             is SendStage.SendFailure -> {
                 setSendStage(SendStage.Form)
@@ -221,7 +215,7 @@ internal fun WrapSend(
             recipientAddressState.address != DonationPolicy.recipient()
         Send(
             balanceWidgetState = balanceWidgetState,
-            sendStage = sendStage,
+            sendStage = if (viewModel.preparingReview) SendStage.Proposing else sendStage,
             onCreateZecSend = { newZecSend ->
                 capturePaymentOrigin(selectedAccount)?.let { origin ->
                     viewModel.onCreateZecSendClick(

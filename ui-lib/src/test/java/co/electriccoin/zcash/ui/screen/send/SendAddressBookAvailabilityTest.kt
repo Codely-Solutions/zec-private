@@ -60,6 +60,33 @@ class SendAddressBookAvailabilityTest {
     fun rearCameraAllowsScanAsWellAsManualEntry() = checkContactActions(true)
 
     @Test
+    fun reviewKeepsExactUnitsAndMemoAndWaitsForTheActiveProposal() {
+        var busy by mutableStateOf(true)
+        val wallet = mockk<ZodlAccount> { every { canSpend(any()) } returns true }
+        val drafts = mutableListOf<cash.z.ecc.android.sdk.model.ZecSend>()
+        compose.setContent {
+            ZcashTheme {
+                SendButton(
+                    AmountState.Valid(stringRes("1.00000001"), stringRes(""), AmountField.ZEC, Zatoshi(100000001)),
+                    MemoState.new("reference"),
+                    { drafts.add(it) },
+                    RecipientAddressState("recipient", AddressType.Unified),
+                    wallet,
+                    preparing = busy,
+                )
+            }
+        }
+        compose.onNodeWithTag(SendTag.SEND_FORM_BUTTON).assertIsNotEnabled()
+        compose.runOnIdle { busy = false }
+        compose.onNodeWithTag(SendTag.SEND_FORM_BUTTON).performClick()
+        compose.runOnIdle {
+            assertEquals(Zatoshi(100000001), drafts.single().amount)
+            assertEquals("reference", drafts.single().memo.value)
+            assertEquals("recipient", drafts.single().destination.address)
+        }
+    }
+
+    @Test
     fun pqRecipientShowsMinimumAndPublicPaymentNotice() {
         var value by mutableStateOf(56L)
         val wallet = mockk<ZodlAccount> { every { canSpend(any()) } returns true }

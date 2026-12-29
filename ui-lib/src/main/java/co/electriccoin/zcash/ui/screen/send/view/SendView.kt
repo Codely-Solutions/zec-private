@@ -54,10 +54,8 @@ import cash.z.ecc.android.sdk.model.Memo
 import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.ZecSend
-import cash.z.ecc.android.sdk.model.ZecSendExt
 import cash.z.ecc.android.sdk.type.AddressType
 import cash.z.ecc.sdk.type.ZcashCurrency
-import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.appbar.ZashiMainTopAppBarState
 import co.electriccoin.zcash.ui.common.appbar.ZashiTopAppbar
@@ -82,7 +80,6 @@ import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
 import co.electriccoin.zcash.ui.design.theme.typography.RobotoMonoFontFamily
 import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
-import co.electriccoin.zcash.ui.design.util.StringResource.Companion.NUMBER_FORMAT_LOCALE
 import co.electriccoin.zcash.ui.design.util.getString
 import co.electriccoin.zcash.ui.design.util.getValue
 import co.electriccoin.zcash.ui.design.util.pressMorph
@@ -203,10 +200,8 @@ private fun SendMainContent(
     onReviewMax: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    // For now, we merge [SendStage.Form] and [SendStage.Proposing] into one stage. We could eventually display a
-    // loader if calling the Proposal API takes longer than expected
-
     SendForm(
+        preparing = sendStage == SendStage.Proposing,
         balanceWidgetState = balanceWidgetState,
         selectedAccount = selectedAccount,
         recipientAddressState = recipientAddressState,
@@ -232,15 +227,10 @@ private fun SendMainContent(
     }
 }
 
-// TODO [#217]: Need to handle changing of Locale after user input, but before submitting the button.
-// TODO [#217]: https://github.com/Electric-Coin-Company/zashi-android/issues/217
-
-// TODO [#1257]: Send.Form TextFields not persisted on a configuration change when the underlying ViewPager is on the
-//  Balances page
-// TODO [#1257]: https://github.com/Electric-Coin-Company/zashi-android/issues/1257
 @Suppress("LongParameterList", "LongMethod")
 @Composable
 private fun SendForm(
+    preparing: Boolean,
     balanceWidgetState: BalanceWidgetState,
     selectedAccount: WalletAccount,
     recipientAddressState: RecipientAddressState,
@@ -287,7 +277,9 @@ private fun SendForm(
         )
 
         if (recipientAddressState.isLink) {
-            PaymentLinkAction(amountState, memoState, exchangeRateState, setAmountState, setMemoState, onReviewLink)
+            PaymentLinkAction(
+                amountState, memoState, exchangeRateState, setAmountState, setMemoState, preparing, onReviewLink
+            )
             if (amountState.readyForLink(memoState)) return@Column
         }
 
@@ -336,10 +328,11 @@ private fun SendForm(
         Spacer(modifier = Modifier.height(28.dp))
 
         if (onReviewMax != null && recipientAddressState.type is AddressType.Valid) {
-            ShieldedMaxButton(onReviewMax)
+            ShieldedMaxButton(preparing, onReviewMax)
             Spacer(Modifier.height(8.dp))
         }
         SendButton(
+            preparing = preparing && onReviewMax == null,
             amountState = amountState,
             memoState = memoState,
             onCreateZecSend = onCreateZecSend,
@@ -359,6 +352,7 @@ internal fun PaymentLinkAction(
     rate: ExchangeRateState,
     setAmount: (AmountState) -> Unit,
     setMemo: (MemoState) -> Unit,
+    preparing: Boolean = false,
     review: (() -> Unit)?,
 ) {
     val empty = amount.readyForLink(memo)
@@ -373,6 +367,8 @@ internal fun PaymentLinkAction(
         Spacer(Modifier.height(16.dp))
         ZashiButton(
             text = stringResource(if (empty) R.string.send_review_link else R.string.send_link_clear),
+            isLoading = preparing && empty,
+            enabled = !preparing || !empty,
             onClick = if (empty) review else {
                 {
                     setAmount(AmountState.newFromZec("", "", false, rate))
@@ -385,10 +381,12 @@ internal fun PaymentLinkAction(
 }
 
 @Composable
-fun ShieldedMaxButton(onReview: () -> Unit) {
+fun ShieldedMaxButton(preparing: Boolean = false, onReview: () -> Unit) {
     ZashiButton(
         text = stringResource(R.string.private_max_review),
         onClick = onReview,
+        enabled = !preparing,
+        isLoading = preparing,
         colors = ZashiButtonDefaults.secondaryColors(),
         modifier = Modifier.fillMaxWidth()
     )
@@ -411,9 +409,9 @@ fun SendButton(
     onCreateZecSend: (ZecSend) -> Unit,
     recipientAddressState: RecipientAddressState,
     selectedAccount: WalletAccount,
+    preparing: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
 
     val amount = (amountState as? AmountState.Valid)?.zatoshi
     val pqError = if (recipientAddressState.isPqOnly) pqRecipientError(selectedAccount, amount) else null
@@ -438,31 +436,14 @@ fun SendButton(
     ZashiButton(
         onClick = {
             scope.launch {
-                // SDK side validations
-                val zecSendValidation =
-                    ZecSendExt.new(
-                        locale = NUMBER_FORMAT_LOCALE,
-                        destinationString = recipientAddressState.address,
-                        zecString = amountState.value.getString(context),
-                        memoString = reviewMemo ?: return@launch,
-                    )
-
-                when (zecSendValidation) {
-                    is ZecSendExt.ZecSendValidation.Valid -> {
-                        val destination = recipientAddressState.destination() ?: return@launch
-                        onCreateZecSend(zecSendValidation.zecSend.copy(destination = destination))
-                    }
-
-                    is ZecSendExt.ZecSendValidation.Invalid -> {
-                        // We do not expect this validation to fail, so logging is enough here
-                        // An error popup could be reasonable here as well
-                        Twig.warn { "Send failed with: ${zecSendValidation.validationErrors}" }
-                    }
-                }
+                if (!sendButtonEnabled || preparing || amount == null || reviewMemo == null) return@launch
+                val destination = recipientAddressState.destination() ?: return@launch
+                onCreateZecSend(ZecSend(destination, amount, Memo(reviewMemo), null))
             }
         },
         text = stringResource(id = co.electriccoin.zcash.ui.design.R.string.send_review),
-        enabled = sendButtonEnabled,
+        enabled = sendButtonEnabled && !preparing,
+        isLoading = preparing,
         modifier =
             Modifier
                 .testTag(SendTag.SEND_FORM_BUTTON)

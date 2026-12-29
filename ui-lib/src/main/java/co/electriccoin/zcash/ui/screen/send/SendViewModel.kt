@@ -32,7 +32,6 @@ import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
 import co.electriccoin.zcash.ui.screen.send.model.SendAddressBookState
 import co.electriccoin.zcash.ui.screen.send.model.SendStage
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -116,6 +115,8 @@ class SendViewModel(
     val recipientAddressState = recipient.asStateFlow()
 
     private var onCreateZecSendClickJob: Job? = null
+    private var preparing by mutableStateOf<Any?>(null)
+    internal val preparingReview get() = preparing != null
 
     @OptIn(ExperimentalCoroutinesApi::class)
     internal val sendAddressBookState =
@@ -246,12 +247,15 @@ class SendViewModel(
         if (renderedRecipient != recipientAddressState.value) return
         onCreateZecSendClickJob =
             viewModelScope.launch {
+                val attempt = Any()
+                preparing = attempt
                 try {
                     createProposal.prepare(request)
-                } catch (error: CancellationException) {
-                    throw error
                 } catch (_: Exception) {
+                    ensureActive()
                     if (request.isCurrent()) setSendStage(SendStage.SendFailure)
+                } finally {
+                    if (preparing === attempt) preparing = null
                 }
             }
     }

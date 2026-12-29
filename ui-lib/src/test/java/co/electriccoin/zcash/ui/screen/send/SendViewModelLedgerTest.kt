@@ -36,6 +36,16 @@ import kotlin.test.assertEquals
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SendViewModelLedgerTest {
+    @Test
+    fun restoredFormNeverWaitsForAnOldProposal() {
+        val scope = androidx.compose.runtime.saveable.SaverScope { true }
+        with(SendStage.Saver) {
+            assertEquals<SendStage?>(SendStage.Form, restore(checkNotNull(scope.save(SendStage.Proposing))))
+            assertEquals<SendStage?>(SendStage.Form, restore(listOf("type", "proposing")))
+            assertEquals<SendStage?>(SendStage.SendFailure, restore(checkNotNull(scope.save(SendStage.SendFailure))))
+        }
+    }
+
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -100,8 +110,10 @@ class SendViewModelLedgerTest {
         vm.onCreateZecSendClick(draft, amountState(), recipient, origin, rendered) {}
         runCurrent()
         kotlin.test.assertTrue(captured.captured.isCurrent())
+        kotlin.test.assertTrue(vm.preparingReview)
         vm.onAmountOrMemoEdited()
         runCurrent()
+        kotlin.test.assertFalse(vm.preparingReview)
         kotlin.test.assertFalse(captured.captured.isCurrent())
         vm.onCreateZecSendClick(draft, amountState(), recipient, origin, rendered) {}
         runCurrent()
