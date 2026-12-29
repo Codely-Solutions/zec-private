@@ -91915,12 +91915,14 @@ index d0c5cb12f..4a4d41a4c 100644
 +@Serializable
 +data class BoundDepositArgs(val publicationId: String)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationState.kt
-index 0a91712e5..8d1e5b260 100644
+index 0a91712e5..0b037140a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationState.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationState.kt
 @@ -8,0 +9 @@ import co.electriccoin.zcash.ui.design.util.StyledStringResource
 +import co.electriccoin.zcash.ui.screen.swap.quote.SwapQuoteInfoItem
-@@ -23 +24,20 @@ data class ORSwapConfirmationState(
+@@ -18 +18,0 @@ data class ORSwapConfirmationState(
+-    val address: StyledStringResource,
+@@ -23 +23,20 @@ data class ORSwapConfirmationState(
 -    val onBack: () -> Unit
 +    val onBack: () -> Unit,
 +    val minimumDeposit: SwapQuoteInfoItem? = null,
@@ -91943,7 +91945,7 @@ index 0a91712e5..8d1e5b260 100644
 +    shareButton = shareButton.copy(onClick = { if (isCurrent()) onShareFundingQr?.invoke(isCurrent) }),
 +    expiredBackButton = expiredBackButton?.copy(onClick = { onExpiredBack?.invoke(entryId, isCurrent) }),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVM.kt
-index f13816997..b3075a0a1 100644
+index f13816997..222c64772 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVM.kt
 @@ -4,0 +5 @@ import androidx.compose.ui.text.font.FontWeight
@@ -91956,11 +91958,13 @@ index f13816997..b3075a0a1 100644
 +import co.electriccoin.zcash.ui.design.component.ButtonStyle
 @@ -20 +23,0 @@ import co.electriccoin.zcash.ui.design.component.IconButtonState
 -import co.electriccoin.zcash.ui.design.util.StringResource
-@@ -25,0 +29 @@ import co.electriccoin.zcash.ui.design.util.styledStringResource
+@@ -22 +24,0 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+-import co.electriccoin.zcash.ui.design.util.stringResByAddress
+@@ -25,0 +28 @@ import co.electriccoin.zcash.ui.design.util.styledStringResource
 +import co.electriccoin.zcash.ui.navigateFromVisit
-@@ -27,0 +32 @@ import co.electriccoin.zcash.ui.screen.swap.info.DepositSwapInfoArgs
+@@ -27,0 +31 @@ import co.electriccoin.zcash.ui.screen.swap.info.DepositSwapInfoArgs
 +import co.electriccoin.zcash.ui.screen.swap.quote.minimumDepositInfo
-@@ -29 +34,6 @@ import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
+@@ -29 +33,6 @@ import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 -import kotlinx.coroutines.Job
 +
 +import kotlinx.coroutines.CancellationException
@@ -91968,17 +91972,17 @@ index f13816997..b3075a0a1 100644
 +import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.flow.flow
 +import kotlinx.coroutines.flow.catch
-@@ -35 +45 @@ import kotlinx.coroutines.flow.asStateFlow
+@@ -35 +44 @@ import kotlinx.coroutines.flow.asStateFlow
 -import kotlinx.coroutines.flow.filterIsInstance
 +import kotlinx.coroutines.flow.mapLatest
-@@ -39 +48,0 @@ import kotlinx.coroutines.launch
+@@ -39 +47,0 @@ import kotlinx.coroutines.launch
 -import java.math.BigDecimal
-@@ -42 +51 @@ class ORSwapConfirmationVM(
+@@ -42 +50 @@ class ORSwapConfirmationVM(
 -    swapRepository: SwapRepository,
 +    private val swapRepository: SwapRepository,
-@@ -47,0 +57 @@ class ORSwapConfirmationVM(
+@@ -47,0 +56 @@ class ORSwapConfirmationVM(
 +    savedState: SavedStateHandle,
-@@ -51,0 +62,40 @@ class ORSwapConfirmationVM(
+@@ -51,0 +61,40 @@ class ORSwapConfirmationVM(
 +    private val trackingFailure = ErrorState(
 +        title = stringRes(R.string.private_swap_tracking_failed_title),
 +        message = stringRes(R.string.private_swap_tracking_failed),
@@ -92019,7 +92023,7 @@ index f13816997..b3075a0a1 100644
 +    }
 +
 +    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-@@ -53,4 +103,16 @@ class ORSwapConfirmationVM(
+@@ -53,4 +102,16 @@ class ORSwapConfirmationVM(
 -        swapRepository.quote
 -            .filterIsInstance<SwapQuoteData.Success>()
 -            .map { it.quote }
@@ -92040,7 +92044,7 @@ index f13816997..b3075a0a1 100644
 +                if (result == null || !owns(result)) return@map null
 +                val quote = result.quote
 +                val fundingEnabled = result.canFund()
-@@ -57,0 +120,12 @@ class ORSwapConfirmationVM(
+@@ -57,0 +119,12 @@ class ORSwapConfirmationVM(
 +                    fundingEnabled = fundingEnabled,
 +                    minimumDeposit = if (fundingEnabled) quote.minimumDepositInfo() else null,
 +                    expiryMessage = if (fundingEnabled) null else stringRes(R.string.private_swap_funding_expired),
@@ -92053,16 +92057,18 @@ index f13816997..b3075a0a1 100644
 +                            cancelSwapQuote.cancelExpiredFrom(entryId, isCurrent, result)
 +                        }
 +                    },
-@@ -62 +136 @@ class ORSwapConfirmationVM(
+@@ -62 +135 @@ class ORSwapConfirmationVM(
 -                            onClick = ::onInfoClick,
 +                            onClick = { if (owns(result)) navigationRouter.forward(DepositSwapInfoArgs) },
-@@ -68 +142 @@ class ORSwapConfirmationVM(
+@@ -68 +141 @@ class ORSwapConfirmationVM(
 -                    onAmountClick = { onAmountClick(quote.amountInFormatted) },
 +                    onAmountClick = { copyFundingValue(result, quote.amountInFormatted.toPlainString()) },
-@@ -75 +149 @@ class ORSwapConfirmationVM(
+@@ -70 +142,0 @@ class ORSwapConfirmationVM(
+-                    address = stringResByAddress(quote.depositAddress.address),
+@@ -75 +147 @@ class ORSwapConfirmationVM(
 -                            onClick = { onCopyAddressClick(quote.depositAddress.address) }
 +                            onClick = { copyFundingValue(result, quote.depositAddress.address) }
-@@ -81,8 +155 @@ class ORSwapConfirmationVM(
+@@ -81,8 +153 @@ class ORSwapConfirmationVM(
 -                            onClick = {
 -                                onShareClick(
 -                                    qrData = quote.depositAddress.address,
@@ -92072,95 +92078,104 @@ index f13816997..b3075a0a1 100644
 -                                )
 -                            }
 +                            onClick = {},
-@@ -89,0 +157 @@ class ORSwapConfirmationVM(
+@@ -89,0 +155 @@ class ORSwapConfirmationVM(
 +                    onShareFundingQr = { isCurrent -> onShareClick(result, isCurrent) },
-@@ -102,0 +171 @@ class ORSwapConfirmationVM(
+@@ -102,0 +169 @@ class ORSwapConfirmationVM(
 +                            style = if (fundingEnabled) ButtonStyle.PRIMARY else ButtonStyle.SECONDARY,
-@@ -106,0 +176,4 @@ class ORSwapConfirmationVM(
+@@ -106,0 +174,4 @@ class ORSwapConfirmationVM(
 +            }.catch { error ->
 +                if (error is CancellationException) throw error
 +                emit(null)
 +                _dialogState.value = trackingFailure
-@@ -109 +182 @@ class ORSwapConfirmationVM(
+@@ -109 +180 @@ class ORSwapConfirmationVM(
 -                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 +                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, kotlin.time.Duration.ZERO),
-@@ -113 +186,2 @@ class ORSwapConfirmationVM(
+@@ -113 +184,2 @@ class ORSwapConfirmationVM(
 -    private var onSentFundsClickJob: Job? = null
 +    private fun canFund(displayed: SwapQuoteData.Success): Boolean =
 +        owns(displayed) && displayed.canFund()
-@@ -115,3 +189,3 @@ class ORSwapConfirmationVM(
+@@ -115,3 +187,3 @@ class ORSwapConfirmationVM(
 -    private fun onAmountClick(amountInFormatted: BigDecimal) = copyToClipboard(amountInFormatted.toPlainString())
 -
 -    private fun onCopyAddressClick(depositAddress: String) = copyToClipboard(depositAddress)
 +    private fun copyFundingValue(displayed: SwapQuoteData.Success, value: String) {
 +        if (canFund(displayed)) copyToClipboard(value)
 +    }
-@@ -120 +194 @@ class ORSwapConfirmationVM(
+@@ -120 +192 @@ class ORSwapConfirmationVM(
 -        if (onSentFundsClickJob?.isActive == true) return
 +        if (!owns(publication.value)) return
-@@ -145 +219 @@ class ORSwapConfirmationVM(
+@@ -145 +217 @@ class ORSwapConfirmationVM(
 -        cancelSwapQuote()
 +        expected?.let { cancelSwapQuote.cancelIncoming(it) }
-@@ -149 +223 @@ class ORSwapConfirmationVM(
+@@ -149 +221 @@ class ORSwapConfirmationVM(
 -        if (onSentFundsClickJob?.isActive == true) return
 +        if (!owns(publication.value)) return
-@@ -151 +225 @@ class ORSwapConfirmationVM(
+@@ -151 +223 @@ class ORSwapConfirmationVM(
 -        onSentFundsClickJob = viewModelScope.launch { saveORSwap() }
 +        expected?.let { saveORSwap(it) }
-@@ -154,2 +227,0 @@ class ORSwapConfirmationVM(
+@@ -154,2 +225,0 @@ class ORSwapConfirmationVM(
 -    private fun onInfoClick() = navigationRouter.forward(DepositSwapInfoArgs)
 -
-@@ -157,4 +229,2 @@ class ORSwapConfirmationVM(
+@@ -157,4 +227,2 @@ class ORSwapConfirmationVM(
 -        qrData: String,
 -        amount: BigDecimal,
 -        tokenTicker: String,
 -        chainName: StringResource
 +        displayed: SwapQuoteData.Success,
 +        isCurrent: () -> Boolean,
-@@ -161,0 +232,3 @@ class ORSwapConfirmationVM(
+@@ -161,0 +230,3 @@ class ORSwapConfirmationVM(
 +        val canShare = { isCurrent() && canFund(displayed) }
 +        if (!canShare()) return@launch
 +        val quote = displayed.quote
-@@ -163 +236 @@ class ORSwapConfirmationVM(
+@@ -163 +234 @@ class ORSwapConfirmationVM(
 -            qrData = qrData,
 +            qrData = quote.depositAddress.address,
-@@ -167,3 +240,3 @@ class ORSwapConfirmationVM(
+@@ -167,3 +238,3 @@ class ORSwapConfirmationVM(
 -                    stringResByNumber(amount),
 -                    tokenTicker.uppercase(),
 -                    chainName,
 +                    stringResByNumber(quote.amountInFormatted),
 +                    quote.originAsset.tokenTicker.uppercase(),
 +                    quote.originAsset.chainName,
-@@ -172,2 +245,3 @@ class ORSwapConfirmationVM(
+@@ -172,2 +243,3 @@ class ORSwapConfirmationVM(
 -            sharePickerText = stringRes("Swap Deposit Address"),
 -            filenamePrefix = "swap_deposit_address_"
 +            sharePickerText = stringRes(R.string.swap_deposit_chooser_title),
 +            filenamePrefix = "swap_deposit_address_",
 +            isAllowed = canShare,
-@@ -176,0 +251,2 @@ class ORSwapConfirmationVM(
+@@ -176,0 +249,2 @@ class ORSwapConfirmationVM(
 +
 +private const val FUNDING_CLOCK_INTERVAL_MILLIS = 1_000L
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationView.kt
-index 9a10fcfcb..c7566d4e6 100644
+index 9a10fcfcb..fd6c32994 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationView.kt
-@@ -69,0 +70 @@ import co.electriccoin.zcash.ui.design.util.styledStringResource
+@@ -65,0 +66 @@ import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.design.util.Ellipsize
+@@ -69,0 +71 @@ import co.electriccoin.zcash.ui.design.util.styledStringResource
 +import co.electriccoin.zcash.ui.screen.swap.quote.SwapQuoteInfo
-@@ -98,0 +100,4 @@ fun ORSwapConfirmationView(state: ORSwapConfirmationState) {
+@@ -98,0 +101,4 @@ fun ORSwapConfirmationView(state: ORSwapConfirmationState) {
 +                state.minimumDeposit?.let { minimum ->
 +                    Spacer(12.dp)
 +                    SwapQuoteInfo(minimum)
 +                }
-@@ -100 +105 @@ fun ORSwapConfirmationView(state: ORSwapConfirmationState) {
+@@ -100 +106 @@ fun ORSwapConfirmationView(state: ORSwapConfirmationState) {
 -                ZashiQr(
 +                if (state.fundingEnabled) ZashiQr(
-@@ -108 +113 @@ fun ORSwapConfirmationView(state: ORSwapConfirmationState) {
+@@ -108 +114 @@ fun ORSwapConfirmationView(state: ORSwapConfirmationState) {
 -                Surface(
 +                if (state.fundingEnabled) Surface(
-@@ -125 +130 @@ fun ORSwapConfirmationView(state: ORSwapConfirmationState) {
+@@ -110 +116 @@ fun ORSwapConfirmationView(state: ORSwapConfirmationState) {
+-                    shape = CircleShape,
++                    shape = RoundedCornerShape(12.dp),
+@@ -117 +123,2 @@ fun ORSwapConfirmationView(state: ORSwapConfirmationState) {
+-                            text = state.address.getValue(),
++                            text = stringResByAddress(state.qr, Ellipsize.NONE).getValue(),
++                            textAlign = TextAlign.Center,
+@@ -125 +132 @@ fun ORSwapConfirmationView(state: ORSwapConfirmationState) {
 -                Row {
 +                if (state.fundingEnabled) Row {
-@@ -138 +143,9 @@ fun ORSwapConfirmationView(state: ORSwapConfirmationState) {
+@@ -138 +145,9 @@ fun ORSwapConfirmationView(state: ORSwapConfirmationState) {
 -                Text(
 +                state.expiryMessage?.let { message ->
 +                    Text(
@@ -92171,14 +92186,14 @@ index 9a10fcfcb..c7566d4e6 100644
 +                    )
 +                }
 +                if (state.fundingEnabled) Text(
-@@ -145,0 +159,4 @@ fun ORSwapConfirmationView(state: ORSwapConfirmationState) {
+@@ -145,0 +161,4 @@ fun ORSwapConfirmationView(state: ORSwapConfirmationState) {
 +                state.expiredBackButton?.let { button ->
 +                    ZashiButton(modifier = Modifier.fillMaxWidth(), state = button)
 +                    Spacer(12.dp)
 +                }
-@@ -199,0 +217 @@ private fun Header(state: ORSwapConfirmationState) {
+@@ -199,0 +219 @@ private fun Header(state: ORSwapConfirmationState) {
 +                    enabled = state.fundingEnabled,
-@@ -215,6 +233,8 @@ private fun Header(state: ORSwapConfirmationState) {
+@@ -215,6 +235,8 @@ private fun Header(state: ORSwapConfirmationState) {
 -            Spacer(14.dp)
 -            Image(
 -                painter = painterResource(id = co.electriccoin.zcash.ui.R.drawable.ic_copy_other),
@@ -92193,6 +92208,10 @@ index 9a10fcfcb..c7566d4e6 100644
 +                    colorFilter = ColorFilter.tint(ZashiColors.Text.textPrimary)
 +                )
 +            }
+@@ -335,2 +357 @@ private fun Preview() =
+-                    qr = "qr",
+-                    address = stringResByAddress("Some address"),
++                    qr = "Some address",
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapAssetPickerScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapAssetPickerScreen.kt
 index 9eaf2bbbb..3d8999c2f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapAssetPickerScreen.kt
@@ -92912,31 +92931,32 @@ index 9f37c1d93..76ed6bf5a 100644
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapper.kt
-index 717411935..6a39e1b56 100644
+index 717411935..103c98cca 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapper.kt
 @@ -5,0 +6 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.model.ZcashTransparentSwapAddress
 @@ -8,0 +10 @@ import co.electriccoin.zcash.ui.common.model.SwapMode.FLEX_INPUT
 +import co.electriccoin.zcash.ui.common.model.IndependentPriceCheck
-@@ -11,0 +14 @@ import co.electriccoin.zcash.ui.design.component.SwapTokenAmountState
+@@ -11,0 +14,2 @@ import co.electriccoin.zcash.ui.design.component.SwapTokenAmountState
 +import co.electriccoin.zcash.ui.design.component.QuoteValueDifferenceState
-@@ -14,0 +18 @@ import co.electriccoin.zcash.ui.design.util.stringResByAddress
++import co.electriccoin.zcash.ui.design.util.Ellipsize
+@@ -14,0 +19 @@ import co.electriccoin.zcash.ui.design.util.stringResByAddress
 +import co.electriccoin.zcash.ui.design.util.stringResByCurrencyNumber
-@@ -16 +19,0 @@ import co.electriccoin.zcash.ui.design.util.stringResByDynamicCurrencyNumber
+@@ -16 +20,0 @@ import co.electriccoin.zcash.ui.design.util.stringResByDynamicCurrencyNumber
 -import co.electriccoin.zcash.ui.design.util.stringResByDynamicNumber
-@@ -23,0 +27,2 @@ import java.math.RoundingMode
+@@ -23,0 +28,2 @@ import java.math.RoundingMode
 +import kotlin.time.Clock
 +import kotlin.time.Duration.Companion.minutes
-@@ -31 +36,4 @@ internal class SwapQuoteVMMapper {
+@@ -31 +37,4 @@ internal class SwapQuoteVMMapper {
 -        onNavigateToOnRampSwap: () -> Unit
 +        onNavigateToOnRampSwap: () -> Unit,
 +        priceCheck: IndependentPriceCheck? = null,
 +        expired: () -> Boolean = { Clock.System.now() >= state.quote.deadline },
 +        onExpiredBack: () -> Unit = onBack,
-@@ -33,0 +42 @@ internal class SwapQuoteVMMapper {
+@@ -33,0 +43 @@ internal class SwapQuoteVMMapper {
 +            val isExpired = expired()
-@@ -48,12 +57,12 @@ internal class SwapQuoteVMMapper {
+@@ -48,12 +58,12 @@ internal class SwapQuoteVMMapper {
 -                infoText = createInfoText(),
 -                primaryButton =
 -                    ButtonState(
@@ -92961,7 +92981,7 @@ index 717411935..6a39e1b56 100644
 +                    onExpiredBack = onExpiredBack,
 +                    onConfirm = if (quote.destinationAsset.isZCashAsset) onNavigateToOnRampSwap else onSubmitQuoteClick,
 +                )
-@@ -62,0 +72,18 @@ internal class SwapQuoteVMMapper {
+@@ -62,0 +73,18 @@ internal class SwapQuoteVMMapper {
 +    private fun SwapQuoteInternalState.createPrimaryButton(
 +        priceCheck: IndependentPriceCheck?,
 +        isExpired: Boolean,
@@ -92980,17 +93000,23 @@ index 717411935..6a39e1b56 100644
 +        onClick = if (isExpired) onExpiredBack else ({ if (!expired()) onConfirm() }),
 +    )
 +
-@@ -65,0 +93,6 @@ internal class SwapQuoteVMMapper {
+@@ -65,0 +94,6 @@ internal class SwapQuoteVMMapper {
 +        val minimum = quote.minimumAmountOut?.let {
 +            stringRes(
 +                R.string.private_minimum_received,
 +                stringResByCurrencyNumber(it, quote.destinationAsset.tokenTicker, minDecimals = 0)
 +            )
 +        }
-@@ -67 +100 @@ internal class SwapQuoteVMMapper {
+@@ -67 +101 @@ internal class SwapQuoteVMMapper {
 -        return stringRes(
 +        return minimum ?: stringRes(
-@@ -96,7 +129,2 @@ internal class SwapQuoteVMMapper {
+@@ -92,2 +126,3 @@ internal class SwapQuoteVMMapper {
+-                title = stringResByAddress(quote.destinationAddress.address),
+-                subtitle = null
++                title = stringResByAddress(quote.destinationAddress.address, Ellipsize.NONE),
++                subtitle = null,
++                layout = SwapQuoteInfoLayout.STACKED
+@@ -96,7 +131,2 @@ internal class SwapQuoteVMMapper {
 -                description = stringRes(R.string.swapAndPay_totalFees),
 -                title =
 -                    if (quote.destinationAsset.isZCashAsset) {
@@ -93000,33 +93026,33 @@ index 717411935..6a39e1b56 100644
 -                    }.withStyle(),
 +                description = stringRes(R.string.private_wallet_transaction_fee),
 +                title = stringRes(totalFeesZatoshi).withStyle(),
-@@ -107,0 +136,6 @@ internal class SwapQuoteVMMapper {
+@@ -107,0 +138,6 @@ internal class SwapQuoteVMMapper {
 +            ).takeIf { !quote.destinationAsset.isZCashAsset && totalFeesZatoshi.value > 0 },
 +            SwapQuoteInfoItem(
 +                description = stringRes(R.string.private_provider_costs),
 +                title = stringRes(R.string.private_provider_costs_included).withStyle(),
 +                subtitle = null,
 +                layout = SwapQuoteInfoLayout.STACKED
-@@ -111 +145,4 @@ internal class SwapQuoteVMMapper {
+@@ -111 +147,4 @@ internal class SwapQuoteVMMapper {
 -                val slippageUsd = quote.amountOutUsd.multiply(slippage)
 +                val allowance = quote.inputAllowance ?: quote.amountInFormatted.multiply(slippage)
 +                val slippageUsd = quote.amountInUsd
 +                    .divide(quote.amountInFormatted, MathContext.DECIMAL128)
 +                    .multiply(allowance)
-@@ -113,5 +150 @@ internal class SwapQuoteVMMapper {
+@@ -113,5 +152 @@ internal class SwapQuoteVMMapper {
 -                    quote.amountInFormatted
 -                        .multiply(
 -                            slippage,
 -                            MathContext.DECIMAL128
 -                        ).convertZecToZatoshi()
 +                    allowance.convertZecToZatoshi()
-@@ -122 +155 @@ internal class SwapQuoteVMMapper {
+@@ -122 +157 @@ internal class SwapQuoteVMMapper {
 -                            R.string.swapAndPay_maxSlippage,
 +                            R.string.private_included_input_allowance,
-@@ -127 +160 @@ internal class SwapQuoteVMMapper {
+@@ -127 +162 @@ internal class SwapQuoteVMMapper {
 -                        stringResByDynamicCurrencyNumber(slippageUsd, FiatCurrency.USD.symbol).withStyle()
 +                        quoteFiatAmount(slippageUsd, quote.amountInUsd.signum() > 0).withStyle()
-@@ -136,3 +169,8 @@ internal class SwapQuoteVMMapper {
+@@ -136,3 +171,8 @@ internal class SwapQuoteVMMapper {
 -            description = stringRes(R.string.swapAndPay_totalAmount),
 -            title = stringResByDynamicCurrencyNumber(total, quote.originAsset.tokenTicker).withStyle(),
 -            subtitle = stringResByDynamicCurrencyNumber(totalUsd, FiatCurrency.USD.symbol).withStyle()
@@ -93038,29 +93064,29 @@ index 717411935..6a39e1b56 100644
 +                },
 +            title = stringResByCurrencyNumber(total, quote.originAsset.tokenTicker, minDecimals = 0).withStyle(),
 +            subtitle = quoteFiatAmount(totalUsd, quote.amountInUsd.signum() > 0).withStyle()
-@@ -144,3 +182,3 @@ internal class SwapQuoteVMMapper {
+@@ -144,3 +184,3 @@ internal class SwapQuoteVMMapper {
 -            smallIcon = quote.originAsset.swapQuoteChainIcon(isShielded = true),
 -            amount = stringResByDynamicNumber(quote.amountInFormatted),
 -            fiatAmount = stringResByDynamicCurrencyNumber(quote.amountInUsd, FiatCurrency.USD.symbol),
 +            smallIcon = quote.originAsset.swapQuoteChainIcon(quote.depositAddress),
 +            amount = stringResByNumber(quote.amountInFormatted, minDecimals = 0),
 +            fiatAmount = quoteFiatAmount(quote.amountInUsd),
-@@ -154 +192 @@ internal class SwapQuoteVMMapper {
+@@ -154 +194 @@ internal class SwapQuoteVMMapper {
 -            smallIcon = quote.destinationAsset.swapQuoteChainIcon(isShielded = true),
 +            smallIcon = quote.destinationAsset.swapQuoteChainIcon(quote.destinationAddress),
-@@ -156 +194 @@ internal class SwapQuoteVMMapper {
+@@ -156 +196 @@ internal class SwapQuoteVMMapper {
 -                stringResByDynamicNumber(
 +                stringResByNumber(
-@@ -157,0 +196 @@ internal class SwapQuoteVMMapper {
+@@ -157,0 +198 @@ internal class SwapQuoteVMMapper {
 +                    minDecimals = 0,
-@@ -159 +198 @@ internal class SwapQuoteVMMapper {
+@@ -159 +200 @@ internal class SwapQuoteVMMapper {
 -            fiatAmount = stringResByDynamicCurrencyNumber(quote.amountOutUsd, FiatCurrency.USD.symbol),
 +            fiatAmount = quoteFiatAmount(quote.amountOutUsd),
-@@ -161 +200,2 @@ internal class SwapQuoteVMMapper {
+@@ -161 +202,24 @@ internal class SwapQuoteVMMapper {
 -            chain = quote.destinationAsset.chainName
 +            chain = quote.destinationAsset.chainName,
 +            valueDifference = createValueDifference(),
-@@ -162,0 +203,76 @@ internal class SwapQuoteVMMapper {
++        )
 +
 +    private fun SwapQuoteInternalState.createValueDifference(): QuoteValueDifferenceState? {
 +        val percentage = quoteValueDifference(
@@ -93082,7 +93108,7 @@ index 717411935..6a39e1b56 100644
 +            explanation = stringRes(scope),
 +            isNegative = rounded.signum() < 0,
 +            validUntilMillis = minOf(quote.timestamp + 3.minutes, quote.deadline).toEpochMilliseconds(),
-+        )
+@@ -162,0 +227,54 @@ internal class SwapQuoteVMMapper {
 +    }
 +
 +    private fun quoteFiatAmount(usd: BigDecimal, available: Boolean = usd.signum() > 0): StringResource =
@@ -141692,7 +141718,7 @@ index c7e01026d..3f9f9e42d 100644
 +        args, navigationRouter, sendEmailUseCase, AppAccessSession().apply { unlock() }, selection, WalletWriteAccess(),
 +    )
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVMTest.kt
-index 5d715d6d1..575efe20a 100644
+index 5d715d6d1..b14bc925e 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVMTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.swap.orconfirmation
@@ -141713,19 +141739,21 @@ index 5d715d6d1..575efe20a 100644
 @@ -45,0 +54,2 @@ import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
 +import kotlin.time.Instant
-@@ -77,2 +87,2 @@ class ORSwapConfirmationVMTest {
+@@ -77,2 +87,4 @@ class ORSwapConfirmationVMTest {
 -            requireNotNull(vm.state.value).shareButton.onClick()
 -            advanceUntilIdle()
-+            requireNotNull(vm.state.value).withFundingPermission("deposit") { true }.shareButton.onClick()
++            val funding = requireNotNull(vm.state.value).withFundingPermission("deposit") { true }
++            assertEquals(DEPOSIT_ADDRESS, funding.qr)
++            funding.shareButton.onClick()
 +            runCurrent()
-@@ -91 +101 @@ class ORSwapConfirmationVMTest {
+@@ -91 +103 @@ class ORSwapConfirmationVMTest {
 -                    sharePickerText = stringRes("Swap Deposit Address"),
 +                    sharePickerText = stringRes(R.string.swap_deposit_chooser_title),
-@@ -93 +103,2 @@ class ORSwapConfirmationVMTest {
+@@ -93 +105,2 @@ class ORSwapConfirmationVMTest {
 -                    centerIcon = null
 +                    centerIcon = null,
 +                    isAllowed = any(),
-@@ -97,0 +109,20 @@ class ORSwapConfirmationVMTest {
+@@ -97,0 +111,20 @@ class ORSwapConfirmationVMTest {
 +    @Test
 +    fun stagedSharingDoesNotAuthorizeAReplacementWithTheSameAddress() = runTest(dispatcher) {
 +        val quotes = MutableStateFlow<SwapQuoteData?>(null)
@@ -141746,9 +141774,9 @@ index 5d715d6d1..575efe20a 100644
 +        assertFalse(permit.captured())
 +    }
 +
-@@ -104,0 +136 @@ class ORSwapConfirmationVMTest {
+@@ -104,0 +138 @@ class ORSwapConfirmationVMTest {
 +            requireNotNull(state.minimumDeposit?.subtitle)
-@@ -111,0 +144,151 @@ class ORSwapConfirmationVMTest {
+@@ -111,0 +146,151 @@ class ORSwapConfirmationVMTest {
 +    @Test
 +    fun staleButtonsCannotCopyAfterSameAddressReplacementOrReturn() = runTest(dispatcher) {
 +        val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
@@ -141900,14 +141928,14 @@ index 5d715d6d1..575efe20a 100644
 +        coVerify(exactly = 0) { share(any(), any(), any(), any(), any(), any()) }
 +    }
 +
-@@ -115,0 +299,6 @@ class ORSwapConfirmationVMTest {
+@@ -115,0 +301,6 @@ class ORSwapConfirmationVMTest {
 +        saveORSwap: SaveORSwapUseCase = mockk(relaxed = true),
 +        deadline: Instant = Instant.parse("2100-01-01T00:00:00Z"),
 +        quotes: MutableStateFlow<SwapQuoteData?> = MutableStateFlow(null),
 +        legacy: Boolean = false,
 +        cancel: CancelSwapQuoteUseCase = mockk(relaxed = true),
 +        onCollect: (kotlinx.coroutines.Job) -> Unit = {},
-@@ -117,16 +306,2 @@ class ORSwapConfirmationVMTest {
+@@ -117,16 +308,2 @@ class ORSwapConfirmationVMTest {
 -        val quote =
 -            FakeSwapQuote(
 -                originAsset = SwapAssetTestFixture.asset(tokenTicker = "btc", chainTicker = "btc"),
@@ -141926,7 +141954,7 @@ index 5d715d6d1..575efe20a 100644
 -            }
 +        quotes.value = SwapQuoteData.Success(fundingQuote(AMOUNT_IN, deadline), IncomingOwner(mockk()) { true })
 +        val swapRepository = mockk<SwapRepository> { every { quote } returns quotes }
-@@ -136 +311,6 @@ class ORSwapConfirmationVMTest {
+@@ -136 +313,6 @@ class ORSwapConfirmationVMTest {
 -                cancelSwapQuote = mockk<CancelSwapQuoteUseCase>(relaxed = true),
 +                savedState = SavedStateHandle(
 +                    if (legacy) emptyMap() else mapOf(
@@ -141934,15 +141962,15 @@ index 5d715d6d1..575efe20a 100644
 +                    )
 +                ),
 +                cancelSwapQuote = cancel,
-@@ -139 +319 @@ class ORSwapConfirmationVMTest {
+@@ -139 +321 @@ class ORSwapConfirmationVMTest {
 -                saveORSwap = mockk<SaveORSwapUseCase>(relaxed = true),
 +                saveORSwap = saveORSwap,
-@@ -142,2 +322,2 @@ class ORSwapConfirmationVMTest {
+@@ -142,2 +324,2 @@ class ORSwapConfirmationVMTest {
 -        backgroundScope.launch { vm.state.collect { } }
 -        advanceUntilIdle()
 +        onCollect(backgroundScope.launch { vm.state.collect { } })
 +        runCurrent()
-@@ -145,0 +326,15 @@ class ORSwapConfirmationVMTest {
+@@ -145,0 +328,15 @@ class ORSwapConfirmationVMTest {
 +
 +    private fun fundingQuote(amount: BigDecimal, deadline: Instant = Instant.parse("2100-01-01T00:00:00Z")) =
 +        FakeSwapQuote(
@@ -141958,6 +141986,9 @@ index 5d715d6d1..575efe20a 100644
 +            refundAddress = "bc1refund",
 +            deadline = deadline,
 +        )
+@@ -148 +345 @@ class ORSwapConfirmationVMTest {
+-private const val DEPOSIT_ADDRESS = "bc1depositaddress"
++private const val DEPOSIT_ADDRESS = "bc1syntheticdepositaddresswithaspecificending"
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/FakeSwapQuote.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/FakeSwapQuote.kt
 index bac1a53ce..87f097d3d 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/FakeSwapQuote.kt
@@ -142047,7 +142078,7 @@ index 881e28b09..74f1857a7 100644
 @@ -79,0 +80 @@ class SwapQuoteVMGiftCardLinkTest {
 +            independentPrices = mockk(relaxed = true),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapperTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapperTest.kt
-index 38427672d..02df92c86 100644
+index 38427672d..ae0dc2782 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapperTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapperTest.kt
 @@ -2,0 +3,21 @@ package co.electriccoin.zcash.ui.screen.swap.quote
@@ -142268,7 +142299,7 @@ index 38427672d..02df92c86 100644
 +    @get:Rule
 +    val composeTestRule = createComposeRule()
 +
-@@ -68,0 +277,144 @@ class SwapQuoteVMMapperTest {
+@@ -68,0 +277,153 @@ class SwapQuoteVMMapperTest {
 +    @Test
 +    fun incomingQuoteDoesNotInventAWalletTransactionFee() {
 +        val items = createItems(zashi(), SwapAssetTestFixture.zecAsset())
@@ -142385,10 +142416,17 @@ index 38427672d..02df92c86 100644
 +        assertTrue(labelBounds.height < labelBounds.width * .3f, "Provider label became a vertical character column")
 +        assertTrue(titleBounds.top >= labelBounds.bottom, "Explanation must be below the label")
 +        assertTrue(titleBounds.bottom - labelBounds.top < rowBounds.width * .7f, "Provider block is excessively tall")
-+        for (node in listOf(label, included)) {
++        val target = composeTestRule.onNodeWithText(recipient)
++        val nodes = if (mode == SwapMode.FLEX_INPUT) {
++            target.assertDoesNotExist()
++            listOf(label, included)
++        } else {
++            listOf(label, included, target)
++        }
++        for (node in nodes) {
 +            val layouts = mutableListOf<TextLayoutResult>()
 +            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action -> action(layouts) }
-+            assertFalse(layouts.single().hasVisualOverflow, "Provider text is clipped or ellipsized")
++            assertFalse(layouts.single().hasVisualOverflow, "Quote text is clipped or ellipsized")
 +        }
 +        saveLayoutScreenshot(checkNotNull(view), mode, width, fontScale)
 +    }
@@ -142413,6 +142451,15 @@ index 38427672d..02df92c86 100644
 +        bitmap.recycle()
 +    }
 +
++    private val recipient = "0x" + "ab".repeat(18) + "1234"
++
+@@ -79 +440,5 @@ class SwapQuoteVMMapperTest {
+-                        quote = FakeSwapQuote(destinationAsset = destinationAsset, mode = mode),
++                        quote = FakeSwapQuote(
++                            destinationAsset = destinationAsset,
++                            mode = mode,
++                            destinationAddress = co.electriccoin.zcash.ui.common.model.DynamicSwapAddress(recipient),
++                        ),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt
 index 3027e6cda..d696ccc21 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt

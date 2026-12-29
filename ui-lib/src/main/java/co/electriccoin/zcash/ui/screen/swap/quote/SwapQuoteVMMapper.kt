@@ -12,6 +12,7 @@ import co.electriccoin.zcash.ui.common.model.isZCashAsset
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.SwapTokenAmountState
 import co.electriccoin.zcash.ui.design.component.QuoteValueDifferenceState
+import co.electriccoin.zcash.ui.design.util.Ellipsize
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByAddress
@@ -122,8 +123,9 @@ internal class SwapQuoteVMMapper {
                         EXACT_INPUT, FLEX_INPUT -> stringRes(R.string.swapAndPay_swapTo)
                         EXACT_OUTPUT -> stringRes(R.string.swapAndPay_payTo)
                     },
-                title = stringResByAddress(quote.destinationAddress.address),
-                subtitle = null
+                title = stringResByAddress(quote.destinationAddress.address, Ellipsize.NONE),
+                subtitle = null,
+                layout = SwapQuoteInfoLayout.STACKED
             ).takeIf { !quote.destinationAsset.isZCashAsset },
             SwapQuoteInfoItem(
                 description = stringRes(R.string.private_wallet_transaction_fee),

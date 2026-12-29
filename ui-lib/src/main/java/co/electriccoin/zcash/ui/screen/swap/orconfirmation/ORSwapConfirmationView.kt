@@ -63,6 +63,7 @@ import co.electriccoin.zcash.ui.design.util.getValue
 import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.scaffoldPadding
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.design.util.Ellipsize
 import co.electriccoin.zcash.ui.design.util.stringResByAddress
 import co.electriccoin.zcash.ui.design.util.stringResByDynamicCurrencyNumber
 import co.electriccoin.zcash.ui.design.util.stringResByNumber
@@ -112,14 +113,15 @@ fun ORSwapConfirmationView(state: ORSwapConfirmationState) {
                 )
                 if (state.fundingEnabled) Surface(
                     modifier = Modifier.align(CenterHorizontally),
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(12.dp),
                     color = ZashiColors.Surfaces.bgSecondary
                 ) {
                     Box(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(
-                            text = state.address.getValue(),
+                            text = stringResByAddress(state.qr, Ellipsize.NONE).getValue(),
+                            textAlign = TextAlign.Center,
                             style = ZashiTypography.textSm,
                             fontWeight = FontWeight.Medium,
                             color = ZashiColors.Text.textPrimary
@@ -352,8 +354,7 @@ private fun Preview() =
                     amount = stringResByNumber(1000),
                     amountFiat = stringResByDynamicCurrencyNumber(100, "USD"),
                     onAmountClick = {},
-                    qr = "qr",
-                    address = stringResByAddress("Some address"),
+                    qr = "Some address",
                     copyButton = BigIconButtonState(stringRes("Copy"), co.electriccoin.zcash.ui.R.drawable.ic_copy) {},
                     shareButton =
                         BigIconButtonState(

@@ -143,8 +143,8 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
             val quote = object : co.electriccoin.zcash.ui.common.model.SwapQuote {
                 override val originAsset = if (deposit) destination else origin
                 override val destinationAsset = if (deposit) origin else destination
-                override val depositAddress = co.electriccoin.zcash.ui.common.model.DynamicSwapAddress("Synthetic deposit")
-                override val destinationAddress = co.electriccoin.zcash.ui.common.model.DynamicSwapAddress("Synthetic destination")
+                override val depositAddress = co.electriccoin.zcash.ui.common.model.DynamicSwapAddress("bc1" + "sample".repeat(6) + "end")
+                override val destinationAddress = co.electriccoin.zcash.ui.common.model.DynamicSwapAddress("bc1" + "destination".repeat(4) + "end")
                 override val refundAddress = depositAddress
                 override val provider = "synthetic"
                 override val minimumAmountIn = if (deposit) java.math.BigDecimal("0.09950000") else null
@@ -178,8 +178,7 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                         amount = stringRes("0.1"),
                         amountFiat = stringRes("$10"),
                         onAmountClick = {},
-                        qr = "Synthetic deposit",
-                        address = stringResByAddress("Synthetic deposit"),
+                        qr = quote.depositAddress.address,
                         copyButton = BigIconButtonState(stringRes("Copy"), R.drawable.ic_copy) {},
                         shareButton = BigIconButtonState(stringRes("Share QR"), R.drawable.ic_qr_code_other) {},
                         footer = stringRes("BTC · Bitcoin").withStyle(),

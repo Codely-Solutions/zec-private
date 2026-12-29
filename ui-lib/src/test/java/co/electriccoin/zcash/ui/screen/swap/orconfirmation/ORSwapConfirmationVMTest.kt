@@ -84,7 +84,9 @@ class ORSwapConfirmationVMTest {
             val shareQR = mockk<ShareQRUseCase>(relaxed = true)
             val vm = startedVm(shareQR = shareQR)
 
-            requireNotNull(vm.state.value).withFundingPermission("deposit") { true }.shareButton.onClick()
+            val funding = requireNotNull(vm.state.value).withFundingPermission("deposit") { true }
+            assertEquals(DEPOSIT_ADDRESS, funding.qr)
+            funding.shareButton.onClick()
             runCurrent()
 
             coVerify(exactly = 1) {
@@ -340,7 +342,7 @@ class ORSwapConfirmationVMTest {
         )
 }
 
-private const val DEPOSIT_ADDRESS = "bc1depositaddress"
+private const val DEPOSIT_ADDRESS = "bc1syntheticdepositaddresswithaspecificending"
 
 private val AMOUNT_IN = BigDecimal("0.5")
 

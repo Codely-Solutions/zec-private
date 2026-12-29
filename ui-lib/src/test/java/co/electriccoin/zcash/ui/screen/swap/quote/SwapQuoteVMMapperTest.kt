@@ -390,10 +390,17 @@ class SwapQuoteVMMapperTest {
         assertTrue(labelBounds.height < labelBounds.width * .3f, "Provider label became a vertical character column")
         assertTrue(titleBounds.top >= labelBounds.bottom, "Explanation must be below the label")
         assertTrue(titleBounds.bottom - labelBounds.top < rowBounds.width * .7f, "Provider block is excessively tall")
-        for (node in listOf(label, included)) {
+        val target = composeTestRule.onNodeWithText(recipient)
+        val nodes = if (mode == SwapMode.FLEX_INPUT) {
+            target.assertDoesNotExist()
+            listOf(label, included)
+        } else {
+            listOf(label, included, target)
+        }
+        for (node in nodes) {
             val layouts = mutableListOf<TextLayoutResult>()
             node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action -> action(layouts) }
-            assertFalse(layouts.single().hasVisualOverflow, "Provider text is clipped or ellipsized")
+            assertFalse(layouts.single().hasVisualOverflow, "Quote text is clipped or ellipsized")
         }
         saveLayoutScreenshot(checkNotNull(view), mode, width, fontScale)
     }
@@ -418,6 +425,8 @@ class SwapQuoteVMMapperTest {
         bitmap.recycle()
     }
 
+    private val recipient = "0x" + "ab".repeat(18) + "1234"
+
     private fun createItems(
         account: WalletAccount,
         destinationAsset: SwapAsset,
@@ -428,7 +437,11 @@ class SwapQuoteVMMapperTest {
                 state =
                     SwapQuoteInternalState(
                         proposal = null,
-                        quote = FakeSwapQuote(destinationAsset = destinationAsset, mode = mode),
+                        quote = FakeSwapQuote(
+                            destinationAsset = destinationAsset,
+                            mode = mode,
+                            destinationAddress = co.electriccoin.zcash.ui.common.model.DynamicSwapAddress(recipient),
+                        ),
                         account = account
                     ),
                 onBack = {},
