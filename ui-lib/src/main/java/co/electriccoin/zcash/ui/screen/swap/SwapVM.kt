@@ -63,7 +63,7 @@ private const val ZEC_DECIMALS = 8
 @Suppress("TooManyFunctions")
 internal class SwapVM(
     private val getCuratedSwapAssetsUseCase: GetCuratedSwapAssetsUseCase,
-    getSelectedWalletAccount: GetSelectedWalletAccountUseCase,
+    private val getSelectedWalletAccount: GetSelectedWalletAccountUseCase,
     private val getPreselectedSwapAsset: GetPreselectedSwapAssetUseCase,
     private val swapRepository: SwapRepository,
     private val navigateToSwapInfo: NavigateToSwapInfoUseCase,
@@ -211,7 +211,10 @@ internal class SwapVM(
     private fun createState(rendered: InternalStateImpl): SwapState {
         fun currentDraft(): Boolean {
             val current = internalState.value
-            return current == rendered.copy(account = current.account, swapAssets = current.swapAssets)
+            return rendered.account != null &&
+                rendered.account == getSelectedWalletAccount.currentOrNull() &&
+                rendered.swapAssets.zecAsset == swapRepository.assets.value.zecAsset &&
+                current == rendered.copy(account = current.account, swapAssets = current.swapAssets)
         }
         return swapVMMapper.createState(
             internalState = rendered,

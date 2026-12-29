@@ -455,6 +455,35 @@ class SwapVMTest {
     // endregion
 
     @Test
+    fun oldQuoteButtonCannotUseAnotherAccount() = runTest {
+        val harness = harness()
+        harness.collectState(this)
+        harness.onAddressChange(BTC_ADDRESS)
+        harness.onTextFieldChange(NumberTextFieldInnerState.fromAmount(BigDecimal.ONE))
+        val old = assertNotNull(harness.vm.state.value?.primaryButton)
+        harness.selectedAccount.value = account(isSpendable = false)
+        old.onClick()
+        coVerify(exactly = 0) { harness.navigateToSwapRefundWarning(any(), any()) }
+        assertNotNull(harness.vm.state.value?.primaryButton).onClick()
+        coVerify(exactly = 1) { harness.navigateToSwapRefundWarning(any(), any()) }
+    }
+
+    @Test
+    fun oldCurrencySwitchCannotApplyAnObsoleteZecRate() = runTest {
+        val harness = harness()
+        harness.collectState(this)
+        harness.onChangeButtonClick()
+        harness.onTextFieldChange(NumberTextFieldInnerState.fromAmount(BigDecimal.ONE))
+        val old = assertNotNull(harness.vm.state.value).amountTextField.onSwapChange
+        val zec = SwapAssetTestFixture.asset("zec", "zec", BigDecimal("60"))
+        harness.repositoryAssets.value = SwapAssetTestFixture.assetsData(zecAsset = zec)
+        old()
+        assertEquals(CurrencyType.TOKEN, harness.capturedState.currencyType)
+        assertNotNull(harness.vm.state.value).amountTextField.onSwapChange()
+        assertEquals(0, BigDecimal("60").compareTo(harness.capturedState.amountTextState.amount))
+    }
+
+    @Test
     fun renderedQuoteCallbackRejectsAmountEditUntilCurrentButtonIsUsed() =
         runTest {
             val harness = harness()
@@ -985,6 +1014,7 @@ class SwapVMTest {
         val getSelectedWalletAccount =
             mockk<GetSelectedWalletAccountUseCase> {
                 every { observe() } returns selectedAccount
+                every { currentOrNull() } answers { selectedAccount.value }
             }
         val mapper = SwapVMMapper()
         val swapRepository =

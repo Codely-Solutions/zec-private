@@ -351,6 +351,19 @@ class PayVMTest {
     }
 
     @Test
+    fun previousAccountCannotStartCrossPay() = runTest {
+        val harness = harness()
+        harness.collectState(this)
+        harness.onAddressChange(BTC_ADDRESS)
+        val old = harness.onRequestSwapQuoteClick
+        harness.selectedAccount.value = mockk<WalletAccount>(relaxed = true)
+        old(BigDecimal.ONE, null, BTC_ADDRESS)
+        coVerify(exactly = 0) { harness.navigateToSwapRefundWarning(any(), any()) }
+        harness.onRequestSwapQuoteClick(BigDecimal.ONE, null, BTC_ADDRESS)
+        coVerify(exactly = 1) { harness.navigateToSwapRefundWarning(any(), any()) }
+    }
+
+    @Test
     fun renderedQuoteCallbackRejectsAmountEditUntilCurrentCallbackIsUsed() =
         runTest {
             val harness = harness()
@@ -826,9 +839,11 @@ private fun harness(
     val navigationRouter = mockk<NavigationRouter>(relaxed = true)
     val getSwapAssets =
         mockk<GetCuratedSwapAssetsUseCase> { every { observe() } returns MutableStateFlow(assets) }
+    val selectedAccount = MutableStateFlow<WalletAccount?>(mockk(relaxed = true))
     val getSelectedWalletAccount =
         mockk<GetSelectedWalletAccountUseCase> {
-            every { observe() } returns MutableStateFlow<WalletAccount?>(null)
+            every { observe() } returns selectedAccount
+            every { currentOrNull() } answers { selectedAccount.value }
         }
     val mapper =
         mockk<ExactOutputVMMapper> {
@@ -852,6 +867,7 @@ private fun harness(
             cancelSwap = cancelSwap,
             navigateToSwapQuoteIfAvailable = navigateToSwapQuoteIfAvailable,
             navigationRouter = navigationRouter,
+            selectedAccount = selectedAccount,
             repositoryAssets = repositoryAssets
         )
 
@@ -925,6 +941,7 @@ private class Harness(
     val cancelSwap: CancelSwapUseCase,
     val navigateToSwapQuoteIfAvailable: NavigateToSwapQuoteIfAvailableUseCase,
     val navigationRouter: NavigationRouter,
+    val selectedAccount: MutableStateFlow<WalletAccount?>,
     val repositoryAssets: MutableStateFlow<SwapAssetsData>,
 ) {
     lateinit var vm: PayVM

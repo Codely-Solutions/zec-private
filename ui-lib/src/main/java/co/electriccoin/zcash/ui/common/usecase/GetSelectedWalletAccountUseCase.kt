@@ -7,5 +7,7 @@ class GetSelectedWalletAccountUseCase(
 ) {
     suspend operator fun invoke() = accountDataSource.getSelectedAccount()
 
+    fun currentOrNull() = accountDataSource.allAccounts.value?.singleOrNull { it.isSelected }
+
     fun observe() = accountDataSource.selectedAccount
 }

@@ -145,7 +145,11 @@ internal class PayVM(
                     ),
                 callbacks = callbacks.copy(
                     onRequestSwapQuoteClick = { amount, fiatAmount, address ->
-                        if (internalState.value == state) onRequestSwapQuoteClick(amount, fiatAmount, address)
+                        if (internalState.value == state && account != null &&
+                            account == getSelectedWalletAccount.currentOrNull()
+                        ) {
+                            onRequestSwapQuoteClick(amount, fiatAmount, address)
+                        }
                     }
                 )
             )
