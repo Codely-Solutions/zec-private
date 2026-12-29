@@ -265,7 +265,7 @@ internal class PayVM(
         val current = internalState.value
         if (current.asset == rendered.asset) {
             onTextFieldChange(amount, fiat, editingFiat)
-        } else if (current.asset != null && rendered.asset?.assetId == current.asset.assetId) {
+        } else if (rendered.asset == null || current.asset == null || rendered.asset.assetId == current.asset.assetId) {
             if (editingFiat && !fiat.sameInputAs(rendered.fiatAmount)) {
                 val quantity = exactOutputVMMapper.createAmountInnerState(fiat, current.amount, current.asset)
                 onTextFieldChange(quantity, fiat, true)

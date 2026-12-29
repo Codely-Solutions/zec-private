@@ -163,12 +163,7 @@ fun StyledStringResource.getValue() =
                 }
 
             val formatted = argsStrings.mapIndexed { index, value ->
-                val argumentStyle = when (val arg = args[index]) {
-                    is StyledStringResource.ByResource -> arg.style
-                    is StyledStringResource.ByStringResource -> arg.style
-                    else -> null
-                }
-                if (argumentStyle == null) value else StyledArgument(value.toString(), argumentStyle.toSpanStyle())
+                args[index].styledArgument(value)
             }
             val fullString = stringRes(resource, *formatted.toTypedArray()).getValue()
             val base = style.toSpanStyle()
@@ -191,6 +186,16 @@ private fun CompositeStyledStringResource.convertComposite(): AnnotatedString =
             append(value)
         }
     }
+
+@Composable
+private fun Any.styledArgument(value: Any): Any {
+    val argumentStyle = when (this) {
+        is StyledStringResource.ByResource -> style
+        is StyledStringResource.ByStringResource -> style
+        else -> return value
+    }
+    return StyledArgument(value.toString(), argumentStyle.toSpanStyle())
+}
 
 // Capture each localized placeholder as Formatter writes it. Searching the finished text
 // cannot distinguish equal amounts, repeated placeholders or a value inside another value.

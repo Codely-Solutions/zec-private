@@ -78,6 +78,62 @@ abstract class PayVMFixture {
 
 class PayVMQuoteOwnershipTest : PayVMFixture() {
     @Test
+    fun lastEditWhileTheFirstAssetLoadsWinsOverTheRequestAmount() = runTest {
+        val edited = NumberTextFieldInnerState.fromAmount(BigDecimal.ONE)
+        val converted = NumberTextFieldInnerState.fromAmount(BigDecimal("0.00001"))
+        for (fiat in listOf(true, false)) {
+            val pending = CompletableDeferred<SwapAsset>()
+            val harness = harness(
+                pendingDefault = pending,
+                amountRecompute = converted,
+                fiatRecompute = NumberTextFieldInnerState.fromAmount(BigDecimal("100000")),
+            )
+            harness.collectState(this)
+            harness.onAddressChange("bitcoin:$BTC_ADDRESS?amount=2")
+            val before = harness.editAmount
+            val previous = harness.capturedState
+            pending.complete(SwapAssetTestFixture.asset())
+            assertEquals(BigDecimal("2"), harness.capturedState.amount.amount)
+            before(previous.amount, previous.fiatAmount, fiat)
+            assertEquals(BigDecimal("2"), harness.capturedState.amount.amount)
+            if (fiat) {
+                before(previous.amount, edited, true)
+                assertEquals(edited, harness.capturedState.fiatAmount)
+                assertEquals(converted, harness.capturedState.amount)
+            } else {
+                before(edited, previous.fiatAmount, false)
+                assertEquals(edited, harness.capturedState.amount)
+                assertEquals(BigDecimal("100000"), harness.capturedState.fiatAmount.amount)
+            }
+        }
+    }
+
+    @Test
+    fun repricedFiatRequiresReviewAgainIfTheWarningWasOpen() = runTest {
+        val warning = CompletableDeferred<Boolean>()
+        val fiat = NumberTextFieldInnerState.fromAmount(BigDecimal("100"))
+        val token = NumberTextFieldInnerState.fromAmount(BigDecimal("0.001"))
+        val revised = NumberTextFieldInnerState.fromAmount(BigDecimal("0.002"))
+        val harness = harness(amountRecompute = revised)
+        harness.collectState(this)
+        harness.onAddressChange(BTC_ADDRESS)
+        harness.editAmount(token, fiat, true)
+        coEvery { harness.navigateToSwapRefundWarning(any(), any()) } coAnswers { warning.await() }
+        harness.onRequestSwapQuoteClick(assertNotNull(token.amount), fiat.amount, BTC_ADDRESS)
+        coVerify(exactly = 1) { harness.navigateToSwapRefundWarning(any(), any()) }
+        val live = SwapAssetTestFixture.asset(usdPrice = BigDecimal("50000"))
+        harness.repositoryAssets.value = SwapAssetTestFixture.assetsData(listOf(live))
+        warning.complete(true)
+        coVerify(exactly = 0) {
+            harness.requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any(), any())
+        }
+        harness.onRequestSwapQuoteClick(assertNotNull(revised.amount), fiat.amount, BTC_ADDRESS)
+        coVerify(exactly = 1) {
+            harness.requestSwapQuote.requestExactOutput(BigDecimal("0.002"), BTC_ADDRESS, live, any(), any(), null)
+        }
+    }
+
+    @Test
     fun zecPriceChangeInvalidatesThePreviousCrossPayEstimate() = runTest {
         val harness = harness()
         harness.collectState(this)
