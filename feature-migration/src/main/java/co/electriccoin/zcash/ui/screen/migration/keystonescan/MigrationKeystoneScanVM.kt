@@ -80,11 +80,12 @@ class MigrationKeystoneScanVM(
     // both cases must block broadcast, not silently proceed.
     private val requiredFirmware = KeystoneFirmwareVersion(displayMajor = 3, minor = 0, build = 2)
 
+    // Native decoder, signing and wallet storage failures have no common SDK exception type.
+    @Suppress("TooGenericExceptionCaught")
     fun onScanned(result: String) {
-        val started = visit ?: return
+        val started = visit?.takeUnless { isProcessing || failureSheet.value != null } ?: return
         val unlocked = access.capture() ?: return
         val current = { visit === started && unlocked() }
-        if (isProcessing || failureSheet.value != null) return
         isProcessing = true
         viewModelScope.launch {
             var handedOff = false
@@ -107,11 +108,13 @@ class MigrationKeystoneScanVM(
                     sdk.resetKeystoneSignBatchDecoder()
                     hasResetDecoder = true
                 }
-                val decoded =
-                    runCatching { sdk.decodeKeystoneSignBatchPart(result, pending.requestId) }
-                        .getOrElse {
-                            return@launch
-                        }
+                val decoded = try {
+                    sdk.decodeKeystoneSignBatchPart(result, pending.requestId)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    return@launch
+                }
                 if (!permitted()) return@launch
                 state.update { it.copy(progress = decoded.progress) }
                 val data = decoded.data
