@@ -5,7 +5,12 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -33,7 +38,9 @@ internal fun CheckQrHandoff() {
                 check(send.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
                 check(send.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION == 0)
                 val uri = checkNotNull(send.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
-                check(uri == send.clipData?.getItemAt(0)?.uri && uri.authority == app.packageName + ".provider")
+                check(uri.scheme == "content" && uri == send.clipData?.getItemAt(0)?.uri)
+                val provider = checkNotNull(app.packageManager.resolveContentProvider(checkNotNull(uri.authority), 0))
+                check(provider.packageName == app.packageName && !provider.exported && provider.grantUriPermissions)
                 received = uri
             }
         }
@@ -46,5 +53,7 @@ internal fun CheckQrHandoff() {
         } == true
         result.value = if (verified) "QR file verified" else "QR file unavailable"
     }
-    Text(result.value)
+    Surface {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(result.value) }
+    }
 }
