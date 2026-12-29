@@ -27,6 +27,7 @@ import co.electriccoin.zcash.ui.design.util.StringResource.Companion.NUMBER_FORM
 import co.electriccoin.zcash.ui.design.util.getString
 import co.electriccoin.zcash.ui.screen.send.model.AmountField
 import co.electriccoin.zcash.ui.screen.send.model.AmountState
+import co.electriccoin.zcash.ui.screen.send.model.MemoState
 import co.electriccoin.zcash.ui.screen.send.model.refreshFiat
 import co.electriccoin.zcash.ui.screen.send.model.refreshSend
 import co.electriccoin.zcash.ui.screen.send.view.PaymentLinkAction
@@ -238,17 +239,23 @@ class SendFiatFieldTest {
         val stale = rate.copy(isStale = true)
         val typed = AmountState.newFromFiat("999999999999", false, rate)
         val amount = mutableStateOf(typed.refreshSend(RuntimeEnvironment.getApplication(), false, stale))
+        val memo = mutableStateOf(MemoState.new(""))
         var reviews = 0
         compose.setContent {
             ZcashTheme {
-                val empty = amount.value.value.isEmpty() && amount.value.fiatValue.isEmpty()
-                PaymentLinkAction(empty, { reviews++ }) {
-                    amount.value = AmountState.newFromZec("", "", false, stale)
+                PaymentLinkAction(amount.value, memo.value, stale, { amount.value = it }, { memo.value = it }) {
+                    reviews++
                 }
             }
         }
         compose.onNodeWithText("Clear amount and message").performClick()
-        compose.runOnIdle { assertEquals(0, reviews) }
+        compose.runOnIdle {
+            assertEquals(0, reviews)
+            assertEquals(true, amount.value.fiatValue.isEmpty())
+            memo.value = MemoState.new("draft")
+        }
+        compose.onNodeWithText("Clear amount and message").performClick()
+        compose.runOnIdle { assertEquals("", memo.value.text) }
         compose.onNodeWithText("Review payment link").performClick()
         compose.runOnIdle { assertEquals(1, reviews) }
     }

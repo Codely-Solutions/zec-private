@@ -287,12 +287,8 @@ private fun SendForm(
         )
 
         if (recipientAddressState.isLink) {
-            val empty = amountState.value.isEmpty() && amountState.fiatValue.isEmpty() && memoState.text.isEmpty()
-            PaymentLinkAction(empty, onReviewLink) {
-                setAmountState(AmountState.newFromZec("", "", false, exchangeRateState))
-                setMemoState(MemoState.new(""))
-            }
-            if (empty) return@Column
+            PaymentLinkAction(amountState, memoState, exchangeRateState, setAmountState, setMemoState, onReviewLink)
+            if (amountState.readyForLink(memoState)) return@Column
         }
 
         AnimatedVisibility(visible = sendState.isHintVisible) {
@@ -353,8 +349,19 @@ private fun SendForm(
     }
 }
 
+private fun AmountState.readyForLink(memo: MemoState) =
+    value.isEmpty() && fiatValue.isEmpty() && memo.text.isEmpty()
+
 @Composable
-internal fun PaymentLinkAction(empty: Boolean, review: (() -> Unit)?, clear: () -> Unit) {
+internal fun PaymentLinkAction(
+    amount: AmountState,
+    memo: MemoState,
+    rate: ExchangeRateState,
+    setAmount: (AmountState) -> Unit,
+    setMemo: (MemoState) -> Unit,
+    review: (() -> Unit)?,
+) {
+    val empty = amount.readyForLink(memo)
     val hint = when {
         review == null -> R.string.send_address_only
         !empty -> R.string.send_link_conflict
@@ -366,7 +373,12 @@ internal fun PaymentLinkAction(empty: Boolean, review: (() -> Unit)?, clear: () 
         Spacer(Modifier.height(16.dp))
         ZashiButton(
             text = stringResource(if (empty) R.string.send_review_link else R.string.send_link_clear),
-            onClick = if (empty) review else clear,
+            onClick = if (empty) review else {
+                {
+                    setAmount(AmountState.newFromZec("", "", false, rate))
+                    setMemo(MemoState.new(""))
+                }
+            },
             modifier = Modifier.fillMaxWidth(),
         )
     }

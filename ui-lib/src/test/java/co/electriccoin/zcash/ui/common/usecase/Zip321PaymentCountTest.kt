@@ -68,7 +68,9 @@ class Zip321PaymentCountTest {
         try {
             coEvery { sdk.canReceiveMemo(recipient) } returns false
             assertIs<Zip321ParseUriValidation.Invalid>(parse("zcash:$recipient?memo=YWJj"))
+            assertIs<Zip321ParseUriValidation.Invalid>(parse(link))
             coEvery { sdk.canReceiveMemo(recipient) } returns true
+            assertIs<Zip321ParseUriValidation.Invalid>(parse("zcash:$recipient?amount=1&memo=_w"))
             val open = assertIs<Zip321ParseUriValidation.Valid>(parse("zcash:$recipient?memo=YWJj"))
             kotlin.test.assertNull(open.editableDraft().amount)
             kotlin.test.assertEquals(listOf("abc"), open.editableDraft().memos)

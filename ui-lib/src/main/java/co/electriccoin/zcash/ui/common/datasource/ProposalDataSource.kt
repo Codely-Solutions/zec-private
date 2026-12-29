@@ -236,7 +236,7 @@ class ProposalDataSourceImpl(
                 Zip321TransactionProposal(
                     destination = destination,
                     amount = amount,
-                    memo = Memo(payment.memo?.data?.decodeToString() ?: ""),
+                    memo = Memo(payment.memo?.data?.decodeToString(throwOnInvalidSequence = true) ?: ""),
                     proposal = synchronizer.proposeFulfillingPaymentUri(account = account.sdkAccount, uri = zip321Uri)
                         .requireCompatibleSaplingInputs(),
                 ).also { reviewed ->
