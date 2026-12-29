@@ -3090,7 +3090,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/NavigateToRedeemGiftCardFixture.kt": "03e9306dafba5d5fa6ac4a60076a5f83207c5dbf7aaf35038f9bc92e57f6800e",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RecordingNavigationRouter.kt": "bc324d2b53e075ac7a84bbc3e3982101be5f1624c5c7ba14612d87b25763ceb8",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftStateWaitingTest.kt": "60b8d2afa75984d77d089a81fad787219d79447252e6dd891e333a7cc8d55a56",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftVMTest.kt": "0ac27501b3b7ba9f80b2bd8d3bdd61655b3432314bc16b8fe1d61547caf5c208",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftVMTest.kt": "952c4351760a3d0025b6bbf587adfefe63a443945e27e8f01fae22ce6db6aa9f",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardVMTest.kt": "0da802f19076b670c92ce9c330661644f78ef69acb241febac022e23647a952f",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkScreenBackTest.kt": "e390cac982c246eab6644af7b5e8929ffd01be414d8c9e9955f73af376127ab7",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVMTest.kt": "8840c649d126bb453d9d2f4654231ad16bb9aa754d6f07f5ca2ef74b86aeb209",
