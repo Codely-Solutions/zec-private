@@ -26,7 +26,7 @@ The launcher writes `prepared-apks.json` inside its guard root. Set `CODEX_EMULA
 
 For synthetic review, the UI manifest may include `captureScenes`: objects with `screen`, `theme` (`light`, `dark`, `oled`), `expected`, and optional `name`, `font`, `swipe`, `expand_more`, `tap_text`. [ui_capture.py](ui_capture.py) launches the existing production-component host, verifies hierarchy/PNG, and records each successful frame immediately. Launch failures retain bounded launch output before teardown. `captureOnly: true` ends after these scenes and explicitly records synthetic-only evidence. It cannot replace financial/quote acceptance. With ordinary UI mode, continue the existing interactive driver in the same guest; close it with `finish` when its consumer ends.
 
-Use [dev_session.py](dev_session.py) to build required debug variants at pinned source revisions. For baseline-specific host overlays, pin the reviewed overlay as source in an isolated checkpoint commit and record its difference from the baseline. Reuse the resulting APK for capture-only corrections. Keep task-specific wallet/probe logic separate from shared capture orchestration.
+Follow the [development preview procedure](DEVELOPMENT.md#run-related-checks) to build the debug host at the pinned revision. For baseline-specific host overlays, pin the reviewed overlay as source in an isolated checkpoint commit and record its difference from the baseline. Reuse the resulting APK for capture-only corrections. Keep task-specific wallet/probe logic separate from shared capture orchestration.
 
 ## Prepare state, then capture
 

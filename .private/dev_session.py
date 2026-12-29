@@ -21,6 +21,10 @@ import xml.etree.ElementTree as ET
 GUARDS = Path(r'C:\Users\User\.codex\workflow-guards')
 JDK = Path(r'C:\Users\User\.codex\cache\jdks\temurin-25.0.5+8')
 SDK = Path(r'C:\Android\Sdk')
+PREVIEW_TASK = ':app:assembleZcashmainnetFossDebug'
+PREVIEW_SCRIPT = '.private/style-comparison/include.gradle'
+PREVIEW_OUTPUT = Path('builds/app/outputs/apk/zcashmainnetFoss/debug')
+PREVIEW_MAX_BYTES = 300 * 1024**2
 VERIFICATION_METADATA_MAX_BYTES = 4*1024**2
 
 
@@ -118,7 +122,7 @@ def failure_diagnostics(root, tasks, previous, outcomes):
 
 
 def gradle(root, config, jdk):
-    if set(config) - {'tasks', 'init_scripts', 'properties', 'tests', 'write_verification_metadata'}:
+    if set(config) - {'tasks', 'init_scripts', 'properties', 'tests', 'write_verification_metadata', 'export_preview'}:
         raise ValueError('Unsupported Gradle configuration')
     if 'write_verification_metadata' in config and config['write_verification_metadata'] != ['sha256']:
         raise ValueError('Dependency verification generation accepts only [sha256]')
@@ -128,6 +132,12 @@ def gradle(root, config, jdk):
     ) for task in tasks):
         raise ValueError('Explicit debug, unit-test or Detekt analysis tasks required')
     scripts = config.get('init_scripts', [])
+    if 'export_preview' in config:
+        if (config['export_preview'] is not True or tasks[-1] != PREVIEW_TASK or
+                PREVIEW_SCRIPT not in scripts or 'write_verification_metadata' in config):
+            raise ValueError('Preview export requires the style host and a final mainnet FOSS debug build')
+        if any((root/PREVIEW_OUTPUT).glob('*.apk')):
+            raise ValueError('Preview output must be fresh')
     for script in scripts:
         path = Path(script)
         if path.is_absolute() or '..' in path.parts or not (root/'src'/path).is_file():
@@ -193,6 +203,40 @@ def export_verification_metadata(src, evidence, name, original):
         else:
             metadata.parent.mkdir(parents=True, exist_ok=True)
             metadata.write_bytes(original)
+
+
+def export_preview(root, evidence, name):
+    """Retain only one fresh, bounded debug host for the isolated UI driver."""
+    directory = root/PREVIEW_OUTPUT
+    if directory.resolve() != root.resolve()/PREVIEW_OUTPUT:
+        raise ValueError('Unexpected preview directory')
+    files = list(directory.glob('*.apk'))
+    if len(files) != 1:
+        raise ValueError('Expected one preview APK')
+    apk = files[0]
+    if not apk.is_file() or apk.is_symlink() or apk.stat().st_nlink != 1:
+        raise ValueError('Expected a regular preview APK')
+    size = apk.stat().st_size
+    if not 0 < size <= PREVIEW_MAX_BYTES:
+        raise ValueError('Invalid preview APK size')
+    target = evidence/(name+'.apk')
+    with apk.open('rb') as source, target.open('xb') as dest:
+        try:
+            remaining = size
+            while remaining:
+                chunk = source.read(min(remaining, 1024**2))
+                if not chunk:
+                    raise ValueError('Incomplete preview APK')
+                dest.write(chunk)
+                remaining -= len(chunk)
+            if source.read(1):
+                raise ValueError('Preview APK grew during copy')
+        except BaseException:
+            dest.close()
+            target.unlink()
+            raise
+    with target.open('rb') as saved:
+        return hashlib.file_digest(saved, 'sha256').hexdigest()
 
 
 def execute(manifest, root, evidence, runner, clock=time.monotonic, sleep=time.sleep):
@@ -302,6 +346,8 @@ def execute(manifest, root, evidence, runner, clock=time.monotonic, sleep=time.s
             if writing_verification and receipt['verification_metadata'] is None:
                 raise ValueError('Gradle did not generate verification metadata')
             report_tasks = config['tasks']
+            if config.get('export_preview'):
+                receipt['preview_sha256'] = export_preview(root, evidence, name)
             receipt['accepted'] = True
         except BaseException as error:
             receipt['error'] = f'{type(error).__name__}: {error}'

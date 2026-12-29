@@ -231,6 +231,57 @@ class SessionTest(unittest.TestCase):
     def run_session(self, operations, runner, **kw):
         return session.execute(dict(source=str(self.source), operations=operations, **kw), self.root, self.evidence, runner)
 
+    def test_export_preview_only_after_success_and_preserve_identity(self):
+        script = self.source/session.PREVIEW_SCRIPT
+        script.parent.mkdir(parents=True)
+        script.write_text('// synthetic host')
+        self.git('add', '.')
+        self.git('commit', '-qm', 'host')
+        operation = dict(source=self.git('rev-parse', 'HEAD'), config=dict(
+            tasks=[':ui-lib:testZcashmainnetFossReleaseUnitTest', session.PREVIEW_TASK],
+            init_scripts=[session.PREVIEW_SCRIPT], tests=['*AmountTest'], export_preview=True))
+        def runner(command, cwd, seconds, root, name, **kwargs):
+            self.assertEqual(command[-1], session.PREVIEW_TASK)
+            folder = root/session.PREVIEW_OUTPUT
+            folder.mkdir(parents=True)
+            (folder/'host.apk').write_bytes(b'preview')
+            return dict(exitCode=0, ownedSurvivors=[])
+        self.run_session([operation], runner)
+        receipt = json.loads((self.evidence/'0001.json').read_text())
+        self.assertTrue(receipt['accepted'])
+        self.assertEqual(receipt['preview_sha256'], hashlib.sha256(b'preview').hexdigest())
+        self.assertEqual((self.evidence/'0001.apk').read_bytes(), b'preview')
+        with self.assertRaisesRegex(ValueError, 'fresh'):
+            session.gradle(self.root, operation['config'], session.JDK)
+
+    def test_preview_rejects_unrelated_tasks_and_verification_writes(self):
+        for config in (
+            dict(tasks=[session.PREVIEW_TASK]),
+            dict(tasks=[':ui-lib:testReleaseUnitTest'], init_scripts=[session.PREVIEW_SCRIPT]),
+            dict(tasks=[session.PREVIEW_TASK], init_scripts=[session.PREVIEW_SCRIPT],
+                 write_verification_metadata=['sha256']),
+        ):
+            with self.assertRaisesRegex(ValueError, 'Preview export'):
+                session.gradle(self.root, dict(config, export_preview=True), session.JDK)
+
+    def test_preview_rejects_ambiguous_oversize_and_existing_output(self):
+        folder = self.root/session.PREVIEW_OUTPUT
+        folder.mkdir(parents=True)
+        host = folder/'host.apk'
+        host.write_bytes(b'preview')
+        other = folder/'other.apk'
+        other.write_bytes(b'other')
+        with self.assertRaisesRegex(ValueError, 'one preview'):
+            session.export_preview(self.root, self.evidence, '0001')
+        other.unlink()
+        with mock.patch.object(session, 'PREVIEW_MAX_BYTES', 6), self.assertRaisesRegex(ValueError, 'size'):
+            session.export_preview(self.root, self.evidence, '0001')
+        output = self.evidence/'0001.apk'
+        output.write_bytes(b'preserve')
+        with self.assertRaises(FileExistsError):
+            session.export_preview(self.root, self.evidence, '0001')
+        self.assertEqual(output.read_bytes(), b'preserve')
+
     def test_windows_clone_disables_probe_without_changing_the_source(self):
         self.git('config', 'core.symlinks', 'true')
         def runner(command, cwd, seconds, root, name, **kwargs):
