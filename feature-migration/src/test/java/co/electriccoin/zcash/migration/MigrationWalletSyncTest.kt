@@ -50,6 +50,15 @@ class MigrationWalletSyncTest {
     private val gate = MigrationGateImpl(sdk, mockk(), source, drive)
 
     @Test
+    fun interruptedSigningCanOpenRestartReviewForTheSelectedPlan() = runTest {
+        val active = mockk<OrchardMigrationSdk> {
+            coEvery { getMigrationStateUnreconciled() } returns MigrationState.InProgress(mockk(relaxed = true))
+        }
+        coEvery { sdk.invoke() } returns active
+        assertTrue(gate.isRestartAvailable())
+    }
+
+    @Test
     fun dailySyncYieldsToAnotherAccountUntilItsPlanCompletes() = runTest {
         val blocked = MutableStateFlow(false)
         val inactive = mockk<OrchardMigrationSdk> {

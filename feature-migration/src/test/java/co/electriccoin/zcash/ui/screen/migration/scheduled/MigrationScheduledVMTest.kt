@@ -130,6 +130,7 @@ class MigrationScheduledVMTest {
             assertNull(state.content)
             val sheet = state.error as co.electriccoin.zcash.ui.common.model.LceError.BottomSheet
             assertEquals(stringRes(DesignR.string.migrationScheduled_signatureTitle), sheet.state.title)
+            assertEquals(stringRes(DesignR.string.migrationScheduled_signatureBody), sheet.state.message)
             sheet.state.onBack()
             coVerify(exactly = 1) { router.backToRoot() }
         }
@@ -245,6 +246,40 @@ class MigrationScheduledVMTest {
             assertNull(pendingSchedule.get(testAccountKeyId))
             assertNull(pendingPczts.get(testAccountKeyId))
         }
+
+    @Test
+    fun retryCannotAdoptAnotherSignedBatchForTheSameAccount() = runTest {
+        val plans = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
+        val signed = PendingKeystoneMigrationPczts(
+            requestId = byteArrayOf(1),
+            splitUnsignedPczt = null,
+            transferUnsignedPczts = listOf(11L to byteArrayOf(2)),
+            roundIndex = 1,
+            accumulatedTransferSigned = listOf(11L to byteArrayOf(3)),
+        )
+        val batches = PendingKeystoneMigrationPcztsRepositoryImpl().apply { set(testAccountKeyId, signed) }
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
+            coEvery { getMigrationTransferStates() } returns stepsAwaitingSignature(11)
+            coEvery { storeSignedSchedulePczts(any()) } throws IllegalStateException("busy")
+        }
+        val finalize = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true)
+        val screen = vm(
+            pendingSchedule = plans,
+            pendingKeystonePczts = batches,
+            getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+            finalizeMigrationSchedule = finalize,
+        )
+        advanceUntilIdle()
+        val replacement = signed.copy(requestId = byteArrayOf(4))
+        batches.set(testAccountKeyId, replacement)
+        assertNotNull(assertNotNull(screen.failureSheet.value).onRetry).invoke()
+        advanceUntilIdle()
+        assertNull(assertNotNull(screen.failureSheet.value).onRetry)
+        assertTrue(batches.get(testAccountKeyId) === replacement)
+        assertNotNull(plans.peek(testAccountKeyId))
+        coVerify(exactly = 1) { sdk.storeSignedSchedulePczts(any()) }
+        coVerify(exactly = 0) { finalize.finalizeCommittedSchedule(any(), any(), any(), any(), any()) }
+    }
 
     @Test
     fun noteSplitWaitsForTheEngineAfterReadingTorAndRemainsRetryable() =

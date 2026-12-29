@@ -65,6 +65,8 @@ class MigrationScheduledVM(
 ) : ViewModel() {
     private val loadLce = mutableLce<LiveMigrationSnapshot>()
     private var origin: MigrationWriteOwner? = null
+    private var originalPlan: MigrationSchedule? = null
+    private var originalBatch: PendingKeystoneMigrationPczts? = null
 
     // True while a completed Keystone batch's accumulated signatures are still being applied,
     // stored, and finalized — the last leg of that flow (Tor submit, schedule storage) has no
@@ -105,11 +107,19 @@ class MigrationScheduledVM(
             val owner = origin ?: checkNotNull(migrationWrites.captureSelected()?.takeIf {
                 it.accountKey == accountKeyId
             }) { "Migration wallet changed" }
-            origin = owner
-            val schedule = pendingSchedule.peek(accountKeyId)
-            val pending = pendingKeystonePczts.get(accountKeyId)
+            if (origin == null) {
+                origin = owner
+                originalPlan = pendingSchedule.peek(accountKeyId)
+                originalBatch = pendingKeystonePczts.get(accountKeyId)
+            }
+            val schedule = originalPlan
+            val pending = originalBatch
             if (schedule == null || pending == null) {
                 isFinalizing.value = false
+                return
+            }
+            if (!ownsBatch(owner, schedule, pending)) {
+                showExpired()
                 return
             }
             val anchorEngine = finalizeMigrationSchedule.awaitAnchorEngine()
@@ -131,6 +141,22 @@ class MigrationScheduledVM(
         }
     }
 
+    private fun ownsBatch(
+        owner: MigrationWriteOwner,
+        schedule: MigrationSchedule,
+        pending: PendingKeystoneMigrationPczts,
+    ) = migrationWrites.currentAccount(owner) != null &&
+        pendingSchedule.peek(owner.accountKey) === schedule &&
+        pendingKeystonePczts.get(owner.accountKey) === pending
+
+    private fun showExpired() {
+        failureSheet.value = MigrationTransferFailureState(
+            message = stringRes(DesignR.string.migrationReview_reviewAgain),
+            onRetry = null,
+            onDismiss = ::onDone,
+        )
+    }
+
     private suspend fun commitSignedBatch(
         sdk: OrchardMigrationSdk,
         schedule: MigrationSchedule,
@@ -139,10 +165,7 @@ class MigrationScheduledVM(
         engine: Synchronizer,
     ): BatchResult {
         val accountKeyId = owner.accountKey
-        val sameBatch = {
-            migrationWrites.currentAccount(owner) != null && pendingSchedule.peek(accountKeyId) === schedule &&
-                pendingKeystonePczts.get(accountKeyId) === pending
-        }
+        val sameBatch = { ownsBatch(owner, schedule, pending) }
         val states = checkNotNull(sdk.getMigrationTransferStates()) { "Migration state is unavailable" }.transfers
         val signed = pending.accumulatedPrepSigned + pending.accumulatedTransferSigned
         check(pending.prepUnsignedPczts.map { it.first } == pending.accumulatedPrepSigned.map { it.first })
@@ -159,9 +182,13 @@ class MigrationScheduledVM(
         check(sameBatch()) { "Migration signing round changed" }
         finalizeMigrationSchedule.finalizeCommittedSchedule(schedule, sdk, accountKeyId, engine, sameBatch)
         if (sameBatch()) {
-            pendingSchedule.clear()
-            pendingKeystonePczts.clear()
+            pendingSchedule.clearIfCurrent(accountKeyId, schedule)
+            pendingKeystonePczts.clearIfCurrent(accountKeyId, pending)
+            originalBatch = null
+            originalPlan = null
             isFinalizing.value = false
+        } else {
+            showExpired()
         }
         return BatchResult(null)
     }
