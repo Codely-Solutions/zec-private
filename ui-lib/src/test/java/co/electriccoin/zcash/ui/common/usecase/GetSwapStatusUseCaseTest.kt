@@ -245,7 +245,7 @@ class GetSwapStatusUseCaseTest {
     @Test
     fun settledReceiptFollowsLaterRefundCorrectionsWithoutPollingAgain() = runTest {
         fun record(amount: BigDecimal?) = mockk<TransactionSwapMetadata> {
-            every { recordedStatus } returns SwapStatus.REFUNDED
+            every { recordedStatus } returns SwapStatus.PROCESSING
             every { refund } returns amount
         }
         val saved = record(BigDecimal.ONE)
@@ -254,7 +254,7 @@ class GetSwapStatusUseCaseTest {
         val metadata = mockk<MetadataRepository>(relaxed = true) {
             coEvery { trackedSwap("deposit") } returns tracked
         }
-        val report = swapStatusResult(swapStatus = SwapStatus.REFUNDED)
+        val report = swapStatusResult(swapStatus = SwapStatus.PROCESSING)
         every { report.refundedFormatted } returns BigDecimal.ZERO
         val remote = mockk<SwapRepository> { coEvery { checkSwapStatus(saved) } returns report }
         val states = mutableListOf<SwapQuoteStatusData>()
@@ -270,6 +270,10 @@ class GetSwapStatusUseCaseTest {
             every { next.refundedFormatted } returns amount
             tracked.settlements.publish(tracked, next, amount ?: BigDecimal.ONE)
         }
+        // Another poll saved one during processing. The first settlement omits the refund.
+        commit(SwapStatus.REFUNDED, null)
+        runCurrent()
+        assertEquals(BigDecimal.ONE, states.last().refund)
         // The metadata StateFlow can skip both writes when a value changes and changes back.
         commit(SwapStatus.REFUNDED, BigDecimal.ZERO)
         commit(SwapStatus.REFUNDED, BigDecimal.ONE)
@@ -278,14 +282,14 @@ class GetSwapStatusUseCaseTest {
         commit(SwapStatus.SUCCESS, BigDecimal.TEN)
         runCurrent()
         assertEquals(SwapStatus.SUCCESS, states.last().withCurrentSettlement(saved).status?.status)
-        commit(SwapStatus.REFUNDED, null)
+        commit(SwapStatus.REFUNDED, BigDecimal.TEN)
         runCurrent()
-        // Another poll corrected the refund during processing. The final reply omits the amount.
-        assertEquals(BigDecimal.ONE, states.last().refund)
+        assertEquals(BigDecimal.TEN, states.last().refund)
         assertEquals(SwapStatus.REFUNDED, states.last().status?.status)
         commit(SwapStatus.REFUNDED, BigDecimal.ZERO)
         runCurrent()
         assertNull(states.last().withCurrentSettlement(saved).refund)
+        advanceTimeBy(30_001)
         coVerify(exactly = 1) { remote.checkSwapStatus(saved) }
     }
 

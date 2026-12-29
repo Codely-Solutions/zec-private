@@ -37294,7 +37294,7 @@ index 2d38073f4..9f4f03188 100644
 -    )
 +    ZashiSelectionIndicator(isChecked = true, isEnabled = state.isEnabled, circular = true)
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiSeedText.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiSeedText.kt
-index 5b408f746..6fafc84bc 100644
+index 5b408f746..c88b50f94 100644
 --- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiSeedText.kt
 +++ b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiSeedText.kt
 @@ -7 +7 @@ import androidx.compose.foundation.layout.Arrangement.spacedBy
@@ -37304,22 +37304,24 @@ index 5b408f746..6fafc84bc 100644
 +import androidx.compose.ui.platform.LocalDensity
 @@ -19,0 +21 @@ import androidx.compose.ui.res.stringResource
 +import androidx.compose.ui.unit.Dp
-@@ -27,0 +30,5 @@ import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
+@@ -27,0 +30,7 @@ import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
++private const val MAX_SEED_COLUMNS = 3
++
 +// Keep the grid stable while typing or revealing words. Never size it from the phrase.
 +@Composable
 +internal fun seedColumns(width: Dp, minimum: Dp): Int =
-+    (width / (minimum * LocalDensity.current.fontScale)).toInt().coerceIn(1, 3)
++    (width / (minimum * LocalDensity.current.fontScale)).toInt().coerceIn(1, MAX_SEED_COLUMNS)
 +
-@@ -45 +52 @@ fun ZashiSeedText(
+@@ -45 +54 @@ fun ZashiSeedText(
 -    Box(
 +    BoxWithConstraints(
-@@ -51,0 +59,2 @@ fun ZashiSeedText(
+@@ -51,0 +61,2 @@ fun ZashiSeedText(
 +        // Size cells without measuring or caching any recovery words. Keep positions stable on reveal.
 +        val columns = seedColumns(maxWidth, 132.dp)
-@@ -53 +62 @@ fun ZashiSeedText(
+@@ -53 +64 @@ fun ZashiSeedText(
 -            remember(state, maskedSeedWord) {
 +            remember(state, maskedSeedWord, columns) {
-@@ -58 +67 @@ fun ZashiSeedText(
+@@ -58 +69 @@ fun ZashiSeedText(
 -                    }.chunked(3)
 +                    }.chunked(columns)
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiSeedTextField.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiSeedTextField.kt
@@ -114838,7 +114840,7 @@ index 37c42dc16..63c7ecede 100644
 +    }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCaseTest.kt
-index 40bfe60a6..04a868184 100644
+index 40bfe60a6..67fd8c355 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCaseTest.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -115002,7 +115004,7 @@ index 40bfe60a6..04a868184 100644
 +                    else -> success
 +                }
 +            }
-@@ -104,0 +224,190 @@ class GetSwapStatusUseCaseTest {
+@@ -104,0 +224,194 @@ class GetSwapStatusUseCaseTest {
 +        val states = mutableListOf<SwapQuoteStatusData>()
 +        backgroundScope.launch {
 +            GetSwapStatusUseCase(metadata, repository).observe("deposit").collect { states.add(it) }
@@ -115027,7 +115029,7 @@ index 40bfe60a6..04a868184 100644
 +    @Test
 +    fun settledReceiptFollowsLaterRefundCorrectionsWithoutPollingAgain() = runTest {
 +        fun record(amount: BigDecimal?) = mockk<TransactionSwapMetadata> {
-+            every { recordedStatus } returns SwapStatus.REFUNDED
++            every { recordedStatus } returns SwapStatus.PROCESSING
 +            every { refund } returns amount
 +        }
 +        val saved = record(BigDecimal.ONE)
@@ -115036,7 +115038,7 @@ index 40bfe60a6..04a868184 100644
 +        val metadata = mockk<MetadataRepository>(relaxed = true) {
 +            coEvery { trackedSwap("deposit") } returns tracked
 +        }
-+        val report = swapStatusResult(swapStatus = SwapStatus.REFUNDED)
++        val report = swapStatusResult(swapStatus = SwapStatus.PROCESSING)
 +        every { report.refundedFormatted } returns BigDecimal.ZERO
 +        val remote = mockk<SwapRepository> { coEvery { checkSwapStatus(saved) } returns report }
 +        val states = mutableListOf<SwapQuoteStatusData>()
@@ -115052,6 +115054,10 @@ index 40bfe60a6..04a868184 100644
 +            every { next.refundedFormatted } returns amount
 +            tracked.settlements.publish(tracked, next, amount ?: BigDecimal.ONE)
 +        }
++        // Another poll saved one during processing. The first settlement omits the refund.
++        commit(SwapStatus.REFUNDED, null)
++        runCurrent()
++        assertEquals(BigDecimal.ONE, states.last().refund)
 +        // The metadata StateFlow can skip both writes when a value changes and changes back.
 +        commit(SwapStatus.REFUNDED, BigDecimal.ZERO)
 +        commit(SwapStatus.REFUNDED, BigDecimal.ONE)
@@ -115060,14 +115066,14 @@ index 40bfe60a6..04a868184 100644
 +        commit(SwapStatus.SUCCESS, BigDecimal.TEN)
 +        runCurrent()
 +        assertEquals(SwapStatus.SUCCESS, states.last().withCurrentSettlement(saved).status?.status)
-+        commit(SwapStatus.REFUNDED, null)
++        commit(SwapStatus.REFUNDED, BigDecimal.TEN)
 +        runCurrent()
-+        // Another poll corrected the refund during processing. The final reply omits the amount.
-+        assertEquals(BigDecimal.ONE, states.last().refund)
++        assertEquals(BigDecimal.TEN, states.last().refund)
 +        assertEquals(SwapStatus.REFUNDED, states.last().status?.status)
 +        commit(SwapStatus.REFUNDED, BigDecimal.ZERO)
 +        runCurrent()
 +        assertNull(states.last().withCurrentSettlement(saved).refund)
++        advanceTimeBy(30_001)
 +        coVerify(exactly = 1) { remote.checkSwapStatus(saved) }
 +    }
 +
@@ -115193,9 +115199,9 @@ index 40bfe60a6..04a868184 100644
 +        assertEquals(due, due.withReport(report, update.plusSeconds(3630)))
 +        assertEquals(before, before.withReport(report, update.plusSeconds(3599)))
 +    }
-@@ -113,0 +423 @@ class GetSwapStatusUseCaseTest {
+@@ -113,0 +427 @@ class GetSwapStatusUseCaseTest {
 +            every { refundedFormatted } returns null
-@@ -114,0 +425 @@ class GetSwapStatusUseCaseTest {
+@@ -114,0 +429 @@ class GetSwapStatusUseCaseTest {
 +            every { statusUpdatedAt } returns java.time.Instant.EPOCH
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetVKUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetVKUseCaseTest.kt
 index f03b598db..7e250f958 100644

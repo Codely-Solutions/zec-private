@@ -27,10 +27,12 @@ import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
 import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
 
+private const val MAX_SEED_COLUMNS = 3
+
 // Keep the grid stable while typing or revealing words. Never size it from the phrase.
 @Composable
 internal fun seedColumns(width: Dp, minimum: Dp): Int =
-    (width / (minimum * LocalDensity.current.fontScale)).toInt().coerceIn(1, 3)
+    (width / (minimum * LocalDensity.current.fontScale)).toInt().coerceIn(1, MAX_SEED_COLUMNS)
 
 @Suppress("MagicNumber")
 @Composable
