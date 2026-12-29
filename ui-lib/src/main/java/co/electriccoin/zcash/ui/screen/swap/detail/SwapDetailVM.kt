@@ -106,7 +106,7 @@ class SwapDetailVM(
                         } else null
                     },
                     refresh = if (swapData.error == null &&
-                        (getSwapMessage.canRefreshReport(swapData.status) ||
+                        (getSwapMessage.canRefreshReport(swapData.status, swapData.savedWarning(args.depositAddress)) ||
                             swapData.data.hasIdleRefund(args.depositAddress))
                     ) {
                         ButtonState(
@@ -122,6 +122,7 @@ class SwapDetailVM(
                     message = getSwapMessage.getMessage(
                         swapData.status,
                         refreshFailed = swapData.error != null,
+                        savedWarning = swapData.savedWarning(args.depositAddress),
                         savedStatus = swapData.savedMetadata
                             ?.takeIf { it.depositAddress == args.depositAddress }?.status,
                     ),
@@ -226,7 +227,7 @@ class SwapDetailVM(
                 it.depositAddress == args.depositAddress &&
                 (live == null || live.depositAddress.address == args.depositAddress)
         } ?: return null
-        return getSwapMessage.savedButton(saved.status, live, supportAction())
+        return getSwapMessage.savedButton(saved.status, live, saved.payoutUnconfirmed, supportAction())
     }
 
     private fun createPrimaryButtonState(
@@ -236,7 +237,7 @@ class SwapDetailVM(
         if (swapData.error != null && (swapData.status != null || swapData.savedMetadata != null)) {
             return ButtonState(
                 text = stringRes(
-                    if (getSwapMessage.canRefreshReport(swapData.status)) {
+                    if (getSwapMessage.canRefreshReport(swapData.status, swapData.savedWarning(args.depositAddress))) {
                         R.string.private_refresh_swap
                     } else {
                         co.electriccoin.zcash.ui.design.R.string.disconnectHWWallet_tryAgain
@@ -354,14 +355,24 @@ private val SwapData.refunded get() = (status?.status ?: savedMetadata?.status) 
 
 private val SwapData.originTicker get() = status?.originAsset?.tokenTicker ?: savedMetadata?.origin?.tokenTicker
 
+private fun SwapData.savedWarning(address: String) =
+    savedMetadata?.let { it.depositAddress == address && it.payoutUnconfirmed } == true
+
+private val SwapData.unknownPayout: Boolean
+    get() = when (status) {
+        null -> savedMetadata?.payoutUnconfirmed == true
+        is UnconfirmedPayout -> status.executedAmountOut == null
+        else -> false
+    }
+
 private fun SwapData.headlineTicker(): String = when {
-    status is UnconfirmedPayout && status.executedAmountOut == null -> ""
+    unknownPayout -> ""
     refunded -> originTicker.takeIf { data.refund != null }.orEmpty()
     else -> status?.destinationAsset?.tokenTicker ?: savedMetadata?.destination?.tokenTicker.orEmpty()
 }
 
 private fun SwapData.headlineAmount(): StringResource? = when {
-    status is UnconfirmedPayout && status.executedAmountOut == null ->
+    unknownPayout ->
         stringRes(R.string.private_swap_status_unavailable)
     refunded -> data.refund?.let { stringResByNumber(it) } ?: stringRes(R.string.private_swap_status_unavailable)
     else -> (status?.amountOutFormatted ?: savedMetadata?.amountOutFormatted?.takeIf { it.signum() > 0 })

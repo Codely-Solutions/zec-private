@@ -326,13 +326,18 @@ class GetSwapStatusUseCaseTest {
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun completedSwapClearsOnAccountChangeWithoutAnotherPoll() = runTest {
+        assertAccountChangeClears(swapStatusResult())
+        assertAccountChangeClears(co.electriccoin.zcash.ui.common.model.UnconfirmedPayout(swapStatusResult()))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun kotlinx.coroutines.test.TestScope.assertAccountChangeClears(result: SwapQuoteStatus) {
         var current = true
         val checks = MutableSharedFlow<Unit>()
         val tracked = TrackedSwap(mockk(), mockk(), 0L, ownershipChecks = checks) { current }
         val metadata = mockk<MetadataRepository>(relaxed = true) {
             coEvery { trackedSwap("deposit") } returns tracked
         }
-        val result = swapStatusResult()
         val remote = mockk<SwapRepository> { coEvery { checkSwapStatus(tracked.saved) } returns result }
         val states = mutableListOf<SwapQuoteStatusData>()
         backgroundScope.launch {
@@ -340,8 +345,11 @@ class GetSwapStatusUseCaseTest {
         }
         runCurrent()
         assertSame(result, states.last().status)
+        val retry = states.last().payoutRetry
         current = false
         checks.emit(Unit)
+        runCurrent()
+        retry?.requestReload()
         runCurrent()
         assertNull(states.last().status)
         assertNull(states.last().savedMetadata)

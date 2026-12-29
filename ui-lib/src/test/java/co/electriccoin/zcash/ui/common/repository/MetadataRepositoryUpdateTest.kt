@@ -194,7 +194,7 @@ class MetadataRepositoryUpdateTest {
             every { refundedFormatted } returns null
         }
         coEvery {
-            metadataDataSource.updateSwap("deposit", any(), any(), any(), any(), any(), key, null, any())
+            metadataDataSource.updateSwap("deposit", any(), any(), any(), any(), any(), key, null, false, any())
         } returns false
         assertFailsWith<IllegalStateException> { repository.updateSwap(tracked, remote) }
     }
@@ -227,7 +227,7 @@ class MetadataRepositoryUpdateTest {
         val onSaved = io.mockk.slot<(BigDecimal?) -> Unit>()
         coEvery {
             metadataDataSource.updateSwap(
-                "deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN, capture(onSaved)
+                "deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN, false, capture(onSaved)
             )
         } coAnswers {
             stored.complete(Unit)
@@ -248,7 +248,9 @@ class MetadataRepositoryUpdateTest {
         access.beginReset()
         repository.updateSwap(tracked, remote)
         coVerify(exactly = 1) {
-            metadataDataSource.updateSwap("deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN, any())
+            metadataDataSource.updateSwap(
+                "deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN, false, any()
+            )
         }
     }
 }

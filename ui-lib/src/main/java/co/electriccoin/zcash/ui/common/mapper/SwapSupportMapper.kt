@@ -22,6 +22,7 @@ class SwapSupportMapper {
         quoteStatus: SwapQuoteStatus?,
         refreshFailed: Boolean = false,
         savedStatus: SwapStatus? = null,
+        savedWarning: Boolean = false,
     ): ZashiMessageState? =
         when (quoteStatus?.status) {
             SwapStatus.REFUNDED -> {
@@ -68,7 +69,11 @@ class SwapSupportMapper {
 
             SwapStatus.PENDING,
             SwapStatus.SUCCESS -> null
-            null -> if (refreshFailed && savedStatus == SwapStatus.INCOMPLETE_DEPOSIT) unverifiedDeposit() else null
+            null -> when {
+                savedWarning -> unconfirmedPayout()
+                refreshFailed && savedStatus == SwapStatus.INCOMPLETE_DEPOSIT -> unverifiedDeposit()
+                else -> null
+            }
         }
 
     fun getButton(quoteStatus: SwapQuoteStatus?, onSupportClicked: () -> Unit): ButtonState? =
@@ -78,11 +83,19 @@ class SwapSupportMapper {
             if (eligible) supportButton(onSupportClicked) else null
         }
 
-    fun savedButton(saved: SwapStatus, live: SwapQuoteStatus?, onSupportClicked: () -> Unit): ButtonState? =
-        if (live is UnconfirmedPayout || canRefresh(live?.status ?: saved)) supportButton(onSupportClicked) else null
+    fun savedButton(
+        saved: SwapStatus,
+        live: SwapQuoteStatus?,
+        savedWarning: Boolean,
+        onSupportClicked: () -> Unit,
+    ): ButtonState? = if (canRefreshReport(live, savedWarning) || live == null && canRefresh(saved)) {
+        supportButton(onSupportClicked)
+    } else {
+        null
+    }
 
-    internal fun canRefreshReport(report: SwapQuoteStatus?) =
-        report is UnconfirmedPayout || canRefresh(report?.status)
+    internal fun canRefreshReport(report: SwapQuoteStatus?, savedWarning: Boolean = false) =
+        report is UnconfirmedPayout || canRefresh(report?.status) || (report == null && savedWarning)
 
     private fun canRefresh(status: SwapStatus?) =
         when (status) {

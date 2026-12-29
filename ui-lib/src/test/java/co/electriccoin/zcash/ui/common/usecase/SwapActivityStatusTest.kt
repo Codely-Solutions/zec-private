@@ -261,6 +261,7 @@ class SwapActivityStatusTest {
         assertEquals(StringResourceColor.NEGATIVE, paymentFailed.amountColor())
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test
     fun bothReceiptsKeepThePayoutWarningAcrossFailedManualRefreshUntilCorrected() = runTest {
         val stored = swap(SwapStatus.PENDING)
@@ -295,6 +296,8 @@ class SwapActivityStatusTest {
             }
             val updates = receipts.filter { it.first?.isLoading == false }.produceIn(backgroundScope)
             val initial = updates.receive()
+            val started = kotlin.time.TimeSource.Monotonic.markNow()
+            val virtualStart = testScheduler.currentTime
             assertEquals(short, initial.first?.status)
             initial.second.requestReload()
             val offline = updates.receive()
@@ -302,6 +305,8 @@ class SwapActivityStatusTest {
             assertEquals(short, offline.first?.status)
             offline.second.requestReload()
             val paid = updates.receive()
+            kotlin.test.assertTrue(started.elapsedNow().inWholeSeconds < 30)
+            assertEquals(virtualStart, testScheduler.currentTime)
             assertEquals(corrected, paid.first?.status)
             assertEquals(null, paid.first?.error)
             updates.cancel()

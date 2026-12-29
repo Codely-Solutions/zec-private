@@ -98,6 +98,7 @@ interface MetadataDataSource {
         destination: SimpleSwapAsset,
         key: MetadataKey,
         refund: BigDecimal? = null,
+        payoutUnconfirmed: Boolean = false,
         onSaved: (BigDecimal?) -> Unit = {},
     ): Boolean
 
@@ -323,6 +324,7 @@ class MetadataDataSourceImpl(
         destination: SimpleSwapAsset,
         key: MetadataKey,
         refund: BigDecimal?,
+        payoutUnconfirmed: Boolean,
         onSaved: (BigDecimal?) -> Unit,
     ): Boolean =
         mutex.withLock {
@@ -345,6 +347,7 @@ class MetadataDataSourceImpl(
                                         .update(predicate = { it.depositAddress == depositAddress }) {
                                             it.copy(
                                                 status = status,
+                                                payoutUnconfirmed = payoutUnconfirmed,
                                                 outputVerified = status == SwapStatus.SUCCESS &&
                                                     mode == SwapMode.EXACT_OUTPUT,
                                                 refund = effectiveRefund,

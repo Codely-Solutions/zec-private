@@ -10,6 +10,7 @@ import co.electriccoin.zcash.ui.common.datasource.MetadataDataSource
 import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
+import co.electriccoin.zcash.ui.common.model.UnconfirmedPayout
 import co.electriccoin.zcash.ui.common.model.SimpleSwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SwapStatus
@@ -318,6 +319,7 @@ class MetadataRepositoryImpl(
                     ),
                     key = key,
                     refund = result.refundedFormatted,
+                    payoutUnconfirmed = result is UnconfirmedPayout,
                 ) { refund ->
                     if (result.status.isSettlement) tracked.settlements.publish(tracked, result, refund)
                 }
@@ -534,6 +536,7 @@ data class TransactionSwapMetadata(
     val approvedOutput: BigDecimal? = null,
     val approvedRecipientHash: String? = null,
     val unverifiedPayment: Boolean = false,
+    val payoutUnconfirmed: Boolean = false,
 ) {
     // Recheck a legacy report only when the user opens its details.
     internal val needsBackgroundRefresh get() = !unverifiedPayment && !status.isTerminal
@@ -580,6 +583,7 @@ internal fun SwapMetadataV3.toBusinessObject(
             },
         recordedStatus = status.takeUnless { unchecked },
         unverifiedPayment = unchecked,
+        payoutUnconfirmed = payoutUnconfirmed && status == SwapStatus.PROCESSING,
         amountOutFormatted = amountOutFormatted ?: BigDecimal(0),
         provider = provider,
         totalFees = totalFees,

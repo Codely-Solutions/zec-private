@@ -381,6 +381,7 @@ class MetadataDataSourceFileTest {
             key = key
         )
         val restored = storedSwaps().swapIds.single()
+        assertFalse(restored.payoutUnconfirmed)
         assertEquals("recipient-hash", restored.approvedRecipientHash)
         assertEquals(false, restored.exactInput)
         assertEquals(BigDecimal("2"), restored.approvedOutput)
@@ -399,10 +400,22 @@ class MetadataDataSourceFileTest {
             origin = swapAsset("zec", "zec"),
             destination = swapAsset("usdc", "near"),
             key = key,
+            payoutUnconfirmed = true,
+        )
+        assertTrue(storedSwaps().swapIds.single().payoutUnconfirmed)
+        source.updateSwap(
+            depositAddress = "deposit",
+            amountOutFormatted = BigDecimal.ONE,
+            status = SwapStatus.PROCESSING,
+            mode = SwapMode.EXACT_INPUT,
+            origin = swapAsset("zec", "zec"),
+            destination = swapAsset("usdc", "near"),
+            key = key,
         )
         val saved = storedSwaps().swapIds.single()
         assertEquals(BigDecimal.ONE, saved.amountOutFormatted)
         assertEquals(BigDecimal("1.97"), saved.approvedOutput)
+        assertFalse(saved.payoutUnconfirmed)
     }
 
     private suspend fun markSwap(

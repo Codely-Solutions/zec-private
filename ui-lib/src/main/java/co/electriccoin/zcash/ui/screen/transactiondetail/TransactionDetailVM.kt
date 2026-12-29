@@ -205,14 +205,18 @@ class TransactionDetailVM(
                         } else if (funding is SendTransaction.Failed && saved != null) {
                             saved.outgoingStatus(funding, live)
                         } else {
-                            live ?: saved?.recordedStatus?.takeIf { it.isTerminal }
+                            live ?: saved?.recordedStatus?.takeIf { it.isTerminal || saved.payoutUnconfirmed }
                         }
                         SendSwapState(
                             status = outcome,
                             isSavedStatus = outcome != null && (live == null || swap.error != null) &&
                                 outcome == saved?.recordedStatus,
                             pendingLabel = if (unchecked) stringRes(R.string.private_payment_unverified) else null,
-                            message = getSwapMessage.getMessage(swap.status, refreshFailed = swap.error != null),
+                            message = getSwapMessage.getMessage(
+                                swap.status,
+                                refreshFailed = swap.error != null,
+                                savedWarning = transaction.savedWarning(),
+                            ),
                             diagnostics = expandedDiagnostics(transaction, swap),
                             quoteHeader =
                                 mapper.createTransactionDetailQuoteHeaderState(
@@ -397,7 +401,7 @@ class TransactionDetailVM(
             it.depositAddress == data.transaction.recipient &&
                 (live == null || live.depositAddress.address == it.depositAddress)
         } ?: return null
-        return getSwapMessage.savedButton(saved.status, live) {
+        return getSwapMessage.savedButton(saved.status, live, saved.payoutUnconfirmed) {
             onContactSupport(data, saved.depositAddress)
         }
     }
@@ -405,8 +409,12 @@ class TransactionDetailVM(
     private fun createErrorFooter(data: DetailedTransactionData): ErrorFooter? =
         mapper.createTransactionDetailErrorFooter(data.swap?.error)
 
+    private fun DetailedTransactionData.savedWarning() = metadata.swapMetadata?.let {
+        it.depositAddress == transaction.recipient && it.payoutUnconfirmed
+    } == true
+
     private fun createPrimaryButtonState(data: DetailedTransactionData): ButtonState? {
-        if (getSwapMessage.canRefreshReport(data.swap?.status) ||
+        if (getSwapMessage.canRefreshReport(data.swap?.status, data.savedWarning()) ||
             data.swap?.hasIdleRefund(data.transaction.recipient) == true
         ) {
             return ButtonState(

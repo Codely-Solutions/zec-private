@@ -139,6 +139,7 @@ data class SwapMetadataV3(
     val approvedRecipientHash: String? = null,
     // Older clients recorded provider success without checking the executed output.
     val outputVerified: Boolean = false,
+    val payoutUnconfirmed: Boolean = false,
     val fundingNotSubmitted: Boolean = false,
 ) {
     @Transient

@@ -268,6 +268,24 @@ class SwapDetailVMTest {
     }
 
     @Test
+    fun reopenedUnconfirmedPayoutHidesTheQuoteAndKeepsRefreshAndDiagnostics() = runTest {
+        val saved = saved(SwapStatus.PROCESSING).copy(payoutUnconfirmed = true)
+        val offline = SwapQuoteStatusData(savedMetadata = saved, error = unavailable(), isLoading = false)
+        val details = harness(offline)
+        val state = details.state()
+        assertEquals(stringRes(R.string.private_swap_status_unavailable), state.transactionHeader.amount)
+        assertEquals("", state.transactionHeader.ticker)
+        assertNotNull(state.message)
+        assertNotNull(state.offlineSupport)
+        assertNotNull(state.primaryButton).onClick()
+        assertEquals(1, details.reloadRequests())
+        details.emit(offline.copy(status = status(SwapStatus.SUCCESS), error = null))
+        runCurrent()
+        assertNull(details.state().message)
+        assertEquals(stringResByNumber(OUTPUT), details.state().transactionHeader.amount)
+    }
+
+    @Test
     fun aRefundNeverPresentsTheQuotedOutputAsMoneyReceived() = runTest {
         val saved = saved(SwapStatus.REFUNDED)
         val offline = SwapQuoteStatusData(savedMetadata = saved, isLoading = false)
