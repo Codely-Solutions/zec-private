@@ -12,6 +12,7 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.Zip318Kind
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.mapper.ActivityMapper
+import co.electriccoin.zcash.ui.common.mapper.activityTitle
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
@@ -227,11 +228,8 @@ class SwapActivityStatusTest {
                 incomplete to R.string.swapAndPay_status_incompleteDeposit,
                 uncertain to R.string.private_payout_unconfirmed,
             )) {
-                val standalone = ActivityMapper().createTransactionState(
-                    ActivityData.BySwap(saved), Instant.EPOCH, {}, {}, {}
-                )
-                assertEquals(stringRes(label), standalone.title)
-                assertEquals(standalone.title, activity(confirmed, saved).title)
+                assertEquals(stringRes(label), saved.activityTitle(saved.status))
+                assertEquals(stringRes(label), activity(confirmed, saved).title)
             }
         }
     }

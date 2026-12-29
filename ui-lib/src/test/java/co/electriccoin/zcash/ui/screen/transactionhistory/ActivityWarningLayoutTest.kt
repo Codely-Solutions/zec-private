@@ -25,6 +25,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
+@org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 class ActivityWarningLayoutTest {
     @get:Rule val compose = createComposeRule()
 
@@ -47,7 +48,9 @@ class ActivityWarningLayoutTest {
         }
         val status = compose.onNodeWithText(title, useUnmergedTree = true).assertIsDisplayed()
         val amount = compose.onNodeWithText(value, useUnmergedTree = true).assertIsDisplayed()
-        assertTrue(amount.fetchSemanticsNode().boundsInRoot.top >= status.fetchSemanticsNode().boundsInRoot.bottom)
+        val amountBounds = amount.fetchSemanticsNode().boundsInRoot
+        val titleBounds = status.fetchSemanticsNode().boundsInRoot
+        assertTrue(amountBounds.top >= titleBounds.bottom, "Amount $amountBounds should follow title $titleBounds")
         compose.onNodeWithText(title).performClick()
         compose.runOnIdle {
             assertEquals(1, opened)

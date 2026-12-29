@@ -121382,10 +121382,10 @@ index 000000000..b0332a732
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt
 new file mode 100644
-index 000000000..23e521b5d
+index 000000000..cd62ad5d5
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt
-@@ -0,0 +1,365 @@
+@@ -0,0 +1,363 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import co.electriccoin.zcash.ui.common.model.metadata.MetadataSimpleSwapAssetV3
@@ -121400,6 +121400,7 @@ index 000000000..23e521b5d
 +import cash.z.ecc.android.sdk.model.Zip318Kind
 +import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.mapper.ActivityMapper
++import co.electriccoin.zcash.ui.common.mapper.activityTitle
 +import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 +import co.electriccoin.zcash.ui.common.model.SwapMode
 +import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
@@ -121615,11 +121616,8 @@ index 000000000..23e521b5d
 +                incomplete to R.string.swapAndPay_status_incompleteDeposit,
 +                uncertain to R.string.private_payout_unconfirmed,
 +            )) {
-+                val standalone = ActivityMapper().createTransactionState(
-+                    ActivityData.BySwap(saved), Instant.EPOCH, {}, {}, {}
-+                )
-+                assertEquals(stringRes(label), standalone.title)
-+                assertEquals(standalone.title, activity(confirmed, saved).title)
++                assertEquals(stringRes(label), saved.activityTitle(saved.status))
++                assertEquals(stringRes(label), activity(confirmed, saved).title)
 +            }
 +        }
 +    }
@@ -139226,10 +139224,10 @@ index 000000000..1d6b2fc08
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryVMTest.kt
 new file mode 100644
-index 000000000..66dd90da2
+index 000000000..5c97a4bed
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryVMTest.kt
-@@ -0,0 +1,244 @@
+@@ -0,0 +1,254 @@
 +package co.electriccoin.zcash.ui.screen.transactionhistory
 +
 +import androidx.lifecycle.ViewModelStore
@@ -139306,6 +139304,16 @@ index 000000000..66dd90da2
 +        store.clear()
 +        unmockkObject(FiatCurrency.USD)
 +        Dispatchers.resetMain()
++    }
++
++    @Test
++    fun incomingShortDepositIsVisibleBeforeOpeningTheReceipt() = runTest(dispatcher) {
++        assertIncoming(
++            SwapStatus.INCOMPLETE_DEPOSIT,
++            R.string.swapAndPay_status_incompleteDeposit,
++            R.drawable.ic_transaction_receive_pending,
++            StringResourceColor.PRIMARY
++        )
 +    }
 +
 +    @Test
@@ -139543,10 +139551,10 @@ index 000000000..e8cafecd5
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityWarningLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityWarningLayoutTest.kt
 new file mode 100644
-index 000000000..a724fe0a0
+index 000000000..37302d011
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityWarningLayoutTest.kt
-@@ -0,0 +1,59 @@
+@@ -0,0 +1,62 @@
 +package co.electriccoin.zcash.ui.screen.transactionhistory
 +
 +import androidx.compose.foundation.layout.width
@@ -139574,6 +139582,7 @@ index 000000000..a724fe0a0
 +
 +@RunWith(RobolectricTestRunner::class)
 +@Config(sdk = [34])
++@org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 +class ActivityWarningLayoutTest {
 +    @get:Rule val compose = createComposeRule()
 +
@@ -139596,7 +139605,9 @@ index 000000000..a724fe0a0
 +        }
 +        val status = compose.onNodeWithText(title, useUnmergedTree = true).assertIsDisplayed()
 +        val amount = compose.onNodeWithText(value, useUnmergedTree = true).assertIsDisplayed()
-+        assertTrue(amount.fetchSemanticsNode().boundsInRoot.top >= status.fetchSemanticsNode().boundsInRoot.bottom)
++        val amountBounds = amount.fetchSemanticsNode().boundsInRoot
++        val titleBounds = status.fetchSemanticsNode().boundsInRoot
++        assertTrue(amountBounds.top >= titleBounds.bottom, "Amount $amountBounds should follow title $titleBounds")
 +        compose.onNodeWithText(title).performClick()
 +        compose.runOnIdle {
 +            assertEquals(1, opened)

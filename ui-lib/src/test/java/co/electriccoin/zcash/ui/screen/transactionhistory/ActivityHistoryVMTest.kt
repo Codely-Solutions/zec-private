@@ -77,6 +77,16 @@ class ActivityHistoryVMTest {
     }
 
     @Test
+    fun incomingShortDepositIsVisibleBeforeOpeningTheReceipt() = runTest(dispatcher) {
+        assertIncoming(
+            SwapStatus.INCOMPLETE_DEPOSIT,
+            R.string.swapAndPay_status_incompleteDeposit,
+            R.drawable.ic_transaction_receive_pending,
+            StringResourceColor.PRIMARY
+        )
+    }
+
+    @Test
     fun incomingPendingSwapShowsReceivingProgressAndOpensSwapDetails() = runTest(dispatcher) {
         assertIncoming(
             SwapStatus.PENDING,
