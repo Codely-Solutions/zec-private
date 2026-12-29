@@ -2849,7 +2849,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/OptionalTransparentReceiverTest.kt": "bf3b345f38a38b21154181be6c924184d9a389a65d55a725bf6a82a20463502c",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/PaymentBroadcastAdmissionTest.kt": "8a66b7cee6e01afd3b4b601062810f53da0f7db94d53c67b67e95c58eea284d9",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/PaymentSignerTest.kt": "c1b1fb7530738569c3f028ecdec5ac21f146502067f28422b906807a1abd35c2",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt": "d38b1375fc7246b4431c71bfb6e3306c022dded37fc038646e05c525bc5c3b0f",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt": "0c405cea4fcef8d78e74fe1ef1f90c2c26da9f664bd1ba46f991685561c4bf03",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ServerSelectionPolicyTest.kt": "5cda5ee42e9ec2e39aaa1e91ffe6c1dc1d034cf6a6d10216a32fc820d64d2765",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ShieldMessageAvailabilityTest.kt": "c783019ba45643641180c55bafda86bb9291451f43c95d405f082a1eb931278c",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/SubmitResultMixedFailureMappingTest.kt": "3c266495241afdcf89b4130ff3f288309d67a216c1a739db969abb1acc9aab26",

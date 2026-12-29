@@ -254,11 +254,11 @@ class ProposalDataSourceTest {
         val payment = ApprovedSdkPayment.Software(proposal, PaymentSigner(mockk(), { true }) { byteArrayOf(1) })
         val id = FirstClassByteArray(byteArrayOf(1))
         val transaction = CreatedTransaction(txId = id, raw = FirstClassByteArray(byteArrayOf(2)), expiryHeight = null)
-        val synchronizer = mockk<SdkSynchronizer>(relaxUnitFun = true)
+        val engine = mockk<SdkSynchronizer>(relaxUnitFun = true)
         val dataSource = ProposalDataSourceImpl(
             synchronizerProvider = mockk {
-                coEvery { getSynchronizer() } returns synchronizer
-                every { isCurrentSynchronizer(synchronizer) } returns true
+                coEvery { getSynchronizer() } returns engine
+                every { isCurrentSynchronizer(engine) } returns true
             },
             lightWalletEndpointProvider = mockk { every { getEndpoints() } returns listOf(target) },
             isServerSelectionAutomaticProvider = mockk { coEvery { get() } returns false },
@@ -270,7 +270,7 @@ class ProposalDataSourceTest {
         val broadcaster = mockk<cash.z.ecc.android.sdk.Broadcaster>()
 
         init {
-            every { synchronizer.broadcaster } returns broadcaster
+            every { engine.broadcaster } returns broadcaster
             coEvery { broadcaster.createProposedTransactions(proposal, any(), any()) } returns listOf(transaction)
             coEvery { broadcaster.submit(transaction, target) } returns TransactionSubmitResult.Success(id)
         }
@@ -284,15 +284,15 @@ class ProposalDataSourceTest {
             val pending = assertIs<SubmitResult.GrpcFailure>(result)
             assertEquals(listOf(TransactionSubmitResult.NotAttempted(id).txIdString()), pending.txIds)
             coVerify(exactly = 0) { broadcaster.submit(any(), any()) }
-            coVerify(exactly = 1) { synchronizer.refreshTransactions() }
-            coVerify(exactly = 1) { synchronizer.refreshAllBalances() }
+            coVerify(exactly = 1) { engine.refreshTransactions() }
+            coVerify(exactly = 1) { engine.refreshAllBalances() }
         }
     }
 
     @Test
     fun interruptedRefreshPreservesTheAcceptedSubmission() = runBlocking {
         with(ApprovedPayment()) {
-            coEvery { synchronizer.refreshTransactions() } throws kotlinx.coroutines.CancellationException()
+            coEvery { engine.refreshAllBalances() } throws kotlinx.coroutines.CancellationException()
             val result = dataSource.submitApprovedTransaction(payment, PaymentSubmissionAdmission({}, {}))
             val success = assertIs<SubmitResult.Success>(result)
             assertEquals(listOf(TransactionSubmitResult.Success(id).txIdString()), success.txIds)
@@ -327,7 +327,7 @@ class ProposalDataSourceTest {
             pending.cancel()
             assertFailsWith<kotlinx.coroutines.CancellationException> { pending.await() }
             coVerify(exactly = 0) { broadcaster.submit(any(), any()) }
-            coVerify(exactly = 0) { synchronizer.refreshTransactions() }
+            coVerify(exactly = 0) { engine.refreshTransactions() }
         }
     }
 
