@@ -223,12 +223,15 @@ class MetadataRepositoryUpdateTest {
         selected.value = otherOwner
         val stored = CompletableDeferred<Unit>()
         val resumeCaller = CompletableDeferred<Unit>()
+        val onSaved = io.mockk.slot<(BigDecimal?) -> Unit>()
         coEvery {
-            metadataDataSource.updateSwap("deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN, any())
+            metadataDataSource.updateSwap(
+                "deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN, capture(onSaved)
+            )
         } coAnswers {
             stored.complete(Unit)
             resumeCaller.await()
-            lastArg<(BigDecimal?) -> Unit>()(BigDecimal.TEN)
+            onSaved.captured(BigDecimal.TEN)
             true
         }
         val writer = launch { repository.updateSwap(tracked, remote) }

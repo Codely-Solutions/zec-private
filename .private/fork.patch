@@ -110207,7 +110207,7 @@ index 37317f918..bf69c4183 100644
 -    private fun asset(id: String): SimpleSwapAsset = assets.getOrPut(id) { mockk(name = id) }
 +    private fun asset(id: String): SimpleSwapAsset = assets.getValue(id)
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt
-index 918c80169..e3bd76add 100644
+index 918c80169..82af8f407 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.common.repository
@@ -110303,7 +110303,7 @@ index 918c80169..e3bd76add 100644
 +            assertFalse(repository.flipTxBookmark("tx1", TransactionNoteOwner(ownerUuid, access.token())))
 +            assertFalse(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, access.token()))
 +            assertFalse(repository.deleteTxNote("tx1", ownerUuid, access.token()))
-@@ -81 +129,119 @@ class MetadataRepositoryUpdateTest {
+@@ -81 +129,122 @@ class MetadataRepositoryUpdateTest {
 -            assertFalse(repository.createOrUpdateTxNote("tx1", "note"))
 +            assertFalse(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, access.token()))
 +        }
@@ -110402,12 +110402,15 @@ index 918c80169..e3bd76add 100644
 +        selected.value = otherOwner
 +        val stored = CompletableDeferred<Unit>()
 +        val resumeCaller = CompletableDeferred<Unit>()
++        val onSaved = io.mockk.slot<(BigDecimal?) -> Unit>()
 +        coEvery {
-+            metadataDataSource.updateSwap("deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN, any())
++            metadataDataSource.updateSwap(
++                "deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN, capture(onSaved)
++            )
 +        } coAnswers {
 +            stored.complete(Unit)
 +            resumeCaller.await()
-+            lastArg<(BigDecimal?) -> Unit>()(BigDecimal.TEN)
++            onSaved.captured(BigDecimal.TEN)
 +            true
 +        }
 +        val writer = launch { repository.updateSwap(tracked, remote) }
@@ -110424,7 +110427,7 @@ index 918c80169..e3bd76add 100644
 +        repository.updateSwap(tracked, remote)
 +        coVerify(exactly = 1) {
 +            metadataDataSource.updateSwap("deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN, any())
-@@ -82,0 +249 @@ class MetadataRepositoryUpdateTest {
+@@ -82,0 +252 @@ class MetadataRepositoryUpdateTest {
 +    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/RelayBenchmarkTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/RelayBenchmarkTest.kt
 new file mode 100644
