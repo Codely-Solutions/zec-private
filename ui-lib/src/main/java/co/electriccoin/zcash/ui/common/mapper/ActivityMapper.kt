@@ -352,15 +352,17 @@ internal fun TransactionSwapMetadata.activityTitle(status: SwapStatus): StringRe
         when (status) {
             INCOMPLETE_DEPOSIT -> R.string.swapAndPay_status_incompleteDeposit
             PROCESSING -> if (payoutUnconfirmed) R.string.private_payout_unconfirmed else pending
-            PENDING -> when {
-                unverifiedPayment -> R.string.private_payment_unverified
-                fundingNotSubmitted -> R.string.private_swap_funding_not_sent
-                else -> pending
-            }
+            PENDING -> pendingTitle(pending)
             SUCCESS -> if (payment) R.string.swapStatus_paid else R.string.swapStatus_swapped
             REFUNDED -> if (payment) R.string.swapStatus_paymentRefunded else R.string.swapStatus_swapRefunded
             FAILED -> if (payment) R.string.swapStatus_paymentFailed else R.string.swapStatus_swapFailed
             EXPIRED -> if (payment) R.string.swapStatus_paymentExpired else R.string.swapAndPay_expiredTitle
         }
     )
+}
+
+private fun TransactionSwapMetadata.pendingTitle(defaultTitle: Int) = when {
+    unverifiedPayment -> R.string.private_payment_unverified
+    fundingNotSubmitted -> R.string.private_swap_funding_not_sent
+    else -> defaultTitle
 }

@@ -49944,7 +49944,7 @@ index 996645a58..0bd478ead 100644
 -    fun forwardToSign()
 +    fun approvedSignRoute(approvalId: String): Any
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/ActivityMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/ActivityMapper.kt
-index b7227e48f..ca1320967 100644
+index b7227e48f..ff8822a4a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/ActivityMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/ActivityMapper.kt
 @@ -8,0 +9,2 @@ import co.electriccoin.zcash.ui.common.model.SwapMode.FLEX_INPUT
@@ -50125,7 +50125,7 @@ index b7227e48f..ca1320967 100644
 @@ -406 +321 @@ class ActivityMapper {
 -        return stringRes.withStyle(StyledStringStyle(color = color))
 +        return data.activityAmount().withStyle(StyledStringStyle(color = color))
-@@ -410,0 +326,41 @@ private const val MONTH_THRESHOLD = 30
+@@ -410,0 +326,43 @@ private const val MONTH_THRESHOLD = 30
 +
 +internal fun ActivityData.activityAmount(): StringResource = when (this) {
 +    is ActivityData.BySwap -> {
@@ -50155,17 +50155,19 @@ index b7227e48f..ca1320967 100644
 +        when (status) {
 +            INCOMPLETE_DEPOSIT -> R.string.swapAndPay_status_incompleteDeposit
 +            PROCESSING -> if (payoutUnconfirmed) R.string.private_payout_unconfirmed else pending
-+            PENDING -> when {
-+                unverifiedPayment -> R.string.private_payment_unverified
-+                fundingNotSubmitted -> R.string.private_swap_funding_not_sent
-+                else -> pending
-+            }
++            PENDING -> pendingTitle(pending)
 +            SUCCESS -> if (payment) R.string.swapStatus_paid else R.string.swapStatus_swapped
 +            REFUNDED -> if (payment) R.string.swapStatus_paymentRefunded else R.string.swapStatus_swapRefunded
 +            FAILED -> if (payment) R.string.swapStatus_paymentFailed else R.string.swapStatus_swapFailed
 +            EXPIRED -> if (payment) R.string.swapStatus_paymentExpired else R.string.swapAndPay_expiredTitle
 +        }
 +    )
++}
++
++private fun TransactionSwapMetadata.pendingTitle(defaultTitle: Int) = when {
++    unverifiedPayment -> R.string.private_payment_unverified
++    fundingNotSubmitted -> R.string.private_swap_funding_not_sent
++    else -> defaultTitle
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
 index befe3b652..2ac50be5e 100644

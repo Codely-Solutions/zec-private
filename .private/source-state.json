@@ -1437,7 +1437,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/extension/ListExt.kt": "e1f736220b6dcf374f061b9b6b9c2b9ad13379fad1139a0b1df73d0ca78774b1",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/extension/ZecSendExt.kt": "74a2ba28cd9f575f7b0a220137d912944c13cb3dc81027c0d0ed7ca119322f38",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/ledger/LedgerContracts.kt": "8e29df9929aa11267a420286e37492970f840b3c5aa0f8695ed10b6b4b4c5f8f",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/ActivityMapper.kt": "3b2e0d46226f13ace9cbffcacaef43f82ac698c4be73c4b66c77db8470829732",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/ActivityMapper.kt": "4aff0b2c1a0f2dffe68dd10d8df2658816871454e1a92b4227f0719dd1211a22",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt": "1bd6b2b96f2d2c57eceee1dde98f1bfcd61eb1f9f4337552d12e82747e75ecb0",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/TransactionRejection.kt": "34b3b75bcadcdcc508832b6ee55c906d3b907939a32cf4319ec354ee0c88d91d",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/migration/MigrationContracts.kt": "642b1e8a3d4c5d9a6d71da187ce5e002b16596933537b61b68a79c2abbb139e1",
