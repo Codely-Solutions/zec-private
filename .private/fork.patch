@@ -95996,10 +95996,10 @@ index 000000000..f749333c5
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateRepository.kt
 new file mode 100644
-index 000000000..a924026c3
+index 000000000..e83870202
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateRepository.kt
-@@ -0,0 +1,185 @@
+@@ -0,0 +1,190 @@
 +package co.electriccoin.zcash.ui.screen.updates
 +
 +import android.content.Context
@@ -96011,7 +96011,9 @@ index 000000000..a924026c3
 +import io.ktor.client.plugins.expectSuccess
 +import io.ktor.client.request.prepareGet
 +import io.ktor.client.request.header
-+import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.ensureActive
++import kotlinx.coroutines.isActive
 +import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.StateFlow
@@ -96084,10 +96086,13 @@ index 000000000..a924026c3
 +                    .remove("last_check_failed")
 +                    .apply()
 +                mutableState.value = cachedState()
-+            } catch (cancelled: CancellationException) {
-+                mutableState.value = cachedState()
-+                throw cancelled
 +            } catch (_: Exception) {
++                // Leaving the screen cancels the caller. An interrupted client can fail independently.
++                val caller = currentCoroutineContext()
++                if (!caller.isActive) {
++                    mutableState.value = cachedState()
++                    caller.ensureActive()
++                }
 +                preferences.edit()
 +                    .putLong("last_completed_check", nowMillis())
 +                    .remove("last_check")

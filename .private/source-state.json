@@ -2367,7 +2367,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressView.kt": "86cb0af9257f8705ea7763812a3f7484d3fd82799bf1098eef8e3acb8d78c38c",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AndroidAppUpdates.kt": "877759cf7e2efba4e85b3d9f992f735682a1fc6f0d5fdd37613f40c3e9da5df9",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateContent.kt": "78e4937e0509c11911e8209cab849a67760ee10394dd3e37ef9c3bd5d420a86f",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateRepository.kt": "f6e3e1d480f9133bc5be4c7e267ef5a5916490d89d91aad7a4b1f94ddca9afd6",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateRepository.kt": "5a762277e5aff358e45fe8057481fc4523de1fa93efa0ba110569fe47522fb6a",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/UpdatePolicy.kt": "41bd6617efb15b882da0fb9c714aa0aa940eb8d28ea89f9edcc482cbc383b0c5",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/AndroidWalletBackup.kt": "9e842a8fa189ebbeb6b8e8260c17c313ddf88ffc6bfe7c87e1075e0905a59aac",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/WalletBackupState.kt": "4222d6539bf9004ed7dc6faba8ec6c3e440c783606a24d6ddcfc801a745be227",

@@ -9,7 +9,9 @@ import co.electriccoin.zcash.ui.common.provider.readBoundedBytes
 import io.ktor.client.plugins.expectSuccess
 import io.ktor.client.request.prepareGet
 import io.ktor.client.request.header
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -82,10 +84,13 @@ class AppUpdateRepository(
                     .remove("last_check_failed")
                     .apply()
                 mutableState.value = cachedState()
-            } catch (cancelled: CancellationException) {
-                mutableState.value = cachedState()
-                throw cancelled
             } catch (_: Exception) {
+                // Leaving the screen cancels the caller. An interrupted client can fail independently.
+                val caller = currentCoroutineContext()
+                if (!caller.isActive) {
+                    mutableState.value = cachedState()
+                    caller.ensureActive()
+                }
                 preferences.edit()
                     .putLong("last_completed_check", nowMillis())
                     .remove("last_check")
