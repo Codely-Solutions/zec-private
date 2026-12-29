@@ -27,7 +27,7 @@ import kotlin.test.assertNotEquals
 @Config(sdk = [34])
 class MigrationKeystoneNavigationTest {
     @Test
-    fun returningFromAnotherRoundOrTheScheduleNeverShowsASignedQr() = runTest {
+    fun replacingTheSigningRoundRemovesBothQrScreens() = runTest {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         try {
             val activity = controller.get()
@@ -47,7 +47,9 @@ class MigrationKeystoneNavigationTest {
             val navigator = NavigatorImpl(activity, nav, KeyboardManager(false, null), mockk(), mockk())
             for (next in listOf(sign, MigrationScheduledArgs)) {
                 val previous = checkNotNull(nav.currentBackStackEntry).id
-                nav.navigate(MigrationKeystoneScanArgs(mode))
+                val scan = MigrationKeystoneScanArgs(mode, "synthetic", 3, 7)
+                nav.navigate(scan)
+                assertEquals(scan, nav.currentBackStackEntry?.toRoute<MigrationKeystoneScanArgs>())
                 navigator.executeCommand(NavigationCommand.ReplaceFrom(MigrationKeystoneSignArgs::class, listOf(next)))
                 assertNotEquals(previous, nav.currentBackStackEntry?.id)
                 assertEquals(review, nav.previousBackStackEntry?.toRoute<MigrationReviewArgs>())

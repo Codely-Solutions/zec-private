@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.migration.scheduled
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -59,6 +60,7 @@ fun MigrationScheduledScreen() {
     val state by vm.state.collectAsStateWithLifecycle()
     val isFinalizing by vm.isFinalizing.collectAsStateWithLifecycle()
     val failureSheet by vm.failureSheet.collectAsStateWithLifecycle()
+    BackHandler { vm.onSystemBack() }
     if (isFinalizing) {
         MigrationSchedulingView()
     } else {

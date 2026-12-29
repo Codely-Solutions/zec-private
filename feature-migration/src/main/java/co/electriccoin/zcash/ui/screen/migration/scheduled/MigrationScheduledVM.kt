@@ -127,9 +127,8 @@ class MigrationScheduledVM(
                 commitSignedBatch(sdk, schedule, pending, owner, anchorEngine)
             }) { "Migration wallet changed" }
             failure.result?.let { showFinalizationError(migrationFailureMessage(it)) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             // An unguarded failure here (e.g. a transient "database is locked" from the migration
             // engine mutex) would otherwise crash the app right after the user completes a
             // physical Keystone signing ceremony, with the signed batch already applied. Surface
@@ -225,7 +224,7 @@ class MigrationScheduledVM(
                 }
             },
             onDismiss = {
-                // The scan behind us has already handed off its signatures.
+                // The scanner has already handed off its signatures.
                 if (failureSheet.compareAndSet(failure, null)) navigationRouter.backToRoot()
             },
         )
@@ -275,6 +274,10 @@ class MigrationScheduledVM(
                 )
             }
             .stateIn(this)
+
+    internal fun onSystemBack() {
+        if (!isFinalizing.value && failureSheet.value == null) onDone()
+    }
 
     private fun onDone() = navigationRouter.backToRoot()
 

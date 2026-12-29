@@ -448,6 +448,9 @@ class MigrationKeystoneSignVMTest {
             val forwarded = router.forwardedRoutes.first()
             assertTrue(forwarded is MigrationKeystoneScanArgs)
             assertEquals(mode, forwarded.mode)
+            assertEquals(assertNotNull(pendingPczts.get(testAccountKeyId)).scanId, forwarded.scanId)
+            assertEquals(0L, forwarded.generation)
+            assertEquals(0L, forwarded.revision)
 
             collectJob.cancel()
         }

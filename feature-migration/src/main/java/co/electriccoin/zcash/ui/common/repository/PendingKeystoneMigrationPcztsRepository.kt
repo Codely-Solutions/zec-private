@@ -32,7 +32,10 @@ data class PendingKeystoneMigrationPczts(
     val accumulatedSplitSigned: ByteArray? = null,
     val accumulatedPrepSigned: List<Pair<Long, ByteArray>> = emptyList(),
     val accumulatedTransferSigned: List<Pair<Long, ByteArray>> = emptyList(),
-)
+) {
+    // Navigation carries this opaque handle only. A copied or rebuilt round needs a fresh scanner.
+    internal val scanId = java.util.UUID.randomUUID().toString()
+}
 
 internal fun PendingKeystoneMigrationPczts.hasAllSignatures(): Boolean =
     roundIndex > 0 && hasSignedPayload() &&

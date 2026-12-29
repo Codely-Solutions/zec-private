@@ -178,7 +178,13 @@ class MigrationKeystoneSignVM(
                         text = stringRes(DesignR.string.migrationKeystoneSign_getSignature),
                         onClick = {
                             if (parts != null && displayed != null && isCurrent(displayed)) {
-                                navigationRouter.forward(MigrationKeystoneScanArgs(mode = args.mode))
+                                val owner = displayed.owner
+                                navigationRouter.forward(
+                                    MigrationKeystoneScanArgs(
+                                        args.mode, displayed.pczts?.scanId,
+                                        owner.walletGeneration, owner.selectionRevision,
+                                    )
+                                )
                             }
                         }
                     ),

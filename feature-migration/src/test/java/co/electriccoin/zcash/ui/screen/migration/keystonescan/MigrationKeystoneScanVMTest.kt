@@ -18,7 +18,6 @@ import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPczts
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepositoryImpl
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
-import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
 import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
 import co.electriccoin.zcash.ui.screen.migration.keystonesign.MigrationKeystoneSignArgs
@@ -40,7 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -59,12 +58,6 @@ class MigrationKeystoneScanVMTest {
         mockk(relaxed = true) {
             every { sdkAccount } returns testSdkAccount
         }
-    private val testGetSelectedWalletAccount: GetSelectedWalletAccountUseCase =
-        mockk {
-            coEvery { this@mockk() } returns testWalletAccount
-            every { observe() } returns flowOf(testWalletAccount)
-        }
-
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(StandardTestDispatcher())
@@ -212,6 +205,38 @@ class MigrationKeystoneScanVMTest {
     }
 
     @Test
+    fun changedRevisionBeforeFirstFrameCannotReturnToAnOldSigningQr() = runTest {
+        val sdk = fakeSdk(byteArrayOf(3, 0, 2))
+        val plans = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
+        val batch = PendingKeystoneMigrationPcztsRepositoryImpl().apply { set(testAccountKeyId, pending(0)) }
+        val router = FakeNavigationRouter()
+        val vm = vm(sdk, plans, batch, router, revision = 2)
+        vm.onScanned("frame")
+        vm.onBack()
+        advanceUntilIdle()
+        assertTrue(router.returnedHome)
+        coVerify(exactly = 0) { sdk.decodeKeystoneSignBatchPart(any(), any()) }
+    }
+
+    @Test
+    fun changingAccountsClearsPartialProgressEvenWithoutAnotherFrame() = runTest {
+        val sdk = fakeSdk(byteArrayOf(3, 0, 2))
+        coEvery { sdk.decodeKeystoneSignBatchPart(any(), any()) } returns
+            KeystoneBatchDecodeResult(complete = false, progress = 40, data = null, firmwareVersion = null)
+        val plans = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
+        val batch = PendingKeystoneMigrationPcztsRepositoryImpl().apply { set(testAccountKeyId, pending(0)) }
+        val observed = MutableStateFlow(true)
+        val vm = vm(sdk, plans, batch, FakeNavigationRouter(), observed = observed)
+        vm.onScanned("frame")
+        advanceUntilIdle()
+        assertEquals(40, vm.state.value.progress)
+        observed.value = false
+        advanceUntilIdle()
+        assertNull(vm.state.value.progress)
+        assertNull(assertNotNull(vm.failureSheet.value).onRetry)
+    }
+
+    @Test
     fun lostOwnershipAtDeliveryClearsProgressAndCannotRetryForAnotherAccount() = runTest {
         val sdk = fakeSdk(byteArrayOf(3, 0, 2))
         val plans = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
@@ -327,21 +352,23 @@ class MigrationKeystoneScanVMTest {
         pendingSchedule: PendingMigrationScheduleRepositoryImpl,
         pendingPczts: PendingKeystoneMigrationPcztsRepositoryImpl,
         router: FakeNavigationRouter,
-        ownsRound: () -> Boolean = { true },
+        revision: Long = 0,
+        observed: MutableStateFlow<Boolean> = MutableStateFlow(true),
+        ownsRound: () -> Boolean = { observed.value },
         unlocked: () -> Boolean = { true },
     ) = MigrationKeystoneScanVM(
         access = mockk { every { capture() } returns unlocked },
-        args = MigrationKeystoneScanArgs(mode = MigrationMode.IMMEDIATE),
+        args = MigrationKeystoneScanArgs(MigrationMode.IMMEDIATE, pendingPczts.get(testAccountKeyId)?.scanId, 0, 0),
         getOrchardMigrationSdk = mockk<GetOrchardMigrationSdkUseCase> {
             coEvery { fromHydratedAccounts(testAccountKeyId) } returns sdk
         },
         migrationWrites = mockk<MigrationWalletWrites> {
-            val owner = MigrationWriteOwner(testAccountKeyId, 0, 0)
+            val owner = MigrationWriteOwner(testAccountKeyId, 0, revision)
+            every { observeCurrent(owner) } returns observed
             every { captureSelected() } returns owner
             every { currentAccount(owner) } answers { if (ownsRound()) testWalletAccount else null }
             coEvery { updateForOwner(owner, any()) } coAnswers { secondArg<suspend () -> Boolean>().invoke() }
         },
-        getSelectedWalletAccount = testGetSelectedWalletAccount,
         pendingSchedule = pendingSchedule,
         pendingKeystonePczts = pendingPczts,
         navigationRouter = router,

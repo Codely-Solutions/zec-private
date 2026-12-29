@@ -85,11 +85,14 @@ class MigrationScheduledVMTest {
     @Test
     fun noPendingKeystoneBatchSkipsFinalizingImmediately() =
         runTest {
-            val vm = vm()
-
+            val router = mockk<NavigationRouter>(relaxed = true)
+            val vm = vm(navigationRouter = router)
+            vm.onSystemBack()
+            coVerify(exactly = 0) { router.backToRoot() }
             advanceUntilIdle()
-
             assertFalse(vm.isFinalizing.value)
+            vm.onSystemBack()
+            coVerify(exactly = 1) { router.backToRoot() }
         }
 
     @Test
@@ -134,6 +137,16 @@ class MigrationScheduledVMTest {
             sheet.state.onBack()
             coVerify(exactly = 1) { router.backToRoot() }
         }
+    }
+
+    @Test
+    fun interruptedSelectionKeepsRecoveryAvailable() = runTest {
+        val selected = mockk<GetSelectedWalletAccountUseCase> {
+            coEvery { this@mockk() } throws kotlinx.coroutines.CancellationException("Interrupted selection")
+        }
+        val vm = vm(getSelectedWalletAccount = selected)
+        advanceUntilIdle()
+        assertNotNull(vm.failureSheet.value?.onRetry)
     }
 
     @Test

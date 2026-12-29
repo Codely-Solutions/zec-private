@@ -15,13 +15,10 @@ import co.electriccoin.zcash.ui.common.model.KeystoneFirmwarePolicy
 import co.electriccoin.zcash.ui.common.model.KeystoneFirmwareVersion
 import co.electriccoin.zcash.ui.common.model.migration.MigrationTransferFailureState
 import co.electriccoin.zcash.ui.common.model.toKeystoneFwVersion
-import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepository
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
 import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
-import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
-import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.isMigrationPausedUntilNetworkUpgrade
 import co.electriccoin.zcash.ui.common.usecase.isMigrationWalletTipUnavailable
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -42,7 +39,6 @@ class MigrationKeystoneScanVM(
     private val access: AppAccessSession,
     private val args: MigrationKeystoneScanArgs,
     private val getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
-    private val getSelectedWalletAccount: GetSelectedWalletAccountUseCase,
     private val pendingSchedule: PendingMigrationScheduleRepository,
     private val pendingKeystonePczts: PendingKeystoneMigrationPcztsRepository,
     private val navigationRouter: NavigationRouter,
@@ -76,7 +72,17 @@ class MigrationKeystoneScanVM(
 
     private var isProcessing = false
     private var hasResetDecoder = false
-    private var origin: MigrationWriteOwner? = null
+    private var expired = false
+    private val origin = migrationWrites.captureSelected()?.takeIf {
+        it.walletGeneration == args.generation && it.selectionRevision == args.revision &&
+            args.scanId != null && pendingKeystonePczts.get(it.accountKey)?.scanId == args.scanId
+    }
+
+    init {
+        if (origin == null) expireRound() else viewModelScope.launch {
+            migrationWrites.observeCurrent(origin).collect { if (!it) expireRound() }
+        }
+    }
 
     // "cypherpunk" 3.0.2 is the first Keystone firmware that supports migration batch signing at
     // all — older firmware either can't sign the batch correctly or won't report a version, and
@@ -100,13 +106,7 @@ class MigrationKeystoneScanVM(
                 showFailure(e)
             } finally {
                 isProcessing = handedOff
-                if (!handedOff && current() && lostOwner) {
-                    failureSheet.value = MigrationTransferFailureState(
-                        message = stringRes(DesignR.string.restartMigration_expired),
-                        onRetry = null,
-                        onDismiss = ::onBack,
-                    )
-                }
+                if (!handedOff && current() && lostOwner) expireRound()
                 if (!handedOff && (!current() || failureSheet.value != null)) {
                     hasResetDecoder = false
                     state.update { it.copy(progress = null) }
@@ -120,8 +120,8 @@ class MigrationKeystoneScanVM(
         current: () -> Boolean,
         result: String,
     ): Boolean = run handoff@{
-        val owner = origin ?: captureOwner().also { origin = it }
-        if (!current()) return@handoff false
+        val owner = origin ?: return@handoff false
+        if (!current() || lostOwner) return@handoff false
         val accountKeyId = owner.accountKey
         val sched = pendingSchedule.peek(accountKeyId)
         val pending = pendingKeystonePczts.get(accountKeyId)
@@ -132,7 +132,7 @@ class MigrationKeystoneScanVM(
             return@handoff false
         }
         val sdk = checkNotNull(getOrchardMigrationSdk.fromHydratedAccounts(accountKeyId))
-        val permitted = { current() && migrationWrites.currentAccount(owner) != null }
+        val permitted = { current() && !lostOwner }
         if (!permitted()) return@handoff false
         val data = decode(sdk, pending, result, permitted) ?: return@handoff false
         val (signedRound, next) = signRound(sdk, pending, data)
@@ -278,14 +278,20 @@ class MigrationKeystoneScanVM(
         }
     }
 
-    private suspend fun captureOwner(): MigrationWriteOwner {
-        val selectedKey = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
-        return checkNotNull(migrationWrites.captureSelected()?.takeIf { it.accountKey == selectedKey }) {
-            "Migration wallet changed"
-        }
+    private fun expireRound() {
+        expired = true
+        hasResetDecoder = false
+        state.update { it.copy(progress = null) }
+        failureSheet.value = MigrationTransferFailureState(
+            message = stringRes(DesignR.string.restartMigration_expired),
+            onRetry = null,
+            onDismiss = ::onBack,
+        )
     }
 
-    private val lostOwner get() = origin?.let { migrationWrites.currentAccount(it) == null } == true
+    private val lostOwner
+        get() = expired || origin == null || migrationWrites.currentAccount(origin) == null ||
+            pendingKeystonePczts.get(origin.accountKey)?.scanId != args.scanId
 
     fun onBack() {
         val started = visit ?: return
