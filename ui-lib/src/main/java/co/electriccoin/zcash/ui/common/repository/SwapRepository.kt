@@ -272,6 +272,7 @@ class SwapRepositoryImpl(
         assets.update { it.copy(isLoading = true, error = null) }
         try {
             val tokens = swapDataSource.getSupportedTokens()
+            currentCoroutineContext().ensureActive()
             // Existing deposits still need their asset identities when market prices disappear.
             val (filtered, statusOnly) = tokens.filterNot(SwapAsset::isZCashAsset).partition {
                 it.usdPrice?.signum() == 1
@@ -283,25 +284,27 @@ class SwapRepositoryImpl(
                 // stripped by the cache provider, but a cached selection will still exist in the
                 // next live catalog instead of becoming a permanently disabled orphan.
                 swapAssetCacheProvider.store(tokens.filter { it === zecAsset || it in filtered })
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
-                GlobalCrashReporter.reportCaughtException(e)
+                currentCoroutineContext().ensureActive()
+                if (e !is CancellationException) GlobalCrashReporter.reportCaughtException(e)
             }
+            currentCoroutineContext().ensureActive()
             assets.value = if (live.hasUsableLivePrices) {
                 live
             } else {
                 live.copy(error = SwapAssetsUnavailableException())
             }
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: Exception) {
+            // Only a cancelled session should restart its waiters. A client interruption
+            // finishes this attempt so the next normal poll or user retry can recover.
+            currentCoroutineContext().ensureActive()
+            val failure = if (e is CancellationException) SwapAssetsUnavailableException() else e
             assets.update { assets ->
                 assets.copy(
                     isLoading = false,
                     // Cached metadata deliberately has no prices. Without an error here the CTA is
                     // disabled, loading has stopped, and there is no way for the user to retry.
-                    error = e.takeUnless { assets.hasUsableLivePrices }
+                    error = failure.takeUnless { assets.hasUsableLivePrices }
                 )
             }
         }
@@ -309,7 +312,13 @@ class SwapRepositoryImpl(
 
     private suspend fun hydrateAssetsFromCache() {
         if (assets.value.data != null) return
-        val cachedAssets = swapAssetCacheProvider.get()
+        val cachedAssets = try {
+            swapAssetCacheProvider.get()
+        } catch (_: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            return
+        }
+        currentCoroutineContext().ensureActive()
         if (cachedAssets.isEmpty()) return
         assets.update {
             it.copy(
@@ -430,9 +439,8 @@ class SwapRepositoryImpl(
                         exception = e.withQuoteReportContext(receivedQuote, originAsset, destinationAsset)
                     )
                 )
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
                 publishQuote(generation, SwapQuoteData.Error(FLEX_INPUT, e))
             }
         }
@@ -523,9 +531,8 @@ class SwapRepositoryImpl(
                         exception = e.withQuoteReportContext(receivedQuote, originAsset, destinationAsset)
                     )
                 )
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
                 publishQuote(generation, SwapQuoteData.Error(mode, e))
             }
         }
