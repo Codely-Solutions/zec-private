@@ -26,7 +26,11 @@ import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
+import java.io.IOException
 import kotlinx.serialization.json.Json
 import java.math.BigDecimal
 import kotlin.test.Test
@@ -478,6 +482,16 @@ class NearSwapDataSourceTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun unavailableWalletStopsStatusValidationWithoutRepeatingTheProviderLookup() = runTest {
+        coEvery { nearApiProvider.checkSwapStatus("deposit") } returns statusResponse(origin.assetId, zec.assetId)
+        coEvery { synchronizerProvider.getSynchronizer() } coAnswers { awaitCancellation() }
+        withTimeout(121_000L) {
+            assertFailsWith<IOException> { dataSource.checkSwapStatus("deposit", listOf(origin, zec)) }
+        }
+        io.mockk.coVerify(exactly = 1) { nearApiProvider.checkSwapStatus("deposit") }
     }
 
     @Test

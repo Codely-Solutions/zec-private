@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.datasource
 
+import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.type.AddressType
 import co.electriccoin.zcash.ui.common.model.DynamicSwapAddress
 import co.electriccoin.zcash.ui.common.model.SwapAddress
@@ -33,11 +34,14 @@ import co.electriccoin.zcash.ui.common.provider.TokenNameProvider
 import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector.mayContainGiftCardSecret
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
 import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 
 class NearSwapDataSource(
     private val nearApiProvider: NearApiProvider,
@@ -155,22 +159,14 @@ class NearSwapDataSource(
                 )
             }
             response.requireFundingTerms(request)
-            val depositType =
-                if (originAsset.isZCashAsset) {
-                    synchronizerProvider.getSynchronizer().validateAddress(response.quote.depositAddress)
-                } else {
-                    null
-                }
-            require(depositType != AddressType.Tex) {
-                "TEX swap deposits require an intermediate transparent wallet address and are not supported."
-            }
+            val addresses = resolveAddresses(response, originAsset, newFunding = true)
             NearSwapQuote(
                 response = response,
                 originAsset = originAsset,
                 destinationAsset = destinationAsset,
-                depositAddress = getDepositAddress(response, originAsset),
-                destinationAddress = getDestinationAddress(response, originAsset),
-                refundAddress = getRefundAddress(response, originAsset),
+                depositAddress = addresses.deposit,
+                destinationAddress = addresses.destination,
+                refundAddress = addresses.refund,
                 expectedSlippageToleranceBps = slippageToleranceBps,
                 requestedDeadline = request.deadline,
             ).also { it.requireFundableAmounts() }
@@ -200,38 +196,53 @@ class NearSwapDataSource(
         val destinationAsset =
             findAssetByEchoedId(supportedTokens, response.quoteResponse.quoteRequest.destinationAsset)
                 ?: throw AssetNotFoundException(response.quoteResponse.quoteRequest.destinationAsset)
+        val addresses = resolveAddresses(response.quoteResponse, originAsset, newFunding = false)
         return NearSwapQuoteStatus(
             response = response,
             origin = originAsset,
             destination = destinationAsset,
-            depositAddress = getDepositAddress(response.quoteResponse, originAsset),
-            destinationAddress = getDestinationAddress(response.quoteResponse, originAsset),
-            refundAddress = getRefundAddress(response.quoteResponse, originAsset),
+            depositAddress = addresses.deposit,
+            destinationAddress = addresses.destination,
+            refundAddress = addresses.refund,
         )
     }
 
     private fun findAssetByEchoedId(supportedTokens: List<SwapAsset>, echoedId: String): SwapAsset? =
         co.electriccoin.zcash.ui.common.model.near.resolveNearAsset(supportedTokens, echoedId)
 
-    private suspend fun getDepositAddress(response: QuoteResponseDto, originAsset: SwapAsset): SwapAddress {
-        val address = response.quote.depositAddress
-        return if (originAsset.isZCashAsset) getZcashSwapAddress(address) else DynamicSwapAddress(address)
+    private data class Addresses(val deposit: SwapAddress, val destination: SwapAddress, val refund: SwapAddress)
+
+    private suspend fun resolveAddresses(
+        response: QuoteResponseDto,
+        origin: SwapAsset,
+        newFunding: Boolean,
+    ): Addresses {
+        val sdk = withTimeoutOrNull(WALLET_WAIT) { synchronizerProvider.getSynchronizer() }
+            ?: throw IOException("Wallet unavailable for swap address validation")
+        val deposit = response.quote.depositAddress
+        val request = response.quoteRequest
+        return if (origin.isZCashAsset) {
+            Addresses(
+                sdk.zcashAddress(deposit, rejectTex = newFunding),
+                DynamicSwapAddress(request.recipient),
+                sdk.zcashAddress(request.refundTo),
+            )
+        } else {
+            Addresses(
+                DynamicSwapAddress(deposit),
+                sdk.zcashAddress(request.recipient),
+                DynamicSwapAddress(request.refundTo),
+            )
+        }
     }
 
-    private suspend fun getDestinationAddress(response: QuoteResponseDto, originAsset: SwapAsset): SwapAddress {
-        val address = response.quoteRequest.recipient
-        return if (originAsset.isZCashAsset) DynamicSwapAddress(address) else getZcashSwapAddress(address)
-    }
-
-    private suspend fun getRefundAddress(response: QuoteResponseDto, originAsset: SwapAsset): SwapAddress {
-        val address = response.quoteRequest.refundTo
-        return if (originAsset.isZCashAsset) getZcashSwapAddress(address) else DynamicSwapAddress(address)
-    }
-
-    private suspend fun getZcashSwapAddress(address: String): ZcashSwapAddress {
-        val sdk = synchronizerProvider.getSynchronizer()
-        return when (sdk.validateAddress(address)) {
-            AddressType.Unified -> if (!sdk.canReceiveMemo(address)) {
+    private suspend fun Synchronizer.zcashAddress(address: String, rejectTex: Boolean = false): ZcashSwapAddress {
+        val type = validateAddress(address)
+        require(!rejectTex || type != AddressType.Tex) {
+            "TEX swap deposits require an intermediate transparent wallet address and are not supported."
+        }
+        return when (type) {
+            AddressType.Unified -> if (!canReceiveMemo(address)) {
                 ZcashTransparentSwapAddress(address)
             } else {
                 ZcashShieldedSwapAddress(address)
@@ -267,6 +278,7 @@ private fun QuoteResponseDto.requireFundingTerms(request: QuoteRequest) {
 /** The only swap provider the app talks to; the id [NearSwapQuote] reports as its `provider`. */
 internal const val NEAR_SWAP_PROVIDER = "near"
 
+private val WALLET_WAIT = 2.minutes
 private const val QUOTE_WAITING_TIME = 3000
 
 // Extract only a positive integer in atomic units. Never render free-form service text.
