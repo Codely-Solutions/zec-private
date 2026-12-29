@@ -6442,7 +6442,7 @@ index 6c0b3c40a..264d570c5 100644
 -        }
 -    }
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/migration/di/FeatureMigrationModule.kt b/feature-migration/src/main/java/co/electriccoin/zcash/migration/di/FeatureMigrationModule.kt
-index a842c2763..434a5bc2f 100644
+index a842c2763..c4fdc3ed4 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/migration/di/FeatureMigrationModule.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/migration/di/FeatureMigrationModule.kt
 @@ -35,2 +34,0 @@ import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleReposi
@@ -6463,6 +6463,9 @@ index a842c2763..434a5bc2f 100644
 -import co.electriccoin.zcash.ui.screen.migration.torfailure.MigrationTorFailureVM
 @@ -75,0 +73 @@ import org.koin.core.module.dsl.singleOf
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
+@@ -113 +111 @@ val featureMigrationModule =
+-                getOrchardMigrationSdk = { accountKeyId -> get<GetOrchardMigrationSdkUseCase>().invoke(accountKeyId) },
++                getOrchardMigrationSdk = { get<GetOrchardMigrationSdkUseCase>().forRegisteredOwner(it) },
 @@ -121,2 +118,0 @@ val featureMigrationModule =
 -        singleOf(::PendingMigrationTorFailureDecisionRepositoryImpl) bind
 -            PendingMigrationTorFailureDecisionRepository::class
@@ -20322,10 +20325,10 @@ index 000000000..afdf43f20
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationWorkerReadinessTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationWorkerReadinessTest.kt
 new file mode 100644
-index 000000000..c9a1e037a
+index 000000000..a64252fb9
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationWorkerReadinessTest.kt
-@@ -0,0 +1,239 @@
+@@ -0,0 +1,249 @@
 +package co.electriccoin.zcash.work
 +
 +import android.content.Context
@@ -20458,13 +20461,23 @@ index 000000000..c9a1e037a
 +            coEvery { getPersistableWallet() } returns mockk(relaxed = true)
 +        }
 +        val transport = mockk<WalletSdkTransportGate> { every { isVerified(0L) } returns true }
-+        val resolver = GetOrchardMigrationSdkUseCase(mockk(), wallet, mockk(), accounts, mockk(), transport)
++        val resolver = GetOrchardMigrationSdkUseCase(
++            mockk(), wallet, mockk(), accounts, mockk(relaxed = true), transport
++        )
 +        assertEquals(MigrationSdkLookup.NotReady, resolver.lookup(key))
 +        members.value = members.value.copy(spendableIds = listOf(other, id))
 +        mockkObject(OrchardMigrationSdk.Companion)
 +        try {
-+            coEvery { OrchardMigrationSdk.new(any(), any(), any(), account = id) } returns mockk()
++            coEvery { OrchardMigrationSdk.new(any(), any(), any(), account = id) } returns mockk(relaxed = true)
 +            assertIs<MigrationSdkLookup.Ready>(resolver.lookup(key))
++            val drive = mockk<MigrationDriveOnce> {
++                every { isResetPending() } returns false
++                coEvery { run(any(), key, any(), any(), any()) } returns DriveOnceResult.Terminal
++            }
++            val driver = MigrationLiveDriverImpl(drive, resolver::forRegisteredOwner, mockk(relaxed = true), this)
++            driver.startIfNotRunning(key)
++            testScheduler.advanceUntilIdle()
++            coVerify(exactly = 1) { drive.run(any(), key, any(), any(), any()) }
 +        } finally {
 +            unmockkObject(OrchardMigrationSdk.Companion)
 +        }

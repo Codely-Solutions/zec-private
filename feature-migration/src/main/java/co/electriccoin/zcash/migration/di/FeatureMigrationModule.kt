@@ -108,7 +108,7 @@ val featureMigrationModule =
         single<MigrationLiveDriver> {
             MigrationLiveDriverImpl(
                 migrationDriveOnce = get(),
-                getOrchardMigrationSdk = { accountKeyId -> get<GetOrchardMigrationSdkUseCase>().invoke(accountKeyId) },
+                getOrchardMigrationSdk = { get<GetOrchardMigrationSdkUseCase>().forRegisteredOwner(it) },
                 migrationTransferStateRepository = get(),
             )
         }

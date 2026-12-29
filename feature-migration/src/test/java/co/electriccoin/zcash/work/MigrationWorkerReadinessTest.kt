@@ -130,13 +130,23 @@ class MigrationWorkerReadinessTest {
             coEvery { getPersistableWallet() } returns mockk(relaxed = true)
         }
         val transport = mockk<WalletSdkTransportGate> { every { isVerified(0L) } returns true }
-        val resolver = GetOrchardMigrationSdkUseCase(mockk(), wallet, mockk(), accounts, mockk(), transport)
+        val resolver = GetOrchardMigrationSdkUseCase(
+            mockk(), wallet, mockk(), accounts, mockk(relaxed = true), transport
+        )
         assertEquals(MigrationSdkLookup.NotReady, resolver.lookup(key))
         members.value = members.value.copy(spendableIds = listOf(other, id))
         mockkObject(OrchardMigrationSdk.Companion)
         try {
-            coEvery { OrchardMigrationSdk.new(any(), any(), any(), account = id) } returns mockk()
+            coEvery { OrchardMigrationSdk.new(any(), any(), any(), account = id) } returns mockk(relaxed = true)
             assertIs<MigrationSdkLookup.Ready>(resolver.lookup(key))
+            val drive = mockk<MigrationDriveOnce> {
+                every { isResetPending() } returns false
+                coEvery { run(any(), key, any(), any(), any()) } returns DriveOnceResult.Terminal
+            }
+            val driver = MigrationLiveDriverImpl(drive, resolver::forRegisteredOwner, mockk(relaxed = true), this)
+            driver.startIfNotRunning(key)
+            testScheduler.advanceUntilIdle()
+            coVerify(exactly = 1) { drive.run(any(), key, any(), any(), any()) }
         } finally {
             unmockkObject(OrchardMigrationSdk.Companion)
         }
