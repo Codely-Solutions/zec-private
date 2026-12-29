@@ -53,20 +53,7 @@ class SwapSupportMapper {
                 if (refreshFailed) unverifiedDeposit() else createIncompleteDepositMessage(quoteStatus)
             }
 
-            SwapStatus.PROCESSING -> {
-                if (quoteStatus is UnconfirmedPayout) {
-                    unconfirmedPayout()
-                } else if (!refreshFailed && quoteStatus.processingNotice() == ProcessingNotice.NO_UPDATE) {
-                    ZashiMessageState(
-                        title = stringRes(R.string.swapToZec_swapProcessing),
-                        text = styledStringResource(R.string.swapAndPay_processingMsg),
-                        type = ZashiMessageState.Type.INFO,
-                    )
-                } else {
-                    null
-                }
-            }
-
+            SwapStatus.PROCESSING -> processingMessage(quoteStatus, refreshFailed)
             SwapStatus.PENDING,
             SwapStatus.SUCCESS -> null
             null -> when {
@@ -75,6 +62,16 @@ class SwapSupportMapper {
                 else -> null
             }
         }
+
+    private fun processingMessage(report: SwapQuoteStatus, refreshFailed: Boolean) = when {
+        report is UnconfirmedPayout -> unconfirmedPayout()
+        refreshFailed || report.processingNotice() != ProcessingNotice.NO_UPDATE -> null
+        else -> ZashiMessageState(
+            title = stringRes(R.string.swapToZec_swapProcessing),
+            text = styledStringResource(R.string.swapAndPay_processingMsg),
+            type = ZashiMessageState.Type.INFO,
+        )
+    }
 
     fun getButton(quoteStatus: SwapQuoteStatus?, onSupportClicked: () -> Unit): ButtonState? =
         quoteStatus?.let {
