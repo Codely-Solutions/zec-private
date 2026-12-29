@@ -4,13 +4,17 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -23,11 +27,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.R
@@ -113,77 +119,86 @@ private fun SwapTextFieldCard(
             }
 
             Spacer(8.dp)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier.weight(.425f)
+            val amountStyle = ZashiTypography.header4.copy(fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End)
+            val measurer = rememberTextMeasurer()
+            val density = LocalDensity.current
+            val value = state.textField.innerState.innerTextFieldState.value.getValue()
+            // Keep one field mounted as the user types across the wrap point.
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val width = with(density) { measurer.measure(value, amountStyle, maxLines = 1).size.width.toDp() }
+                val chrome = if (state.textFieldPrefix == null) 28.dp else 56.dp
+                val assetWidth = maxWidth * .425f
+                val inlineWidth = maxWidth * .55f
+                val fieldWidth = if (width + chrome > inlineWidth) maxWidth else inlineWidth
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    itemVerticalAlignment = CenterVertically,
                 ) {
-                    ZashiAssetCard(
-                        state = state.token,
-                        modifier = Modifier.testTag(SwapTag.SWAP_ASSET_CARD)
+                    Box(
+                        modifier = Modifier.width(assetWidth)
+                    ) {
+                        ZashiAssetCard(
+                            state = state.token,
+                            modifier = Modifier.testTag(SwapTag.SWAP_ASSET_CARD)
+                        )
+                    }
+                    ZashiNumberTextField(
+                        state = state.textField,
+                        interactionSource = textFieldInteractionSource,
+                        modifier =
+                            Modifier
+                                .width(fieldWidth)
+                                .focusRequester(focusRequester)
+                                .testTag(SwapTag.SWAP_AMOUNT_FIELD),
+                        textStyle = amountStyle,
+                        contentPadding =
+                            if (state.textFieldPrefix == null) {
+                                PaddingValues(horizontal = 12.dp, vertical = 4.6.dp)
+                            } else {
+                                PaddingValues(start = 8.dp, top = 4.dp, end = 12.dp, bottom = 4.dp)
+                            },
+                        placeholder =
+                            if (!isTextFieldFocused) {
+                                {
+                                    ZashiNumberTextFieldDefaults.Placeholder(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        style = ZashiTypography.header4,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.End,
+                                        contentAlignment = CenterEnd
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                        leadingIcon =
+                            if (state.textFieldPrefix is ImageResource.ByDrawable) {
+                                {
+                                    Image(
+                                        modifier = Modifier.size(24.dp),
+                                        painter = painterResource(state.textFieldPrefix.resource),
+                                        contentDescription = null,
+                                        colorFilter =
+                                            ColorFilter.tint(
+                                                if (
+                                                    state.textField.innerState.innerTextFieldState.value
+                                                        .getValue()
+                                                        .isNotEmpty()
+                                                ) {
+                                                    ZashiColors.Text.textPrimary
+                                                } else {
+                                                    ZashiColors.Text.textTertiary
+                                                }
+                                            )
+                                    )
+                                }
+                            } else {
+                                null
+                            },
                     )
                 }
-                Spacer(modifier = Modifier.weight(.025f))
-                ZashiNumberTextField(
-                    state = state.textField,
-                    interactionSource = textFieldInteractionSource,
-                    modifier =
-                        Modifier
-                            .weight(.55f)
-                            .focusRequester(focusRequester)
-                            .testTag(SwapTag.SWAP_AMOUNT_FIELD),
-                    textStyle =
-                        ZashiTypography.header4.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.End
-                        ),
-                    contentPadding =
-                        if (state.textFieldPrefix == null) {
-                            PaddingValues(horizontal = 12.dp, vertical = 4.6.dp)
-                        } else {
-                            PaddingValues(start = 8.dp, top = 4.dp, end = 12.dp, bottom = 4.dp)
-                        },
-                    placeholder =
-                        if (!isTextFieldFocused) {
-                            {
-                                ZashiNumberTextFieldDefaults.Placeholder(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    style = ZashiTypography.header4,
-                                    fontWeight = FontWeight.SemiBold,
-                                    textAlign = TextAlign.End,
-                                    contentAlignment = CenterEnd
-                                )
-                            }
-                        } else {
-                            null
-                        },
-                    leadingIcon =
-                        if (state.textFieldPrefix is ImageResource.ByDrawable) {
-                            {
-                                Image(
-                                    modifier = Modifier.size(24.dp),
-                                    painter = painterResource(state.textFieldPrefix.resource),
-                                    contentDescription = null,
-                                    colorFilter =
-                                        ColorFilter.tint(
-                                            if (
-                                                state.textField.innerState.innerTextFieldState.value
-                                                    .getValue()
-                                                    .isNotEmpty()
-                                            ) {
-                                                ZashiColors.Text.textPrimary
-                                            } else {
-                                                ZashiColors.Text.textTertiary
-                                            }
-                                        )
-                                )
-                            }
-                        } else {
-                            null
-                        },
-                )
             }
             Spacer(8.dp)
             Row(

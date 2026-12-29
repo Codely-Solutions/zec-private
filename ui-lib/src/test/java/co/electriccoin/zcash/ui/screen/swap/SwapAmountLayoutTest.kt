@@ -1,0 +1,67 @@
+package co.electriccoin.zcash.ui.screen.swap
+
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
+import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.design.component.AssetCardState
+import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
+import co.electriccoin.zcash.ui.design.component.NumberTextFieldState
+import co.electriccoin.zcash.ui.design.theme.ZcashTheme
+import co.electriccoin.zcash.ui.design.util.imageRes
+import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.swap.ui.SwapAmountTextField
+import co.electriccoin.zcash.ui.screen.swap.ui.SwapAmountTextFieldState
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import kotlin.test.assertTrue
+
+@RunWith(RobolectricTestRunner::class)
+class SwapAmountLayoutTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun editingAcrossTheWrapPointKeepsFocusAndTheWholeDraft() {
+        compose.setContent {
+            ZcashTheme {
+                val field = remember { mutableStateOf(NumberTextFieldInnerState()) }
+                SwapAmountTextField(
+                    modifier = Modifier.width(280.dp),
+                    state = SwapAmountTextFieldState(
+                        title = stringRes("From"),
+                        max = null,
+                        error = null,
+                        token = AssetCardState.Data(
+                            token = stringRes("ZEC"), bigIcon = imageRes(R.drawable.ic_send_zashi), onClick = null
+                        ),
+                        textFieldPrefix = imageRes(R.drawable.ic_send_zashi),
+                        textField = NumberTextFieldState(field.value) { field.value = it },
+                        secondaryText = stringRes(""),
+                        onSwapChange = {},
+                    ),
+                )
+            }
+        }
+        val field = compose.onNode(hasSetTextAction())
+        field.performClick().performTextInput("0.01")
+        val compact = field.fetchSemanticsNode().boundsInRoot.width
+        field.performTextInput("0000009")
+        field.assertIsFocused().assertTextEquals("0.010000009")
+        assertTrue(field.fetchSemanticsNode().boundsInRoot.width > compact)
+        field.performTextReplacement("1")
+        field.assertIsFocused().assertTextEquals("1")
+        assertTrue(field.fetchSemanticsNode().boundsInRoot.width <= compact)
+    }
+}
