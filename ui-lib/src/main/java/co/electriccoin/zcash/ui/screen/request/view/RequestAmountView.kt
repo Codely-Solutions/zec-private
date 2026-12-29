@@ -448,6 +448,7 @@ private fun InvalidAmountView(
             Text(
                 text = stringResource(
                     id = when {
+                        amountState.isValid == false && '.' !in amountState.amount -> R.string.request_length_limit
                         amountState.isValid == false -> R.string.request_decimal_limit
                         exceedsLimit -> R.string.request_supply_limit
                         amountState.currency == RequestCurrency.FIAT -> R.string.request_fiat_below_minimum

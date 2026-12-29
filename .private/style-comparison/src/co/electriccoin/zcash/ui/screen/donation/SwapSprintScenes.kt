@@ -79,9 +79,10 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                 snackbarHostState = androidx.compose.material3.SnackbarHostState(),
             )
         }
-        "request-precision", "request-limit", "fiat-request-rounded", "fiat-request-exact" -> {
+        "request-precision", "request-limit", "request-length", "fiat-request-rounded", "fiat-request-exact" -> {
             val draft = when (screen) {
                 "request-precision" -> AmountState("1.000000009", RequestCurrency.ZEC, false)
+                "request-length" -> AmountState("1234567890123456789", RequestCurrency.FIAT, false, FiatCurrency.USD)
                 "request-limit" -> AmountState("21000001", RequestCurrency.ZEC, true)
                 else -> AmountState("1", RequestCurrency.FIAT, true, FiatCurrency.USD)
             }

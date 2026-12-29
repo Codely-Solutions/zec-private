@@ -151,7 +151,7 @@ class RequestFiatRecoveryTest {
 
     @Test
     fun requestsCannotSilentlyDropAnExcessDigit() = runTest {
-        for (input in listOf("21000001", "1.000000009", "0.000000001")) {
+        for (input in listOf("21000001", "1.000000009", "0.000000001", "1234567890123456789")) {
             fixture(ReceiveAddressType.Transparent) { vm, _, builder ->
                 val start = amount(vm)
                 input.forEach {
@@ -168,8 +168,29 @@ class RequestFiatRecoveryTest {
                 invalid.onAmount(OnAmount.Delete)
                 val corrected = amount(vm)
                 assertEquals(input.dropLast(1), corrected.request.amountState.amount)
-                assertEquals(input.dropLast(1).toBigDecimal().signum() > 0, corrected.canContinue)
+                assertEquals(input in listOf("21000001", "1.000000009"), corrected.canContinue)
             }
+        }
+    }
+
+    @Test
+    fun aHigherRateCannotEnableAShortenedFiatRequest() = runTest {
+        fixture(ReceiveAddressType.Transparent) { vm, rates, builder ->
+            amount(vm).onSwitch(RequestCurrency.FIAT)
+            val keypad = amount(vm)
+            val entered = "21000000019"
+            entered.forEach { keypad.onAmount(OnAmount.Number(it.digitToInt())) }
+            rates.value = ExchangeRateState.Data(
+                isLoading = false,
+                currencyConversion = FiatCurrencyConversion(Clock.System.now(), 101.0, FiatCurrency.USD),
+                onRefresh = {},
+            )
+            assertEquals(entered, amount(vm).request.amountState.amount)
+            assertFalse(amount(vm).canContinue)
+            amount(vm).onDone()
+            verify(exactly = 0) { builder.invoke(any(), any(), any()) }
+            amount(vm).onAmount(OnAmount.Delete)
+            assertTrue(amount(vm).canContinue)
         }
     }
 

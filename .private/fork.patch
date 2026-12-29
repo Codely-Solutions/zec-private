@@ -82216,7 +82216,7 @@ index 95367ce69..5198afe3f 100644
 @@ -46,0 +52 @@ internal sealed class RequestState {
 +        val receiverNotice: StringResource? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestAmountView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestAmountView.kt
-index 3a3ccf0e0..410b5d1cc 100644
+index 3a3ccf0e0..a320116e9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestAmountView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestAmountView.kt
 @@ -11,0 +12 @@ import androidx.compose.foundation.layout.height
@@ -82406,10 +82406,11 @@ index 3a3ccf0e0..410b5d1cc 100644
 @@ -428 +440 @@ private fun InvalidAmountView(
 -        if (amountState.isValid == false) {
 +        if (exceedsLimit || isBelowMinimum) {
-@@ -437 +449,8 @@ private fun InvalidAmountView(
+@@ -437 +449,9 @@ private fun InvalidAmountView(
 -                text = stringResource(id = R.string.zecKeyboard_invalid),
 +                text = stringResource(
 +                    id = when {
++                        amountState.isValid == false && '.' !in amountState.amount -> R.string.request_length_limit
 +                        amountState.isValid == false -> R.string.request_decimal_limit
 +                        exceedsLimit -> R.string.request_supply_limit
 +                        amountState.currency == RequestCurrency.FIAT -> R.string.request_fiat_below_minimum
@@ -82571,7 +82572,7 @@ index 6b8fdedf6..b0e5d074d 100644
 +            maxFontSize = style.fontSize,
 +        ),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVM.kt
-index d088550af..5183f39f3 100644
+index d088550af..f63da1f09 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVM.kt
 @@ -3,0 +4,2 @@ import android.app.Application
@@ -82713,7 +82714,7 @@ index d088550af..5183f39f3 100644
 +                            if (canEdit() && latest.currency == entered.currency &&
 +                                latest.fiatCurrency == entered.fiatCurrency
 +                            ) {
-+                                onAmount(requestRate(exchangeRateRepository.state.value, latest), it)
++                                onAmount(it)
 +                            }
 +                        },
 +                        onSwitch = { currency ->
@@ -82849,7 +82850,8 @@ index d088550af..5183f39f3 100644
 +                request.update { it.copy(amountState = AmountState(defaultAmount, RequestCurrency.ZEC, null)) }
 @@ -210,0 +308 @@ class RequestVM(
 +    }
-@@ -213,43 +311,8 @@ class RequestVM(
+@@ -212,44 +310,9 @@ class RequestVM(
+-    private fun onAmount(conversion: FiatCurrencyConversion?, onAmount: OnAmount) {
 -        request.update {
 -            val newState =
 -                when (onAmount) {
@@ -82893,11 +82895,12 @@ index d088550af..5183f39f3 100644
 -                            )
 -                        }
 -                    }
++    private fun onAmount(onAmount: OnAmount) {
 +        request.update { draft ->
 +            val current = draft.amountState
 +            val value = current.amount
-+            // Show the first excess digit and let Delete correct it. Never invoice a shorter prefix.
-+            if (onAmount != OnAmount.Delete && current.exceedsLimit(conversion)) return@update draft
++            // Only a fixed input limit can stop edits. A new fiat rate could revalidate a shortened amount.
++            if (onAmount != OnAmount.Delete && current.isValid == false) return@update draft
 +            val edited = when (onAmount) {
 +                is OnAmount.Number -> {
 +                    value.takeUnless { it == defaultAmount }.orEmpty() + onAmount.number
@@ -82972,7 +82975,7 @@ index d088550af..5183f39f3 100644
 -                }
 -            } ?: newAmount
 -    }
-+    private val allowedNumberFormatValidationRegex = Regex("[0-9]+(?:$decimal[0-9]{0,8})?")
++    private val allowedNumberFormatValidationRegex = Regex("[0-9]{1,18}(?:$decimal[0-9]{0,8})?")
 @@ -322 +336 @@ class RequestVM(
 -        when (stage.value) {
 +        when (step.value.stage) {
@@ -100276,12 +100279,13 @@ index 000000000..b0066076b
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values-es/request_rate_strings.xml b/ui-lib/src/main/res/ui/common/values-es/request_rate_strings.xml
 new file mode 100644
-index 000000000..8734e0392
+index 000000000..edd1d74a3
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values-es/request_rate_strings.xml
-@@ -0,0 +1,13 @@
+@@ -0,0 +1,14 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
++    <string name="request_length_limit">Borra el último dígito. Usa hasta 18 dígitos antes del separador decimal.</string>
 +    <string name="request_decimal_limit">Borra el último dígito. Usa hasta 8 decimales.</string>
 +    <string name="request_supply_limit">Introduce un importe de hasta 21 millones de ZEC.</string>
 +    <string name="request_start_new_zec_amount">Introduce un nuevo importe en ZEC</string>
@@ -100460,12 +100464,13 @@ index 000000000..d12978e14
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/request_rate_strings.xml b/ui-lib/src/main/res/ui/common/values/request_rate_strings.xml
 new file mode 100644
-index 000000000..1171a7b60
+index 000000000..6d214fe1c
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values/request_rate_strings.xml
-@@ -0,0 +1,13 @@
+@@ -0,0 +1,14 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
++    <string name="request_length_limit">Delete the last digit. Use up to 18 digits before the decimal point.</string>
 +    <string name="request_decimal_limit">Delete the last digit. Use up to 8 decimal places.</string>
 +    <string name="request_supply_limit">Enter an amount of 21 million ZEC or less.</string>
 +    <string name="request_start_new_zec_amount">Enter a new ZEC amount</string>
@@ -133701,10 +133706,10 @@ index fcda335bd..1394a825a 100644
 +            vm.display(GiftScreenOrigin(router.entryId) { true })
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestFiatRecoveryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestFiatRecoveryTest.kt
 new file mode 100644
-index 000000000..3a93c33cf
+index 000000000..19de06583
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestFiatRecoveryTest.kt
-@@ -0,0 +1,540 @@
+@@ -0,0 +1,561 @@
 +package co.electriccoin.zcash.ui.screen.request.viewmodel
 +
 +import androidx.lifecycle.ViewModelStore
@@ -133858,7 +133863,7 @@ index 000000000..3a93c33cf
 +
 +    @Test
 +    fun requestsCannotSilentlyDropAnExcessDigit() = runTest {
-+        for (input in listOf("21000001", "1.000000009", "0.000000001")) {
++        for (input in listOf("21000001", "1.000000009", "0.000000001", "1234567890123456789")) {
 +            fixture(ReceiveAddressType.Transparent) { vm, _, builder ->
 +                val start = amount(vm)
 +                input.forEach {
@@ -133875,8 +133880,29 @@ index 000000000..3a93c33cf
 +                invalid.onAmount(OnAmount.Delete)
 +                val corrected = amount(vm)
 +                assertEquals(input.dropLast(1), corrected.request.amountState.amount)
-+                assertEquals(input.dropLast(1).toBigDecimal().signum() > 0, corrected.canContinue)
++                assertEquals(input in listOf("21000001", "1.000000009"), corrected.canContinue)
 +            }
++        }
++    }
++
++    @Test
++    fun aHigherRateCannotEnableAShortenedFiatRequest() = runTest {
++        fixture(ReceiveAddressType.Transparent) { vm, rates, builder ->
++            amount(vm).onSwitch(RequestCurrency.FIAT)
++            val keypad = amount(vm)
++            val entered = "21000000019"
++            entered.forEach { keypad.onAmount(OnAmount.Number(it.digitToInt())) }
++            rates.value = ExchangeRateState.Data(
++                isLoading = false,
++                currencyConversion = FiatCurrencyConversion(Clock.System.now(), 101.0, FiatCurrency.USD),
++                onRefresh = {},
++            )
++            assertEquals(entered, amount(vm).request.amountState.amount)
++            assertFalse(amount(vm).canContinue)
++            amount(vm).onDone()
++            verify(exactly = 0) { builder.invoke(any(), any(), any()) }
++            amount(vm).onAmount(OnAmount.Delete)
++            assertTrue(amount(vm).canContinue)
 +        }
 +    }
 +

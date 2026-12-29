@@ -166,7 +166,7 @@ class RequestVM(
                             if (canEdit() && latest.currency == entered.currency &&
                                 latest.fiatCurrency == entered.fiatCurrency
                             ) {
-                                onAmount(requestRate(exchangeRateRepository.state.value, latest), it)
+                                onAmount(it)
                             }
                         },
                         onSwitch = { currency ->
@@ -307,12 +307,12 @@ class RequestVM(
         }
     }
 
-    private fun onAmount(conversion: FiatCurrencyConversion?, onAmount: OnAmount) {
+    private fun onAmount(onAmount: OnAmount) {
         request.update { draft ->
             val current = draft.amountState
             val value = current.amount
-            // Show the first excess digit and let Delete correct it. Never invoice a shorter prefix.
-            if (onAmount != OnAmount.Delete && current.exceedsLimit(conversion)) return@update draft
+            // Only a fixed input limit can stop edits. A new fiat rate could revalidate a shortened amount.
+            if (onAmount != OnAmount.Delete && current.isValid == false) return@update draft
             val edited = when (onAmount) {
                 is OnAmount.Number -> {
                     value.takeUnless { it == defaultAmount }.orEmpty() + onAmount.number
@@ -330,7 +330,7 @@ class RequestVM(
     }
 
     private val defaultAmountValidationRegex = "^[${defaultAmount}$decimal]*$".toRegex()
-    private val allowedNumberFormatValidationRegex = Regex("[0-9]+(?:$decimal[0-9]{0,8})?")
+    private val allowedNumberFormatValidationRegex = Regex("[0-9]{1,18}(?:$decimal[0-9]{0,8})?")
 
     internal fun onBack() {
         when (step.value.stage) {
