@@ -10,26 +10,31 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 
 interface WalletSnapshotDataSource {
     fun observe(): StateFlow<WalletSnapshot?>
+
+    /** Unlike balance consumers, scan details must not retain a previous engine's completion. */
+    val current: Flow<WalletSnapshot?>
 }
 
 class WalletSnapshotDataSourceImpl(
-    synchronizerProvider: SynchronizerProvider,
-    walletRestoringStateProvider: WalletRestoringStateProvider,
+    private val synchronizerProvider: SynchronizerProvider,
+    private val walletRestoringStateProvider: WalletRestoringStateProvider,
     persistableWalletProvider: PersistableWalletProvider,
 ) : WalletSnapshotDataSource {
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val flow =
+    private fun snapshots(liveOnly: Boolean): Flow<WalletSnapshot?> =
         synchronizerProvider
             .synchronizer
             .flatMapLatest { synchronizer ->
@@ -70,9 +75,13 @@ class WalletSnapshotDataSourceImpl(
                         )
                     }.combine(blocksRemainingFlow) { snapshot, (blocksRemaining, behindSeconds) ->
                         snapshot.copy(blocksRemaining = blocksRemaining, behindSeconds = behindSeconds)
-                    }
+                            .takeIf { !liveOnly || synchronizerProvider.isCurrentSynchronizer(synchronizer) }
+                    }.onStart { if (liveOnly) emit(null) }
                 }
-            }.retainWhileWalletExists(persistableWalletProvider)
+            }
+
+    val flow =
+        snapshots(liveOnly = false).retainWhileWalletExists(persistableWalletProvider)
             .stateIn(
                 scope = scope,
                 started = SharingStarted.Eagerly,
@@ -80,4 +89,6 @@ class WalletSnapshotDataSourceImpl(
             )
 
     override fun observe(): StateFlow<WalletSnapshot?> = flow
+
+    override val current: Flow<WalletSnapshot?> = snapshots(liveOnly = true)
 }

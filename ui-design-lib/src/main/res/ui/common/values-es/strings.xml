@@ -382,6 +382,10 @@
     <string name="smartBanner_content_restore_infoSpendable">Tus fondos están listos para ser utilizados ahora</string>
     <string name="smartBannerContentResyncing">Resincronizando</string>
     <string name="home_message_resyncing_subtitle">Mantén ZEC Private abierto en la pantalla activa del teléfono</string>
+    <string name="private_scan_complete">Billetera sincronizada</string>
+    <string name="private_scan_complete_info">Tu billetera ha analizado todos los bloques conocidos.</string>
+    <string name="private_scan_waiting">Esperando el estado de la sincronización</string>
+    <string name="private_scan_waiting_info">ZEC Private está comprobando cuántos bloques quedan.</string>
     <string name="home_message_active_sync">Sincronizando billetera</string>
     <string name="home_message_syncing_title">Sincronizando • %1$.1f%% Completado</string>
     <string name="smartBanner_content_sync_info">Tu wallet se está actualizando</string>

@@ -59,6 +59,7 @@ import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlin.time.Duration
@@ -95,6 +96,7 @@ class HomeVM(
     private val messageData =
         getHomeMessage
             .observe()
+            .onEach { if (it !is HomeMessageData.Error) hasSyncErrorBeenShown = false }
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.Eagerly,
@@ -177,12 +179,10 @@ class HomeVM(
                 votingHomeHooks.resumePendingShareTracking()
             }
 
-            hasSyncErrorBeenShown =
-                if (message is HomeMessageData.Error) {
-                    if (!hasSyncErrorBeenShown) navigateToError.navigateToSyncError(message) else false
-                } else {
-                    false
-                }
+            if (message is HomeMessageData.Error) {
+                if (!hasSyncErrorBeenShown) hasSyncErrorBeenShown = navigateToError.navigateToSyncError(message)
+                if (hasSyncErrorBeenShown) return@combine
+            }
 
             if (!hasRecoveredPendingVotingRoute && isRestoreVisible == true && !hasRestoreSuccessBeenShown) {
                 hasRestoreSuccessBeenShown = true

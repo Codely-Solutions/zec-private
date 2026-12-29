@@ -398,6 +398,10 @@
     <string name="smartBanner_content_restore_title">Restoring Wallet • %1$.1f%% Complete</string>
     <string name="smartBanner_content_restore_info">Keep ZEC Private open on active phone screen</string>
     <string name="smartBanner_content_restore_infoSpendable">Your funds are ready to be used now</string>
+    <string name="private_scan_complete">Wallet synced</string>
+    <string name="private_scan_complete_info">Your wallet has scanned all known blocks.</string>
+    <string name="private_scan_waiting">Waiting for sync status</string>
+    <string name="private_scan_waiting_info">ZEC Private is checking how many blocks remain.</string>
     <string name="home_message_active_sync">Syncing wallet</string>
     <string name="home_message_syncing_title">Syncing • %1$.1f%% Complete</string>
     <string name="smartBannerContentResyncing">Resyncing</string>

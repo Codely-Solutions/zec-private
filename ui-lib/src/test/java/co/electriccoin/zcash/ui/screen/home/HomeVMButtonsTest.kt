@@ -3,7 +3,11 @@ package co.electriccoin.zcash.ui.screen.home
 import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldVisit
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.model.PercentDecimal
+import co.electriccoin.zcash.ui.common.model.SynchronizerError
 import co.electriccoin.zcash.ui.common.model.WalletSnapshot
+import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
+import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenArgs
+import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenFlow
 import co.electriccoin.zcash.ui.common.model.WalletRestoringState
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
@@ -75,6 +79,37 @@ class HomeVMButtonsTest {
     }
 
     private val snapshot = MutableStateFlow<WalletSnapshot?>(null)
+
+    @Test
+    fun persistentSyncErrorOpensOnceAndDefersTheRestorePromptUntilRecovery() = runTest {
+        val failure = HomeMessageData.Error(SynchronizerError.Setup(null))
+        val messages = MutableStateFlow<HomeMessageData?>(failure)
+        val restore = MutableStateFlow(true)
+        val navigation = mockk<NavigationRouter>(relaxed = true)
+        val errors = mockk<NavigateToErrorUseCase> { every { navigateToSyncError(failure) } returns true }
+        val vm = vm(
+            MutableStateFlow(zodl()),
+            navigation = navigation,
+            messages = messages,
+            restore = restore,
+            errors = errors,
+        )
+        fun observeHome() = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.uiLifecyclePipeline.collect { }
+        }
+        val first = observeHome()
+        restore.value = false
+        restore.value = true
+        first.cancel()
+        advanceTimeBy(2_000)
+        observeHome()
+        verify(exactly = 1) { errors.navigateToSyncError(failure) }
+        verify(exactly = 0) { navigation.forward(KeepOpenArgs(KeepOpenFlow.RESTORE)) }
+        messages.value = null
+        verify(exactly = 1) { navigation.forward(KeepOpenArgs(KeepOpenFlow.RESTORE)) }
+        messages.value = failure
+        verify(exactly = 2) { errors.navigateToSyncError(failure) }
+    }
 
     @Test
     fun homeWaitsForScanHeightBeforeAllowingPrompts() = runTest {
@@ -289,19 +324,22 @@ class HomeVMButtonsTest {
         selectedAccount: MutableStateFlow<WalletAccount?>,
         navigateToSwap: NavigateToSwapUseCase = mockk(relaxed = true),
         homeMessage: HomeMessageData? = null,
+        messages: MutableStateFlow<HomeMessageData?> = MutableStateFlow(homeMessage),
+        restore: MutableStateFlow<Boolean> = MutableStateFlow(false),
+        errors: NavigateToErrorUseCase = mockk(relaxed = true),
         shieldFundsInfo: ShieldFundsInfoProvider = mockk { every { observe() } returns flowOf(false) },
         navigation: NavigationRouter = mockk(relaxed = true),
         shieldFundsFromMessage: ShieldFundsFromMessageUseCase = mockk(relaxed = true),
     ) = HomeVM(
         getHomeMessage =
             mockk<GetHomeMessageUseCase> {
-                every { observe() } returns flowOf(homeMessage)
+                every { observe() } returns messages
             },
         shieldFundsInfoProvider = shieldFundsInfo,
-        isRestoreSuccessDialogVisible = mockk(relaxed = true),
+        isRestoreSuccessDialogVisible = mockk { every { observe() } returns restore },
         navigationRouter = navigation,
         shieldFundsFromMessage = shieldFundsFromMessage,
-        navigateToError = mockk(relaxed = true),
+        navigateToError = errors,
         navigateToReceive = mockk(relaxed = true),
         navigateToSend = mockk<NavigateToSendUseCase>(relaxed = true),
         navigateToNearPay = mockk<NavigateToNearPayUseCase>(relaxed = true),
