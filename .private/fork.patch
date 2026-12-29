@@ -81585,7 +81585,7 @@ index 31b503b72..5bd47e21b 100644
 -    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/GiftGallery.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/GiftGallery.kt
 new file mode 100644
-index 000000000..10bbe74c8
+index 000000000..320323354
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/GiftGallery.kt
 @@ -0,0 +1,147 @@
@@ -81729,7 +81729,7 @@ index 000000000..10bbe74c8
 +            if (resumed != null && retains(expected)) {
 +                val origin = GiftScreenOrigin(entryId) { resumed.isCurrent() && retains(expected) }
 +                // Keep camera delivery suppressed until the decoded image has been handled.
-+                vm.onImageScanned(result, origin) { retains(expected) }.join()
++                vm.onImageScanned(result, origin) { retains(expected) }.also(resumed::cancelOnEnd).join()
 +            }
 +        } finally {
 +            finish(expected)
@@ -85555,15 +85555,18 @@ index 000000000..66684d383
 +    val height: Float = bottom - top
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ImageUriToQrCodeConverter.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ImageUriToQrCodeConverter.kt
-index bc0154c9e..b5bf27d82 100644
+index bc0154c9e..1f9c97433 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ImageUriToQrCodeConverter.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ImageUriToQrCodeConverter.kt
 @@ -7 +7 @@ import android.net.Uri
 -import co.electriccoin.zcash.spackle.Twig
 +import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
-@@ -11,0 +12 @@ import com.google.zxing.multi.qrcode.QRCodeMultiReader
+@@ -8,0 +9,2 @@ import com.google.zxing.BinaryBitmap
++import com.google.zxing.LuminanceSource
++import com.google.zxing.NotFoundException
+@@ -11,0 +14 @@ import com.google.zxing.multi.qrcode.QRCodeMultiReader
 +import java.io.BufferedInputStream
-@@ -31,10 +32,10 @@ class ImageUriToQrCodeConverter {
+@@ -31,14 +34,8 @@ class ImageUriToQrCodeConverter {
 -            runCatching {
 -                val binaryBitmap =
 -                    uri
@@ -85574,27 +85577,30 @@ index bc0154c9e..b5bf27d82 100644
 -
 -                val results = reader.decodeMultiple(binaryBitmap)
 -
+-                when (results?.size) {
+-                    null, 0 -> ImageToQrCodeResult.NoCode
+-                    1 -> ImageToQrCodeResult.SingleCode(results[0].text)
+-                    else -> ImageToQrCodeResult.MultipleCodes
 +            runCatchingWhileActive {
 +                val bitmap = context.contentResolver.openInputStream(uri)?.use { stream ->
 +                    stream.buffered().decodeQrBitmap()
 +                } ?: return@withContext ImageToQrCodeResult.NoCode
 +                val input = try {
-+                    bitmap.toBinaryBitmap()
++                    bitmap.luminance()
 +                } finally {
 +                    bitmap.recycle()
-+                }
-+                val results = QRCodeMultiReader().decodeMultiple(input)
-@@ -46,2 +46,0 @@ class ImageUriToQrCodeConverter {
+@@ -46,2 +43 @@ class ImageUriToQrCodeConverter {
 -            }.onFailure {
 -                Twig.error(it) { "Failed to convert Uri to QR code" }
-@@ -51,6 +50,10 @@ class ImageUriToQrCodeConverter {
++                input.decodeImage()
+@@ -51,6 +47,22 @@ class ImageUriToQrCodeConverter {
 -    private fun Uri.toBitmap(context: Context): Bitmap =
 -        context.contentResolver
 -            .openInputStream(this)
 -            .use {
 -                BitmapFactory.decodeStream(it)
 -            }
-+    private fun BufferedInputStream.decodeQrBitmap(): Bitmap? {
++    internal fun BufferedInputStream.decodeQrBitmap(): Bitmap? {
 +        // Use the same stream for bounds and pixels. A second provider read may return another image.
 +        mark(MAX_HEADER_BYTES)
 +        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -85604,17 +85610,38 @@ index bc0154c9e..b5bf27d82 100644
 +        options.inJustDecodeBounds = false
 +        return BitmapFactory.decodeStream(this, null, options)
 +    }
-@@ -59,2 +62 @@ class ImageUriToQrCodeConverter {
++
++    // A light code on a dark background may sit beside an ordinary payment code.
++    internal fun LuminanceSource.decodeImage(): ImageToQrCodeResult {
++        val normal = readCodes()
++        if (normal.size > 1) return ImageToQrCodeResult.MultipleCodes
++        val inverted = invert().readCodes()
++        return when (normal.size + inverted.size) {
++            0 -> ImageToQrCodeResult.NoCode
++            1 -> ImageToQrCodeResult.SingleCode((normal.firstOrNull() ?: inverted.first()).text)
++            else -> ImageToQrCodeResult.MultipleCodes
++        }
++    }
+@@ -58,3 +70,9 @@ class ImageUriToQrCodeConverter {
+-    private fun Bitmap.toBinaryBitmap(): BinaryBitmap {
 -        val width = this.width
 -        val height = this.height
++    private fun LuminanceSource.readCodes() =
++        try {
++            QRCodeMultiReader().decodeMultiple(BinaryBitmap(HybridBinarizer(this)))
++        } catch (_: NotFoundException) {
++            emptyArray<com.google.zxing.Result>()
++        }
++
++    internal fun Bitmap.luminance(): LuminanceSource {
 +        check(qrSampleSize(width, height) == 1)
-@@ -62,4 +64,16 @@ class ImageUriToQrCodeConverter {
+@@ -62,4 +80,16 @@ class ImageUriToQrCodeConverter {
 -        this.getPixels(pixels, 0, width, 0, 0, width, height)
 -        this.recycle()
 -        val source = RGBLuminanceSource(width, height, pixels)
 -        return BinaryBitmap(HybridBinarizer(source))
 +        getPixels(pixels, 0, width, 0, 0, width, height)
-+        return BinaryBitmap(HybridBinarizer(RGBLuminanceSource(width, height, pixels)))
++        return RGBLuminanceSource(width, height, pixels)
 +    }
 +}
 +
@@ -85629,7 +85656,7 @@ index bc0154c9e..b5bf27d82 100644
 +    fun edge(value: Int) = (value + sample - 1) / sample
 +    while (edge(maxOf(width, height)) > MAX_QR_EDGE || edge(width).toLong() * edge(height) > MAX_QR_PIXELS) {
 +        sample *= 2
-@@ -66,0 +81 @@ class ImageUriToQrCodeConverter {
+@@ -66,0 +97 @@ class ImageUriToQrCodeConverter {
 +    return sample
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/OpenScannerSettings.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/OpenScannerSettings.kt
 new file mode 100644
@@ -86047,7 +86074,7 @@ index 000000000..0388a4b3c
 +
 +internal fun distinctScanFrames(frames: Flow<String?>): Flow<String> = frames.distinctUntilChanged().filterNotNull()
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressScreen.kt
-index 2bea2d16f..4f8974aa1 100644
+index 2bea2d16f..0d7a218a0 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressScreen.kt
 @@ -6,0 +7,6 @@ import androidx.compose.runtime.getValue
@@ -86074,7 +86101,7 @@ index 2bea2d16f..4f8974aa1 100644
 +private fun GenericScanContent(vm: ScanGenericAddressVM, visit: PickerVisit, entry: NavBackStackEntry) {
 +    val gallery = rememberGiftGallery(entry, rememberUpdatedState(visit.resumed), vm.gallery)
 +    val cameraAllowed = gallery.captureCameraDelivery()
-+    val cameraVisit = PickerVisit(visit.entryId) { visit.current() && cameraAllowed() }
++    val cameraVisit = PickerVisit(visit.entryId, visit.resumed) { visit.current() && cameraAllowed() }
 @@ -26 +39 @@ fun ScanGenericAddressScreen(args: ScanGenericAddressArgs) {
 -    BackHandler { vm.onBack() }
 +    BackHandler { if (visit.current()) vm.onBack() }
@@ -86102,7 +86129,7 @@ index 2bea2d16f..4f8974aa1 100644
 -            }
 +            openScannerSettings(context, scope, snackbarHostState)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressVM.kt
-index 7cbe1420c..2c45a3dba 100644
+index 7cbe1420c..f2061f93d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressVM.kt
 @@ -3,0 +4,5 @@ import androidx.lifecycle.ViewModel
@@ -86139,6 +86166,9 @@ index 7cbe1420c..2c45a3dba 100644
 @@ -46 +60 @@ internal class ScanGenericAddressVM(
 -                    }
 +                    }.onFailure { if (visit.current()) state.value = ScanValidationState.UNAVAILABLE }
+@@ -49 +63 @@ internal class ScanGenericAddressVM(
+-        }
++        }.also { visit.resumed?.cancelOnEnd(it) }
 @@ -51,5 +65,2 @@ internal class ScanGenericAddressVM(
 -    private suspend fun onGiftCardScanned(link: String) {
 -        state.update { ScanValidationState.VALID }
@@ -136810,7 +136840,7 @@ index 000000000..960d8b717
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanGiftCardLinkTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanGiftCardLinkTest.kt
-index f2c1fe099..e929752ed 100644
+index f2c1fe099..7f16170c4 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanGiftCardLinkTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanGiftCardLinkTest.kt
 @@ -11,0 +12 @@ import co.electriccoin.zcash.ui.screen.redeemgift.navigateToRedeemGiftCard
@@ -136856,7 +136886,39 @@ index f2c1fe099..e929752ed 100644
 +            runCurrent()
 +            kotlin.test.assertTrue(scan.isActive && router.replacedRoutes.isEmpty())
 +            vm.onScanned(LINK, co.electriccoin.zcash.ui.common.usecase.PickerVisit("scan") { true })
-@@ -108,0 +143,37 @@ class ScanGiftCardLinkTest {
+@@ -108,0 +143,69 @@ class ScanGiftCardLinkTest {
++    @Test
++    fun leavingAStalledContactScanReleasesCameraAndImageChecks() = runTest(dispatcher) {
++        val addresses = NavigateToScanGenericAddressUseCase(router)
++        val scan = async { addresses() }
++        runCurrent()
++        val args = assertIs<ScanGenericAddressArgs>(router.forwardedRoutes.single())
++        addresses.requests.attach(args.requestId) { true }
++        val vm = ScanGenericAddressVM(args, zip321Parser, addresses, navigateToRedeemGiftCard)
++        val access = AppAccessSession().apply { unlock() }
++        coEvery { zip321Parser("stalled") } coAnswers { kotlinx.coroutines.awaitCancellation() }
++        val camera = ScreenVisit()
++        val previous = vm.onScanned("stalled", PickerVisit("scanner", camera, camera::isCurrent))
++        runCurrent()
++        camera.end()
++        runCurrent()
++        assertTrue(previous.isCancelled)
++        val next = ScreenVisit()
++        val gallery = GiftGallery("scanner", { true }, access, this, { next }, vm.gallery)
++        val deliver = requireNotNull(gallery.begin(GiftScreenOrigin("scanner") { true }))
++        deliver(ImageToQrCodeResult.SingleCode("stalled"))
++        runCurrent()
++        assertTrue(gallery.isPending)
++        next.end()
++        runCurrent()
++        assertTrue(!gallery.isPending)
++        coEvery { zip321Parser("fresh") } returns Zip321ParseUriValidationUseCase.Zip321ParseUriValidation.Invalid
++        val fresh = ScreenVisit()
++        vm.onScanned("fresh", PickerVisit("scanner", fresh, fresh::isCurrent))
++        runCurrent()
++        assertEquals("fresh", scan.await()?.address)
++    }
++
 +    @Test
 +    fun chosenImageWinsOverCameraDuringDecodeAndParsingAfterRecreation() = runTest(dispatcher) {
 +        val useCase = NavigateToScanGenericAddressUseCase(router)
@@ -136896,10 +136958,10 @@ index f2c1fe099..e929752ed 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanImageDecodeTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanImageDecodeTest.kt
 new file mode 100644
-index 000000000..86782ae73
+index 000000000..61f0e252c
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanImageDecodeTest.kt
-@@ -0,0 +1,67 @@
+@@ -0,0 +1,104 @@
 +package co.electriccoin.zcash.ui.screen.scan
 +
 +import android.graphics.Bitmap
@@ -136949,7 +137011,44 @@ index 000000000..86782ae73
 +            image.eraseColor(Color.WHITE)
 +            val link = "zcash:example?amount=0.00000057&memo=YWJj"
 +            image.drawCode(link, 200)
-+            assertEquals(ImageToQrCodeResult.SingleCode(link), read())
++            val first = read()
++            val expected = ImageToQrCodeResult.SingleCode(link)
++            with(decode) {
++                val sampled = requireNotNull(app.contentResolver.openInputStream(uri)).buffered().use {
++                    requireNotNull(it.decodeQrBitmap()) { "Missing bitmap" }
++                }
++                try {
++                    assertEquals(1600, sampled.width, "sample width")
++                    assertEquals(800, sampled.height, "sample height")
++                    val black = (100..460).any { x -> sampled.getPixel(x, 380) == Color.BLACK }
++                    assertEquals(true, black, "finder pattern")
++                    assertEquals(expected, sampled.luminance().decodeImage(), "sampled")
++                } finally {
++                    sampled.recycle()
++                }
++            }
++            assertEquals(expected, first, "gallery")
++            image.drawCode("zcash:other?amount=2", 1900)
++            assertEquals(ImageToQrCodeResult.MultipleCodes, read())
++            image.eraseColor(Color.BLACK)
++            image.drawCode(link, 200, inverted = true)
++            val first = read()
++            val expected = ImageToQrCodeResult.SingleCode(link)
++            with(decode) {
++                val sampled = requireNotNull(app.contentResolver.openInputStream(uri)).buffered().use {
++                    requireNotNull(it.decodeQrBitmap()) { "Missing bitmap" }
++                }
++                try {
++                    assertEquals(1600, sampled.width, "sample width")
++                    assertEquals(800, sampled.height, "sample height")
++                    val black = (100..460).any { x -> sampled.getPixel(x, 380) == Color.BLACK }
++                    assertEquals(true, black, "finder pattern")
++                    assertEquals(expected, sampled.luminance().decodeImage(), "sampled")
++                } finally {
++                    sampled.recycle()
++                }
++            }
++            assertEquals(expected, first, "gallery")
 +            image.drawCode("zcash:other?amount=2", 1900)
 +            assertEquals(ImageToQrCodeResult.MultipleCodes, read())
 +        } finally {
@@ -136958,11 +137057,11 @@ index 000000000..86782ae73
 +        }
 +    }
 +
-+    private fun Bitmap.drawCode(text: String, left: Int) {
++    private fun Bitmap.drawCode(text: String, left: Int, inverted: Boolean = false) {
 +        val code = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 720, 720)
 +        val row = IntArray(code.width)
 +        for (y in 0 until code.height) {
-+            for (x in row.indices) row[x] = if (code[x, y]) Color.BLACK else Color.WHITE
++            for (x in row.indices) row[x] = if (code[x, y] != inverted) Color.BLACK else Color.WHITE
 +            setPixels(row, 0, row.size, left, 400, row.size, 1)
 +        }
 +    }

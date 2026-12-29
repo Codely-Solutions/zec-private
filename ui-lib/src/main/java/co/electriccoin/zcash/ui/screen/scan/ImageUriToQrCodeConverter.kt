@@ -6,6 +6,8 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
 import com.google.zxing.BinaryBitmap
+import com.google.zxing.LuminanceSource
+import com.google.zxing.NotFoundException
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.multi.qrcode.QRCodeMultiReader
@@ -34,20 +36,15 @@ class ImageUriToQrCodeConverter {
                     stream.buffered().decodeQrBitmap()
                 } ?: return@withContext ImageToQrCodeResult.NoCode
                 val input = try {
-                    bitmap.toBinaryBitmap()
+                    bitmap.luminance()
                 } finally {
                     bitmap.recycle()
                 }
-                val results = QRCodeMultiReader().decodeMultiple(input)
-                when (results?.size) {
-                    null, 0 -> ImageToQrCodeResult.NoCode
-                    1 -> ImageToQrCodeResult.SingleCode(results[0].text)
-                    else -> ImageToQrCodeResult.MultipleCodes
-                }
+                input.decodeImage()
             }.getOrDefault(ImageToQrCodeResult.NoCode)
         }
 
-    private fun BufferedInputStream.decodeQrBitmap(): Bitmap? {
+    internal fun BufferedInputStream.decodeQrBitmap(): Bitmap? {
         // Use the same stream for bounds and pixels. A second provider read may return another image.
         mark(MAX_HEADER_BYTES)
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -58,11 +55,30 @@ class ImageUriToQrCodeConverter {
         return BitmapFactory.decodeStream(this, null, options)
     }
 
-    private fun Bitmap.toBinaryBitmap(): BinaryBitmap {
+    // A light code on a dark background may sit beside an ordinary payment code.
+    internal fun LuminanceSource.decodeImage(): ImageToQrCodeResult {
+        val normal = readCodes()
+        if (normal.size > 1) return ImageToQrCodeResult.MultipleCodes
+        val inverted = invert().readCodes()
+        return when (normal.size + inverted.size) {
+            0 -> ImageToQrCodeResult.NoCode
+            1 -> ImageToQrCodeResult.SingleCode((normal.firstOrNull() ?: inverted.first()).text)
+            else -> ImageToQrCodeResult.MultipleCodes
+        }
+    }
+
+    private fun LuminanceSource.readCodes() =
+        try {
+            QRCodeMultiReader().decodeMultiple(BinaryBitmap(HybridBinarizer(this)))
+        } catch (_: NotFoundException) {
+            emptyArray<com.google.zxing.Result>()
+        }
+
+    internal fun Bitmap.luminance(): LuminanceSource {
         check(qrSampleSize(width, height) == 1)
         val pixels = IntArray(width * height)
         getPixels(pixels, 0, width, 0, 0, width, height)
-        return BinaryBitmap(HybridBinarizer(RGBLuminanceSource(width, height, pixels)))
+        return RGBLuminanceSource(width, height, pixels)
     }
 }
 

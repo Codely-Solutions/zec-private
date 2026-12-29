@@ -31,7 +31,7 @@ fun ScanGenericAddressScreen(args: ScanGenericAddressArgs, controller: NavContro
 private fun GenericScanContent(vm: ScanGenericAddressVM, visit: PickerVisit, entry: NavBackStackEntry) {
     val gallery = rememberGiftGallery(entry, rememberUpdatedState(visit.resumed), vm.gallery)
     val cameraAllowed = gallery.captureCameraDelivery()
-    val cameraVisit = PickerVisit(visit.entryId) { visit.current() && cameraAllowed() }
+    val cameraVisit = PickerVisit(visit.entryId, visit.resumed) { visit.current() && cameraAllowed() }
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()

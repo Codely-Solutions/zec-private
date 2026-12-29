@@ -60,7 +60,7 @@ internal class ScanGenericAddressVM(
                     }.onFailure { if (visit.current()) state.value = ScanValidationState.UNAVAILABLE }
                 }
             }
-        }
+        }.also { visit.resumed?.cancelOnEnd(it) }
 
     private fun onGiftCardScanned(link: String) {
         accepted(navigateToScanAddress.onScanRedirected(args) { navigateToRedeemGiftCard.redeemArgs(link.trim()) })

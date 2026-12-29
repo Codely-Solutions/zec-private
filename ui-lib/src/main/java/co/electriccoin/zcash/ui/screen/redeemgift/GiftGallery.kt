@@ -138,7 +138,7 @@ internal class GiftGallery(
             if (resumed != null && retains(expected)) {
                 val origin = GiftScreenOrigin(entryId) { resumed.isCurrent() && retains(expected) }
                 // Keep camera delivery suppressed until the decoded image has been handled.
-                vm.onImageScanned(result, origin) { retains(expected) }.join()
+                vm.onImageScanned(result, origin) { retains(expected) }.also(resumed::cancelOnEnd).join()
             }
         } finally {
             finish(expected)

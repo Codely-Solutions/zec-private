@@ -141,6 +141,38 @@ class ScanGiftCardLinkTest {
         }
 
     @Test
+    fun leavingAStalledContactScanReleasesCameraAndImageChecks() = runTest(dispatcher) {
+        val addresses = NavigateToScanGenericAddressUseCase(router)
+        val scan = async { addresses() }
+        runCurrent()
+        val args = assertIs<ScanGenericAddressArgs>(router.forwardedRoutes.single())
+        addresses.requests.attach(args.requestId) { true }
+        val vm = ScanGenericAddressVM(args, zip321Parser, addresses, navigateToRedeemGiftCard)
+        val access = AppAccessSession().apply { unlock() }
+        coEvery { zip321Parser("stalled") } coAnswers { kotlinx.coroutines.awaitCancellation() }
+        val camera = ScreenVisit()
+        val previous = vm.onScanned("stalled", PickerVisit("scanner", camera, camera::isCurrent))
+        runCurrent()
+        camera.end()
+        runCurrent()
+        assertTrue(previous.isCancelled)
+        val next = ScreenVisit()
+        val gallery = GiftGallery("scanner", { true }, access, this, { next }, vm.gallery)
+        val deliver = requireNotNull(gallery.begin(GiftScreenOrigin("scanner") { true }))
+        deliver(ImageToQrCodeResult.SingleCode("stalled"))
+        runCurrent()
+        assertTrue(gallery.isPending)
+        next.end()
+        runCurrent()
+        assertTrue(!gallery.isPending)
+        coEvery { zip321Parser("fresh") } returns Zip321ParseUriValidationUseCase.Zip321ParseUriValidation.Invalid
+        val fresh = ScreenVisit()
+        vm.onScanned("fresh", PickerVisit("scanner", fresh, fresh::isCurrent))
+        runCurrent()
+        assertEquals("fresh", scan.await()?.address)
+    }
+
+    @Test
     fun chosenImageWinsOverCameraDuringDecodeAndParsingAfterRecreation() = runTest(dispatcher) {
         val useCase = NavigateToScanGenericAddressUseCase(router)
         val scan = async { useCase() }
