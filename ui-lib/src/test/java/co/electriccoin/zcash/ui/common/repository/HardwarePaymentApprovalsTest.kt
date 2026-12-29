@@ -52,6 +52,7 @@ class HardwarePaymentApprovalsTest {
 
     @Test
     fun signingAndProofsReachTheSdkOnlyForTheSameApproval() = runTest {
+        val deadline = kotlin.time.Instant.fromEpochSeconds(2_000_000_000)
         val proof = pczt(2)
         val signature = pczt(3)
         val dataSource = mockk<ProposalDataSource>()
@@ -61,6 +62,7 @@ class HardwarePaymentApprovalsTest {
         var allowed = true
         coEvery { dataSource.addProofsToPczt(any()) } returns proof
         coEvery { dataSource.submitApprovedTransaction(any(), any()) } coAnswers {
+            kotlin.test.assertEquals(deadline, secondArg<PaymentSubmissionAdmission>().submitDeadline)
             secondArg<PaymentSubmissionAdmission>().beforeCreation()
             secondArg<PaymentSubmissionAdmission>().beforeFirstSubmission()
             mockk<SubmitResult>()
@@ -69,7 +71,7 @@ class HardwarePaymentApprovalsTest {
         val approval = approvals.approve(proposal, account, null) { allowed }
         assertTrue(approvals.acceptSignature(approval, signature))
 
-        approvals.submit(approval, PaymentSubmissionAdmission({}, {}))
+        approvals.submit(approval, PaymentSubmissionAdmission({}, {}, submitDeadline = deadline))
         allowed = false
 
         coVerify(exactly = 1) {

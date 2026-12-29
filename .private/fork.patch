@@ -109591,7 +109591,7 @@ index 000000000..effc1cdb4
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt
-index 4c13e2085..f0d979049 100644
+index 4c13e2085..937983567 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -109620,7 +109620,7 @@ index 4c13e2085..f0d979049 100644
 +import kotlin.test.assertEquals
 @@ -17,0 +34 @@ import kotlin.test.assertFailsWith
 +import kotlin.test.assertIs
-@@ -32,0 +50,319 @@ class ProposalDataSourceTest {
+@@ -32,0 +50,337 @@ class ProposalDataSourceTest {
 +    @Test
 +    fun refusedRelayStopsBeforePaymentCreationWithoutUsingAutomaticServers() = runBlocking {
 +        val refused = LightWalletEndpoint("ohttp.zec-private.invalid", 443, true)
@@ -109851,6 +109851,24 @@ index 4c13e2085..f0d979049 100644
 +    }
 +
 +    @Test
++    fun hardwarePaymentKeepsTheOriginalSwapDeadlineAtCreation() = runBlocking {
++        with(ApprovedPayment()) {
++            val deadline = kotlin.time.Instant.fromEpochSeconds(2_000_000_000)
++            val proofs = cash.z.ecc.android.sdk.model.Pczt(byteArrayOf(1))
++            val signature = cash.z.ecc.android.sdk.model.Pczt(byteArrayOf(2))
++            coEvery {
++                broadcaster.createTransactionFromPczt(proofs, signature, submitDeadline = deadline)
++            } returns listOf(transaction)
++            val result = dataSource.submitApprovedTransaction(
++                ApprovedSdkPayment.Hardware(proofs, signature),
++                PaymentSubmissionAdmission({}, {}, submitDeadline = deadline),
++            )
++            assertIs<SubmitResult.Success>(result)
++            Unit
++        }
++    }
++
++    @Test
 +    fun revokedApprovalRefreshesCreatedTransactionWithoutBroadcasting() = runBlocking {
 +        with(ApprovedPayment()) {
 +            val admission = PaymentSubmissionAdmission({}, { error("Locked") })
@@ -109940,7 +109958,7 @@ index 4c13e2085..f0d979049 100644
 +            coVerify(exactly = 1) { synchronizer.proposeFulfillingPaymentUri(sdkAccount, uri) }
 +        }
 +
-@@ -134,2 +470,64 @@ class ProposalDataSourceTest {
+@@ -134,2 +488,64 @@ class ProposalDataSourceTest {
 -    private fun dataSource(synchronizer: Synchronizer): ProposalDataSource =
 -        ProposalDataSourceImpl(
 +    @Test
@@ -110007,9 +110025,9 @@ index 4c13e2085..f0d979049 100644
 +        coEvery { synchronizer.isTPQAddress(RECIPIENT) } returns false
 +        coEvery { synchronizer.canReceiveMemo(RECIPIENT) } returns true
 +        return ProposalDataSourceImpl(
-@@ -140,0 +539 @@ class ProposalDataSourceTest {
+@@ -140,0 +557 @@ class ProposalDataSourceTest {
 +    }
-@@ -150,0 +550 @@ class ProposalDataSourceTest {
+@@ -150,0 +568 @@ class ProposalDataSourceTest {
 +        const val ZIP321_RECIPIENT = "t1Rv4exT7bqhZqi2j7xz8bUHDMxwosrjADU"
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ServerSelectionPolicyTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ServerSelectionPolicyTest.kt
 index 88e66c26a..517291d9c 100644
@@ -114658,10 +114676,10 @@ index a03e6bda5..8867ece5b 100644
 +            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/HardwarePaymentApprovalsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/HardwarePaymentApprovalsTest.kt
 new file mode 100644
-index 000000000..12f90c0ef
+index 000000000..dd4009fd6
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/HardwarePaymentApprovalsTest.kt
-@@ -0,0 +1,173 @@
+@@ -0,0 +1,175 @@
 +package co.electriccoin.zcash.ui.common.repository
 +
 +import cash.z.ecc.android.sdk.model.Pczt
@@ -114716,6 +114734,7 @@ index 000000000..12f90c0ef
 +
 +    @Test
 +    fun signingAndProofsReachTheSdkOnlyForTheSameApproval() = runTest {
++        val deadline = kotlin.time.Instant.fromEpochSeconds(2_000_000_000)
 +        val proof = pczt(2)
 +        val signature = pczt(3)
 +        val dataSource = mockk<ProposalDataSource>()
@@ -114725,6 +114744,7 @@ index 000000000..12f90c0ef
 +        var allowed = true
 +        coEvery { dataSource.addProofsToPczt(any()) } returns proof
 +        coEvery { dataSource.submitApprovedTransaction(any(), any()) } coAnswers {
++            kotlin.test.assertEquals(deadline, secondArg<PaymentSubmissionAdmission>().submitDeadline)
 +            secondArg<PaymentSubmissionAdmission>().beforeCreation()
 +            secondArg<PaymentSubmissionAdmission>().beforeFirstSubmission()
 +            mockk<SubmitResult>()
@@ -114733,7 +114753,7 @@ index 000000000..12f90c0ef
 +        val approval = approvals.approve(proposal, account, null) { allowed }
 +        assertTrue(approvals.acceptSignature(approval, signature))
 +
-+        approvals.submit(approval, PaymentSubmissionAdmission({}, {}))
++        approvals.submit(approval, PaymentSubmissionAdmission({}, {}, submitDeadline = deadline))
 +        allowed = false
 +
 +        coVerify(exactly = 1) {
@@ -118230,7 +118250,7 @@ index 3cd0d3f1e..000000000
 -    }
 -}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/CancelSwapQuoteUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/CancelSwapQuoteUseCaseTest.kt
-index 8cca0ca9a..a06de4583 100644
+index 8cca0ca9a..2e6857d18 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/CancelSwapQuoteUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/CancelSwapQuoteUseCaseTest.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -118248,10 +118268,11 @@ index 8cca0ca9a..a06de4583 100644
 +import kotlin.test.assertEquals
 +import kotlin.test.assertNull
 +import kotlin.time.Instant
-@@ -32,0 +42,24 @@ class CancelSwapQuoteUseCaseTest {
+@@ -32,0 +42,25 @@ class CancelSwapQuoteUseCaseTest {
 +    @Test
 +    fun expiredBackUsesTheDisplayedQuoteAndCurrentEntry() {
 +        val quote = SwapQuoteData.Success(mockk<SwapQuote> {
++            every { mode } returns co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_INPUT
 +            every { deadline } returns Instant.parse("2000-01-01T00:00:00Z")
 +        })
 +        val deliver = slot<(NavBackStackEntry?) -> NavigationCommand?>()

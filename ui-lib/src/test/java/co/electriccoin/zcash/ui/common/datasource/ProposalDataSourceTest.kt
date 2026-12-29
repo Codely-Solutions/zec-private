@@ -277,6 +277,24 @@ class ProposalDataSourceTest {
     }
 
     @Test
+    fun hardwarePaymentKeepsTheOriginalSwapDeadlineAtCreation() = runBlocking {
+        with(ApprovedPayment()) {
+            val deadline = kotlin.time.Instant.fromEpochSeconds(2_000_000_000)
+            val proofs = cash.z.ecc.android.sdk.model.Pczt(byteArrayOf(1))
+            val signature = cash.z.ecc.android.sdk.model.Pczt(byteArrayOf(2))
+            coEvery {
+                broadcaster.createTransactionFromPczt(proofs, signature, submitDeadline = deadline)
+            } returns listOf(transaction)
+            val result = dataSource.submitApprovedTransaction(
+                ApprovedSdkPayment.Hardware(proofs, signature),
+                PaymentSubmissionAdmission({}, {}, submitDeadline = deadline),
+            )
+            assertIs<SubmitResult.Success>(result)
+            Unit
+        }
+    }
+
+    @Test
     fun revokedApprovalRefreshesCreatedTransactionWithoutBroadcasting() = runBlocking {
         with(ApprovedPayment()) {
             val admission = PaymentSubmissionAdmission({}, { error("Locked") })

@@ -42,6 +42,7 @@ class CancelSwapQuoteUseCaseTest {
     @Test
     fun expiredBackUsesTheDisplayedQuoteAndCurrentEntry() {
         val quote = SwapQuoteData.Success(mockk<SwapQuote> {
+            every { mode } returns co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_INPUT
             every { deadline } returns Instant.parse("2000-01-01T00:00:00Z")
         })
         val deliver = slot<(NavBackStackEntry?) -> NavigationCommand?>()
