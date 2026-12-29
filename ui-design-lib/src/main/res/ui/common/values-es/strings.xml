@@ -627,7 +627,7 @@
     <string name="root_existingWallet_restore">Restaurar</string>
     <string name="restore_seed_check_word">Revisa la palabra %1$d. Escríbela completa tal como aparece en tu copia de seguridad.</string>
     <string name="torSettingsSheet_msg">Tor oculta tu dirección IP a los servidores mientras recuperas tu billetera. La sincronización puede tardar más. Usa Tor solo donde esté permitido.</string>
-    <string name="torSettingsSheet_desc">Seguir usando Tor después de la recuperación. Puedes cambiarlo en los ajustes avanzados.</string>
+    <string name="torSettingsSheet_desc">Usar Tor durante y después de la recuperación. Puedes cambiarlo en los ajustes avanzados.</string>
     <string name="firstWalletTransactionSubtitleResync">Decide hasta dónde debe resincronizarse ZEC Private. Ingresa una fecha anterior a tu primera transacción recibida. Si no estás seguro/a, elige una fecha anterior.</string>
     <string name="resync_bd_estimation_message">Elegiste %1$s (bloque %2$s). La billetera puede ajustar este bloque. La resincronización no puede comenzar antes del inicio del escaneo original.</string>
     <string name="resyncWallet_confirmTitle">Confirmar Resincronización</string>

@@ -655,7 +655,7 @@
     <string name="firstWalletTransactionSubtitleRestore">Decide how far ZEC Private should scan. Enter a date before your first received transaction. If you\’re not sure, choose an earlier date.</string>
     <string name="restore_seed_check_word">Check word %1$d. Enter the full word from your backup.</string>
     <string name="torSettingsSheet_msg">Tor hides your IP address from wallet servers while you recover your wallet. Sync can take longer. Use Tor only where permitted.</string>
-    <string name="torSettingsSheet_desc">Keep using Tor after recovery. You can change this in Advanced Settings.</string>
+    <string name="torSettingsSheet_desc">Use Tor during and after recovery. You can change this in Advanced Settings.</string>
     <string name="firstWalletTransactionSubtitleResync">Decide how far ZEC Private should resync. Enter a date before your first received transaction. If you\'re not sure, choose an earlier date.</string>
     <string name="resync_bd_estimation_message">You selected %1$s (block %2$s). The wallet may adjust this block. Resync cannot go back further than the start of the original scan.</string>
     <string name="resyncWallet_confirmTitle">Confirm Resync</string>

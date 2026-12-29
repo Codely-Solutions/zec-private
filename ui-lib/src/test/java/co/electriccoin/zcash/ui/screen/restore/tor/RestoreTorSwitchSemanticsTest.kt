@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.CheckboxState
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
@@ -24,7 +25,7 @@ import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalMaterial3Api::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34], qualifiers = "en-rUS")
 class RestoreTorSwitchSemanticsTest {
     @get:Rule
     val compose = createComposeRule()
@@ -38,7 +39,8 @@ class RestoreTorSwitchSemanticsTest {
                 RestoreTorView(
                     RestoreTorState(
                         checkbox = CheckboxState(
-                            title = stringRes("Test transport option"),
+                            title = stringRes(R.string.torSettingsSheet_title),
+                            subtitle = stringRes(R.string.torSettingsSheet_desc),
                             isChecked = useTor.value,
                             onClick = { useTor.value = !useTor.value },
                         ),
@@ -54,7 +56,8 @@ class RestoreTorSwitchSemanticsTest {
             }
         }
         val toggle = compose.onNode(
-            hasText("Test transport option") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
+            hasText("Use Tor during and after recovery.", substring = true) and
+                SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
         )
         toggle.assertIsOff().performClick()
         toggle.assertIsOn()

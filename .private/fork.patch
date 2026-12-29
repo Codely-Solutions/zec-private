@@ -42342,7 +42342,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..9efcb4f57 100644
+index 7b9af8bf7..5a155b85e 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -42 +41,0 @@
@@ -42687,7 +42687,7 @@ index 7b9af8bf7..9efcb4f57 100644
 -    <string name="resync_bd_estimation_message">Tu billetera se resincronizará desde %1$s (%2$s bloques). Zodl escaneará y recuperará todas las transacciones realizadas después del siguiente número de bloque.</string>
 +    <string name="restore_seed_check_word">Revisa la palabra %1$d. Escríbela completa tal como aparece en tu copia de seguridad.</string>
 +    <string name="torSettingsSheet_msg">Tor oculta tu dirección IP a los servidores mientras recuperas tu billetera. La sincronización puede tardar más. Usa Tor solo donde esté permitido.</string>
-+    <string name="torSettingsSheet_desc">Seguir usando Tor después de la recuperación. Puedes cambiarlo en los ajustes avanzados.</string>
++    <string name="torSettingsSheet_desc">Usar Tor durante y después de la recuperación. Puedes cambiarlo en los ajustes avanzados.</string>
 +    <string name="firstWalletTransactionSubtitleResync">Decide hasta dónde debe resincronizarse ZEC Private. Ingresa una fecha anterior a tu primera transacción recibida. Si no estás seguro/a, elige una fecha anterior.</string>
 +    <string name="resync_bd_estimation_message">Elegiste %1$s (bloque %2$s). La billetera puede ajustar este bloque. La resincronización no puede comenzar antes del inicio del escaneo original.</string>
 @@ -622,2 +635,2 @@
@@ -43139,7 +43139,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..8ebc73d37 100644
+index f41234151..2e2c8cf8c 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -17 +17 @@
@@ -43506,7 +43506,7 @@ index f41234151..8ebc73d37 100644
 +    <string name="firstWalletTransactionSubtitleRestore">Decide how far ZEC Private should scan. Enter a date before your first received transaction. If you\’re not sure, choose an earlier date.</string>
 +    <string name="restore_seed_check_word">Check word %1$d. Enter the full word from your backup.</string>
 +    <string name="torSettingsSheet_msg">Tor hides your IP address from wallet servers while you recover your wallet. Sync can take longer. Use Tor only where permitted.</string>
-+    <string name="torSettingsSheet_desc">Keep using Tor after recovery. You can change this in Advanced Settings.</string>
++    <string name="torSettingsSheet_desc">Use Tor during and after recovery. You can change this in Advanced Settings.</string>
 +    <string name="firstWalletTransactionSubtitleResync">Decide how far ZEC Private should resync. Enter a date before your first received transaction. If you\'re not sure, choose an earlier date.</string>
 +    <string name="resync_bd_estimation_message">You selected %1$s (block %2$s). The wallet may adjust this block. Resync cannot go back further than the start of the original scan.</string>
 @@ -663,3 +664,3 @@
@@ -132266,10 +132266,10 @@ index 000000000..78735e5de
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorSwitchSemanticsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorSwitchSemanticsTest.kt
 new file mode 100644
-index 000000000..9d025beda
+index 000000000..d5bbb460c
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorSwitchSemanticsTest.kt
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,67 @@
 +package co.electriccoin.zcash.ui.screen.restore.tor
 +
 +import androidx.compose.material3.ExperimentalMaterial3Api
@@ -132284,6 +132284,7 @@ index 000000000..9d025beda
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 +import androidx.compose.ui.test.onNodeWithTag
 +import androidx.compose.ui.test.performClick
++import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.design.component.ButtonState
 +import co.electriccoin.zcash.ui.design.component.CheckboxState
 +import co.electriccoin.zcash.ui.design.theme.ZcashTheme
@@ -132296,7 +132297,7 @@ index 000000000..9d025beda
 +
 +@OptIn(ExperimentalMaterial3Api::class)
 +@RunWith(RobolectricTestRunner::class)
-+@Config(sdk = [34])
++@Config(sdk = [34], qualifiers = "en-rUS")
 +class RestoreTorSwitchSemanticsTest {
 +    @get:Rule
 +    val compose = createComposeRule()
@@ -132310,7 +132311,8 @@ index 000000000..9d025beda
 +                RestoreTorView(
 +                    RestoreTorState(
 +                        checkbox = CheckboxState(
-+                            title = stringRes("Test transport option"),
++                            title = stringRes(R.string.torSettingsSheet_title),
++                            subtitle = stringRes(R.string.torSettingsSheet_desc),
 +                            isChecked = useTor.value,
 +                            onClick = { useTor.value = !useTor.value },
 +                        ),
@@ -132326,7 +132328,8 @@ index 000000000..9d025beda
 +            }
 +        }
 +        val toggle = compose.onNode(
-+            hasText("Test transport option") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
++            hasText("Use Tor during and after recovery.", substring = true) and
++                SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
 +        )
 +        toggle.assertIsOff().performClick()
 +        toggle.assertIsOn()
