@@ -1,5 +1,10 @@
 package co.electriccoin.zcash.ui.screen.migration.privacy
 
+import co.electriccoin.zcash.ui.NavigationOrigin
+import co.electriccoin.zcash.ui.screen.migration.howitworks.MigrationHowItWorksArgs
+import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
+import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
+import io.mockk.every
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
 import co.electriccoin.zcash.ui.screen.migration.battery.MigrationBatteryArgs
@@ -102,22 +107,37 @@ class MigrationPrivacyVMTest {
         val router = mockk<NavigationRouter>(relaxed = true)
         val route = mockk<GetMigrationPrivacyOrReviewDestinationUseCase>()
         val mode = MigrationMode.AUTOMATIC
-        coEvery { route(mode) } throws IllegalStateException("Tor preference unreadable")
-        val vm = MigrationHowItWorksVM(router, mockk(relaxed = true), route)
+        coEvery { route(mode, owner) } throws IllegalStateException("Tor preference unreadable")
+        val selected = MigrationWriteOwner(owner, 1, 2)
+        var current = true
+        val writes = mockk<MigrationWalletWrites> {
+            every { captureSelected() } returns selected
+            coEvery { capturePermit(selected) } returns { current }
+        }
+        every { router.origins?.captureOrigin(any()) } returns NavigationOrigin("intro") { true }
+        val vm = MigrationHowItWorksVM(router, mockk(relaxed = true), route, MigrationHowItWorksArgs(owner), "intro", writes)
         val observer = launch { vm.state.collect {} }
         advanceUntilIdle()
         val screen = assertNotNull(vm.state.value.content)
         screen.onContinue()
         screen.onContinue()
         advanceUntilIdle()
-        coVerify(exactly = 1) { route(mode) }
-        verify(exactly = 0) { router.forward(*anyVararg()) }
+        coVerify(exactly = 1) { route(mode, owner) }
+        verify(exactly = 0) { router.custom(any()) }
         assertNotNull(vm.state.value.error)
         val next = MigrationBatteryArgs(owner, useTor = true)
-        coEvery { route(mode) } returns next
+        coEvery { route(mode, owner) } coAnswers {
+            current = false
+            next
+        }
         screen.onContinue()
         advanceUntilIdle()
-        verify(exactly = 1) { router.forward(next) }
+        verify(exactly = 0) { router.custom(any()) }
+        current = true
+        coEvery { route(mode, owner) } returns next
+        screen.onContinue()
+        advanceUntilIdle()
+        verify(exactly = 1) { router.custom(any()) }
         observer.cancel()
     }
 

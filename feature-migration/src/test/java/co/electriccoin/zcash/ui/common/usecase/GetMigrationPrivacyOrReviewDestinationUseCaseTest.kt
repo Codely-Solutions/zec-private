@@ -25,17 +25,17 @@ class GetMigrationPrivacyOrReviewDestinationUseCaseTest {
     @Test
     fun scheduledPlanAlwaysCarriesWalletTorOrRequiresAChoice() = runTest {
         val mode = MigrationMode.AUTOMATIC
-        assertEquals(MigrationBatteryArgs(owner, useTor = true), route(true)(mode))
-        assertEquals(MigrationPrivacyArgs(mode, owner), route(false)(mode))
-        assertEquals(MigrationCustomServerTorArgs(mode, owner), route(true, custom = true)(mode))
+        assertEquals(MigrationBatteryArgs(owner, useTor = true), route(true)(mode, owner))
+        assertEquals(MigrationPrivacyArgs(mode, owner), route(false)(mode, owner))
+        assertEquals(MigrationCustomServerTorArgs(mode, owner), route(true, custom = true)(mode, owner))
         assertFailsWith<IllegalStateException> { route(true)(mode, "different") }
     }
 
     @Test
     fun immediateRequiresWalletTorOrPromptsForTheTransfer() = runTest {
         val mode = MigrationMode.IMMEDIATE
-        assertEquals(MigrationReviewArgs(mode, owner, useTor = true), route(true)(mode))
-        assertEquals(MigrationPrivacyArgs(mode, owner), route(false)(mode))
+        assertEquals(MigrationReviewArgs(mode, owner, useTor = true), route(true)(mode, owner))
+        assertEquals(MigrationPrivacyArgs(mode, owner), route(false)(mode, owner))
     }
 
     private fun route(tor: Boolean, custom: Boolean = false) =

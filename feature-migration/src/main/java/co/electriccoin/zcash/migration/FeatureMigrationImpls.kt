@@ -382,7 +382,7 @@ class MigrationNavContributorImpl : MigrationNavContributor {
     override fun contribute(navGraphBuilder: NavGraphBuilder) {
         with(navGraphBuilder) {
             composable<MigrationSetupArgs> { MigrationSetupScreen(it.id) }
-            composable<MigrationHowItWorksArgs> { MigrationHowItWorksScreen() }
+            composable<MigrationHowItWorksArgs> { MigrationHowItWorksScreen(it.toRoute(), it.id) }
             composable<MigrationReviewArgs> { MigrationReviewScreen(it.toRoute(), it.id) }
             composable<MigrationKeystoneSignArgs> { MigrationKeystoneSignScreen(it.toRoute()) }
             composable<MigrationKeystoneScanArgs> { MigrationKeystoneScanScreen(it.toRoute()) }

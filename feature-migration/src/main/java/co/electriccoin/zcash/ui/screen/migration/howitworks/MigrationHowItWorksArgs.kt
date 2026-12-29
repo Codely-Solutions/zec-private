@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.migration.howitworks
 
+import org.koin.core.parameter.parametersOf
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,11 +45,11 @@ import org.koin.androidx.compose.koinViewModel
 import co.electriccoin.zcash.ui.design.R as DesignR
 
 @Serializable
-data object MigrationHowItWorksArgs
+data class MigrationHowItWorksArgs(val accountKeyId: String)
 
 @Composable
-fun MigrationHowItWorksScreen() {
-    val vm = koinViewModel<MigrationHowItWorksVM>()
+fun MigrationHowItWorksScreen(args: MigrationHowItWorksArgs, entryId: String) {
+    val vm = koinViewModel<MigrationHowItWorksVM> { parametersOf(args, entryId) }
     val state by vm.state.collectAsStateWithLifecycle()
     LceRenderer(
         state = state,

@@ -167,7 +167,7 @@ class MigrationSetupVM(
             if (!active()) return@execute
             val destination = when (mode) {
                 MigrationMode.IMMEDIATE -> getMigrationPrivacyOrReviewDestination(mode, owner.accountKey)
-                MigrationMode.AUTOMATIC -> MigrationHowItWorksArgs
+                MigrationMode.AUTOMATIC -> MigrationHowItWorksArgs(owner.accountKey)
             }
             if (active() && permit()) {
                 navigationRouter.navigateFromVisit(entryId, { active() && permit() }) {

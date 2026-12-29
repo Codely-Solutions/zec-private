@@ -27,6 +27,7 @@ package co.electriccoin.zcash.di
  * the stubs module) and would have FAILED before the Boolean fix.
  */
 
+import co.electriccoin.zcash.ui.screen.migration.howitworks.MigrationHowItWorksArgs
 import android.content.Context
 import co.electriccoin.zcash.migration.di.featureMigrationModule
 import co.electriccoin.zcash.ui.NavigationRouter
@@ -222,7 +223,7 @@ class MigrationKoinGraphSmokeTest {
 
     @Test
     fun migrationHowItWorksVM_resolvesFromKoin() {
-        koin.koin.get<MigrationHowItWorksVM>()
+        koin.koin.get<MigrationHowItWorksVM> { parametersOf(MigrationHowItWorksArgs("owner"), "intro") }
     }
 
     /**

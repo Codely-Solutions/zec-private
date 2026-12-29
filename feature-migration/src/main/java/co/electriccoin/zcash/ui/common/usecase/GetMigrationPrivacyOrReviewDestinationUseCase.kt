@@ -18,11 +18,11 @@ class GetMigrationPrivacyOrReviewDestinationUseCase(
 ) {
     suspend operator fun invoke(
         mode: MigrationMode,
-        expectedOwner: String? = null,
+        expectedOwner: String,
     ): Any {
         val walletUsesTor = readWalletTorChoice()
         val owner = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
-        check(expectedOwner == null || expectedOwner == owner) { "The migration belongs to a different account" }
+        check(expectedOwner == owner) { "The migration belongs to a different account" }
         return when {
             mode == MigrationMode.IMMEDIATE && walletUsesTor -> MigrationReviewArgs(mode, owner, useTor = true)
             mode == MigrationMode.IMMEDIATE -> MigrationPrivacyArgs(mode, owner)
