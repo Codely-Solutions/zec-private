@@ -3,7 +3,6 @@ package co.electriccoin.zcash.ui.screen.migration.howitworks
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
-import co.electriccoin.zcash.ui.screen.migration.privacy.MigrationPrivacyArgs
 import androidx.lifecycle.ViewModel
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.LceState
@@ -37,8 +36,7 @@ class MigrationHowItWorksVM(
 
     private fun onContinue() {
         if (lce.state.value.loading) return
-        val visit = navigationRouter.origins?.captureOrigin(MigrationPrivacyArgs::class) ?: return
-        if (visit.entryId != entryId) return
+        val visit = navigationRouter.origins?.captureVisit(entryId) ?: return
         lce.execute {
             val owner = checkNotNull(writes.captureSelected())
             check(owner.accountKey == args.accountKeyId)

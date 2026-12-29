@@ -9262,35 +9262,33 @@ index af640c105..9f4cf2263 100644
 +                    title = stringRes(DesignR.string.migrationHowItWorks_approvePlanTitle).getValue(),
 +                    description = stringRes(DesignR.string.migrationHowItWorks_approvePlanDescription).getValue(),
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/howitworks/MigrationHowItWorksVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/howitworks/MigrationHowItWorksVM.kt
-index 6960f5624..c60bace50 100644
+index 6960f5624..4f0bb33f7 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/howitworks/MigrationHowItWorksVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/howitworks/MigrationHowItWorksVM.kt
-@@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.screen.migration.howitworks
+@@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.migration.howitworks
 +import co.electriccoin.zcash.ui.NavigationCommand
 +import co.electriccoin.zcash.ui.navigateFromVisit
 +import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
-+import co.electriccoin.zcash.ui.screen.migration.privacy.MigrationPrivacyArgs
-@@ -4 +7,0 @@ import androidx.lifecycle.ViewModel
+@@ -4 +6,0 @@ import androidx.lifecycle.ViewModel
 -import androidx.lifecycle.viewModelScope
-@@ -13 +15,0 @@ import co.electriccoin.zcash.ui.common.usecase.GetMigrationPrivacyOrReviewDestin
+@@ -13 +14,0 @@ import co.electriccoin.zcash.ui.common.usecase.GetMigrationPrivacyOrReviewDestin
 -import kotlinx.coroutines.Job
-@@ -16 +17,0 @@ import kotlinx.coroutines.flow.flowOf
+@@ -16 +16,0 @@ import kotlinx.coroutines.flow.flowOf
 -import kotlinx.coroutines.launch
-@@ -21,0 +23,3 @@ class MigrationHowItWorksVM(
+@@ -21,0 +22,3 @@ class MigrationHowItWorksVM(
 +    private val args: MigrationHowItWorksArgs,
 +    private val entryId: String,
 +    private val writes: MigrationWalletWrites,
-@@ -34,2 +37,0 @@ class MigrationHowItWorksVM(
+@@ -34,2 +36,0 @@ class MigrationHowItWorksVM(
 -    private var onContinueJob: Job? = null
 -
-@@ -37,4 +39,13 @@ class MigrationHowItWorksVM(
+@@ -37,4 +38,12 @@ class MigrationHowItWorksVM(
 -        if (onContinueJob?.isActive == true) return
 -        onContinueJob =
 -            viewModelScope.launch {
 -                navigationRouter.forward(getMigrationPrivacyOrReviewDestination(MigrationMode.AUTOMATIC))
 +        if (lce.state.value.loading) return
-+        val visit = navigationRouter.origins?.captureOrigin(MigrationPrivacyArgs::class) ?: return
-+        if (visit.entryId != entryId) return
++        val visit = navigationRouter.origins?.captureVisit(entryId) ?: return
 +        lce.execute {
 +            val owner = checkNotNull(writes.captureSelected())
 +            check(owner.accountKey == args.accountKeyId)
@@ -9301,7 +9299,7 @@ index 6960f5624..c60bace50 100644
 +                navigationRouter.navigateFromVisit(entryId, { visit.isCurrent() && permit() }) {
 +                    NavigationCommand.Forward(listOf(next))
 +                }
-@@ -41,0 +53 @@ class MigrationHowItWorksVM(
+@@ -41,0 +51 @@ class MigrationHowItWorksVM(
 +        }
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidArgs.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidArgs.kt
 index 71e0a2bda..aeb77ccb0 100644
@@ -17118,7 +17116,7 @@ index 000000000..4bf6f3972
 +    }
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/privacy/MigrationPrivacyVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/privacy/MigrationPrivacyVMTest.kt
-index 1caf9c75d..8eb62afb0 100644
+index 1caf9c75d..1f8c7cd22 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/privacy/MigrationPrivacyVMTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/privacy/MigrationPrivacyVMTest.kt
 @@ -2,0 +3,5 @@ package co.electriccoin.zcash.ui.screen.migration.privacy
@@ -17225,7 +17223,7 @@ index 1caf9c75d..8eb62afb0 100644
 +        verify(exactly = 1) { router.forward(MigrationReviewArgs(MigrationMode.IMMEDIATE, owner, false)) }
 +        observer.cancel()
 +    }
-@@ -95,13 +106,26 @@ class MigrationPrivacyVMTest {
+@@ -95,13 +106,28 @@ class MigrationPrivacyVMTest {
 -    fun checkboxDefaultsToCheckedRegardlessOfProviderState() =
 -        runTest {
 -            val vm = vm()
@@ -17250,8 +17248,10 @@ index 1caf9c75d..8eb62afb0 100644
 +            every { captureSelected() } returns selected
 +            coEvery { capturePermit(selected) } returns { current }
 +        }
-+        every { router.origins?.captureOrigin(any()) } returns NavigationOrigin("intro") { true }
-+        val vm = MigrationHowItWorksVM(router, mockk(relaxed = true), route, MigrationHowItWorksArgs(owner), "intro", writes)
++        every { router.origins?.captureVisit("intro") } returns NavigationOrigin("intro") { true }
++        val vm = MigrationHowItWorksVM(
++            router, mockk(relaxed = true), route, MigrationHowItWorksArgs(owner), "intro", writes,
++        )
 +        val observer = launch { vm.state.collect {} }
 +        advanceUntilIdle()
 +        val screen = assertNotNull(vm.state.value.content)
@@ -17265,7 +17265,7 @@ index 1caf9c75d..8eb62afb0 100644
 +        coEvery { route(mode, owner) } coAnswers {
 +            current = false
 +            next
-@@ -108,0 +133,12 @@ class MigrationPrivacyVMTest {
+@@ -108,0 +135,12 @@ class MigrationPrivacyVMTest {
 +        screen.onContinue()
 +        advanceUntilIdle()
 +        verify(exactly = 0) { router.custom(any()) }
@@ -17278,12 +17278,12 @@ index 1caf9c75d..8eb62afb0 100644
 +    }
 +
 +    private val owner = "reviewed-account"
-@@ -113 +148,0 @@ class MigrationPrivacyVMTest {
+@@ -113 +150,0 @@ class MigrationPrivacyVMTest {
 -        torProvider: IsMigrationTorEnabledStorageProvider = mockk(relaxed = true),
-@@ -115 +150 @@ class MigrationPrivacyVMTest {
+@@ -115 +152 @@ class MigrationPrivacyVMTest {
 -        args = MigrationPrivacyArgs(mode = mode),
 +        args = MigrationPrivacyArgs(mode, owner),
-@@ -117 +151,0 @@ class MigrationPrivacyVMTest {
+@@ -117 +153,0 @@ class MigrationPrivacyVMTest {
 -        isMigrationTorEnabledStorageProvider = torProvider,
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/progress/MigrationProgressVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/progress/MigrationProgressVMTest.kt
 index 431d929ec..8b96edc7e 100644

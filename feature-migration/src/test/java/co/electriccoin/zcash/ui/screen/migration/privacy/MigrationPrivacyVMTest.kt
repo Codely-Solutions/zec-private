@@ -114,8 +114,10 @@ class MigrationPrivacyVMTest {
             every { captureSelected() } returns selected
             coEvery { capturePermit(selected) } returns { current }
         }
-        every { router.origins?.captureOrigin(any()) } returns NavigationOrigin("intro") { true }
-        val vm = MigrationHowItWorksVM(router, mockk(relaxed = true), route, MigrationHowItWorksArgs(owner), "intro", writes)
+        every { router.origins?.captureVisit("intro") } returns NavigationOrigin("intro") { true }
+        val vm = MigrationHowItWorksVM(
+            router, mockk(relaxed = true), route, MigrationHowItWorksArgs(owner), "intro", writes,
+        )
         val observer = launch { vm.state.collect {} }
         advanceUntilIdle()
         val screen = assertNotNull(vm.state.value.content)
