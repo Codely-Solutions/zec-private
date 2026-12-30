@@ -392,10 +392,12 @@ class TransactionDetailVM(
         it.depositAddress == transaction.recipient && it.payoutUnconfirmed
     } == true
 
+    private fun DetailedTransactionData.canRefreshSwap() =
+        offlineDeposit() != null || getSwapMessage.canRefreshReport(swap?.status, savedWarning()) ||
+            swap?.hasIdleRefund(transaction.recipient) == true
+
     private fun createPrimaryButtonState(data: DetailedTransactionData): ButtonState? {
-        if (data.offlineDeposit() != null || getSwapMessage.canRefreshReport(data.swap?.status, data.savedWarning()) ||
-            data.swap?.hasIdleRefund(data.transaction.recipient) == true
-        ) {
+        if (data.canRefreshSwap()) {
             return ButtonState(
                 text = stringRes(R.string.private_refresh_swap),
                 onClick = { data.reloadHandle.requestReload() },

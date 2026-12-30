@@ -80,18 +80,18 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class TransactionDetailVMTest {
-    private val dispatcher = StandardTestDispatcher()
-    private val store = ViewModelStore()
-    private val router = mockk<NavigationRouter>(relaxed = true)
-    private val readMemo = mockk<MarkTxMemoAsReadUseCase>(relaxed = true)
-    private val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
-    private val reload = mockk<ReloadHandle>(relaxed = true)
-    private val overview = mockk<TransactionOverview> {
+abstract class TransactionDetailFixture {
+    protected val dispatcher = StandardTestDispatcher()
+    protected val store = ViewModelStore()
+    protected val router = mockk<NavigationRouter>(relaxed = true)
+    protected val readMemo = mockk<MarkTxMemoAsReadUseCase>(relaxed = true)
+    protected val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
+    protected val reload = mockk<ReloadHandle>(relaxed = true)
+    protected val overview = mockk<TransactionOverview> {
         every { minedHeight } returns null
         every { zip318Kind } returns Zip318Kind.NOT_CLASSIFIED
     }
-    private val sent = SendTransaction.Success(
+    protected val sent = SendTransaction.Success(
         TransactionId.new(ByteArray(32) { 1 }), Zatoshi(123_456_789), Instant.EPOCH,
         0, Zatoshi(10_000), emptyList(), overview, "fixture-deposit"
     )
@@ -110,6 +110,97 @@ class TransactionDetailVMTest {
         Dispatchers.resetMain()
     }
 
+    protected fun assertLocalFunding(state: TransactionDetailState, assetId: String) {
+        assertEquals(stringRes(sent.amount, HIDDEN), state.header.amount, assetId)
+        val info = assertIs<SendSwapState>(state.info, assetId)
+        assertEquals(stringRes(Zatoshi(10_000)), info.totalFees, assetId)
+        assertEquals(stringResByTransactionId(sent.id.txIdString(), abbreviated = false), info.transactionId, assetId)
+        assertEquals(listOf(sent.id.txIdString()), state.explorerLinks.map { it.transactionId }, assetId)
+    }
+
+    protected fun status(value: SwapStatus, origin: SwapAsset, destination: SwapAsset): SwapQuoteStatus =
+        object : SwapQuoteStatus {
+            override val originAsset = origin
+            override val destinationAsset = destination
+            override val depositAddress = DynamicSwapAddress("fixture-deposit")
+            override val destinationAddress = DynamicSwapAddress("fixture-recipient")
+            override val timestamp = Instant.EPOCH
+            override val deadline = kotlin.time.Instant.fromEpochSeconds(0)
+            override val status = value
+            override val mode = SwapMode.EXACT_INPUT
+            override val amountInFormatted = BigDecimal.ONE
+            override val amountOutFormatted = BigDecimal("0.0001")
+            override val executedAmountOut = amountOutFormatted.takeIf { value == SwapStatus.SUCCESS }
+            override val amountInUsd = BigDecimal("30")
+            override val amountOutUsd = BigDecimal("29")
+            override val refundedFormatted: BigDecimal? = null
+            override val depositedAmountFormatted = BigDecimal.ONE
+            override val maxSlippage = BigDecimal.ONE
+            override val isSlippageRealized = false
+        }
+    protected fun swapMetadata(
+        status: SwapStatus,
+        origin: SimpleSwapAsset = SwapAssetTestFixture.zecSimpleAsset(),
+        destination: SimpleSwapAsset = SwapAssetTestFixture.simpleAsset(),
+    ) = TransactionSwapMetadata(
+        depositAddress = "fixture-deposit",
+        provider = "near",
+        totalFees = Zatoshi(10_000),
+        totalFeesUsd = BigDecimal("0.01"),
+        lastUpdated = Instant.EPOCH,
+        origin = origin,
+        destination = destination,
+        mode = SwapMode.EXACT_INPUT,
+        recordedStatus = status,
+        amountOutFormatted = BigDecimal("0.0001")
+    )
+
+    protected fun data(
+        transaction: Transaction,
+        metadata: TransactionSwapMetadata? = null,
+        swap: SwapQuoteStatusData? = null
+    ) = DetailedTransactionData(
+        transaction = transaction,
+        memos = emptyList(),
+        contact = null,
+        metadata = TransactionMetadata(
+            false, true, null, metadata,
+            noteOwner = transaction.accountUuid?.let { TransactionNoteOwner(it, 0L) },
+        ),
+        swap = swap,
+        reloadHandle = reload,
+        recipient = null
+    )
+
+    protected suspend fun state(data: DetailedTransactionData): TransactionDetailState =
+        withTimeout(10_000) { viewModel(data, flowOf(data)).state.first { it.info != null } }
+
+    protected fun viewModel(
+        data: DetailedTransactionData,
+        upstream: Flow<DetailedTransactionData?>,
+    ): TransactionDetailVM {
+        val details = mockk<GetTransactionDetailByIdUseCase> {
+            every { observe(data.transaction.id.txIdString()) } returns upstream
+        }
+        val vm = TransactionDetailVM(
+            getTransactionDetailById = details,
+            markTxMemoAsRead = readMemo,
+            transactionDetailArgs = TransactionDetailArgs(data.transaction.id.txIdString()),
+            copyToClipboard = clipboard,
+            navigationRouter = router,
+            sendTransactionAgain = mockk(relaxed = true),
+            flipTransactionBookmark = mockk(relaxed = true),
+            mapper = CommonTransactionDetailMapper(),
+            getSwapMessage = SwapSupportMapper()
+        )
+        vm.captureDetailVisit = { "details" to { true } }
+        store.put("detail", vm)
+        return vm
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class TransactionDetailVMTest : TransactionDetailFixture() {
     @Test
     fun disappearingTransactionClearsDetailsAndActions() = runTest(dispatcher) {
         val initial = data(sent).copy(memos = listOf("synthetic"))
@@ -333,7 +424,10 @@ class TransactionDetailVMTest {
         withTimeout(10_000) { vm.state.first { it.info == null } }
         assertNull(delayed.resolve(entry))
     }
+}
 
+@OptIn(ExperimentalCoroutinesApi::class)
+class SwapTransactionDetailVMTest : TransactionDetailFixture() {
     @Test
     fun savedSwapWithoutProviderDataStillProtectsTheDeposit() = runTest(dispatcher) {
         val payment = data(sent, swapMetadata(SwapStatus.PENDING)).copy(
@@ -660,93 +754,5 @@ class TransactionDetailVMTest {
         vm.captureDetailVisit = { "detail" to { false } }
         copy()
         verify(exactly = 1) { clipboard(id) }
-    }
-
-    private fun assertLocalFunding(state: TransactionDetailState, assetId: String) {
-        assertEquals(stringRes(sent.amount, HIDDEN), state.header.amount, assetId)
-        val info = assertIs<SendSwapState>(state.info, assetId)
-        assertEquals(stringRes(Zatoshi(10_000)), info.totalFees, assetId)
-        assertEquals(stringResByTransactionId(sent.id.txIdString(), abbreviated = false), info.transactionId, assetId)
-        assertEquals(listOf(sent.id.txIdString()), state.explorerLinks.map { it.transactionId }, assetId)
-    }
-
-    private fun status(value: SwapStatus, origin: SwapAsset, destination: SwapAsset): SwapQuoteStatus =
-        object : SwapQuoteStatus {
-            override val originAsset = origin
-            override val destinationAsset = destination
-            override val depositAddress = DynamicSwapAddress("fixture-deposit")
-            override val destinationAddress = DynamicSwapAddress("fixture-recipient")
-            override val timestamp = Instant.EPOCH
-            override val deadline = kotlin.time.Instant.fromEpochSeconds(0)
-            override val status = value
-            override val mode = SwapMode.EXACT_INPUT
-            override val amountInFormatted = BigDecimal.ONE
-            override val amountOutFormatted = BigDecimal("0.0001")
-            override val executedAmountOut = amountOutFormatted.takeIf { value == SwapStatus.SUCCESS }
-            override val amountInUsd = BigDecimal("30")
-            override val amountOutUsd = BigDecimal("29")
-            override val refundedFormatted: BigDecimal? = null
-            override val depositedAmountFormatted = BigDecimal.ONE
-            override val maxSlippage = BigDecimal.ONE
-            override val isSlippageRealized = false
-        }
-    private fun swapMetadata(
-        status: SwapStatus,
-        origin: SimpleSwapAsset = SwapAssetTestFixture.zecSimpleAsset(),
-        destination: SimpleSwapAsset = SwapAssetTestFixture.simpleAsset(),
-    ) = TransactionSwapMetadata(
-        depositAddress = "fixture-deposit",
-        provider = "near",
-        totalFees = Zatoshi(10_000),
-        totalFeesUsd = BigDecimal("0.01"),
-        lastUpdated = Instant.EPOCH,
-        origin = origin,
-        destination = destination,
-        mode = SwapMode.EXACT_INPUT,
-        recordedStatus = status,
-        amountOutFormatted = BigDecimal("0.0001")
-    )
-
-    private fun data(
-        transaction: Transaction,
-        metadata: TransactionSwapMetadata? = null,
-        swap: SwapQuoteStatusData? = null
-    ) = DetailedTransactionData(
-        transaction = transaction,
-        memos = emptyList(),
-        contact = null,
-        metadata = TransactionMetadata(
-            false, true, null, metadata,
-            noteOwner = transaction.accountUuid?.let { TransactionNoteOwner(it, 0L) },
-        ),
-        swap = swap,
-        reloadHandle = reload,
-        recipient = null
-    )
-
-    private suspend fun state(data: DetailedTransactionData): TransactionDetailState =
-        withTimeout(10_000) { viewModel(data, flowOf(data)).state.first { it.info != null } }
-
-    private fun viewModel(
-        data: DetailedTransactionData,
-        upstream: Flow<DetailedTransactionData?>,
-    ): TransactionDetailVM {
-        val details = mockk<GetTransactionDetailByIdUseCase> {
-            every { observe(data.transaction.id.txIdString()) } returns upstream
-        }
-        val vm = TransactionDetailVM(
-            getTransactionDetailById = details,
-            markTxMemoAsRead = readMemo,
-            transactionDetailArgs = TransactionDetailArgs(data.transaction.id.txIdString()),
-            copyToClipboard = clipboard,
-            navigationRouter = router,
-            sendTransactionAgain = mockk(relaxed = true),
-            flipTransactionBookmark = mockk(relaxed = true),
-            mapper = CommonTransactionDetailMapper(),
-            getSwapMessage = SwapSupportMapper()
-        )
-        vm.captureDetailVisit = { "details" to { true } }
-        store.put("detail", vm)
-        return vm
     }
 }
