@@ -148,8 +148,13 @@ class TaxExportViewModelTest {
             assertEquals(stringRes(R.string.taxExport_incomplete), warning.error)
             assertEquals(null, state(account(2)).partialButton)
             val stale = requireNotNull(warning.partialButton)
+            val previous = vm.progress.value
+            val otherYear = vm.createState(selected, previous, "tax", warning.year - 1) { { true } }
+            assertEquals(null, otherYear.error)
+            assertEquals(null, otherYear.partialButton)
             warning.exportButton.onClick()
             runCurrent()
+            assertFalse(previous == vm.progress.value)
             stale.onClick()
             runCurrent()
             coVerify(exactly = 0) { export(selected, any(), any(), true, any()) }

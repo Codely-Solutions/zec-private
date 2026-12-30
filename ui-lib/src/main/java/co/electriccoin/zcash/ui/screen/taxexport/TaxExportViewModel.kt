@@ -37,10 +37,18 @@ class TaxExportViewModel(
     private val exportTax: ExportTaxUseCase,
     private val navigationRouter: NavigationRouter,
 ) : ViewModel() {
-    internal enum class Progress { READY, BUSY, FAILED, EMPTY_YEAR, INCOMPLETE, MISSING_FEE, MISSING_DATE, SHARED }
+    internal sealed interface Progress {
+        data object READY : Progress
+        data object BUSY : Progress
+        data object FAILED : Progress
+        data object SHARED : Progress
+
+        // A retry can produce the same warning before Compose sees BUSY. Each result owns its own action.
+        class Issue(val owner: AccountUuid, val year: Int, val message: Int, val allowPartial: Boolean) : Progress
+    }
 
     val accounts = getSelectedWalletAccount.observe()
-    private val status = MutableStateFlow(
+    private val status = MutableStateFlow<Progress>(
         if (savedState.get<Boolean>(SHARED) == true) Progress.SHARED else Progress.READY
     )
     internal val progress = status.asStateFlow()
@@ -52,9 +60,7 @@ class TaxExportViewModel(
         if (selectedYear.value !in years) savedState[YEAR] = previousYear
     }
 
-    private var errorOwner: AccountUuid? = null
     private var request: Job? = null
-    private var warning: Any? = null
 
     internal fun createState(
         selectedAccount: WalletAccount?,
@@ -62,9 +68,12 @@ class TaxExportViewModel(
         entryId: String,
         year: Int = selectedYear.value,
         capture: () -> (() -> Boolean),
-    ) =
-        TaxExportState(
-            partialButton = partialAction(selectedAccount, progress, year, capture),
+    ): TaxExportState {
+        val issue = (progress as? Progress.Issue)?.takeIf {
+            it.year == year && it.owner == selectedAccount?.sdkAccount?.accountUuid
+        }
+        return TaxExportState(
+            partialButton = partialAction(selectedAccount, issue, capture),
             year = year,
             onYear = { next -> selectYear(year, next, capture) },
             exportButton =
@@ -78,7 +87,11 @@ class TaxExportViewModel(
                         if (year == selectedYear.value) selectedAccount?.let { start(it, year, capture()) }
                     }
                 ),
-            error = errorMessage(progress, selectedAccount),
+            error = when {
+                progress == Progress.FAILED -> stringRes(R.string.taxExport_failed)
+                issue != null -> stringRes(issue.message)
+                else -> null
+            },
             onBack = {
                 val current = capture()
                 if (current()) {
@@ -97,22 +110,20 @@ class TaxExportViewModel(
                     }
                 )
         )
+    }
 
     private fun partialAction(
         account: WalletAccount?,
-        progress: Progress,
-        year: Int,
+        issue: Progress.Issue?,
         capture: () -> (() -> Boolean),
     ): ButtonState? {
-        val shown = warning ?: return null
-        if (progress != Progress.INCOMPLETE || account == null) return null
-        if (account.sdkAccount.accountUuid != errorOwner) return null
+        if (issue?.allowPartial != true || account == null) return null
         return ButtonState(
             text = stringRes(R.string.taxExport_partial),
             style = ButtonStyle.SECONDARY,
             onClick = {
-                if (warning === shown && status.value == Progress.INCOMPLETE && year == selectedYear.value) {
-                    start(account, year, capture(), allowIncomplete = true)
+                if (status.value === issue && issue.year == selectedYear.value) {
+                    start(account, issue.year, capture(), allowIncomplete = true)
                 }
             },
         )
@@ -121,34 +132,13 @@ class TaxExportViewModel(
     private fun selectYear(year: Int, next: Int, capture: () -> (() -> Boolean)) {
         if (year != selectedYear.value || next == year || next !in years) return
         if (status.value == Progress.BUSY || status.value == Progress.SHARED || !capture()()) return
-        warning = null
         savedState[YEAR] = next
         status.value = Progress.READY
     }
 
-    private fun errorMessage(progress: Progress, account: WalletAccount?) =
-        when (progress) {
-            Progress.FAILED -> stringRes(R.string.taxExport_failed)
-            Progress.INCOMPLETE, Progress.EMPTY_YEAR, Progress.MISSING_DATE, Progress.MISSING_FEE ->
-                if (account != null && account.sdkAccount.accountUuid == errorOwner) {
-                    stringRes(
-                        when (progress) {
-                            Progress.INCOMPLETE -> R.string.taxExport_incomplete
-                            Progress.EMPTY_YEAR -> R.string.taxExport_emptyYear
-                            Progress.MISSING_DATE -> R.string.taxExport_missingDate
-                            else -> R.string.taxExport_missingFee
-                        }
-                    )
-                } else {
-                    null
-                }
-            else -> null
-        }
-
     @Suppress("TooGenericExceptionCaught")
     private fun start(account: WalletAccount, year: Int, current: () -> Boolean, allowIncomplete: Boolean = false) {
         if (!current() || request?.isActive == true || status.value == Progress.SHARED) return
-        warning = null
         status.value = Progress.BUSY
         request = viewModelScope.launch {
             try {
@@ -162,7 +152,7 @@ class TaxExportViewModel(
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
                 if (status.value != Progress.SHARED && current()) {
-                    status.value = failure(error, account)
+                    status.value = failure(error, account, year)
                 }
             } finally {
                 if (status.value == Progress.BUSY) status.value = Progress.READY
@@ -170,17 +160,15 @@ class TaxExportViewModel(
         }
     }
 
-    private fun failure(error: Exception, account: WalletAccount): Progress {
-        val result = when (error) {
-            is IncompleteHistory -> Progress.INCOMPLETE
-            is EmptyExportYear -> Progress.EMPTY_YEAR
-            is MissingExportFee -> Progress.MISSING_FEE
-            is MissingExportDate -> Progress.MISSING_DATE
+    private fun failure(error: Exception, account: WalletAccount, year: Int): Progress {
+        val message = when (error) {
+            is IncompleteHistory -> R.string.taxExport_incomplete
+            is EmptyExportYear -> R.string.taxExport_emptyYear
+            is MissingExportFee -> R.string.taxExport_missingFee
+            is MissingExportDate -> R.string.taxExport_missingDate
             else -> return Progress.FAILED
         }
-        warning = if (error is IncompleteHistory) Any() else null
-        errorOwner = account.sdkAccount.accountUuid
-        return result
+        return Progress.Issue(account.sdkAccount.accountUuid, year, message, error is IncompleteHistory)
     }
 
     private companion object {

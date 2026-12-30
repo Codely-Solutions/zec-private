@@ -177,8 +177,7 @@ class ExportTaxUseCase(
                         val overview = transaction.overview
                         val debit = overview.netValue
                         // The SDK reports a known wallet-internal pool crossing's net debit as its fee.
-                        val fee = if (overview.poolCrossingValue != null) debit else transaction.fee
-                            ?: throw MissingExportFee()
+                        val fee = if (overview.poolCrossingValue != null) debit else transaction.fee.requiredForExport()
                         val sentQuantity = debit.takeIf { it > fee }?.minus(fee)
 
                         CsvEntry(
@@ -217,7 +216,7 @@ class ExportTaxUseCase(
 
                     is ShieldTransaction.Pending,
                     is ShieldTransaction.Success -> {
-                        val fee = transaction.fee ?: throw MissingExportFee()
+                        val fee = transaction.fee.requiredForExport()
                         CsvEntry(
                             date = dateString,
                             receivedQuantity = "",
@@ -251,6 +250,8 @@ private data class CsvEntry(
     val feeCurrency: String,
     val tag: String,
 )
+
+private fun Zatoshi?.requiredForExport(): Zatoshi = this ?: throw MissingExportFee()
 
 private fun Zatoshi.toCsvQuantity(): String =
     convertZatoshiToZec(scale = ZEC_DECIMAL_PLACES).stripTrailingZeros().toPlainString()

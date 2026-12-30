@@ -61867,7 +61867,7 @@ index 565cd3bea..70a9f6dc1 100644
 -    )
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt
-index 81540cc83..d3cea8afa 100644
+index 81540cc83..38d962529 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt
 @@ -3,0 +4 @@ import android.content.Context
@@ -62094,7 +62094,7 @@ index 81540cc83..d3cea8afa 100644
 -
 +                val dateString = transaction.exportDate(year) ?: return@mapNotNull null
 +                if (transaction.overview.awaitingDetails) missing = true
-@@ -156,8 +177,6 @@ class ExportTaxUseCase(
+@@ -156,8 +177,5 @@ class ExportTaxUseCase(
 -                        val fee = transaction.fee
 -
 -                        val sentQuantity =
@@ -62106,24 +62106,23 @@ index 81540cc83..d3cea8afa 100644
 +                        val overview = transaction.overview
 +                        val debit = overview.netValue
 +                        // The SDK reports a known wallet-internal pool crossing's net debit as its fee.
-+                        val fee = if (overview.poolCrossingValue != null) debit else transaction.fee
-+                            ?: throw MissingExportFee()
++                        val fee = if (overview.poolCrossingValue != null) debit else transaction.fee.requiredForExport()
 +                        val sentQuantity = debit.takeIf { it > fee }?.minus(fee)
-@@ -169,3 +188,3 @@ class ExportTaxUseCase(
+@@ -169,3 +187,3 @@ class ExportTaxUseCase(
 -                            sentQuantity = sentQuantity.getString(context),
 -                            sentCurrency = CURRENCY_TICKER,
 -                            feeAmount = stringRes(fee ?: Zatoshi(0), HIDDEN).getString(context),
 +                            sentQuantity = sentQuantity?.toCsvQuantity().orEmpty(),
 +                            sentCurrency = CURRENCY_TICKER.takeIf { sentQuantity != null }.orEmpty(),
 +                            feeAmount = fee.toCsvQuantity(),
-@@ -185 +204 @@ class ExportTaxUseCase(
+@@ -185 +203 @@ class ExportTaxUseCase(
 -                            receivedQuantity = stringRes(transaction.amount, HIDDEN).getString(context),
 +                            receivedQuantity = transaction.amount.toCsvQuantity(),
-@@ -199 +217,0 @@ class ExportTaxUseCase(
+@@ -199 +216,0 @@ class ExportTaxUseCase(
 -                    is ShieldTransaction.Success,
-@@ -200,0 +219,14 @@ class ExportTaxUseCase(
+@@ -200,0 +218,14 @@ class ExportTaxUseCase(
 +                    is ShieldTransaction.Success -> {
-+                        val fee = transaction.fee ?: throw MissingExportFee()
++                        val fee = transaction.fee.requiredForExport()
 +                        CsvEntry(
 +                            date = dateString,
 +                            receivedQuantity = "",
@@ -62136,13 +62135,15 @@ index 81540cc83..d3cea8afa 100644
 +                        )
 +                    }
 +
-@@ -205,0 +238,4 @@ class ExportTaxUseCase(
+@@ -205,0 +237,4 @@ class ExportTaxUseCase(
 +        // Check every row for missing dates and fees even when the user accepts incomplete details.
 +        if (missing && !allowIncomplete) throw IncompleteHistory()
 +        return rows
 +    }
-@@ -219 +255,15 @@ private data class CsvEntry(
+@@ -219 +254,17 @@ private data class CsvEntry(
 -private const val CSV_SEPARATOR = ","
++private fun Zatoshi?.requiredForExport(): Zatoshi = this ?: throw MissingExportFee()
++
 +private fun Zatoshi.toCsvQuantity(): String =
 +    convertZatoshiToZec(scale = ZEC_DECIMAL_PLACES).stripTrailingZeros().toPlainString()
 +
@@ -94310,7 +94311,7 @@ index 4281c2cdb..7ac8459bd 100644
 +    if (year == current) stringRes(R.string.taxExport_ytd, year.toString()) else stringRes(year.toString())
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportViewModel.kt
-index 5b354b6fc..78e188e5f 100644
+index 5b354b6fc..7483bc02e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportViewModel.kt
 @@ -3,0 +4 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -94344,7 +94345,7 @@ index 5b354b6fc..78e188e5f 100644
 +import kotlinx.coroutines.withTimeoutOrNull
 @@ -25,0 +36 @@ class TaxExportViewModel(
 +    private val savedState: SavedStateHandle,
-@@ -29,10 +40 @@ class TaxExportViewModel(
+@@ -29,10 +40,5 @@ class TaxExportViewModel(
 -    val state: StateFlow<TaxExportState> =
 -        getSelectedWalletAccount
 -            .observe()
@@ -94355,11 +94356,20 @@ index 5b354b6fc..78e188e5f 100644
 -                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 -                initialValue = createState(null)
 -            )
-+    internal enum class Progress { READY, BUSY, FAILED, EMPTY_YEAR, INCOMPLETE, MISSING_FEE, MISSING_DATE, SHARED }
-@@ -40 +42,24 @@ class TaxExportViewModel(
++    internal sealed interface Progress {
++        data object READY : Progress
++        data object BUSY : Progress
++        data object FAILED : Progress
++        data object SHARED : Progress
+@@ -40,2 +46,33 @@ class TaxExportViewModel(
 -    private fun createState(selectedAccount: WalletAccount?) =
+-        TaxExportState(
++        // A retry can produce the same warning before Compose sees BUSY. Each result owns its own action.
++        class Issue(val owner: AccountUuid, val year: Int, val message: Int, val allowPartial: Boolean) : Progress
++    }
++
 +    val accounts = getSelectedWalletAccount.observe()
-+    private val status = MutableStateFlow(
++    private val status = MutableStateFlow<Progress>(
 +        if (savedState.get<Boolean>(SHARED) == true) Progress.SHARED else Progress.READY
 +    )
 +    internal val progress = status.asStateFlow()
@@ -94371,9 +94381,7 @@ index 5b354b6fc..78e188e5f 100644
 +        if (selectedYear.value !in years) savedState[YEAR] = previousYear
 +    }
 +
-+    private var errorOwner: AccountUuid? = null
 +    private var request: Job? = null
-+    private var warning: Any? = null
 +
 +    internal fun createState(
 +        selectedAccount: WalletAccount?,
@@ -94381,12 +94389,15 @@ index 5b354b6fc..78e188e5f 100644
 +        entryId: String,
 +        year: Int = selectedYear.value,
 +        capture: () -> (() -> Boolean),
-+    ) =
-@@ -41,0 +67,3 @@ class TaxExportViewModel(
-+            partialButton = partialAction(selectedAccount, progress, year, capture),
++    ): TaxExportState {
++        val issue = (progress as? Progress.Issue)?.takeIf {
++            it.year == year && it.owner == selectedAccount?.sdkAccount?.accountUuid
++        }
++        return TaxExportState(
++            partialButton = partialAction(selectedAccount, issue, capture),
 +            year = year,
 +            onYear = { next -> selectYear(year, next, capture) },
-@@ -46 +74,6 @@ class TaxExportViewModel(
+@@ -46 +83,6 @@ class TaxExportViewModel(
 -                    onClick = ::onExportClick
 +                    isEnabled = selectedAccount != null && progress != Progress.BUSY &&
 +                        progress != Progress.SHARED,
@@ -94394,9 +94405,13 @@ index 5b354b6fc..78e188e5f 100644
 +                    onClick = {
 +                        if (year == selectedYear.value) selectedAccount?.let { start(it, year, capture()) }
 +                    }
-@@ -48 +81,8 @@ class TaxExportViewModel(
+@@ -48 +90,12 @@ class TaxExportViewModel(
 -            onBack = ::onBack,
-+            error = errorMessage(progress, selectedAccount),
++            error = when {
++                progress == Progress.FAILED -> stringRes(R.string.taxExport_failed)
++                issue != null -> stringRes(issue.message)
++                else -> null
++            },
 +            onBack = {
 +                val current = capture()
 +                if (current()) {
@@ -94404,25 +94419,21 @@ index 5b354b6fc..78e188e5f 100644
 +                    navigationRouter.navigateFromVisit(entryId, current) { NavigationCommand.Back }
 +                }
 +            },
-@@ -61,3 +101,69 @@ class TaxExportViewModel(
--    private fun onExportClick() =
--        viewModelScope.launch {
--            exportTax()
+@@ -59,0 +113,25 @@ class TaxExportViewModel(
++    }
++
 +    private fun partialAction(
 +        account: WalletAccount?,
-+        progress: Progress,
-+        year: Int,
++        issue: Progress.Issue?,
 +        capture: () -> (() -> Boolean),
 +    ): ButtonState? {
-+        val shown = warning ?: return null
-+        if (progress != Progress.INCOMPLETE || account == null) return null
-+        if (account.sdkAccount.accountUuid != errorOwner) return null
++        if (issue?.allowPartial != true || account == null) return null
 +        return ButtonState(
 +            text = stringRes(R.string.taxExport_partial),
 +            style = ButtonStyle.SECONDARY,
 +            onClick = {
-+                if (warning === shown && status.value == Progress.INCOMPLETE && year == selectedYear.value) {
-+                    start(account, year, capture(), allowIncomplete = true)
++                if (status.value === issue && issue.year == selectedYear.value) {
++                    start(account, issue.year, capture(), allowIncomplete = true)
 +                }
 +            },
 +        )
@@ -94431,34 +94442,16 @@ index 5b354b6fc..78e188e5f 100644
 +    private fun selectYear(year: Int, next: Int, capture: () -> (() -> Boolean)) {
 +        if (year != selectedYear.value || next == year || next !in years) return
 +        if (status.value == Progress.BUSY || status.value == Progress.SHARED || !capture()()) return
-+        warning = null
 +        savedState[YEAR] = next
 +        status.value = Progress.READY
 +    }
-+
-+    private fun errorMessage(progress: Progress, account: WalletAccount?) =
-+        when (progress) {
-+            Progress.FAILED -> stringRes(R.string.taxExport_failed)
-+            Progress.INCOMPLETE, Progress.EMPTY_YEAR, Progress.MISSING_DATE, Progress.MISSING_FEE ->
-+                if (account != null && account.sdkAccount.accountUuid == errorOwner) {
-+                    stringRes(
-+                        when (progress) {
-+                            Progress.INCOMPLETE -> R.string.taxExport_incomplete
-+                            Progress.EMPTY_YEAR -> R.string.taxExport_emptyYear
-+                            Progress.MISSING_DATE -> R.string.taxExport_missingDate
-+                            else -> R.string.taxExport_missingFee
-+                        }
-+                    )
-+                } else {
-+                    null
-+                }
-+            else -> null
-+        }
-+
+@@ -61,3 +139,21 @@ class TaxExportViewModel(
+-    private fun onExportClick() =
+-        viewModelScope.launch {
+-            exportTax()
 +    @Suppress("TooGenericExceptionCaught")
 +    private fun start(account: WalletAccount, year: Int, current: () -> Boolean, allowIncomplete: Boolean = false) {
 +        if (!current() || request?.isActive == true || status.value == Progress.SHARED) return
-+        warning = null
 +        status.value = Progress.BUSY
 +        request = viewModelScope.launch {
 +            try {
@@ -94472,27 +94465,25 @@ index 5b354b6fc..78e188e5f 100644
 +            } catch (error: Exception) {
 +                currentCoroutineContext().ensureActive()
 +                if (status.value != Progress.SHARED && current()) {
-+                    status.value = failure(error, account)
++                    status.value = failure(error, account, year)
 +                }
 +            } finally {
 +                if (status.value == Progress.BUSY) status.value = Progress.READY
 +            }
-@@ -64,0 +171,14 @@ class TaxExportViewModel(
+@@ -64,0 +161,12 @@ class TaxExportViewModel(
 +    }
 +
-+    private fun failure(error: Exception, account: WalletAccount): Progress {
-+        val result = when (error) {
-+            is IncompleteHistory -> Progress.INCOMPLETE
-+            is EmptyExportYear -> Progress.EMPTY_YEAR
-+            is MissingExportFee -> Progress.MISSING_FEE
-+            is MissingExportDate -> Progress.MISSING_DATE
++    private fun failure(error: Exception, account: WalletAccount, year: Int): Progress {
++        val message = when (error) {
++            is IncompleteHistory -> R.string.taxExport_incomplete
++            is EmptyExportYear -> R.string.taxExport_emptyYear
++            is MissingExportFee -> R.string.taxExport_missingFee
++            is MissingExportDate -> R.string.taxExport_missingDate
 +            else -> return Progress.FAILED
 +        }
-+        warning = if (error is IncompleteHistory) Any() else null
-+        errorOwner = account.sdkAccount.accountUuid
-+        return result
++        return Progress.Issue(account.sdkAccount.accountUuid, year, message, error is IncompleteHistory)
 +    }
-@@ -66,2 +186,4 @@ class TaxExportViewModel(
+@@ -66,2 +174,4 @@ class TaxExportViewModel(
 -    private fun onBack() {
 -        navigationRouter.back()
 +    private companion object {
@@ -144167,10 +144158,10 @@ index 000000000..1dbff0867
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportViewModelTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportViewModelTest.kt
 new file mode 100644
-index 000000000..7da905652
+index 000000000..8277be336
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportViewModelTest.kt
-@@ -0,0 +1,200 @@
+@@ -0,0 +1,205 @@
 +package co.electriccoin.zcash.ui.screen.taxexport
 +
 +import co.electriccoin.zcash.ui.common.usecase.IncompleteHistory
@@ -144321,8 +144312,13 @@ index 000000000..7da905652
 +            assertEquals(stringRes(R.string.taxExport_incomplete), warning.error)
 +            assertEquals(null, state(account(2)).partialButton)
 +            val stale = requireNotNull(warning.partialButton)
++            val previous = vm.progress.value
++            val otherYear = vm.createState(selected, previous, "tax", warning.year - 1) { { true } }
++            assertEquals(null, otherYear.error)
++            assertEquals(null, otherYear.partialButton)
 +            warning.exportButton.onClick()
 +            runCurrent()
++            assertFalse(previous == vm.progress.value)
 +            stale.onClick()
 +            runCurrent()
 +            coVerify(exactly = 0) { export(selected, any(), any(), true, any()) }
