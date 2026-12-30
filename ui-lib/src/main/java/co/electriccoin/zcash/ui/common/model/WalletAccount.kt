@@ -153,6 +153,7 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
                 shieldableBalance = shieldableBalance ?: Zatoshi(0),
                 spendablePq = spendablePq,
                 locked = lockedTotal(),
+                transparentLocked = transparentLocked ?: Zatoshi(0),
                 pqTotal = pqBalance?.total ?: Zatoshi(0),
             )
 }
@@ -174,6 +175,7 @@ data class LoadedAccountBalances(
     val spendablePq: Zatoshi = Zatoshi(0),
     val locked: Zatoshi = Zatoshi(0),
     val pqTotal: Zatoshi = Zatoshi(0),
+    val transparentLocked: Zatoshi = Zatoshi(0),
 ) {
     val paymentBalance get() = spendableShieldedBalance + spendablePq
 }

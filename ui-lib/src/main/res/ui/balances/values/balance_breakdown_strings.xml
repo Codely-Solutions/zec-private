@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="balance_breakdown_title">Total Balance Across Pools</string>
-    <string name="balance_breakdown_subtitle">Your ZEC balance is now broken down by Zcash pool, so you can see exactly where your funds sit.</string>
+    <string name="balance_breakdown_subtitle">Your total counts all ZEC, even when some funds are pending or locked.</string>
+    <string name="balance_breakdown_view_only">This account is view-only. You can check balances here, but you can’t send or shield ZEC.</string>
+    <string name="balance_breakdown_locked">Of this total, %1$s is locked and unavailable to spend or shield.</string>
+    <string name="balance_transparent_locked">Locked transparent funds</string>
     <string name="balance_breakdown_total">Total Balance</string>
     <string name="balance_breakdown_pool_orchard">Orchard</string>
     <string name="balance_breakdown_pool_sapling">Sapling</string>

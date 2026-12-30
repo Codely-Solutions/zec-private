@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import androidx.lifecycle.viewModelScope
+import co.electriccoin.zcash.ui.design.util.stringRes
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
@@ -75,9 +76,17 @@ class BalanceOwnershipTest {
                 assertEquals(Zatoshi(17), pay.state.value.totalBalance)
                 assertEquals(Zatoshi(7), sheet.state.value.pqTransparent?.amount)
                 assertNull(sheet.state.value.total?.fiat)
+                assertNull(sheet.state.value.locked)
+                amounts.value = pooled.copy(viewOnly = true, locked = Zatoshi(5))
+                assertEquals(Zatoshi(5), sheet.state.value.locked)
+                assertEquals(
+                    stringRes(co.electriccoin.zcash.ui.R.string.balance_breakdown_view_only),
+                    sheet.state.value.subtitle
+                )
                 selected.value = account(next)
                 assertNull(home.state.value.totalBalance)
                 amounts.value = null
+                assertNull(sheet.state.value.locked)
                 assertNull(sheet.state.value.total)
                 assertTrue(sheet.state.value.pools.isEmpty())
                 assertNull(sheet.state.value.pqTransparent)
@@ -91,6 +100,7 @@ class BalanceOwnershipTest {
                 selected.value = null
                 amounts.value = null
                 assertNull(pay.state.value.totalBalance)
+                assertNull(sheet.state.value.locked)
                 assertNull(sheet.state.value.total)
                 assertTrue(sheet.state.value.pools.isEmpty())
                 backgroundScope.launch(dispatcher) { pay.state.collect {} }

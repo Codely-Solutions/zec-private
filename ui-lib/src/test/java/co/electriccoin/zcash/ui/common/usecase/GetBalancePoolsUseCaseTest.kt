@@ -129,6 +129,26 @@ class GetBalancePoolsUseCaseTest {
             assertEquals(Zatoshi(0), first.transparent)
             assertEquals(Zatoshi(320L), first.pqTransparent)
 
+            val original = checkNotNull(walletBalances.value).getValue(accountAUuid)
+            walletBalances.value = mapOf(
+                accountAUuid to original.copy(
+                    orchard = original.orchard.copy(locked = Zatoshi(11)),
+                    sapling = original.sapling.copy(locked = Zatoshi(12)),
+                    ironwood = original.ironwood.copy(locked = Zatoshi(13)),
+                    unshielded = Zatoshi(100),
+                    unshieldedLocked = Zatoshi(14)
+                )
+            )
+            advanceUntilIdle()
+            assertEquals(Zatoshi(50), emissions.last()?.locked)
+            assertEquals(Zatoshi(500_456), emissions.last()?.total)
+            assertEquals(false, emissions.last()?.viewOnly)
+            selectedAccount.value = mockk<WalletAccount> {
+                every { sdkAccount } returns Account.new(accountAUuid)
+                every { isSpendable } returns false
+            }
+            advanceUntilIdle()
+            assertEquals(true, emissions.last()?.viewOnly)
             selectedAccount.value = account(accountBUuid)
             advanceUntilIdle()
 
@@ -141,6 +161,8 @@ class GetBalancePoolsUseCaseTest {
             advanceUntilIdle()
             assertEquals(accountBUuid, emissions.last()?.owner)
             assertEquals(Zatoshi(100L), emissions.last()?.total)
+            assertEquals(Zatoshi(0), emissions.last()?.locked)
+            assertEquals(false, emissions.last()?.viewOnly)
             assertEquals(Zatoshi(0), emissions.last()?.pqTransparent)
             job.cancelAndJoin()
         }

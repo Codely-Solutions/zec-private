@@ -12,6 +12,7 @@ data class BalanceBreakdownState(
     val pools: List<BalanceBreakdownItemState>,
     val positive: ButtonState,
     override val onBack: () -> Unit,
+    val locked: Zatoshi? = null,
     val pqTransparent: BalanceBreakdownItemState? = null,
 ) : ModalBottomSheetState
 

@@ -14,6 +14,9 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.type.AddressType
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.screen.balances.breakdown.BalanceBreakdownItemState
+import co.electriccoin.zcash.ui.screen.balances.breakdown.BalanceBreakdownState
+import co.electriccoin.zcash.ui.screen.balances.breakdown.BalanceBreakdownView
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -199,7 +202,28 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
             if (covered.value) CoveredRecoveryWords(state) { covered.value = false }
             else RestoreSeedView(state, RestoreSeedSuggestionsState(isVisible = false, suggestions = emptyList()))
         }
-        "reliability-balance-pending", "reliability-balance-remainder" -> {
+        "reliability-balance-watch" -> {
+            fun item(id: Int, value: Long) = BalanceBreakdownItemState(stringRes(id), Zatoshi(value), null)
+            BalanceBreakdownView(
+                BalanceBreakdownState(
+                    title = stringRes(R.string.balance_breakdown_title),
+                    subtitle = stringRes(R.string.balance_breakdown_view_only),
+                    total = item(R.string.balance_breakdown_total, 1_500_000),
+                    locked = Zatoshi(100_000),
+                    pools = listOf(
+                        item(R.string.balance_breakdown_pool_ironwood, 0),
+                        item(R.string.balance_breakdown_pool_orchard, 1_000_000),
+                        item(R.string.balance_breakdown_pool_sapling, 0),
+                        item(R.string.balance_breakdown_pool_transparent, 500_000)
+                    ),
+                    positive = co.electriccoin.zcash.ui.design.component.ButtonState(
+                        stringRes(R.string.balance_breakdown_got_it)
+                    ),
+                    onBack = {}
+                )
+            )
+        }
+        "reliability-balance-pending", "reliability-balance-remainder", "reliability-balance-locked" -> {
             val account = remember(screen) {
                 originalAccount.copy(
                     orchardBalance = WalletBalance(
@@ -207,7 +231,12 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                         Zatoshi(if (screen == "reliability-balance-pending") 200_000 else 0),
                         Zatoshi(0), Zatoshi(0)
                     ),
-                    transparentBalance = Zatoshi(if (screen == "reliability-balance-remainder") 1 else 0)
+                    transparentLocked = Zatoshi(if (screen == "reliability-balance-locked") 100_000 else 0),
+                    transparentBalance = Zatoshi(when (screen) {
+                        "reliability-balance-remainder" -> 1
+                        "reliability-balance-locked" -> 500_000
+                        else -> 0
+                    })
                 )
             }
             val accounts = remember(account) {

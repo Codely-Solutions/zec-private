@@ -48,14 +48,16 @@ class SpendableBalanceVM(
         val canShield = account.isSpendable && balances.isShieldingAvailable
         return SpendableBalanceState(
             title = stringRes(R.string.balances_spendableBalance_title),
-            message = if (canShield && visit?.syncing == true) {
+            message = if (!account.isSpendable) {
+                stringRes(R.string.balance_breakdown_view_only)
+            } else if (canShield && visit?.syncing == true) {
                 stringRes(R.string.private_shield_after_sync)
             } else {
                 createMessage(balances, canShield)
             },
             positive = createPositiveButton(canShield),
             onBack = ::onBack,
-            rows = createInfoRows(balances),
+            rows = if (account.isSpendable) createInfoRows(balances) else emptyList(),
             shieldButton = if (canShield) {
                 SpendableBalanceShieldButtonState(
                     amount = balances.shieldableBalance,
@@ -124,6 +126,8 @@ class SpendableBalanceVM(
     private fun createInfoRows(
         balances: LoadedAccountBalances
     ): List<SpendableBalanceRowState> {
+        val locked = balances.transparentLocked.takeIf { it <= balances.totalTransparentBalance } ?: Zatoshi(0)
+        val unlocked = balances.totalTransparentBalance - locked
         return listOfNotNull(
             SpendableBalanceRowState(
                 title = stringRes(R.string.balances_spendableBalance),
@@ -148,12 +152,17 @@ class SpendableBalanceVM(
             SpendableBalanceRowState(
                 title = stringRes(R.string.private_balance_transparent_row),
                 icon = imageRes(R.drawable.ic_transparent_small),
-                value = stringRes(balances.totalTransparentBalance),
+                value = stringRes(unlocked),
                 info = stringRes(
                     R.string.private_balance_transparent_help,
                     stringRes(Zatoshi(SHIELDING_THRESHOLD_ZATOSHI))
                 ).takeUnless { balances.isShieldingAvailable }
-            ).takeIf { balances.totalTransparentBalance > Zatoshi(0) },
+            ).takeIf { unlocked.value > 0 },
+            SpendableBalanceRowState(
+                title = stringRes(R.string.balance_transparent_locked),
+                icon = imageRes(R.drawable.ic_transparent_small),
+                value = stringRes(locked),
+            ).takeIf { locked.value > 0 },
             SpendableBalanceRowState(
                 title = stringRes(R.string.private_locked_funds),
                 icon = imageRes(R.drawable.ic_balance_shield),

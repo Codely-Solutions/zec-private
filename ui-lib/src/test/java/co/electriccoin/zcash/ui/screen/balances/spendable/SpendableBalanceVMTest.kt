@@ -75,7 +75,8 @@ class SpendableBalanceVMTest {
             val state = stateFor(account(isSpendable = false))
 
             assertNull(state.shieldButton)
-            assertEquals(stringRes(""), state.message)
+            assertEquals(stringRes(R.string.balance_breakdown_view_only), state.message)
+            assertEquals(emptyList(), state.rows)
             assertEquals(stringRes(co.electriccoin.zcash.ui.design.R.string.general_ok), state.positive.text)
         }
 
@@ -134,6 +135,26 @@ class SpendableBalanceVMTest {
                 state.rows[1].info
             )
         }
+
+    @Test
+    fun transparentLockDoesNotOverlapTheAmountOfferedForShielding() = runTest {
+        val balances = BALANCES.copy(
+            transparentLocked = Zatoshi(100_000),
+            shieldableBalance = Zatoshi(400_000)
+        )
+        val state = stateFor(account(true, balances))
+        assertEquals(stringRes(Zatoshi(400_000)), state.rows[1].value)
+        assertEquals(stringRes(R.string.balance_transparent_locked), state.rows[2].title)
+        assertEquals(stringRes(Zatoshi(100_000)), state.rows[2].value)
+        assertEquals(Zatoshi(400_000), state.shieldButton?.amount)
+        val allLocked = balances.copy(
+            transparentLocked = TRANSPARENT, shieldableBalance = Zatoshi(0), isShieldingAvailable = false
+        )
+        val blocked = stateFor(account(true, allLocked))
+        assertEquals(2, blocked.rows.size)
+        assertEquals(stringRes(TRANSPARENT), blocked.rows.last().value)
+        assertNull(blocked.shieldButton)
+    }
 
     @Test
     fun lockedNotesAreListedSeparately() = runTest {

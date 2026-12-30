@@ -91,6 +91,7 @@ private fun BottomSheetContent(
             Spacer(24.dp)
             state.total?.let { BalanceCard(it, modifier = Modifier.fillMaxWidth()) }
             Spacer(8.dp)
+            LockedBalance(state.locked)
             state.pools.chunked(2).forEachIndexed { index, row ->
                 if (index != 0) {
                     Spacer(8.dp)
@@ -131,6 +132,17 @@ private fun BottomSheetContent(
             }
         )
     }
+}
+
+@Composable
+internal fun ColumnScope.LockedBalance(amount: Zatoshi?) {
+    if (amount == null || !LocalBalancesAvailable.current) return
+    Text(
+        text = stringRes(R.string.balance_breakdown_locked, stringRes(amount)).getValue(),
+        color = ZashiColors.Text.textSecondary,
+        style = ZashiTypography.textSm,
+    )
+    Spacer(12.dp)
 }
 
 @Composable

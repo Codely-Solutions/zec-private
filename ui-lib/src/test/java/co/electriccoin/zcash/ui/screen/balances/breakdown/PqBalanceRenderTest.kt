@@ -40,13 +40,18 @@ class PqBalanceRenderTest {
         compose.setContent {
             ZcashTheme(appearanceMode = AppearanceMode.DARK) {
                 CompositionLocalProvider(LocalBalancesAvailable provides visible.value) {
-                    Column { PqBalance(item) }
+                    Column {
+                        LockedBalance(Zatoshi(123))
+                        PqBalance(item)
+                    }
                 }
             }
         }
         compose.onNodeWithText("Post-quantum transparent").assertIsDisplayed()
         compose.onNodeWithText("This balance is public", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Of this total", substring = true).assertIsDisplayed()
         compose.runOnIdle { visible.value = false }
+        compose.onNodeWithText("Of this total", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Post-quantum transparent").assertDoesNotExist()
         compose.onNodeWithText("This balance is public", substring = true).assertDoesNotExist()
     }

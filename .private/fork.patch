@@ -53383,7 +53383,7 @@ index d22757d80..e06e38186 100644
 +    ) { content, loading, error ->
 +        LceState(content = content, isLoading = loading, error = error)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/WalletAccount.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/WalletAccount.kt
-index 01a2a6fa5..05a89a61b 100644
+index 01a2a6fa5..244d04dda 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/WalletAccount.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/WalletAccount.kt
 @@ -4,0 +5 @@ import cash.z.ecc.android.sdk.model.Account
@@ -53440,41 +53440,43 @@ index 01a2a6fa5..05a89a61b 100644
 +    fun canSpend(amount: Zatoshi): Boolean? = paymentBalance?.let { it >= amount }
 @@ -140 +151,0 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
 -                isShieldedPending = isShieldedPending ?: return null,
-@@ -142 +153,4 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
+@@ -142 +153,5 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
 -                transparentBalance = transparentBalance ?: return null,
 +                shieldableBalance = shieldableBalance ?: Zatoshi(0),
 +                spendablePq = spendablePq,
 +                locked = lockedTotal(),
++                transparentLocked = transparentLocked ?: Zatoshi(0),
 +                pqTotal = pqBalance?.total ?: Zatoshi(0),
-@@ -158 +171,0 @@ data class LoadedAccountBalances(
+@@ -158 +172,0 @@ data class LoadedAccountBalances(
 -    val isShieldedPending: Boolean,
-@@ -160,2 +173,7 @@ data class LoadedAccountBalances(
+@@ -160,2 +174,8 @@ data class LoadedAccountBalances(
 -    val transparentBalance: Zatoshi,
 -)
 +    val shieldableBalance: Zatoshi,
 +    val spendablePq: Zatoshi = Zatoshi(0),
 +    val locked: Zatoshi = Zatoshi(0),
 +    val pqTotal: Zatoshi = Zatoshi(0),
++    val transparentLocked: Zatoshi = Zatoshi(0),
 +) {
 +    val paymentBalance get() = spendableShieldedBalance + spendablePq
 +}
-@@ -212,0 +231,3 @@ data class ZodlAccount(
+@@ -212,0 +233,3 @@ data class ZodlAccount(
 +    override val pqBalance: TPQBalance? = null,
 +    val supportsPq: Boolean = false,
 +    override val transparentLocked: Zatoshi? = Zatoshi(0),
-@@ -246,0 +268,2 @@ data class KeystoneAccount(
+@@ -246,0 +270,2 @@ data class KeystoneAccount(
 +    override val pqBalance: TPQBalance? = null,
 +    override val transparentLocked: Zatoshi? = Zatoshi(0),
-@@ -314,0 +338,2 @@ data class LedgerAccount(
+@@ -314,0 +340,2 @@ data class LedgerAccount(
 +    override val pqBalance: TPQBalance? = null,
 +    override val transparentLocked: Zatoshi? = Zatoshi(0),
-@@ -396 +421 @@ data class ViewOnlyAccount(
+@@ -396 +423 @@ data class ViewOnlyAccount(
 -    override val transparentAddress: String,
 +    override val transparentAddress: String?,
-@@ -404,0 +430,2 @@ data class ViewOnlyAccount(
+@@ -404,0 +432,2 @@ data class ViewOnlyAccount(
 +    override val pqBalance: TPQBalance? = null,
 +    override val transparentLocked: Zatoshi? = Zatoshi(0),
-@@ -439,6 +466 @@ private operator fun WalletBalance.plus(other: WalletBalance) =
+@@ -439,6 +468 @@ private operator fun WalletBalance.plus(other: WalletBalance) =
 -/**
 - * The single spendability primitive the whole app validates against, so a typing-time check and the
 - * proposal-time check in the SDK can never disagree. A null receiver (no account selected yet)
@@ -53482,7 +53484,7 @@ index 01a2a6fa5..05a89a61b 100644
 - * answers null — not yet known, never coerced to a definitive answer.
 - */
 +// No selection cannot pay. A selected account may still be waiting for balances.
-@@ -447,5 +469,7 @@ fun WalletAccount?.canSpend(amount: Zatoshi): Boolean? = if (this == null) false
+@@ -447,5 +471,7 @@ fun WalletAccount?.canSpend(amount: Zatoshi): Boolean? = if (this == null) false
 -/**
 - * Whether a Keystone wallet can still be connected: the wallet holds at most one account per
 - * hardware vendor.
@@ -53495,7 +53497,7 @@ index 01a2a6fa5..05a89a61b 100644
 +    val canConnectLedger: Boolean,
 +    val spendableIds: List<cash.z.ecc.android.sdk.model.AccountUuid> = emptyList(),
 +)
-@@ -453,5 +477,3 @@ internal fun List<WalletAccount>?.canConnectKeystone(): Boolean = orEmpty().none
+@@ -453,5 +479,3 @@ internal fun List<WalletAccount>?.canConnectKeystone(): Boolean = orEmpty().none
 -/**
 - * Whether a Ledger wallet can still be connected: the wallet holds at most one account per hardware
 - * vendor.
@@ -53504,7 +53506,7 @@ index 01a2a6fa5..05a89a61b 100644
 +/** For display only. Includes locked notes and PQ coins without increasing spending or shielding limits. */
 +internal fun WalletAccount.ownedTotal(): Zatoshi? =
 +    totalBalance?.let { it + (pqBalance?.total ?: Zatoshi(0)) + lockedTotal() }
-@@ -459,5 +481,3 @@ internal fun List<WalletAccount>?.canConnectLedger(): Boolean = orEmpty().none {
+@@ -459,5 +483,3 @@ internal fun List<WalletAccount>?.canConnectLedger(): Boolean = orEmpty().none {
 -/**
 - * Whether any hardware vendor is still left to connect. A view-only account is not a hardware wallet
 - * and does not count.
@@ -62538,7 +62540,7 @@ index 0c438dc66..6c80c8c2c 100644
 +        return fastest?.takeIf { it in bundled } ?: persisted
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetBalancePoolsUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetBalancePoolsUseCase.kt
-index bfa432d85..56a0a72dc 100644
+index bfa432d85..9706e93fe 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetBalancePoolsUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetBalancePoolsUseCase.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -62574,22 +62576,30 @@ index bfa432d85..56a0a72dc 100644
 - * disagree.
 - */
 +/** Owned balances include locked shielded notes. Keep PQ transparent coins separate from shielding inputs. */
-@@ -49,0 +26,2 @@ class GetBalancePoolsUseCase(
-+            .map { it?.sdkAccount?.accountUuid }
+@@ -50 +26,4 @@ class GetBalancePoolsUseCase(
+-            .flatMapLatest { account ->
++            .map { it?.let { selected -> selected.sdkAccount.accountUuid to selected.isSpendable } }
 +            .distinctUntilChanged()
-@@ -57 +35 @@ class GetBalancePoolsUseCase(
++            .flatMapLatest { selection ->
++                val account = selection?.first
+@@ -57 +36 @@ class GetBalancePoolsUseCase(
 -                            balances?.get(account.sdkAccount.accountUuid)?.let { balance ->
 +                            balances?.get(account)?.let { balance ->
-@@ -63 +41,2 @@ class GetBalancePoolsUseCase(
+@@ -63 +42,5 @@ class GetBalancePoolsUseCase(
 -                                    total = orchard + sapling + transparent + ironwood,
 +                                    owner = account,
++                                    viewOnly = !selection.second,
++                                    locked = balance.unshieldedLocked + balance.orchard.locked +
++                                        balance.sapling.locked + balance.ironwood.locked,
 +                                    pqTransparent = balance.tpq.total,
-@@ -76 +55,2 @@ data class BalancePools(
+@@ -76 +59,2 @@ data class BalancePools(
 -    val total: Zatoshi,
 +    val owner: AccountUuid,
 +    val pqTransparent: Zatoshi,
-@@ -81 +61,4 @@ data class BalancePools(
+@@ -81 +65,6 @@ data class BalancePools(
 -)
++    val viewOnly: Boolean = false,
++    val locked: Zatoshi = Zatoshi(0),
 +) {
 +    val standardTotal = orchard + sapling + transparent + ironwood
 +    val total = standardTotal + pqTransparent
@@ -72147,16 +72157,17 @@ index b0370b7b4..bffad0ed1 100644
 +            onClick = ::onBalanceButtonClick
 +        )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownState.kt
-index 38f2869f8..59fb23e32 100644
+index 38f2869f8..99d35f6ba 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownState.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownState.kt
 @@ -11 +11 @@ data class BalanceBreakdownState(
 -    val total: BalanceBreakdownItemState,
 +    val total: BalanceBreakdownItemState?,
-@@ -14,0 +15 @@ data class BalanceBreakdownState(
+@@ -14,0 +15,2 @@ data class BalanceBreakdownState(
++    val locked: Zatoshi? = null,
 +    val pqTransparent: BalanceBreakdownItemState? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownVM.kt
-index d9d2b9f3d..cfe01c797 100644
+index d9d2b9f3d..48cb12045 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.viewModelScope
@@ -72184,7 +72195,7 @@ index d9d2b9f3d..cfe01c797 100644
 -    private fun createState(pools: BalancePools?, exchangeRate: ExchangeRateState): BalanceBreakdownState? {
 -        if (pools == null) return null
 +    private fun createState(pools: BalancePools?, exchangeRate: ExchangeRateState): BalanceBreakdownState {
-@@ -49,8 +48,7 @@ class BalanceBreakdownVM(
+@@ -49,8 +48,10 @@ class BalanceBreakdownVM(
 -            subtitle = stringRes(R.string.balance_breakdown_subtitle),
 -            total =
 -                BalanceBreakdownItemState(
@@ -72195,12 +72206,15 @@ index d9d2b9f3d..cfe01c797 100644
 -            pools =
 +            subtitle = if (pools == null) {
 +                stringRes(co.electriccoin.zcash.ui.design.R.string.general_loading)
++            } else if (pools.viewOnly) {
++                stringRes(R.string.balance_breakdown_view_only)
 +            } else {
 +                stringRes(R.string.balance_breakdown_subtitle)
 +            },
++            locked = pools?.locked?.takeIf { it.value > 0 },
 +            total = pools?.let { poolItem(R.string.balance_breakdown_total, it.total, exchangeRate) },
 +            pools = pools?.let {
-@@ -58,5 +56,9 @@ class BalanceBreakdownVM(
+@@ -58,5 +59,9 @@ class BalanceBreakdownVM(
 -                    poolItem(R.string.balance_breakdown_pool_ironwood, pools.ironwood, exchangeRate),
 -                    poolItem(R.string.balance_breakdown_pool_orchard, pools.orchard, exchangeRate),
 -                    poolItem(R.string.balance_breakdown_pool_sapling, pools.sapling, exchangeRate),
@@ -72215,11 +72229,11 @@ index d9d2b9f3d..cfe01c797 100644
 +            pqTransparent = pools?.pqTransparent?.takeIf { it.value > 0 }?.let {
 +                poolItem(R.string.balance_breakdown_pool_pq, it, exchangeRate)
 +            },
-@@ -83,2 +85 @@ class BalanceBreakdownVM(
+@@ -83,2 +88 @@ class BalanceBreakdownVM(
 -        val data = exchangeRate as? ExchangeRateState.Data
 -        val conversion = data?.currencyConversion ?: return null
 +        val conversion = exchangeRate.usableConversion() ?: return null
-@@ -87,7 +88,2 @@ class BalanceBreakdownVM(
+@@ -87,7 +91,2 @@ class BalanceBreakdownVM(
 -                amount
 -                    .convertZatoshiToZec()
 -                    .multiply(
@@ -72230,7 +72244,7 @@ index d9d2b9f3d..cfe01c797 100644
 +                conversion.fiatFor(amount.convertZatoshiToZec()),
 +            ticker = conversion.fiatCurrency.symbol,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownView.kt
-index bd88cb940..4eaf4f1dd 100644
+index bd88cb940..e467e79c6 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownView.kt
 @@ -6,0 +7 @@ import androidx.compose.foundation.layout.Column
@@ -72240,9 +72254,22 @@ index bd88cb940..4eaf4f1dd 100644
 @@ -90 +92 @@ private fun BottomSheetContent(
 -            BalanceCard(state.total, modifier = Modifier.fillMaxWidth())
 +            state.total?.let { BalanceCard(it, modifier = Modifier.fillMaxWidth()) }
-@@ -105,0 +108 @@ private fun BottomSheetContent(
+@@ -91,0 +94 @@ private fun BottomSheetContent(
++            LockedBalance(state.locked)
+@@ -105,0 +109 @@ private fun BottomSheetContent(
 +            PqBalance(state.pqTransparent)
-@@ -132,0 +136,13 @@ private fun BottomSheetContent(
+@@ -132,0 +137,24 @@ private fun BottomSheetContent(
++@Composable
++internal fun ColumnScope.LockedBalance(amount: Zatoshi?) {
++    if (amount == null || !LocalBalancesAvailable.current) return
++    Text(
++        text = stringRes(R.string.balance_breakdown_locked, stringRes(amount)).getValue(),
++        color = ZashiColors.Text.textSecondary,
++        style = ZashiTypography.textSm,
++    )
++    Spacer(12.dp)
++}
++
 +@Composable
 +internal fun ColumnScope.PqBalance(item: BalanceBreakdownItemState?) {
 +    if (item == null || !LocalBalancesAvailable.current) return
@@ -72275,7 +72302,7 @@ index 6cd19d8e3..03a3b2340 100644
 @@ -26,0 +28 @@ data class SpendableBalanceShieldButtonState(
 +    val isEnabled: Boolean = true,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVM.kt
-index 78177f057..c56aad1ff 100644
+index 78177f057..e1743d6d5 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVM.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.balances.spendable
@@ -72331,17 +72358,19 @@ index 78177f057..c56aad1ff 100644
 @@ -57 +45 @@ class SpendableBalanceVM(
 -    private fun createState(account: WalletAccount?, transactions: List<ListTransactionData>?): SpendableBalanceState? {
 +    private fun createState(account: WalletAccount?, visit: ShieldVisit? = null): SpendableBalanceState? {
-@@ -63 +51,5 @@ class SpendableBalanceVM(
+@@ -63 +51,7 @@ class SpendableBalanceVM(
 -            message = createMessage(balances, transactions, canShield),
-+            message = if (canShield && visit?.syncing == true) {
++            message = if (!account.isSpendable) {
++                stringRes(R.string.balance_breakdown_view_only)
++            } else if (canShield && visit?.syncing == true) {
 +                stringRes(R.string.private_shield_after_sync)
 +            } else {
 +                createMessage(balances, canShield)
 +            },
-@@ -66,2 +58,16 @@ class SpendableBalanceVM(
+@@ -66,2 +60,16 @@ class SpendableBalanceVM(
 -            rows = createInfoRows(balances, transactions),
 -            shieldButton = createShieldButtonState(balances, canShield)
-+            rows = createInfoRows(balances),
++            rows = if (account.isSpendable) createInfoRows(balances) else emptyList(),
 +            shieldButton = if (canShield) {
 +                SpendableBalanceShieldButtonState(
 +                    amount = balances.shieldableBalance,
@@ -72357,29 +72386,29 @@ index 78177f057..c56aad1ff 100644
 +            } else {
 +                null
 +            }
-@@ -73 +78,0 @@ class SpendableBalanceVM(
+@@ -73 +80,0 @@ class SpendableBalanceVM(
 -        transactions: List<ListTransactionData>?,
-@@ -78,2 +83,2 @@ class SpendableBalanceVM(
+@@ -78,2 +85,6 @@ class SpendableBalanceVM(
 -                balances.isAllShielded -> {
 -                    stringRes(R.string.balances_everythingDone)
 +                balances.pendingShieldedBalance > Zatoshi(0) -> {
 +                    stringRes(R.string.private_balance_pending_confirmations)
-@@ -82,3 +87,6 @@ class SpendableBalanceVM(
++                }
++
++                balances.isAllShielded && balances.totalTransparentBalance > Zatoshi(0) -> {
++                    stringRes(R.string.private_balance_transparent_remainder)
+@@ -82,3 +93,2 @@ class SpendableBalanceVM(
 -                balances.totalBalance > balances.spendableShieldedBalance &&
 -                    transactions.orEmpty().any { it.transaction.isPending } -> {
 -                    stringRes(R.string.balances_infoPending)
-+                balances.isAllShielded && balances.totalTransparentBalance > Zatoshi(0) -> {
-+                    stringRes(R.string.private_balance_transparent_remainder)
-+                }
-+
 +                balances.isAllShielded -> {
 +                    stringRes(R.string.balances_everythingDone)
-@@ -87,2 +95,2 @@ class SpendableBalanceVM(
+@@ -87,2 +97,2 @@ class SpendableBalanceVM(
 -                balances.totalBalance > balances.spendableShieldedBalance -> {
 -                    stringRes(R.string.balances_infoSyncing)
 +                balances.totalShieldedBalance > balances.spendableShieldedBalance -> {
 +                    stringRes(R.string.private_balance_not_yet_spendable)
-@@ -96,7 +104 @@ class SpendableBalanceVM(
+@@ -96,7 +106 @@ class SpendableBalanceVM(
 -        val shielding =
 -            stringRes(
 -                R.string.balances_infoShielding,
@@ -72388,13 +72417,15 @@ index 78177f057..c56aad1ff 100644
 -                CURRENCY_TICKER
 -            ).takeIf { canShield }
 +        val shielding = stringRes(R.string.balances_infoShielding, CURRENCY_TICKER).takeIf { canShield }
-@@ -123,2 +125 @@ class SpendableBalanceVM(
+@@ -123,2 +127 @@ class SpendableBalanceVM(
 -        balances: LoadedAccountBalances,
 -        transactions: List<ListTransactionData>?
 +        balances: LoadedAccountBalances
-@@ -126 +126,0 @@ class SpendableBalanceVM(
+@@ -126 +129,2 @@ class SpendableBalanceVM(
 -        val hasPendingTransaction = transactions.orEmpty().any { it.transaction.isPending }
-@@ -133,0 +134,28 @@ class SpendableBalanceVM(
++        val locked = balances.transparentLocked.takeIf { it <= balances.totalTransparentBalance } ?: Zatoshi(0)
++        val unlocked = balances.totalTransparentBalance - locked
+@@ -133,0 +138,33 @@ class SpendableBalanceVM(
 +            SpendableBalanceRowState(
 +                title = stringRes(R.string.private_pq_spendable),
 +                icon = imageRes(R.drawable.ic_transparent_small),
@@ -72412,29 +72443,34 @@ index 78177f057..c56aad1ff 100644
 +            SpendableBalanceRowState(
 +                title = stringRes(R.string.private_balance_transparent_row),
 +                icon = imageRes(R.drawable.ic_transparent_small),
-+                value = stringRes(balances.totalTransparentBalance),
++                value = stringRes(unlocked),
 +                info = stringRes(
 +                    R.string.private_balance_transparent_help,
 +                    stringRes(Zatoshi(SHIELDING_THRESHOLD_ZATOSHI))
 +                ).takeUnless { balances.isShieldingAvailable }
-+            ).takeIf { balances.totalTransparentBalance > Zatoshi(0) },
++            ).takeIf { unlocked.value > 0 },
++            SpendableBalanceRowState(
++                title = stringRes(R.string.balance_transparent_locked),
++                icon = imageRes(R.drawable.ic_transparent_small),
++                value = stringRes(locked),
++            ).takeIf { locked.value > 0 },
 +            SpendableBalanceRowState(
 +                title = stringRes(R.string.private_locked_funds),
 +                icon = imageRes(R.drawable.ic_balance_shield),
 +                value = stringRes(balances.locked),
 +            ).takeIf { balances.locked.value > 0 },
-@@ -135,3 +163 @@ class SpendableBalanceVM(
+@@ -135,3 +172 @@ class SpendableBalanceVM(
 -                balances.totalShieldedBalance > balances.spendableShieldedBalance &&
 -                    balances.isShieldedPending &&
 -                    hasPendingTransaction -> {
 +                balances.pendingShieldedBalance > Zatoshi(0) -> {
-@@ -145 +171 @@ class SpendableBalanceVM(
+@@ -145 +180 @@ class SpendableBalanceVM(
 -                balances.totalShieldedBalance > balances.spendableShieldedBalance && hasPendingTransaction -> {
 +                balances.totalShieldedBalance > balances.spendableShieldedBalance -> {
-@@ -147 +173 @@ class SpendableBalanceVM(
+@@ -147 +182 @@ class SpendableBalanceVM(
 -                        title = stringRes(R.string.balances_pending),
 +                        title = stringRes(R.string.private_balance_unavailable_row),
-@@ -161,9 +186,0 @@ class SpendableBalanceVM(
+@@ -161,9 +195,0 @@ class SpendableBalanceVM(
 -    private fun createShieldButtonState(
 -        balances: LoadedAccountBalances,
 -        canShield: Boolean
@@ -72444,7 +72480,7 @@ index 78177f057..c56aad1ff 100644
 -            onShieldClick = ::onShieldClick
 -        ).takeIf { canShield }
 -
-@@ -171,2 +187,0 @@ class SpendableBalanceVM(
+@@ -171,2 +196,0 @@ class SpendableBalanceVM(
 -
 -    private fun onShieldClick() = shieldFunds(closeCurrentScreen = true)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceView.kt
@@ -100389,10 +100425,16 @@ ziMdbE@LS&>X8eNs*@qI`ZR3W<a-PAj*RzrK#yr7@^?>(=aSY6k!Ah^6!T%8h^0u-i
 q0Mlq@33!`%72ZRy06?)5&^B1TAWH!Oq@V&36(AtWT%OgJHyZ&>BRz-!
 
 diff --git a/ui-lib/src/main/res/ui/balances/values-es/balance_breakdown_strings.xml b/ui-lib/src/main/res/ui/balances/values-es/balance_breakdown_strings.xml
-index 396455193..22b98257b 100644
+index 396455193..952e3a483 100644
 --- a/ui-lib/src/main/res/ui/balances/values-es/balance_breakdown_strings.xml
 +++ b/ui-lib/src/main/res/ui/balances/values-es/balance_breakdown_strings.xml
-@@ -10,0 +11,7 @@
+@@ -4 +4,4 @@
+-    <string name="balance_breakdown_subtitle">Tu saldo de ZEC ahora se desglosa por pool de Zcash, para que veas exactamente dónde están tus fondos.</string>
++    <string name="balance_breakdown_subtitle">El total incluye todos tus ZEC, incluso si hay fondos pendientes o bloqueados.</string>
++    <string name="balance_breakdown_view_only">Esta cuenta es de solo lectura. Puedes consultar el saldo, pero no enviar ni proteger ZEC.</string>
++    <string name="balance_breakdown_locked">Del total, %1$s están bloqueados. No puedes gastarlos ni protegerlos.</string>
++    <string name="balance_transparent_locked">Fondos transparentes bloqueados</string>
+@@ -10,0 +14,7 @@
 +    <string name="balance_breakdown_pool_pq">Transparente poscuántico</string>
 +    <string name="balance_breakdown_pq_notice">Este saldo es público e incluye fondos pendientes. Se muestra por separado del saldo privado.</string>
 +    <string name="private_pq_spendable">Poscuántico disponible</string>
@@ -100401,10 +100443,16 @@ index 396455193..22b98257b 100644
 +    <string name="private_pq_unavailable">Poscuántico no disponible</string>
 +    <string name="private_pq_unavailable_help">Estos fondos públicos están pendientes o esta cuenta no permite gastarlos.</string>
 diff --git a/ui-lib/src/main/res/ui/balances/values/balance_breakdown_strings.xml b/ui-lib/src/main/res/ui/balances/values/balance_breakdown_strings.xml
-index 621960b4e..97c8f35a0 100644
+index 621960b4e..7b0bbf822 100644
 --- a/ui-lib/src/main/res/ui/balances/values/balance_breakdown_strings.xml
 +++ b/ui-lib/src/main/res/ui/balances/values/balance_breakdown_strings.xml
-@@ -10,0 +11,7 @@
+@@ -4 +4,4 @@
+-    <string name="balance_breakdown_subtitle">Your ZEC balance is now broken down by Zcash pool, so you can see exactly where your funds sit.</string>
++    <string name="balance_breakdown_subtitle">Your total counts all ZEC, even when some funds are pending or locked.</string>
++    <string name="balance_breakdown_view_only">This account is view-only. You can check balances here, but you can’t send or shield ZEC.</string>
++    <string name="balance_breakdown_locked">Of this total, %1$s is locked and unavailable to spend or shield.</string>
++    <string name="balance_transparent_locked">Locked transparent funds</string>
+@@ -10,0 +14,7 @@
 +    <string name="balance_breakdown_pool_pq">Post-quantum transparent</string>
 +    <string name="balance_breakdown_pq_notice">This balance is public and includes pending funds. It is separate from your shielded balance.</string>
 +    <string name="private_pq_spendable">Post-quantum (spendable)</string>
@@ -118553,13 +118601,14 @@ index 000000000..d4a0613f5
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/BalanceOwnershipTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/BalanceOwnershipTest.kt
 new file mode 100644
-index 000000000..3fb4ed19c
+index 000000000..1d23608b4
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/BalanceOwnershipTest.kt
-@@ -0,0 +1,113 @@
+@@ -0,0 +1,123 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import androidx.lifecycle.viewModelScope
++import co.electriccoin.zcash.ui.design.util.stringRes
 +import cash.z.ecc.android.sdk.model.AccountUuid
 +import cash.z.ecc.android.sdk.model.FiatCurrency
 +import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
@@ -118634,9 +118683,17 @@ index 000000000..3fb4ed19c
 +                assertEquals(Zatoshi(17), pay.state.value.totalBalance)
 +                assertEquals(Zatoshi(7), sheet.state.value.pqTransparent?.amount)
 +                assertNull(sheet.state.value.total?.fiat)
++                assertNull(sheet.state.value.locked)
++                amounts.value = pooled.copy(viewOnly = true, locked = Zatoshi(5))
++                assertEquals(Zatoshi(5), sheet.state.value.locked)
++                assertEquals(
++                    stringRes(co.electriccoin.zcash.ui.R.string.balance_breakdown_view_only),
++                    sheet.state.value.subtitle
++                )
 +                selected.value = account(next)
 +                assertNull(home.state.value.totalBalance)
 +                amounts.value = null
++                assertNull(sheet.state.value.locked)
 +                assertNull(sheet.state.value.total)
 +                assertTrue(sheet.state.value.pools.isEmpty())
 +                assertNull(sheet.state.value.pqTransparent)
@@ -118650,6 +118707,7 @@ index 000000000..3fb4ed19c
 +                selected.value = null
 +                amounts.value = null
 +                assertNull(pay.state.value.totalBalance)
++                assertNull(sheet.state.value.locked)
 +                assertNull(sheet.state.value.total)
 +                assertTrue(sheet.state.value.pools.isEmpty())
 +                backgroundScope.launch(dispatcher) { pay.state.collect {} }
@@ -120218,7 +120276,7 @@ index 4cdbad7f5..ae7ae349a 100644
 +    }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetBalancePoolsUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetBalancePoolsUseCaseTest.kt
-index a37fd384e..f00ab30af 100644
+index a37fd384e..5c1dac88d 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetBalancePoolsUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetBalancePoolsUseCaseTest.kt
 @@ -6,0 +7 @@ import cash.z.ecc.android.sdk.model.AccountUuid
@@ -120262,7 +120320,7 @@ index a37fd384e..f00ab30af 100644
 +                MutableStateFlow<Map<AccountUuid, AccountBalance>?>(
 +                    balancesFor(accountAUuid, 500_000L, TPQBalance(Zatoshi(300L), Zatoshi(20L)))
 +                )
-@@ -94,0 +125,7 @@ class GetBalancePoolsUseCaseTest {
+@@ -94,0 +125,27 @@ class GetBalancePoolsUseCaseTest {
 +            val first = checkNotNull(emissions.last())
 +            assertEquals(accountAUuid, first.owner)
 +            assertEquals(Zatoshi(500_320L), first.total)
@@ -120270,11 +120328,33 @@ index a37fd384e..f00ab30af 100644
 +            assertEquals(Zatoshi(0), first.transparent)
 +            assertEquals(Zatoshi(320L), first.pqTransparent)
 +
-@@ -102,0 +140,5 @@ class GetBalancePoolsUseCaseTest {
++            val original = checkNotNull(walletBalances.value).getValue(accountAUuid)
++            walletBalances.value = mapOf(
++                accountAUuid to original.copy(
++                    orchard = original.orchard.copy(locked = Zatoshi(11)),
++                    sapling = original.sapling.copy(locked = Zatoshi(12)),
++                    ironwood = original.ironwood.copy(locked = Zatoshi(13)),
++                    unshielded = Zatoshi(100),
++                    unshieldedLocked = Zatoshi(14)
++                )
++            )
++            advanceUntilIdle()
++            assertEquals(Zatoshi(50), emissions.last()?.locked)
++            assertEquals(Zatoshi(500_456), emissions.last()?.total)
++            assertEquals(false, emissions.last()?.viewOnly)
++            selectedAccount.value = mockk<WalletAccount> {
++                every { sdkAccount } returns Account.new(accountAUuid)
++                every { isSpendable } returns false
++            }
++            advanceUntilIdle()
++            assertEquals(true, emissions.last()?.viewOnly)
+@@ -102,0 +160,7 @@ class GetBalancePoolsUseCaseTest {
 +            walletBalances.value = balancesFor(accountBUuid, 100L)
 +            advanceUntilIdle()
 +            assertEquals(accountBUuid, emissions.last()?.owner)
 +            assertEquals(Zatoshi(100L), emissions.last()?.total)
++            assertEquals(Zatoshi(0), emissions.last()?.locked)
++            assertEquals(false, emissions.last()?.viewOnly)
 +            assertEquals(Zatoshi(0), emissions.last()?.pqTransparent)
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetCuratedSwapAssetsUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetCuratedSwapAssetsUseCaseTest.kt
 index 8d1810539..10803291c 100644
@@ -128605,10 +128685,10 @@ index 000000000..d5a367a9e
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/breakdown/PqBalanceRenderTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/breakdown/PqBalanceRenderTest.kt
 new file mode 100644
-index 000000000..e9eda2e8c
+index 000000000..45cde259c
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/breakdown/PqBalanceRenderTest.kt
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,82 @@
 +package co.electriccoin.zcash.ui.screen.balances.breakdown
 +
 +import androidx.compose.foundation.layout.Column
@@ -128651,13 +128731,18 @@ index 000000000..e9eda2e8c
 +        compose.setContent {
 +            ZcashTheme(appearanceMode = AppearanceMode.DARK) {
 +                CompositionLocalProvider(LocalBalancesAvailable provides visible.value) {
-+                    Column { PqBalance(item) }
++                    Column {
++                        LockedBalance(Zatoshi(123))
++                        PqBalance(item)
++                    }
 +                }
 +            }
 +        }
 +        compose.onNodeWithText("Post-quantum transparent").assertIsDisplayed()
 +        compose.onNodeWithText("This balance is public", substring = true).assertIsDisplayed()
++        compose.onNodeWithText("Of this total", substring = true).assertIsDisplayed()
 +        compose.runOnIdle { visible.value = false }
++        compose.onNodeWithText("Of this total", substring = true).assertDoesNotExist()
 +        compose.onNodeWithText("Post-quantum transparent").assertDoesNotExist()
 +        compose.onNodeWithText("This balance is public", substring = true).assertDoesNotExist()
 +    }
@@ -128687,7 +128772,7 @@ index 000000000..e9eda2e8c
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVMTest.kt
-index 32d01648d..4d324e201 100644
+index 32d01648d..5815b68bb 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVMTest.kt
 @@ -4,0 +5 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -128716,7 +128801,11 @@ index 32d01648d..4d324e201 100644
 +            assertEquals(stringRes(co.electriccoin.zcash.ui.R.string.private_shield_after_sync), state.message)
 +        }
 +
-@@ -70 +82,106 @@ class SpendableBalanceVMTest {
+@@ -66 +78,2 @@ class SpendableBalanceVMTest {
+-            assertEquals(stringRes(""), state.message)
++            assertEquals(stringRes(R.string.balance_breakdown_view_only), state.message)
++            assertEquals(emptyList(), state.rows)
+@@ -70 +83,126 @@ class SpendableBalanceVMTest {
 -    private fun TestScope.stateFor(account: WalletAccount): SpendableBalanceState {
 +    @Test
 +    fun sdkPendingBalanceIsShownWithoutRecoveredTransactionHistory() =
@@ -128775,6 +128864,26 @@ index 32d01648d..4d324e201 100644
 +        }
 +
 +    @Test
++    fun transparentLockDoesNotOverlapTheAmountOfferedForShielding() = runTest {
++        val balances = BALANCES.copy(
++            transparentLocked = Zatoshi(100_000),
++            shieldableBalance = Zatoshi(400_000)
++        )
++        val state = stateFor(account(true, balances))
++        assertEquals(stringRes(Zatoshi(400_000)), state.rows[1].value)
++        assertEquals(stringRes(R.string.balance_transparent_locked), state.rows[2].title)
++        assertEquals(stringRes(Zatoshi(100_000)), state.rows[2].value)
++        assertEquals(Zatoshi(400_000), state.shieldButton?.amount)
++        val allLocked = balances.copy(
++            transparentLocked = TRANSPARENT, shieldableBalance = Zatoshi(0), isShieldingAvailable = false
++        )
++        val blocked = stateFor(account(true, allLocked))
++        assertEquals(2, blocked.rows.size)
++        assertEquals(stringRes(TRANSPARENT), blocked.rows.last().value)
++        assertNull(blocked.shieldButton)
++    }
++
++    @Test
 +    fun lockedNotesAreListedSeparately() = runTest {
 +        val state = stateFor(account(true, BALANCES.copy(locked = Zatoshi(13))))
 +        val row = state.rows.single { it.title == stringRes(R.string.private_locked_funds) }
@@ -128824,27 +128933,27 @@ index 32d01648d..4d324e201 100644
 +    }
 +
 +    private fun TestScope.stateFor(account: WalletAccount, syncing: Boolean = false): SpendableBalanceState {
-@@ -76,4 +192,0 @@ class SpendableBalanceVMTest {
+@@ -76,4 +213,0 @@ class SpendableBalanceVMTest {
 -        val getTransactions =
 -            mockk<GetTransactionsUseCase> {
 -                every { observe() } returns MutableStateFlow<List<ListTransactionData>?>(emptyList())
 -            }
-@@ -83 +195,0 @@ class SpendableBalanceVMTest {
+@@ -83 +216,0 @@ class SpendableBalanceVMTest {
 -                getTransactions = getTransactions,
-@@ -86,0 +199 @@ class SpendableBalanceVMTest {
+@@ -86,0 +220 @@ class SpendableBalanceVMTest {
 +        vm.shieldVisit.value = co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldVisit(syncing) { true }
-@@ -91 +204 @@ class SpendableBalanceVMTest {
+@@ -91 +225 @@ class SpendableBalanceVMTest {
 -    private fun account(isSpendable: Boolean): WalletAccount =
 +    private fun account(isSpendable: Boolean, balances: LoadedAccountBalances = BALANCES): WalletAccount =
-@@ -95 +208 @@ class SpendableBalanceVMTest {
+@@ -95 +229 @@ class SpendableBalanceVMTest {
 -            every { loadedBalances } returns BALANCES
 +            every { loadedBalances } returns balances
-@@ -106 +219 @@ class SpendableBalanceVMTest {
+@@ -106 +240 @@ class SpendableBalanceVMTest {
 -                totalBalance = SHIELDED,
 +                totalBalance = SHIELDED + TRANSPARENT,
-@@ -111 +223,0 @@ class SpendableBalanceVMTest {
+@@ -111 +244,0 @@ class SpendableBalanceVMTest {
 -                isShieldedPending = false,
-@@ -113 +225 @@ class SpendableBalanceVMTest {
+@@ -113 +246 @@ class SpendableBalanceVMTest {
 -                transparentBalance = TRANSPARENT,
 +                shieldableBalance = TRANSPARENT,
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceViewTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceViewTest.kt

@@ -47,9 +47,12 @@ class BalanceBreakdownVM(
             title = stringRes(R.string.balance_breakdown_title),
             subtitle = if (pools == null) {
                 stringRes(co.electriccoin.zcash.ui.design.R.string.general_loading)
+            } else if (pools.viewOnly) {
+                stringRes(R.string.balance_breakdown_view_only)
             } else {
                 stringRes(R.string.balance_breakdown_subtitle)
             },
+            locked = pools?.locked?.takeIf { it.value > 0 },
             total = pools?.let { poolItem(R.string.balance_breakdown_total, it.total, exchangeRate) },
             pools = pools?.let {
                 listOf(

@@ -23,9 +23,10 @@ class GetBalancePoolsUseCase(
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observe(): Flow<BalancePools?> =
         accountDataSource.selectedAccount
-            .map { it?.sdkAccount?.accountUuid }
+            .map { it?.let { selected -> selected.sdkAccount.accountUuid to selected.isSpendable } }
             .distinctUntilChanged()
-            .flatMapLatest { account ->
+            .flatMapLatest { selection ->
+                val account = selection?.first
                 if (account == null) {
                     flowOf(null)
                 } else {
@@ -39,6 +40,9 @@ class GetBalancePoolsUseCase(
                                 val transparent = balance.unshielded
                                 BalancePools(
                                     owner = account,
+                                    viewOnly = !selection.second,
+                                    locked = balance.unshieldedLocked + balance.orchard.locked +
+                                        balance.sapling.locked + balance.ironwood.locked,
                                     pqTransparent = balance.tpq.total,
                                     orchard = orchard,
                                     sapling = sapling,
@@ -58,6 +62,8 @@ data class BalancePools(
     val sapling: Zatoshi,
     val transparent: Zatoshi,
     val ironwood: Zatoshi,
+    val viewOnly: Boolean = false,
+    val locked: Zatoshi = Zatoshi(0),
 ) {
     val standardTotal = orchard + sapling + transparent + ironwood
     val total = standardTotal + pqTransparent
