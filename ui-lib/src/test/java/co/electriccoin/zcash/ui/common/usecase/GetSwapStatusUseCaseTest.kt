@@ -68,6 +68,34 @@ class GetSwapStatusUseCaseTest {
             }
         }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun stalledLocalLookupOffersRetryAndConfirmsOwnershipBeforeContactingTheProvider() = runTest {
+        val saved = mockk<TransactionSwapMetadata>()
+        var attempts = 0
+        val metadata = mockk<MetadataRepository>(relaxed = true) {
+            coEvery { trackedSwap("deposit") } coAnswers {
+                if (++attempts == 1) kotlinx.coroutines.awaitCancellation()
+                tracked(saved)
+            }
+        }
+        val paid = swapStatusResult()
+        val remote = mockk<SwapRepository> { coEvery { checkSwapStatus(saved) } returns paid }
+        val details = GetReloadableSwapQuoteUseCase(GetSwapStatusUseCase(metadata, remote))
+        val states = mutableListOf<SwapData>()
+        backgroundScope.launch { details.observe("deposit").collect { states += it } }
+        advanceTimeBy(15_001L)
+        val failed = states.last()
+        assertFalse(failed.isLoading)
+        assertIs<IllegalStateException>(failed.error)
+        coVerify(exactly = 0) { remote.checkSwapStatus(any()) }
+        failed.handle.requestReload()
+        runCurrent()
+        assertSame(paid, states.last().status)
+        coVerify(exactly = 1) { remote.checkSwapStatus(saved) }
+        assertEquals(2, attempts)
+    }
+
     @Test
     fun interruptedLookupOffersRecoveryWithoutContactingTheProvider() = runTest {
         val metadata = mockk<MetadataRepository> {

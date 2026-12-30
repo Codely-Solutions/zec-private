@@ -5,7 +5,6 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 import co.electriccoin.zcash.ui.common.repository.TrackedSwap
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -69,7 +68,7 @@ internal suspend fun refreshVisibleSwap(
     resolve: suspend () -> TrackedSwap?,
     refresh: suspend (TrackedSwap) -> SwapQuoteStatusData,
 ): Boolean {
-    val tracked = withTimeoutOrNull(OWNER_LOOKUP_TIMEOUT) { resolve() }
+    val tracked = resolveSwapOwner(resolve)
     return when {
         !current() -> false
         tracked == null -> true
@@ -81,8 +80,6 @@ internal suspend fun refreshVisibleSwap(
         }
     }
 }
-
-private val OWNER_LOOKUP_TIMEOUT = 15.seconds
 
 internal class SwapActivityPolling(private val scope: CoroutineScope) {
     private data class Key(val account: AccountUuid, val revision: Long, val deposit: String)

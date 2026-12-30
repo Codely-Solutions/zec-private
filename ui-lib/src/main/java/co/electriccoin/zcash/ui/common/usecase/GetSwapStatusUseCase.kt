@@ -28,6 +28,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
 
+// A failed metadata read can leave the account stream without an entry until it is reopened.
+// Bound local confirmation independently of the network request and keep caller cancellation.
+internal suspend fun resolveSwapOwner(resolve: suspend () -> TrackedSwap?) =
+    withTimeoutOrNull(15.seconds) { resolve() }
+
 class GetSwapStatusUseCase(
     private val metadataRepository: MetadataRepository,
     private val swapRepository: SwapRepository,
@@ -46,7 +51,7 @@ class GetSwapStatusUseCase(
         channelFlow {
             send(SwapQuoteStatusData())
             val tracked = try {
-                runCatchingRecoverable { resolve() }.getOrNull()
+                runCatchingRecoverable { resolveSwapOwner(resolve) }.getOrNull()
             } catch (_: CancellationException) {
                 currentCoroutineContext().ensureActive()
                 null
