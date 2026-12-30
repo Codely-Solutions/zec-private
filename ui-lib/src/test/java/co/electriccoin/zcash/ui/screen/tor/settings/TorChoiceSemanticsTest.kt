@@ -1,6 +1,8 @@
 package co.electriccoin.zcash.ui.screen.tor.settings
 
 import android.content.ActivityNotFoundException
+import co.electriccoin.zcash.ui.screen.tor.optin.TorOptInState
+import co.electriccoin.zcash.ui.screen.tor.optin.TorOptInView
 import android.content.ContextWrapper
 import android.content.Intent
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +33,24 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], qualifiers = "w360dp-h780dp")
 class TorChoiceSemanticsTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun bothTorScreensDiscloseTheSeparatePriceSetting() {
+        val settings = mutableStateOf(false)
+        val disclosure = RuntimeEnvironment.getApplication().getString(R.string.tor_conversion_exception)
+        compose.setContent {
+            ZcashTheme {
+                if (settings.value) {
+                    TorSettingsView(TorSettingsState(true, {}, {}))
+                } else {
+                    TorOptInView(TorOptInState({}, {}, {}))
+                }
+            }
+        }
+        compose.onNodeWithText(disclosure).assertExists()
+        settings.value = true
+        compose.onNodeWithText(disclosure).assertExists()
+    }
 
     @Test
     fun savedChoiceResetsSaveAndCloseDismissesWithoutAnotherWrite() {

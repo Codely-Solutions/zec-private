@@ -330,7 +330,6 @@
     <string name="send_currencyUnavailable_switchToUSD">Cambiar a USD</string>
     <string name="send_currencyUnavailable_continueInZEC">Continuar en ZEC</string>
     <string name="exchange_rate_opt_in_title">Nueva función</string>
-    <string name="torSetup_option1_title">Conversión de Moneda</string>
     <string name="currencyConversion_enable">Activar</string>
     <string name="currencyConversion_skipBtn">Omitir por ahora</string>
     <string name="currencyConversion_note">Nota para quienes valoran al máximo la privacidad: debido a que obtenemos la tasa de cambio desde casas de cambio, estas podrían ver que se consultó la tasa antes de que ocurriera una transacción.</string>
@@ -340,9 +339,6 @@
     <string name="currencyConversion_learnMoreOptionDisableDesc">No mostrar la conversión de moneda.</string>
     <string name="currency_conversion_usd">Muestra el valor aproximado de tu saldo y tus pagos en ZEC en dólares estadounidenses.</string>
     <string name="currencyConversion_settingsDesc">Muestra el valor aproximado de tu saldo y tus pagos en la moneda que elijas. Las cotizaciones de Swap y CrossPay siguen en USD.</string>
-    <string name="torSetup_ccSheet_title">Tor requerido para la conversión de moneda</string>
-    <string name="exchange_rate_tor_opt_in_description">La protección con Tor es una función beta que ofrece protecciones adicionales para tu dirección IP. Las tasas de cambio en USD solo están disponibles cuando esta opción está activada.\n\nSi Tor está permitido en tu región, te recomendamos activarlo. Puedes administrarlo en Configuración avanzada.</string>
-    <string name="torSetup_ccSheet_later">Hacerlo después</string>
     <string name="currencyConversion_selectCurrencyTitle">Seleccionar moneda</string>
     <string name="currencyConversion_pickerErrorDesc">No pudimos cargar las monedas. Verifica tu conexión e inténtalo de nuevo.</string>
 
@@ -927,8 +923,7 @@
     <string name="torSetup_title">Protección con Tor</string>
     <string name="tor_settings_subtitle">Tor oculta tu dirección IP a los servidores de la billetera y a los proveedores de intercambios. La sincronización puede tardar más. Usa Tor solo donde esté permitido.\n\nPara aplicar el cambio, tendrás que forzar la detención de ZEC Private en los ajustes de Android y volver a abrirla.</string>
     <string name="torSetup_enableDesc">Conectarse a través de Tor</string>
-    <string name="torSetup_disableDesc">No conectarse a través de Tor</string>
-    <string name="torSetup_option1_desc">Consulta el precio de ZEC a través de Tor.</string>
+    <string name="tor_conversion_exception">Si la conversión de moneda está activa, seguirá usando Tor. Para detener las consultas de precios, desactiva la conversión en Configuración.</string>
     <string name="torSetup_option2_title">Transacciones</string>
     <string name="torSetup_option2_desc">Enviar y recuperar datos de transacciones a través de Tor para mayor privacidad.</string>
     <string name="torSetup_option3_desc">Consulta cotizaciones y el estado de tus intercambios a través de Tor.</string>

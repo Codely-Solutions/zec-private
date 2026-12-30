@@ -37,8 +37,8 @@ fun TorOptInView(state: TorOptInState) {
             Spacer(24.dp)
             ZashiInfoRow(
                 icon = R.drawable.ic_tor_opt_in_item_1,
-                title = stringResource(R.string.torSetup_option1_title),
-                subtitle = stringResource(R.string.torSetup_option1_desc),
+                title = stringResource(R.string.currencyConversion_title),
+                subtitle = stringResource(R.string.tor_conversion_exception),
             )
             Spacer(20.dp)
             ZashiInfoRow(

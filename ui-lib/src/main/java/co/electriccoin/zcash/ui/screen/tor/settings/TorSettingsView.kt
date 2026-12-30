@@ -97,7 +97,7 @@ fun TorSettingsView(state: TorSettingsState) {
                     isChecked = !selected,
                     enabled = state.saving == null,
                     title = stringResource(R.string.currencyConversion_learnMoreOptionDisable),
-                    subtitle = stringResource(R.string.torSetup_disableDesc),
+                    subtitle = stringResource(R.string.tor_conversion_exception),
                     onClick = { isOptInSelected = false }
                 )
             }

@@ -354,10 +354,6 @@
     <string name="currencyConversion_learnMoreOptionDisableDesc">Don\’t show currency conversion.</string>
     <string name="currency_conversion_usd">Show the estimated value of your ZEC balance and payments in US dollars.</string>
     <string name="currencyConversion_settingsDesc">Show the estimated value of your ZEC balance and payments in your chosen currency. Swap and CrossPay quotes still use USD.</string>
-    <string name="torSetup_ccSheet_title">Tor Required for Currency Conversion</string>
-    <string name="exchange_rate_tor_opt_in_description">Tor Protection is a beta feature that provides additional
-        protections for your IP address. USD exchange rates are only available when it is enabled.\n\nIf Tor is permitted in your region, we recommend enabling it. You can manage it in Advanced Settings.</string>
-    <string name="torSetup_ccSheet_later">Do it later</string>
     <string name="currencyConversion_selectCurrencyTitle">Select currency</string>
     <string name="currencyConversion_pickerErrorDesc">We couldn\’t load the currencies. Please check your connection and try again.</string>
 
@@ -972,9 +968,7 @@
     <string name="torSetup_title">Tor Protection</string>
     <string name="tor_settings_subtitle">Tor hides your IP address from wallet servers and swap providers. Sync can take longer. Use Tor only where permitted.\n\nTo apply a change, you’ll need to force stop ZEC Private in Android Settings and reopen it.</string>
     <string name="torSetup_enableDesc">Connect over Tor</string>
-    <string name="torSetup_disableDesc">Don’t connect over Tor.</string>
-    <string name="torSetup_option1_title">Currency Conversion</string>
-    <string name="torSetup_option1_desc">Check the ZEC price through Tor.</string>
+    <string name="tor_conversion_exception">Currency Conversion still uses Tor when enabled. To stop these price checks, disable Currency Conversion in Settings.</string>
     <string name="torSetup_option2_title">Transactions</string>
     <string name="torSetup_option2_desc">Send and retrieve transaction data over Tor for added privacy.</string>
     <string name="torSetup_option3_desc">Request quotes and check swap status through Tor.</string>
