@@ -94,6 +94,17 @@ class SwapDetailAmountRenderTest {
     }
 
     @Test
+    fun offlineDepositExplainsHowToRefreshWithoutExpandingDetails() {
+        val warning = co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper().getMessage(
+            null,
+            refreshFailed = true,
+            savedStatus = co.electriccoin.zcash.ui.common.model.SwapStatus.INCOMPLETE_DEPOSIT,
+        )
+        swap(null, message = warning)
+        compose.onNodeWithText("Tap Refresh status", substring = true).assertIsDisplayed()
+    }
+
+    @Test
     fun missingSwapDepositStillShowsPaymentStatus() {
         swap(null)
         compose.onNodeWithText("Deposit · Do not reuse").assertDoesNotExist()
@@ -142,6 +153,7 @@ class SwapDetailAmountRenderTest {
         label: String? = null,
         refund: String? = null,
         diagnostics: co.electriccoin.zcash.ui.design.component.ButtonState? = null,
+        message: co.electriccoin.zcash.ui.design.component.ZashiMessageState? = null,
     ) {
         val state = SendSwapState(
             status = if (refund != null) {
@@ -151,7 +163,7 @@ class SwapDetailAmountRenderTest {
             },
             diagnostics = diagnostics,
             pendingLabel = label?.let { stringRes(it) },
-            message = null,
+            message = message,
             quoteHeader = SwapQuoteHeaderState(from = null, to = null),
             depositAddress = deposit?.let { stringRes(it).withStyle() },
             totalFees = null,

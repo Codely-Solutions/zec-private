@@ -158,6 +158,12 @@ data class SwapQuoteStatusData(
             return address.takeIf { approved == null || paymentRecipientHash(it) == approved }
         }
 
+    internal fun offlineDeposit(address: String?, saved: TransactionSwapMetadata? = savedMetadata) =
+        saved?.takeIf {
+            error != null && status == null && !address.isNullOrBlank() && it.depositAddress == address &&
+                it.recordedStatus == SwapStatus.INCOMPLETE_DEPOSIT
+        }?.recordedStatus
+
     internal val settled get() = status?.status?.isSettlement == true
 
     val refund get() = (status?.refundedFormatted ?: lastReportedRefund ?: savedMetadata?.refund)

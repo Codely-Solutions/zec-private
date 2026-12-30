@@ -399,6 +399,27 @@ class TransactionDetailVMTest {
     }
 
     @Test
+    fun serviceOutageKeepsTheSavedIncompleteDepositAndItsRefreshActionTogether() = runTest(dispatcher) {
+        val saved = swapMetadata(SwapStatus.INCOMPLETE_DEPOSIT)
+        val outage = mockk<io.ktor.client.plugins.ResponseException> {
+            every { response.status } returns io.ktor.http.HttpStatusCode.ServiceUnavailable
+        }
+        val offline = SwapQuoteStatusData(isLoading = false, error = outage)
+        val receipt = state(data(sent, saved, offline))
+        val info = assertIs<SendSwapState>(receipt.info)
+        assertEquals(SwapStatus.INCOMPLETE_DEPOSIT, info.status)
+        assertTrue(info.isSavedStatus)
+        assertNotNull(info.message)
+        val refresh = assertNotNull(receipt.primaryButton)
+        assertEquals(stringRes(R.string.private_refresh_swap), refresh.text)
+        refresh.onClick()
+        verify(exactly = 1) { reload.requestReload() }
+        val unrelated = state(data(sent, saved.copy(depositAddress = "other"), offline))
+        assertNull(assertIs<SendSwapState>(unrelated.info).message)
+        assertNull(unrelated.primaryButton)
+    }
+
+    @Test
     fun unavailableOutgoingProviderKeepsLocalFundingDetailsAndRetriesLookup() = runTest(dispatcher) {
         val state = state(
             data(

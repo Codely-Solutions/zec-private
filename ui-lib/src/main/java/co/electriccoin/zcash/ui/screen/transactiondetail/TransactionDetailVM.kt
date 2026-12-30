@@ -229,7 +229,8 @@ class TransactionDetailVM(
                         } else if (funding is SendTransaction.Failed && saved != null) {
                             saved.outgoingStatus(funding, live)
                         } else {
-                            live ?: saved?.recordedStatus?.takeIf { it.isTerminal || saved.payoutUnconfirmed }
+                            live ?: transaction.offlineDeposit()
+                                ?: saved?.recordedStatus?.takeIf { it.isTerminal || saved.payoutUnconfirmed }
                         }
                         SendSwapState(
                             status = outcome,
@@ -240,6 +241,7 @@ class TransactionDetailVM(
                                 swap.status,
                                 refreshFailed = swap.error != null,
                                 savedWarning = transaction.savedWarning(),
+                                savedStatus = transaction.offlineDeposit(),
                             ),
                             diagnostics = expandedDiagnostics(transaction, swap),
                             quoteHeader =
@@ -383,12 +385,15 @@ class TransactionDetailVM(
     private fun createErrorFooter(data: DetailedTransactionData): ErrorFooter? =
         mapper.createTransactionDetailErrorFooter(data.swap?.error)
 
+    private fun DetailedTransactionData.offlineDeposit() =
+        swap?.offlineDeposit(transaction.recipient, metadata.swapMetadata)
+
     private fun DetailedTransactionData.savedWarning() = metadata.swapMetadata?.let {
         it.depositAddress == transaction.recipient && it.payoutUnconfirmed
     } == true
 
     private fun createPrimaryButtonState(data: DetailedTransactionData): ButtonState? {
-        if (getSwapMessage.canRefreshReport(data.swap?.status, data.savedWarning()) ||
+        if (data.offlineDeposit() != null || getSwapMessage.canRefreshReport(data.swap?.status, data.savedWarning()) ||
             data.swap?.hasIdleRefund(data.transaction.recipient) == true
         ) {
             return ButtonState(

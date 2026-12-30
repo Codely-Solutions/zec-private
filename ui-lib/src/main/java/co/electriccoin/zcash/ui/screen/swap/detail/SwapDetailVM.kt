@@ -237,7 +237,9 @@ class SwapDetailVM(
         if (swapData.error != null && (swapData.status != null || swapData.savedMetadata != null)) {
             return ButtonState(
                 text = stringRes(
-                    if (getSwapMessage.canRefreshReport(swapData.status, swapData.savedWarning(args.depositAddress))) {
+                    if (swapData.data.offlineDeposit(args.depositAddress) != null ||
+                        getSwapMessage.canRefreshReport(swapData.status, swapData.savedWarning(args.depositAddress))
+                    ) {
                         R.string.private_refresh_swap
                     } else {
                         co.electriccoin.zcash.ui.design.R.string.disconnectHWWallet_tryAgain
