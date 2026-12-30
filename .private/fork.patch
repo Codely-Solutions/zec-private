@@ -81942,71 +81942,105 @@ index 16af70b03..c1d45cd3c 100644
 +    }
 +
 +    private fun continueAfterSave() {
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/more/MoreScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/more/MoreScreen.kt
+index f99597631..c171cc3fc 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/more/MoreScreen.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/more/MoreScreen.kt
+@@ -15,0 +16,3 @@ internal fun MoreScreen() {
++    if (vm.showingHighlights) {
++        ReleaseHighlights(vm.installed, vm::closeHighlights, vm::openHistory)
++    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/more/MoreVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/more/MoreVM.kt
-index 607e89dcb..e0c4fee3d 100644
+index 607e89dcb..3318f8f34 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/more/MoreVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/more/MoreVM.kt
-@@ -4 +3,0 @@ import androidx.lifecycle.ViewModel
+@@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.more
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.setValue
+@@ -4 +6,0 @@ import androidx.lifecycle.ViewModel
 -import androidx.lifecycle.viewModelScope
-@@ -6 +4,0 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -6 +7,0 @@ import co.electriccoin.zcash.ui.NavigationRouter
 -import co.electriccoin.zcash.ui.NavigationTargets.WHATS_NEW
-@@ -9,3 +6,0 @@ import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
+@@ -9,3 +9,0 @@ import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
 -import co.electriccoin.zcash.ui.common.usecase.NavigateToAddressBookUseCase
 -import co.electriccoin.zcash.ui.common.usecase.NavigateToVotingUseCase
 -import co.electriccoin.zcash.ui.common.voting.VotingSettingsEntry
-@@ -14,0 +10 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -14,0 +13 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.screen.ExternalUrl
-@@ -15,0 +12 @@ import co.electriccoin.zcash.ui.screen.about.AboutArgs
+@@ -15,0 +15 @@ import co.electriccoin.zcash.ui.screen.about.AboutArgs
 +import co.electriccoin.zcash.ui.screen.addressbook.AddressBookArgs
-@@ -18 +14,0 @@ import co.electriccoin.zcash.ui.screen.exchangerate.settings.ExchangeRateSetting
+@@ -18 +17,0 @@ import co.electriccoin.zcash.ui.screen.exchangerate.settings.ExchangeRateSetting
 -import co.electriccoin.zcash.ui.screen.feedback.FeedbackArgs
-@@ -20,0 +17 @@ import co.electriccoin.zcash.ui.screen.hotfix.ephemeral.EphemeralHotfixArgs
+@@ -20,0 +20 @@ import co.electriccoin.zcash.ui.screen.hotfix.ephemeral.EphemeralHotfixArgs
 +import co.electriccoin.zcash.ui.screen.redeemgift.ScanGiftCardArgs
-@@ -25 +21,0 @@ import kotlinx.coroutines.flow.StateFlow
+@@ -25 +24,0 @@ import kotlinx.coroutines.flow.StateFlow
 -import kotlinx.coroutines.launch
-@@ -30,3 +25,0 @@ class MoreVM(
+@@ -28 +27 @@ class MoreVM(
+-    private val getVersionInfo: GetVersionInfoProvider,
++    getVersionInfo: GetVersionInfoProvider,
+@@ -30,3 +28,0 @@ class MoreVM(
 -    private val navigateToAddressBook: NavigateToAddressBookUseCase,
 -    private val navigateToVoting: NavigateToVotingUseCase,
 -    private val votingSettingsEntry: VotingSettingsEntry,
-@@ -41 +34 @@ class MoreVM(
+@@ -33,0 +30,4 @@ class MoreVM(
++    internal val installed = getVersionInfo()
++    internal var showingHighlights by mutableStateOf(false)
++        private set
++
+@@ -38 +38 @@ class MoreVM(
+-            version = stringRes(R.string.settings_version, getVersionInfo().versionName),
++            version = stringRes(R.string.settings_version, installed.versionName),
+@@ -41 +41 @@ class MoreVM(
 -                listOfNotNull(
 +                listOf(
-@@ -46,0 +40,5 @@ class MoreVM(
+@@ -46,0 +47,5 @@ class MoreVM(
 +                    ListItemState(
 +                        title = stringRes(R.string.integrations_redeemGift),
 +                        bigIcon = imageRes(R.drawable.ic_integrations_gift),
 +                        onClick = { navigationRouter.replace(ScanGiftCardArgs()) },
 +                    ),
-@@ -52,5 +49,0 @@ class MoreVM(
+@@ -52,5 +56,0 @@ class MoreVM(
 -                    ListItemState(
 -                        title = stringRes(R.string.settings_coinholderPolling),
 -                        bigIcon = imageRes(R.drawable.ic_settings_voting),
 -                        onClick = ::onVotingClick
 -                    ).takeIf { votingSettingsEntry.isEnabled },
-@@ -73 +66 @@ class MoreVM(
+@@ -73 +73 @@ class MoreVM(
 -                        title = stringRes(R.string.settings_about),
 +                        title = stringRes(R.string.private_support_title),
-@@ -75 +68 @@ class MoreVM(
+@@ -75 +75 @@ class MoreVM(
 -                        onClick = ::onAboutUsClick
 +                        onClick = { navigationRouter.forward(co.electriccoin.zcash.ui.screen.donation.DonationArgs()) }
-@@ -78,3 +71,3 @@ class MoreVM(
+@@ -78,3 +78,3 @@ class MoreVM(
 -                        title = stringRes(R.string.settings_feedback),
 -                        bigIcon = imageRes(R.drawable.ic_settings_feedback),
 -                        onClick = ::onSendUsFeedbackClick
 +                        title = stringRes(R.string.settings_about),
 +                        bigIcon = imageRes(R.drawable.ic_settings_info),
 +                        onClick = ::onAboutUsClick
-@@ -95 +87,0 @@ class MoreVM(
+@@ -95 +94,0 @@ class MoreVM(
 -    private fun onVotingClick() = viewModelScope.launch { navigateToVoting() }
-@@ -103 +94,0 @@ class MoreVM(
+@@ -103 +101,0 @@ class MoreVM(
 -    private fun onSendUsFeedbackClick() = navigationRouter.forward(FeedbackArgs)
-@@ -105 +96 @@ class MoreVM(
+@@ -105 +103,9 @@ class MoreVM(
 -    private fun onAddressBookClick() = viewModelScope.launch { navigateToAddressBook() }
 +    private fun onAddressBookClick() = navigationRouter.forward(AddressBookArgs)
-@@ -107 +98,2 @@ class MoreVM(
++
++    private fun onWhatsNewClick() {
++        showingHighlights = true
++    }
++
++    internal fun closeHighlights() {
++        showingHighlights = false
++    }
+@@ -107 +113,5 @@ class MoreVM(
 -    private fun onWhatsNewClick() = navigationRouter.forward(WHATS_NEW)
-+    private fun onWhatsNewClick() =
++    internal fun openHistory() {
++        if (!showingHighlights) return
++        closeHighlights()
 +        navigationRouter.forward(ExternalUrl("https://github.com/Codely-Solutions/zec-private/releases"))
++    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/more/MoreView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/more/MoreView.kt
 index 0c3d1899a..fc1ab286d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/more/MoreView.kt
@@ -82015,6 +82049,62 @@ index 0c3d1899a..fc1ab286d 100644
 -import co.electriccoin.zcash.ui.design.util.getValue
 @@ -77 +75,0 @@ fun MoreView(state: MoreState) {
 -                                        contentDescription = item.title.getValue()
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/more/ReleaseHighlights.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/more/ReleaseHighlights.kt
+new file mode 100644
+index 000000000..dcaeffea4
+--- /dev/null
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/more/ReleaseHighlights.kt
+@@ -0,0 +1,50 @@
++package co.electriccoin.zcash.ui.screen.more
++
++import androidx.compose.material3.ExperimentalMaterial3Api
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.res.integerResource
++import androidx.compose.ui.res.stringArrayResource
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.semantics.heading
++import androidx.compose.ui.semantics.semantics
++import androidx.compose.ui.unit.dp
++import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.common.model.VersionInfo
++import co.electriccoin.zcash.ui.design.component.ButtonState
++import co.electriccoin.zcash.ui.design.component.Spacer
++import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
++import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
++import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.screen.common.ZodlInfoBottomSheetView
++
++@OptIn(ExperimentalMaterial3Api::class)
++@Composable
++internal fun ReleaseHighlights(version: VersionInfo, close: () -> Unit, history: () -> Unit) {
++    ZodlInfoBottomSheetView(
++        onBack = close,
++        primaryButton = ButtonState(
++            text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_ok),
++            onClick = close,
++        ),
++        secondaryButton = ButtonState(text = stringRes(R.string.private_release_history), onClick = history),
++    ) {
++        Text(
++            text = stringResource(R.string.private_release_title, version.versionName.substringBefore(" (")),
++            modifier = Modifier.semantics { heading() },
++            style = ZashiTypography.textXl,
++            color = ZashiColors.Text.textPrimary,
++        )
++        // Automated maintenance builds can have a new version without custom highlights.
++        val entries = if (version.versionCode == integerResource(R.integer.private_highlights_code).toLong()) {
++            stringArrayResource(R.array.private_release_highlights)
++        } else {
++            arrayOf(stringResource(R.string.private_release_fallback))
++        }
++        entries.forEach { entry ->
++            Spacer(16.dp)
++            Text(text = entry, style = ZashiTypography.textMd, color = ZashiColors.Text.textPrimary)
++        }
++    }
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/onboarding/view/OnboardingView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/onboarding/view/OnboardingView.kt
 index fc469c300..bf276aed9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/onboarding/view/OnboardingView.kt
@@ -104769,6 +104859,23 @@ index 000000000..ff512c788
 +  <string name="private_minimum_deposit_help">La dirección de depósito debe recibir al menos este monto antes de que caduque la cotización.</string>
 +  <string name="private_price_no_market">Sin referencia de mercado para este activo</string>
 +</resources>
+diff --git a/ui-lib/src/main/res/ui/common/values-es/release_highlights.xml b/ui-lib/src/main/res/ui/common/values-es/release_highlights.xml
+new file mode 100644
+index 000000000..600617365
+--- /dev/null
++++ b/ui-lib/src/main/res/ui/common/values-es/release_highlights.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="private_release_title">Novedades de ZEC Private %1$s</string>
++    <string name="private_release_history">Todas las versiones en GitHub</string>
++    <string name="private_release_fallback">Consulta el historial de versiones en GitHub para ver los cambios de esta versión.</string>
++    <string-array name="private_release_highlights">
++        <item>Paga desde un enlace en este teléfono. Copia el enlace de pago, abre Enviar, toca el icono QR y elige Pegar enlace. Cualquiera con el enlace puede leer la nota.</item>
++        <item>Consulta cuánto puedes enviar tras descontar la comisión. En una cuenta de software, introduce el destinatario, deja el importe en blanco y toca Revisar máximo de fondos blindados.</item>
++        <item>Exporta un año de pagos. Abre Configuración avanzada → Exportación de Datos y elige el año para el archivo CSV. Las fechas usan UTC.</item>
++    </string-array>
++</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values-es/request_rate_strings.xml b/ui-lib/src/main/res/ui/common/values-es/request_rate_strings.xml
 new file mode 100644
 index 000000000..edd1d74a3
@@ -104962,6 +105069,24 @@ index 000000000..d12978e14
 +    <string name="short_lock_title">Lock after 1 minute away</string>
 +    <string name="short_lock_detail">Ask me to unlock the wallet when I return after 1 minute instead of 15. Requires a phone screen lock.</string>
 +    <string name="short_lock_error">Couldn’t save the lock setting. Try again.</string>
++</resources>
+diff --git a/ui-lib/src/main/res/ui/common/values/release_highlights.xml b/ui-lib/src/main/res/ui/common/values/release_highlights.xml
+new file mode 100644
+index 000000000..c50100a26
+--- /dev/null
++++ b/ui-lib/src/main/res/ui/common/values/release_highlights.xml
+@@ -0,0 +1,12 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <integer name="private_highlights_code">3234073</integer>
++    <string name="private_release_title">What’s new in ZEC Private %1$s</string>
++    <string name="private_release_history">All releases on GitHub</string>
++    <string name="private_release_fallback">See the release history on GitHub for changes in this version.</string>
++    <string-array name="private_release_highlights">
++        <item>Pay from a link on this phone. Copy the payment link, open Send, tap the QR icon and choose Paste link. Anyone with the link can read its memo.</item>
++        <item>See how much you can send after fees. On a software account, enter a recipient, leave the amount blank and tap Review max from shielded funds.</item>
++        <item>Export one year of payments. Open Advanced Settings → Data Export and choose a year for your CSV file. Dates use UTC.</item>
++    </string-array>
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/request_rate_strings.xml b/ui-lib/src/main/res/ui/common/values/request_rate_strings.xml
 new file mode 100644
@@ -137398,6 +137523,80 @@ index 000000000..dbd6893e9
 +        verify(exactly = 1) { router.replace(ScanGiftCardArgs()) }
 +        items.single { it.title == stringRes(R.string.settings_about) }.onClick?.invoke()
 +        verify(exactly = 1) { router.forward(AboutArgs) }
++    }
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/more/ReleaseHighlightsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/more/ReleaseHighlightsTest.kt
+new file mode 100644
+index 000000000..1419fc75d
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/more/ReleaseHighlightsTest.kt
+@@ -0,0 +1,68 @@
++package co.electriccoin.zcash.ui.screen.more
++
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.fixture.VersionInfoFixture
++import co.electriccoin.zcash.ui.screen.ExternalUrl
++import io.mockk.Called
++import io.mockk.every
++import io.mockk.mockk
++import io.mockk.verify
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import kotlin.test.assertFalse
++import kotlin.test.assertTrue
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34], qualifiers = "en-w320dp-h640dp")
++class ReleaseHighlightsTest {
++    @get:Rule val compose = createComposeRule()
++
++    @Test
++    fun menuOpensTheInstalledHighlightsWithoutLeavingTheWallet() = checkHighlights(true)
++
++    @Test
++    @Config(qualifiers = "es-w320dp-h640dp")
++    fun spanishHighlightsAreReadable() = checkHighlights(true)
++
++    @Test
++    fun otherBuildsNeverAdvertiseAnOlderVersionsFeatures() = checkHighlights(false)
++
++    private fun checkHighlights(matches: Boolean) {
++        val resources = RuntimeEnvironment.getApplication().resources
++        val code = resources.getInteger(R.integer.private_highlights_code).toLong()
++        val installed = VersionInfoFixture.new(versionName = "1.2.3 (456)", versionCode = if (matches) code else code + 1)
++        val router = mockk<NavigationRouter>(relaxed = true)
++        val vm = MoreVM(mockk { every { this@mockk() } returns installed }, router)
++        val action = vm.state.value.items.single { it.title == stringRes(R.string.settings_whats_new) }
++        compose.setContent {
++            ZcashTheme {
++                if (vm.showingHighlights) ReleaseHighlights(vm.installed, vm::closeHighlights, vm::openHistory)
++            }
++        }
++        compose.runOnIdle { action.onClick?.invoke() }
++        compose.onNodeWithText(resources.getString(R.string.private_release_title, "1.2.3")).assertIsDisplayed()
++        val entries = resources.getStringArray(R.array.private_release_highlights)
++        assertTrue(entries.isNotEmpty())
++        for (text in entries) {
++            val node = compose.onNodeWithText(text)
++            if (matches) node.performScrollTo().assertIsDisplayed() else node.assertDoesNotExist()
++        }
++        if (!matches) compose.onNodeWithText(resources.getString(R.string.private_release_fallback)).assertExists()
++        verify { router wasNot Called }
++        compose.onNodeWithText(resources.getString(R.string.private_release_history)).performScrollTo().performClick()
++        compose.runOnIdle { assertFalse(vm.showingHighlights) }
++        verify(exactly = 1) { router.forward(ExternalUrl("https://github.com/Codely-Solutions/zec-private/releases")) }
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/onboarding/OnboardingRecoveryLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/onboarding/OnboardingRecoveryLayoutTest.kt

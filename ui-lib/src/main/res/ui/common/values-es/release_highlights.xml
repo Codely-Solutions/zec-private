@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="private_release_title">Novedades de ZEC Private %1$s</string>
+    <string name="private_release_history">Todas las versiones en GitHub</string>
+    <string name="private_release_fallback">Consulta el historial de versiones en GitHub para ver los cambios de esta versión.</string>
+    <string-array name="private_release_highlights">
+        <item>Paga desde un enlace en este teléfono. Copia el enlace de pago, abre Enviar, toca el icono QR y elige Pegar enlace. Cualquiera con el enlace puede leer la nota.</item>
+        <item>Consulta cuánto puedes enviar tras descontar la comisión. En una cuenta de software, introduce el destinatario, deja el importe en blanco y toca Revisar máximo de fondos blindados.</item>
+        <item>Exporta un año de pagos. Abre Configuración avanzada → Exportación de Datos y elige el año para el archivo CSV. Las fechas usan UTC.</item>
+    </string-array>
+</resources>

@@ -1,5 +1,8 @@
 package co.electriccoin.zcash.ui.screen.more
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
@@ -21,14 +24,18 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 class MoreVM(
-    private val getVersionInfo: GetVersionInfoProvider,
+    getVersionInfo: GetVersionInfoProvider,
     private val navigationRouter: NavigationRouter,
 ) : ViewModel() {
+    internal val installed = getVersionInfo()
+    internal var showingHighlights by mutableStateOf(false)
+        private set
+
     val state: StateFlow<MoreState> = MutableStateFlow(createState())
 
     private fun createState() =
         MoreState(
-            version = stringRes(R.string.settings_version, getVersionInfo().versionName),
+            version = stringRes(R.string.settings_version, installed.versionName),
             onBack = ::onBack,
             items =
                 listOf(
@@ -95,6 +102,17 @@ class MoreVM(
 
     private fun onAddressBookClick() = navigationRouter.forward(AddressBookArgs)
 
-    private fun onWhatsNewClick() =
+    private fun onWhatsNewClick() {
+        showingHighlights = true
+    }
+
+    internal fun closeHighlights() {
+        showingHighlights = false
+    }
+
+    internal fun openHistory() {
+        if (!showingHighlights) return
+        closeHighlights()
         navigationRouter.forward(ExternalUrl("https://github.com/Codely-Solutions/zec-private/releases"))
+    }
 }

@@ -13,6 +13,9 @@ internal fun MoreScreen() {
     val state by vm.state.collectAsStateWithLifecycle()
     BackHandler { state.onBack() }
     MoreView(state = state)
+    if (vm.showingHighlights) {
+        ReleaseHighlights(vm.installed, vm::closeHighlights, vm::openHistory)
+    }
 }
 
 @Serializable
