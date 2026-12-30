@@ -191,7 +191,7 @@ internal fun WrapSend(
         setZecSend(null)
         if (data is PrefillSendData.All && amount != null) {
             setAmountState(amount)
-            setMemoState(MemoState.new(data.memos?.firstOrNull().orEmpty()))
+            setMemoState(MemoState.new(data.memos?.firstOrNull().orEmpty(), data.address))
         }
     }
 

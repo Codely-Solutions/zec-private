@@ -90018,7 +90018,7 @@ index ced2a1fd1..6ff1fe8fe 100644
 +        navigationRouter.forward(HWNewOrActiveArgs(HWWalletEnrollment.Keystone(args.scanId)))
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt
-index ab537808f..d3df6d776 100644
+index ab537808f..e0d8febce 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt
 @@ -5 +5,11 @@ package co.electriccoin.zcash.ui.screen.send
@@ -90242,7 +90242,7 @@ index ab537808f..d3df6d776 100644
 +        setZecSend(null)
 +        if (data is PrefillSendData.All && amount != null) {
 +            setAmountState(amount)
-+            setMemoState(MemoState.new(data.memos?.firstOrNull().orEmpty()))
++            setMemoState(MemoState.new(data.memos?.firstOrNull().orEmpty(), data.address))
 @@ -270,7 +200 @@ internal fun WrapSend(
 -            SendStage.Form -> {
 -                goBack()
@@ -90391,7 +90391,7 @@ index fd16f97b7..c8a836b9c 100644
 @@ -9,0 +11 @@ object SendTag {
 +    const val SEND_IMPORT_BUTTON = "SEND_IMPORT_BUTTON"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendViewModel.kt
-index fb69233f2..eb2e0f423 100644
+index fb69233f2..0fd107cca 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendViewModel.kt
 @@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.screen.send
@@ -90707,7 +90707,7 @@ index fb69233f2..eb2e0f423 100644
 +                if (payment.amount == null) {
 +                    val draft = payment.editableDraft()
 +                    editRecipient(checkNotNull(draft.address))
-+                    setMemo(MemoState.new(draft.memos?.singleOrNull().orEmpty()))
++                    setMemo(MemoState.new(draft.memos?.singleOrNull().orEmpty(), draft.address))
 +                } else {
 +                    open(PaymentDraft.Zip321(payment.zip321Uri), request)
 @@ -149,0 +301,30 @@ class SendViewModel(
@@ -91022,19 +91022,45 @@ index 8efabf05c..bbe1a4b88 100644
 +    } else this
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/MemoState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/MemoState.kt
-index f0b0278a4..40233c310 100644
+index f0b0278a4..b2700d5f3 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/MemoState.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/MemoState.kt
-@@ -64 +64,2 @@ sealed class MemoState(
+@@ -12 +12,2 @@ sealed class MemoState(
+-        override val byteSize: Int
++        override val byteSize: Int,
++        val recipient: String? = null,
+@@ -21 +22 @@ sealed class MemoState(
+-        fun new(memo: String): MemoState {
++        fun new(memo: String, recipient: String? = null): MemoState {
+@@ -26 +27 @@ sealed class MemoState(
+-                Correct(memo, bytesCount)
++                Correct(memo, bytesCount, recipient?.takeIf { memo.isNotEmpty() })
+@@ -33,0 +35 @@ sealed class MemoState(
++        private const val KEY_RECIPIENT = "recipient"
+@@ -49 +51 @@ sealed class MemoState(
+-                                    TYPE_CORRECT -> Correct(text, length)
++                                    TYPE_CORRECT -> Correct(text, length, it[KEY_RECIPIENT] as? String)
+@@ -61 +63,9 @@ sealed class MemoState(
+-                is Correct -> saverMap[KEY_TYPE] = TYPE_CORRECT
++                is Correct -> {
++                    saverMap[KEY_TYPE] = TYPE_CORRECT
++                    recipient?.let { value ->
++                        // Preserve the conflict without storing a payment URI or an oversized address.
++                        saverMap[KEY_RECIPIENT] = value.takeIf {
++                            it.length <= MAX_DRAFT_FIELD_CHARS && ':' !in it && '?' !in it
++                        }.orEmpty()
++                    }
++                }
+@@ -64 +74,2 @@ sealed class MemoState(
 -            saverMap[KEY_TEXT] = this.text
 +            // Preserve the invalid state so restoration cannot authorize sending without a memo.
 +            saverMap[KEY_TEXT] = text.takeIf { it.length <= MAX_DRAFT_FIELD_CHARS }.orEmpty()
-@@ -70,0 +72,3 @@ sealed class MemoState(
+@@ -70,0 +82,3 @@ sealed class MemoState(
 +
 +internal val MemoState.needsReplacement get() = this is MemoState.TooLong && text.isEmpty()
 +internal val MemoState.hasDraft get() = text.isNotEmpty() || needsReplacement
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/RecipientAddressState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/RecipientAddressState.kt
-index 35a4fc25e..c60585fc2 100644
+index 35a4fc25e..2073f0ae0 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/RecipientAddressState.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/RecipientAddressState.kt
 @@ -3 +3 @@ package co.electriccoin.zcash.ui.screen.send.model
@@ -91046,7 +91072,7 @@ index 35a4fc25e..c60585fc2 100644
 +    val isPqOnly: Boolean = false,
 +    val lacksShieldedReceiver: Boolean = false,
 +    val checkUnavailable: Boolean = false,
-@@ -10,60 +13 @@ data class RecipientAddressState(
+@@ -10,50 +13 @@ data class RecipientAddressState(
 -    companion object {
 -        private const val KEY_ADDRESS = "address" // $NON-NLS
 -        private const val KEY_TYPE = "type" // $NON-NLS
@@ -91097,7 +91123,8 @@ index 35a4fc25e..c60585fc2 100644
 -                                        TYPE_TEX -> {
 -                                            AddressType.Tex
 -                                        }
--
++    internal val isLink get() = address.trimStart().startsWith("zcash:", ignoreCase = true)
+@@ -61,9 +15,2 @@ data class RecipientAddressState(
 -                                        else -> {
 -                                            null
 -                                        }
@@ -91107,15 +91134,18 @@ index 35a4fc25e..c60585fc2 100644
 -                        }
 -                    )
 -                }
-+    internal val isLink get() = address.trimStart().startsWith("zcash:", ignoreCase = true)
-@@ -71,2 +15,2 @@ data class RecipientAddressState(
--        private fun RecipientAddressState.toSaverMap(): HashMap<String, Any> {
--            val saverMap = HashMap<String, Any>()
 +    // The Send form saves only the address and revalidates it on restore.
 +    val paymentType get() = if (isPqOnly || lacksShieldedReceiver) AddressType.Transparent else type
-@@ -74,17 +18,4 @@ data class RecipientAddressState(
--            saverMap[KEY_ADDRESS] = this.address
+@@ -71,4 +18,4 @@ data class RecipientAddressState(
+-        private fun RecipientAddressState.toSaverMap(): HashMap<String, Any> {
+-            val saverMap = HashMap<String, Any>()
 -
+-            saverMap[KEY_ADDRESS] = this.address
++    companion object {
++        fun new(address: String, type: AddressType? = null) = RecipientAddressState(address, type)
++    }
++}
+@@ -76,7 +23,2 @@ data class RecipientAddressState(
 -            if (this.type != null) {
 -                saverMap[KEY_TYPE] =
 -                    when (this.type) {
@@ -91123,25 +91153,32 @@ index 35a4fc25e..c60585fc2 100644
 -                            saverMap[KEY_INVALID_REASON] = this.type.reason
 -                            TYPE_INVALID
 -                        }
--
++internal val AddressType?.isPublicRecipient: Boolean
++    get() = this == AddressType.Transparent || this == AddressType.Tex
+@@ -84,3 +26,6 @@ data class RecipientAddressState(
 -                        AddressType.Unified -> {
 -                            TYPE_UNIFIED
 -                        }
--
++internal fun AddressType?.memoForReview(amount: Zatoshi?, memo: MemoState): String? =
++    when {
++        this !is AddressType.Valid || amount == null -> null
++        isPublicRecipient -> if (amount.value > 0L && !memo.hasDraft) "" else null
++        else -> (memo as? MemoState.Correct)?.text
++    }
+@@ -88,3 +33,3 @@ data class RecipientAddressState(
 -                        AddressType.Transparent -> {
 -                            TYPE_TRANSPARENT
 -                        }
-+    companion object {
-+        fun new(address: String, type: AddressType? = null) = RecipientAddressState(address, type)
-+    }
-+}
-@@ -92,3 +23,2 @@ data class RecipientAddressState(
++internal fun RecipientAddressState.changedMemoRecipient(memo: MemoState): Boolean =
++    memo is MemoState.Correct && memo.recipient != null && memo.recipient != address &&
++        paymentType is AddressType.Valid && !paymentType.isPublicRecipient
+@@ -92,3 +37,2 @@ data class RecipientAddressState(
 -                        AddressType.Shielded -> {
 -                            TYPE_SHIELDED
 -                        }
-+internal val AddressType?.isPublicRecipient: Boolean
-+    get() = this == AddressType.Transparent || this == AddressType.Tex
-@@ -96,7 +26,5 @@ data class RecipientAddressState(
++internal fun RecipientAddressState.reviewMemo(amount: Zatoshi?, memo: MemoState): String? =
++    if (changedMemoRecipient(memo)) null else paymentType.memoForReview(amount, memo)
+@@ -96,8 +40,4 @@ data class RecipientAddressState(
 -                        AddressType.Tex -> {
 -                            TYPE_TEX
 -                        }
@@ -91149,15 +91186,9 @@ index 35a4fc25e..c60585fc2 100644
 -            }
 -            return saverMap
 -        }
-+internal fun AddressType?.memoForReview(amount: Zatoshi?, memo: MemoState): String? =
-+    when {
-+        this !is AddressType.Valid || amount == null -> null
-+        isPublicRecipient -> if (amount.value > 0L && !memo.hasDraft) "" else null
-+        else -> (memo as? MemoState.Correct)?.text
-@@ -103,0 +32,5 @@ data class RecipientAddressState(
-+
+-    }
 +internal fun RecipientAddressState.maxMemo(memo: MemoState): String? = when {
-+    paymentType !is AddressType.Valid -> null
++    paymentType !is AddressType.Valid || changedMemoRecipient(memo) -> null
 +    paymentType.isPublicRecipient -> "".takeUnless { memo.hasDraft }
 +    else -> (memo as? MemoState.Correct)?.text
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/SendAddressBookState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/SendAddressBookState.kt
@@ -91216,7 +91247,7 @@ index 402412266..52ee2604b 100644
 -                color = ZashiColors.Text.textLight
 +                color = ZashiColors.HintTooltips.defaultFg
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt
-index 4e17a4f74..929e85e21 100644
+index 4e17a4f74..b6f96230b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt
 @@ -45 +44,0 @@ import androidx.compose.ui.semantics.Role
@@ -91243,20 +91274,21 @@ index 4e17a4f74..929e85e21 100644
 @@ -92,0 +94,2 @@ import co.electriccoin.zcash.ui.screen.send.model.MemoState
 +import co.electriccoin.zcash.ui.screen.send.model.hasDraft
 +import co.electriccoin.zcash.ui.screen.send.model.needsReplacement
-@@ -93,0 +97,3 @@ import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
+@@ -93,0 +97,4 @@ import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
 +import co.electriccoin.zcash.ui.screen.send.model.hasInvalidFiatInput
 +import co.electriccoin.zcash.ui.screen.send.model.isPublicRecipient
-+import co.electriccoin.zcash.ui.screen.send.model.memoForReview
-@@ -118,0 +125,2 @@ fun Send(
++import co.electriccoin.zcash.ui.screen.send.model.changedMemoRecipient
++import co.electriccoin.zcash.ui.screen.send.model.reviewMemo
+@@ -118,0 +126,2 @@ fun Send(
 +    onReviewLink: (() -> Unit)? = null,
 +    onReviewMax: (() -> Unit)? = null,
-@@ -165,0 +174,2 @@ fun Send(
+@@ -165,0 +175,2 @@ fun Send(
 +                onReviewLink = onReviewLink,
 +                onReviewMax = onReviewMax,
-@@ -189,0 +200,2 @@ private fun SendMainContent(
+@@ -189,0 +201,2 @@ private fun SendMainContent(
 +    onReviewLink: (() -> Unit)?,
 +    onReviewMax: (() -> Unit)?,
-@@ -192,21 +204,19 @@ private fun SendMainContent(
+@@ -192,21 +205,19 @@ private fun SendMainContent(
 -    // For now, we merge [SendStage.Form] and [SendStage.Proposing] into one stage. We could eventually display a
 -    // loader if calling the Proposal API takes longer than expected
 -
@@ -91297,27 +91329,27 @@ index 4e17a4f74..929e85e21 100644
 +        onReviewMax = onReviewMax,
 +        modifier = modifier
 +    )
-@@ -216 +225,0 @@ private fun SendMainContent(
+@@ -216 +226,0 @@ private fun SendMainContent(
 -            reason = sendStage.error,
-@@ -222,6 +230,0 @@ private fun SendMainContent(
+@@ -222,6 +231,0 @@ private fun SendMainContent(
 -// TODO [#217]: Need to handle changing of Locale after user input, but before submitting the button.
 -// TODO [#217]: https://github.com/Electric-Coin-Company/zashi-android/issues/217
 -
 -// TODO [#1257]: Send.Form TextFields not persisted on a configuration change when the underlying ViewPager is on the
 -//  Balances page
 -// TODO [#1257]: https://github.com/Electric-Coin-Company/zashi-android/issues/1257
-@@ -230,0 +234 @@ private fun SendForm(
+@@ -230,0 +235 @@ private fun SendForm(
 +    preparing: Boolean,
-@@ -243,0 +248,2 @@ private fun SendForm(
+@@ -243,0 +249,2 @@ private fun SendForm(
 +    onReviewLink: (() -> Unit)?,
 +    onReviewMax: (() -> Unit)?,
-@@ -262,3 +267,0 @@ private fun SendForm(
+@@ -262,3 +268,0 @@ private fun SendForm(
 -        // TODO [#1256]: Consider Send.Form TextFields scrolling
 -        // TODO [#1256]: https://github.com/Electric-Coin-Company/zashi-android/issues/1256
 -
-@@ -268,0 +272 @@ private fun SendForm(
+@@ -268,0 +273 @@ private fun SendForm(
 +            acceptsLinks = onReviewLink != null,
-@@ -272,0 +277,7 @@ private fun SendForm(
+@@ -272,0 +278,7 @@ private fun SendForm(
 +        if (recipientAddressState.isLink) {
 +            PaymentLinkAction(
 +                amountState, memoState, exchangeRateState, setAmountState, setMemoState, preparing, onReviewLink
@@ -91325,10 +91357,10 @@ index 4e17a4f74..929e85e21 100644
 +            if (amountState.readyForLink(memoState)) return@Column
 +        }
 +
-@@ -283 +294 @@ private fun SendForm(
+@@ -283 +295 @@ private fun SendForm(
 -            recipientAddressState.address.isEmpty() ||
 +            recipientAddressState.address.isEmpty() || recipientAddressState.isLink ||
-@@ -285,5 +296,2 @@ private fun SendForm(
+@@ -285,5 +297,2 @@ private fun SendForm(
 -                (
 -                    recipientAddressState.type is AddressType.Valid &&
 -                        recipientAddressState.type !is AddressType.Transparent &&
@@ -91336,45 +91368,68 @@ index 4e17a4f74..929e85e21 100644
 -                )
 +                (recipientAddressState.type is AddressType.Valid &&
 +                    !recipientAddressState.paymentType.isPublicRecipient)
-@@ -290,0 +299,3 @@ private fun SendForm(
+@@ -290,0 +300,3 @@ private fun SendForm(
 +        if (selectedAccount is co.electriccoin.zcash.ui.common.model.ViewOnlyAccount) {
 +            Text(stringResource(R.string.balance_breakdown_view_only), style = ZashiTypography.textSm)
 +        }
-@@ -294 +305 @@ private fun SendForm(
+@@ -294 +306 @@ private fun SendForm(
 -                if (recipientAddressState.type == AddressType.Transparent || !isMemoFieldAvailable) {
 +                if (!isMemoFieldAvailable) {
-@@ -299,4 +310 @@ private fun SendForm(
+@@ -299,4 +311 @@ private fun SendForm(
 -            isTransparentOrTextRecipient =
 -                recipientAddressState.type?.let {
 -                    it == AddressType.Transparent || it == AddressType.Tex
 -                } ?: false,
 +            isTransparentOrTextRecipient = recipientAddressState.paymentType.isPublicRecipient,
-@@ -305 +313 @@ private fun SendForm(
+@@ -305 +314 @@ private fun SendForm(
 -            selectedAccount = selectedAccount
 +            spendableShieldedBalance = selectedAccount.paymentBalance
-@@ -310,5 +318,9 @@ private fun SendForm(
+@@ -310,5 +319,16 @@ private fun SendForm(
 -        SendFormMemoTextField(
 -            memoState = memoState,
 -            setMemoState = setMemoState,
 -            isMemoFieldAvailable = isMemoFieldAvailable,
 -        )
++        if (recipientAddressState.changedMemoRecipient(memoState)) {
++            ChangedMemoRecipient(memoState.text, recipientAddressState.address, setMemoState)
++            return@Column
++        }
 +        if (recipientAddressState.paymentType.isPublicRecipient && memoState.hasDraft) {
 +            PublicMemoConflict { setMemoState(MemoState.new("")) }
 +        } else {
 +            SendFormMemoTextField(
 +                memoState = memoState,
-+                setMemoState = setMemoState,
++                setMemoState = { edited ->
++                    val owner = recipientAddressState.address.takeIf { recipientAddressState.type is AddressType.Valid }
++                    setMemoState(MemoState.new(edited.text, owner ?: (memoState as? MemoState.Correct)?.recipient))
++                },
 +                isMemoFieldAvailable = isMemoFieldAvailable,
 +            )
 +        }
-@@ -322,0 +335,4 @@ private fun SendForm(
+@@ -322,0 +343,4 @@ private fun SendForm(
 +        if (onReviewMax != null && recipientAddressState.type is AddressType.Valid) {
 +            ShieldedMaxButton(preparing, onReviewMax)
 +            Spacer(Modifier.height(8.dp))
 +        }
-@@ -323,0 +340 @@ private fun SendForm(
+@@ -323,0 +348 @@ private fun SendForm(
 +            preparing = preparing && onReviewMax == null,
-@@ -332,0 +350,71 @@ private fun SendForm(
+@@ -332,0 +358,87 @@ private fun SendForm(
++@Composable
++internal fun ChangedMemoRecipient(text: String, address: String, setMemo: (MemoState) -> Unit) {
++    Text(
++        text = stringResource(R.string.send_changed_memo_recipient),
++        color = ZashiColors.Text.textPrimary,
++        style = ZashiTypography.textSm,
++    )
++    Text(text = text, color = ZashiColors.Text.textPrimary, style = ZashiTypography.textMd)
++    ZashiTextButton(onClick = { setMemo(MemoState.new("")) }) {
++        Text(stringResource(R.string.send_memo_discard))
++    }
++    ZashiTextButton(onClick = { setMemo(MemoState.new(text, address)) }) {
++        Text(stringResource(R.string.send_memo_keep))
++    }
++}
++
 +@Composable
 +internal fun PublicMemoConflict(discard: () -> Unit) {
 +    Text(
@@ -91446,11 +91501,11 @@ index 4e17a4f74..929e85e21 100644
 +        is AddressType.Invalid, null -> null
 +    }
 +
-@@ -340,0 +429 @@ fun SendButton(
+@@ -340,0 +453 @@ fun SendButton(
 +    preparing: Boolean = false,
-@@ -343 +431,0 @@ fun SendButton(
+@@ -343 +455,0 @@ fun SendButton(
 -    val context = LocalContext.current
-@@ -345 +433,12 @@ fun SendButton(
+@@ -345 +457,12 @@ fun SendButton(
 -    // Common conditions continuously checked for validity
 +    val amount = (amountState as? AmountState.Valid)?.zatoshi
 +    val pqError = if (recipientAddressState.isPqOnly) pqRecipientError(selectedAccount, amount) else null
@@ -91463,15 +91518,15 @@ index 4e17a4f74..929e85e21 100644
 +        Spacer(Modifier.height(8.dp))
 +    }
 +    val reviewMemo =
-+        recipientAddressState.paymentType.memoForReview(amount, memoState)
-@@ -347 +446 @@ fun SendButton(
++        recipientAddressState.reviewMemo(amount, memoState)
+@@ -347 +470 @@ fun SendButton(
 -        recipientAddressState.type !is AddressType.Invalid &&
 +        recipientAddressState.type is AddressType.Valid &&
-@@ -352,2 +451 @@ fun SendButton(
+@@ -352,2 +475 @@ fun SendButton(
 -            // A valid memo is necessary only for non-transparent recipient
 -            (recipientAddressState.type == AddressType.Transparent || memoState is MemoState.Correct)
 +            pqError == null && reviewMemo != null
-@@ -358,55 +456,3 @@ fun SendButton(
+@@ -358,55 +480,3 @@ fun SendButton(
 -                // SDK side validations
 -                val zecSendValidation =
 -                    ZecSendExt.new(
@@ -91530,24 +91585,24 @@ index 4e17a4f74..929e85e21 100644
 +                if (!sendButtonEnabled || preparing) return@launch
 +                val destination = recipientAddressState.destination() ?: return@launch
 +                onCreateZecSend(ZecSend(destination, amountState.zatoshi, Memo(reviewMemo), null))
-@@ -416 +462,2 @@ fun SendButton(
+@@ -416 +486,2 @@ fun SendButton(
 -        enabled = sendButtonEnabled,
 +        enabled = sendButtonEnabled && !preparing,
 +        isLoading = preparing,
-@@ -432,0 +480 @@ fun SendFormAddressTextField(
+@@ -432,0 +504 @@ fun SendFormAddressTextField(
 +    acceptsLinks: Boolean = false,
-@@ -460 +508,4 @@ fun SendFormAddressTextField(
+@@ -460 +532,4 @@ fun SendFormAddressTextField(
 -                stringResource(id = R.string.send_error_invalidAddress)
 +                stringResource(
 +                    if (recipientAddressState.checkUnavailable) R.string.contact_error_addressCheckUnavailable
 +                    else R.string.send_error_invalidAddress
 +                )
-@@ -486 +537,3 @@ fun SendFormAddressTextField(
+@@ -486 +561,3 @@ fun SendFormAddressTextField(
 -                    text = stringResource(id = R.string.send_addressPlaceholder),
 +                    text = stringResource(
 +                        if (acceptsLinks) R.string.send_address_or_link else R.string.send_addressPlaceholder
 +                    ),
-@@ -491,38 +544,15 @@ fun SendFormAddressTextField(
+@@ -491,38 +568,15 @@ fun SendFormAddressTextField(
 -            suffix =
 -                if (hasCameraFeature) {
 -                    {
@@ -91601,7 +91656,7 @@ index 4e17a4f74..929e85e21 100644
 +                        painter = painterResource(sendAddressBookState.mode.icon),
 +                        contentDescription = stringResource(sendAddressBookState.mode.contentDescription),
 +                    )
-@@ -530,6 +560,20 @@ fun SendFormAddressTextField(
+@@ -530,6 +584,20 @@ fun SendFormAddressTextField(
 -                            // Spacer(modifier = Modifier.width(6.dp))
 -                        }
 -                    }
@@ -91628,48 +91683,48 @@ index 4e17a4f74..929e85e21 100644
 +                    )
 +                }
 +            },
-@@ -547,0 +592,5 @@ fun SendFormAddressTextField(
+@@ -547,0 +616,5 @@ fun SendFormAddressTextField(
 +        if (recipientAddressState.checkUnavailable) {
 +            ZashiTextButton(onClick = { setRecipientAddress(recipientAddressValue) }) {
 +                Text(stringResource(R.string.send_check_again))
 +            }
 +        }
-@@ -560 +609,3 @@ fun SendFormAmountTextField(
+@@ -560 +633,3 @@ fun SendFormAmountTextField(
 -    selectedAccount: WalletAccount,
 +    spendableShieldedBalance: Zatoshi?,
 +    enabled: Boolean = true,
 +    roundForSend: Boolean = true,
-@@ -579 +629,0 @@ fun SendFormAmountTextField(
+@@ -579 +653,0 @@ fun SendFormAmountTextField(
 -                val spendableShieldedBalance = selectedAccount.spendableShieldedBalance
-@@ -610,0 +661 @@ fun SendFormAmountTextField(
+@@ -610,0 +685 @@ fun SendFormAmountTextField(
 +                isEnabled = enabled,
-@@ -617 +668 @@ fun SendFormAmountTextField(
+@@ -617 +692 @@ fun SendFormAmountTextField(
 -                            fiatValue = amountState.fiatValue.getString(context),
 +                            fiatValue = "",
-@@ -642 +693 @@ fun SendFormAmountTextField(
+@@ -642 +717 @@ fun SendFormAmountTextField(
 -                        keyboardType = KeyboardType.Number,
 +                        keyboardType = KeyboardType.Decimal,
-@@ -675 +726 @@ fun SendFormAmountTextField(
+@@ -675 +750 @@ fun SendFormAmountTextField(
 -                    isEnabled = !exchangeRateState.isStale && exchangeRateState.currencyConversion != null,
 +                    isEnabled = enabled && exchangeRateState.usableConversion() != null,
-@@ -676,0 +728,6 @@ fun SendFormAmountTextField(
+@@ -676,0 +752,6 @@ fun SendFormAmountTextField(
 +                    error =
 +                        if (amountState.hasInvalidFiatInput(exchangeRateState)) {
 +                            stringResource(id = R.string.send_error_invalidAmount)
 +                        } else {
 +                            null
 +                        },
-@@ -680 +736,0 @@ fun SendFormAmountTextField(
+@@ -680 +760,0 @@ fun SendFormAmountTextField(
 -                                value = amountState.value.getString(context),
-@@ -683,0 +740 @@ fun SendFormAmountTextField(
+@@ -683,0 +764 @@ fun SendFormAmountTextField(
 +                                roundForSend = roundForSend,
-@@ -699 +756 @@ fun SendFormAmountTextField(
+@@ -699 +780 @@ fun SendFormAmountTextField(
 -                            keyboardType = KeyboardType.Number,
 +                            keyboardType = KeyboardType.Decimal,
-@@ -715 +772 @@ fun SendFormAmountTextField(
+@@ -715 +796 @@ fun SendFormAmountTextField(
 -                                if (!exchangeRateState.isStale) {
 +                                if (exchangeRateState.usableConversion() != null) {
-@@ -726,0 +784,8 @@ fun SendFormAmountTextField(
+@@ -726,0 +808,8 @@ fun SendFormAmountTextField(
 +        if ((amountState as? AmountState.Valid)?.rounded == true) {
 +            Text(
 +                text = amountState.roundedFiatEstimate(context, exchangeRateState)?.getValue()
@@ -91678,14 +91733,14 @@ index 4e17a4f74..929e85e21 100644
 +                style = ZashiTypography.textSm,
 +            )
 +        }
-@@ -736,0 +802 @@ fun SendFormMemoTextField(
+@@ -736,0 +826 @@ fun SendFormMemoTextField(
 +    enabled: Boolean = true,
-@@ -758 +824 @@ fun SendFormMemoTextField(
+@@ -758 +848 @@ fun SendFormMemoTextField(
 -            isEnabled = isMemoFieldAvailable,
 +            isEnabled = isMemoFieldAvailable && enabled,
-@@ -813,0 +880 @@ fun SendFormMemoTextField(
+@@ -813,0 +904 @@ fun SendFormMemoTextField(
 +            innerModifier = ZashiTextFieldDefaults.innerModifier.testTag(SendTag.SEND_MEMO_FIELD),
-@@ -817 +884,10 @@ fun SendFormMemoTextField(
+@@ -817 +908,10 @@ fun SendFormMemoTextField(
 -        if (isMemoFieldAvailable) {
 +        if (isMemoFieldAvailable && memoState.needsReplacement) {
 +            Text(
@@ -91697,18 +91752,18 @@ index 4e17a4f74..929e85e21 100644
 +                Text(stringResource(R.string.send_memo_discard))
 +            }
 +        } else if (isMemoFieldAvailable) {
-@@ -848,2 +924 @@ private fun PreviewSendFailure() {
+@@ -848,2 +948 @@ private fun PreviewSendFailure() {
 -                onConfirm = {},
 -                reason = "Insufficient balance"
 +                onConfirm = {}
-@@ -858 +932,0 @@ private fun SendFailure(
+@@ -858 +956,0 @@ private fun SendFailure(
 -    reason: String,
-@@ -861,4 +934,0 @@ private fun SendFailure(
+@@ -861,4 +958,0 @@ private fun SendFailure(
 -    // TODO [#1276]: Once we ensure that the reason contains a localized message, we can leverage it for the UI prompt
 -    // TODO [#1276]: Consider adding support for a specific exception in AppAlertDialog
 -    // TODO [#1276]: https://github.com/Electric-Coin-Company/zashi-android/issues/1276
 -
-@@ -868,16 +938,4 @@ private fun SendFailure(
+@@ -868,16 +962,4 @@ private fun SendFailure(
 -            Column(
 -                Modifier.verticalScroll(rememberScrollState())
 -            ) {
@@ -104019,10 +104074,10 @@ index 000000000..d7baa70f7
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values-es/private_send_link.xml b/ui-lib/src/main/res/ui/common/values-es/private_send_link.xml
 new file mode 100644
-index 000000000..b69d78645
+index 000000000..198ed42ee
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values-es/private_send_link.xml
-@@ -0,0 +1,11 @@
+@@ -0,0 +1,13 @@
 +<resources>
 +    <string name="send_address_or_link">Dirección o enlace de pago</string>
 +    <string name="send_review_link">Revisar enlace de pago</string>
@@ -104033,6 +104088,8 @@ index 000000000..b69d78645
 +    <string name="send_public_memo_conflict">Esta dirección no admite memos. Usa una dirección blindada o descarta el memo para continuar.</string>
 +    <string name="send_check_again">Volver a comprobar la dirección</string>
 +    <string name="scan_check_unavailable">No se pudo verificar el código. Inténtalo de nuevo.</string>
++    <string name="send_changed_memo_recipient">Cambió el destinatario. ¿Quieres incluir este memo en el nuevo pago?</string>
++    <string name="send_memo_keep">Conservar memo</string>
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values-es/private_short_lock.xml b/ui-lib/src/main/res/ui/common/values-es/private_short_lock.xml
 new file mode 100644
@@ -104266,10 +104323,10 @@ index 000000000..a24879619
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/private_send_link.xml b/ui-lib/src/main/res/ui/common/values/private_send_link.xml
 new file mode 100644
-index 000000000..728f1c4f1
+index 000000000..0a22f7fa9
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values/private_send_link.xml
-@@ -0,0 +1,11 @@
+@@ -0,0 +1,13 @@
 +<resources>
 +    <string name="send_address_or_link">Address or payment link</string>
 +    <string name="send_review_link">Review payment link</string>
@@ -104280,6 +104337,8 @@ index 000000000..728f1c4f1
 +    <string name="send_public_memo_conflict">This address cannot receive your memo. Use a shielded address or discard the memo to continue.</string>
 +    <string name="send_check_again">Check address again</string>
 +    <string name="scan_check_unavailable">Could not check the code. Try again.</string>
++    <string name="send_changed_memo_recipient">The recipient changed. Do you want to include this memo in the new payment?</string>
++    <string name="send_memo_keep">Keep memo</string>
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/private_short_lock.xml b/ui-lib/src/main/res/ui/common/values/private_short_lock.xml
 new file mode 100644
@@ -142659,12 +142718,14 @@ index 000000000..647e4903b
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendDraftSizeTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendDraftSizeTest.kt
 new file mode 100644
-index 000000000..95fe26f4f
+index 000000000..c2613d242
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendDraftSizeTest.kt
-@@ -0,0 +1,63 @@
+@@ -0,0 +1,90 @@
 +package co.electriccoin.zcash.ui.screen.send
 +
++import cash.z.ecc.android.sdk.model.Zatoshi
++import cash.z.ecc.android.sdk.type.AddressType
 +import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.runtime.saveable.SaverScope
 +import androidx.compose.ui.test.assertIsDisplayed
@@ -142675,6 +142736,10 @@ index 000000000..95fe26f4f
 +import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 +import co.electriccoin.zcash.ui.screen.send.model.AmountState
 +import co.electriccoin.zcash.ui.screen.send.model.MemoState
++import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
++import co.electriccoin.zcash.ui.screen.send.model.maxMemo
++import co.electriccoin.zcash.ui.screen.send.model.reviewMemo
++import co.electriccoin.zcash.ui.screen.send.view.ChangedMemoRecipient
 +import co.electriccoin.zcash.ui.screen.send.view.SendFormMemoTextField
 +import kotlin.test.assertEquals
 +import kotlin.test.assertIs
@@ -142692,6 +142757,27 @@ index 000000000..95fe26f4f
 +    @get:Rule val compose = createComposeRule()
 +    private val scope = SaverScope { true }
 +    private val oversized = "7".repeat(600_000)
++
++    @Test
++    fun changingTheRecipientRequiresAChoiceBeforeReviewOrMaxEvenAfterRestore() {
++        val original = MemoState.new("reference", "first")
++        val restored = with(MemoState.Saver) { checkNotNull(restore(checkNotNull(scope.save(original)))) }
++        val first = RecipientAddressState.new("first", AddressType.Unified)
++        val second = RecipientAddressState.new("second", AddressType.Unified)
++        assertEquals("reference", first.reviewMemo(Zatoshi(1), restored))
++        assertEquals(null, second.reviewMemo(Zatoshi(1), restored))
++        assertEquals(null, second.maxMemo(restored))
++        val memo = mutableStateOf(restored)
++        compose.setContent {
++            ZcashTheme { ChangedMemoRecipient(restored.text, second.address) { memo.value = it } }
++        }
++        compose.onNodeWithText("reference").assertIsDisplayed()
++        compose.onNodeWithText("Keep memo").performClick()
++        assertEquals("reference", second.maxMemo(memo.value))
++        assertEquals(null, first.reviewMemo(Zatoshi(1), memo.value))
++        compose.onNodeWithText("Discard memo").performClick()
++        assertEquals("", second.reviewMemo(Zatoshi(1), memo.value))
++    }
 +
 +    @Test
 +    fun oversizedAmountsRestoreBlankWithoutRevivingTheOriginalPayment() {

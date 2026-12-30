@@ -1,5 +1,7 @@
 package co.electriccoin.zcash.ui.screen.send
 
+import cash.z.ecc.android.sdk.model.Zatoshi
+import cash.z.ecc.android.sdk.type.AddressType
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.test.assertIsDisplayed
@@ -10,6 +12,10 @@ import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.screen.send.model.AmountState
 import co.electriccoin.zcash.ui.screen.send.model.MemoState
+import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
+import co.electriccoin.zcash.ui.screen.send.model.maxMemo
+import co.electriccoin.zcash.ui.screen.send.model.reviewMemo
+import co.electriccoin.zcash.ui.screen.send.view.ChangedMemoRecipient
 import co.electriccoin.zcash.ui.screen.send.view.SendFormMemoTextField
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -27,6 +33,27 @@ class SendDraftSizeTest {
     @get:Rule val compose = createComposeRule()
     private val scope = SaverScope { true }
     private val oversized = "7".repeat(600_000)
+
+    @Test
+    fun changingTheRecipientRequiresAChoiceBeforeReviewOrMaxEvenAfterRestore() {
+        val original = MemoState.new("reference", "first")
+        val restored = with(MemoState.Saver) { checkNotNull(restore(checkNotNull(scope.save(original)))) }
+        val first = RecipientAddressState.new("first", AddressType.Unified)
+        val second = RecipientAddressState.new("second", AddressType.Unified)
+        assertEquals("reference", first.reviewMemo(Zatoshi(1), restored))
+        assertEquals(null, second.reviewMemo(Zatoshi(1), restored))
+        assertEquals(null, second.maxMemo(restored))
+        val memo = mutableStateOf(restored)
+        compose.setContent {
+            ZcashTheme { ChangedMemoRecipient(restored.text, second.address) { memo.value = it } }
+        }
+        compose.onNodeWithText("reference").assertIsDisplayed()
+        compose.onNodeWithText("Keep memo").performClick()
+        assertEquals("reference", second.maxMemo(memo.value))
+        assertEquals(null, first.reviewMemo(Zatoshi(1), memo.value))
+        compose.onNodeWithText("Discard memo").performClick()
+        assertEquals("", second.reviewMemo(Zatoshi(1), memo.value))
+    }
 
     @Test
     fun oversizedAmountsRestoreBlankWithoutRevivingTheOriginalPayment() {

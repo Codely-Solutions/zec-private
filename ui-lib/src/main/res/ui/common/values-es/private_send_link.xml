@@ -8,4 +8,6 @@
     <string name="send_public_memo_conflict">Esta dirección no admite memos. Usa una dirección blindada o descarta el memo para continuar.</string>
     <string name="send_check_again">Volver a comprobar la dirección</string>
     <string name="scan_check_unavailable">No se pudo verificar el código. Inténtalo de nuevo.</string>
+    <string name="send_changed_memo_recipient">Cambió el destinatario. ¿Quieres incluir este memo en el nuevo pago?</string>
+    <string name="send_memo_keep">Conservar memo</string>
 </resources>

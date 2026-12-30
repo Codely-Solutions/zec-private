@@ -293,7 +293,7 @@ internal fun SendViewModel.reviewLink(
                 if (payment.amount == null) {
                     val draft = payment.editableDraft()
                     editRecipient(checkNotNull(draft.address))
-                    setMemo(MemoState.new(draft.memos?.singleOrNull().orEmpty()))
+                    setMemo(MemoState.new(draft.memos?.singleOrNull().orEmpty(), draft.address))
                 } else {
                     open(PaymentDraft.Zip321(payment.zip321Uri), request)
                 }

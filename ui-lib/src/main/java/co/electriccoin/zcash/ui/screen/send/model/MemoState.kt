@@ -9,7 +9,8 @@ sealed class MemoState(
 ) {
     data class Correct(
         override val text: String,
-        override val byteSize: Int
+        override val byteSize: Int,
+        val recipient: String? = null,
     ) : MemoState(text, byteSize)
 
     data class TooLong(
@@ -18,12 +19,12 @@ sealed class MemoState(
     ) : MemoState(text, byteSize)
 
     companion object {
-        fun new(memo: String): MemoState {
+        fun new(memo: String, recipient: String? = null): MemoState {
             val bytesCount = Memo.countLength(memo)
             return if (bytesCount > Memo.MAX_MEMO_LENGTH_BYTES) {
                 TooLong(memo, bytesCount)
             } else {
-                Correct(memo, bytesCount)
+                Correct(memo, bytesCount, recipient?.takeIf { memo.isNotEmpty() })
             }
         }
 
@@ -31,6 +32,7 @@ sealed class MemoState(
         private const val TYPE_TOO_LONG = "too_long" // $NON-NLS
         private const val KEY_TYPE = "type" // $NON-NLS
         private const val KEY_TEXT = "text" // $NON-NLS
+        private const val KEY_RECIPIENT = "recipient"
         private const val KEY_LENGTH = "length" // $NON-NLS
 
         internal val Saver
@@ -46,7 +48,7 @@ sealed class MemoState(
                                 val length = (it[KEY_LENGTH] as Int)
                                 val type = (it[KEY_TYPE] as String)
                                 when (type) {
-                                    TYPE_CORRECT -> Correct(text, length)
+                                    TYPE_CORRECT -> Correct(text, length, it[KEY_RECIPIENT] as? String)
                                     TYPE_TOO_LONG -> TooLong(text, length)
                                     else -> null
                                 }
@@ -58,7 +60,15 @@ sealed class MemoState(
         private fun MemoState.toSaverMap(): HashMap<String, Any> {
             val saverMap = HashMap<String, Any>()
             when (this) {
-                is Correct -> saverMap[KEY_TYPE] = TYPE_CORRECT
+                is Correct -> {
+                    saverMap[KEY_TYPE] = TYPE_CORRECT
+                    recipient?.let { value ->
+                        // Preserve the conflict without storing a payment URI or an oversized address.
+                        saverMap[KEY_RECIPIENT] = value.takeIf {
+                            it.length <= MAX_DRAFT_FIELD_CHARS && ':' !in it && '?' !in it
+                        }.orEmpty()
+                    }
+                }
                 is TooLong -> saverMap[KEY_TYPE] = TYPE_TOO_LONG
             }
             // Preserve the invalid state so restoration cannot authorize sending without a memo.

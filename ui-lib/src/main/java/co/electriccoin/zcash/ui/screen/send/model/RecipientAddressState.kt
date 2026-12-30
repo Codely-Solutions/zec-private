@@ -30,8 +30,15 @@ internal fun AddressType?.memoForReview(amount: Zatoshi?, memo: MemoState): Stri
         else -> (memo as? MemoState.Correct)?.text
     }
 
+internal fun RecipientAddressState.changedMemoRecipient(memo: MemoState): Boolean =
+    memo is MemoState.Correct && memo.recipient != null && memo.recipient != address &&
+        paymentType is AddressType.Valid && !paymentType.isPublicRecipient
+
+internal fun RecipientAddressState.reviewMemo(amount: Zatoshi?, memo: MemoState): String? =
+    if (changedMemoRecipient(memo)) null else paymentType.memoForReview(amount, memo)
+
 internal fun RecipientAddressState.maxMemo(memo: MemoState): String? = when {
-    paymentType !is AddressType.Valid -> null
+    paymentType !is AddressType.Valid || changedMemoRecipient(memo) -> null
     paymentType.isPublicRecipient -> "".takeUnless { memo.hasDraft }
     else -> (memo as? MemoState.Correct)?.text
 }

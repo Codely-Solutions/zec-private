@@ -96,7 +96,8 @@ import co.electriccoin.zcash.ui.screen.send.model.needsReplacement
 import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
 import co.electriccoin.zcash.ui.screen.send.model.hasInvalidFiatInput
 import co.electriccoin.zcash.ui.screen.send.model.isPublicRecipient
-import co.electriccoin.zcash.ui.screen.send.model.memoForReview
+import co.electriccoin.zcash.ui.screen.send.model.changedMemoRecipient
+import co.electriccoin.zcash.ui.screen.send.model.reviewMemo
 import co.electriccoin.zcash.ui.screen.send.model.SendAddressBookState
 import co.electriccoin.zcash.ui.screen.send.model.SendStage
 import kotlinx.coroutines.launch
@@ -315,12 +316,19 @@ private fun SendForm(
 
         Spacer(Modifier.size(ZcashTheme.dimens.spacingDefault))
 
+        if (recipientAddressState.changedMemoRecipient(memoState)) {
+            ChangedMemoRecipient(memoState.text, recipientAddressState.address, setMemoState)
+            return@Column
+        }
         if (recipientAddressState.paymentType.isPublicRecipient && memoState.hasDraft) {
             PublicMemoConflict { setMemoState(MemoState.new("")) }
         } else {
             SendFormMemoTextField(
                 memoState = memoState,
-                setMemoState = setMemoState,
+                setMemoState = { edited ->
+                    val owner = recipientAddressState.address.takeIf { recipientAddressState.type is AddressType.Valid }
+                    setMemoState(MemoState.new(edited.text, owner ?: (memoState as? MemoState.Correct)?.recipient))
+                },
                 isMemoFieldAvailable = isMemoFieldAvailable,
             )
         }
@@ -344,6 +352,22 @@ private fun SendForm(
             recipientAddressState = recipientAddressState,
             selectedAccount = selectedAccount,
         )
+    }
+}
+
+@Composable
+internal fun ChangedMemoRecipient(text: String, address: String, setMemo: (MemoState) -> Unit) {
+    Text(
+        text = stringResource(R.string.send_changed_memo_recipient),
+        color = ZashiColors.Text.textPrimary,
+        style = ZashiTypography.textSm,
+    )
+    Text(text = text, color = ZashiColors.Text.textPrimary, style = ZashiTypography.textMd)
+    ZashiTextButton(onClick = { setMemo(MemoState.new("")) }) {
+        Text(stringResource(R.string.send_memo_discard))
+    }
+    ZashiTextButton(onClick = { setMemo(MemoState.new(text, address)) }) {
+        Text(stringResource(R.string.send_memo_keep))
     }
 }
 
@@ -441,7 +465,7 @@ fun SendButton(
         Spacer(Modifier.height(8.dp))
     }
     val reviewMemo =
-        recipientAddressState.paymentType.memoForReview(amount, memoState)
+        recipientAddressState.reviewMemo(amount, memoState)
     val sendButtonEnabled =
         recipientAddressState.type is AddressType.Valid &&
             recipientAddressState.address.isNotEmpty() &&
