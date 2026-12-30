@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.provider
 
 import android.content.Context
+import cash.z.ecc.android.bip39.Mnemonics
 import cash.z.ecc.android.sdk.WalletInitMode
 import cash.z.ecc.android.sdk.model.PersistableWallet
 import cash.z.ecc.android.sdk.model.SeedPhrase
@@ -10,7 +11,9 @@ import co.electriccoin.zcash.preference.AndroidPreferenceProvider
 import co.electriccoin.zcash.preference.EncryptedPreferenceProvider
 import co.electriccoin.zcash.preference.StandardPreferenceProvider
 import co.electriccoin.zcash.ui.common.model.OnboardingState
+import co.electriccoin.zcash.ui.common.usecase.ValidateSeedUseCase
 import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
+import co.electriccoin.zcash.ui.screen.walletbackup.recoveryText
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineStart
@@ -236,6 +239,22 @@ class WalletSdkReadinessTest {
             releaseWorker()
         }
         assertTrue(provider.storeIfCurrent(selected, replacement, version, EndpointChange.MANUAL))
+    }
+
+    @Test
+    fun reopenedRestoreKeepsAllWordsAndMasksEachUntilRevealed() = runTest {
+        for (size in listOf(12, 18, 24)) {
+            val fixture = fixture("restore-words-$size")
+            val words = Mnemonics.MnemonicCode(ByteArray(size * 4 / 3)).words.map { it.concatToString() }
+            val seed = requireNotNull(ValidateSeedUseCase()(words))
+            val restore = wallet.copy(seedPhrase = seed, walletInitMode = WalletInitMode.RestoreWallet)
+            fixture.provider().storeRestore(restore, false)
+            fixture.setOnboarding(OnboardingState.READY.toNumber().toString())
+            val reopened = requireNotNull(fixture.provider().sdkWallet.first()).seedPhrase.split
+            assertTrue(reopened == words)
+            assertTrue(recoveryText(reopened, false) == List(size) { "*" }.joinToString(" "))
+            assertTrue(recoveryText(reopened, true) == words.joinToString(" "))
+        }
     }
 
     @Test

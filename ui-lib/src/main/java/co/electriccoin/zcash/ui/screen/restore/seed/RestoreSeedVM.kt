@@ -132,7 +132,10 @@ class RestoreSeedVM(
                             word.copy(isError = !seedValidations[index])
                         }
             ),
-        onBack = ::onBack,
+        onBack = {
+            restoreSession.clear()
+            navigationRouter.back()
+        },
         onSelectLength = ::selectLength,
         pasteButton =
             ButtonState(
@@ -163,11 +166,6 @@ class RestoreSeedVM(
         restoreSession.clear()
         pasteError.value = false
         seedWords.value = emptyGrid(seedWords.value.size)
-    }
-
-    private fun onBack() {
-        restoreSession.clear()
-        navigationRouter.back()
     }
 
     private fun onNextClicked(expected: List<SeedWordTextFieldState>) {
