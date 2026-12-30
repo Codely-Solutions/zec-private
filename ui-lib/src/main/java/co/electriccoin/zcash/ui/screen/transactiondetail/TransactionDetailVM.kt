@@ -3,7 +3,7 @@ package co.electriccoin.zcash.ui.screen.transactiondetail
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import cash.z.ecc.android.sdk.model.TransactionPool
+import co.electriccoin.zcash.ui.common.model.isShieldedPool
 import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.android.sdk.model.Zip318Kind
 import co.electriccoin.zcash.ui.NavigationCommand
@@ -706,7 +706,7 @@ class TransactionDetailVM(
 // A batch lookup can fail independently of the memo read. Missing outputs do not prove a public receipt.
 private fun DetailedTransactionData.needsReceivedMemoSection(): Boolean {
     val outputs = transaction.transactionOutputs
-    if (outputs.isNotEmpty()) return outputs.any { it.pool != TransactionPool.TRANSPARENT }
+    if (outputs.isNotEmpty()) return outputs.any { it.pool.isShieldedPool }
     return transaction.memoCount > 0 || !memos.isNullOrEmpty() || memoRetry != null
 }
 

@@ -1094,6 +1094,7 @@
     <string name="filter_apply">Apply</string>
 
     <!-- ===== transaction_history ===== -->
+    <string name="transaction_history_shielded_outputs">Shielded outputs</string>
     <string name="transaction_history_plus" formatted="true">
         <xliff:g example="1.2345" id="amount">%1$s</xliff:g> %2$s
     </string>

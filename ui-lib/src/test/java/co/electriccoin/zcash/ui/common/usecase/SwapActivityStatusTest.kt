@@ -391,8 +391,12 @@ class SwapActivityStatusTest {
         assertEquals(false, activity(confirmed, null).isShielded)
         assertEquals(false, activity(received, null).isShielded)
         assertEquals(true, activity(shielded, null).isShielded)
-        for (outputs in listOf(listOf(publicOutput), listOf(publicOutput, privateOutput))) {
-            assertEquals(false, activity(confirmed.copy(transactionOutputs = outputs), null).isShielded)
+        val ironwood = TransactionOutput(TransactionPool.IRONWOOD)
+        val outputs = listOf(privateOutput, ironwood, TransactionOutput(TransactionPool.SAPLING))
+        assertEquals(true, activity(confirmed.copy(transactionOutputs = outputs), null).isShielded)
+        assertEquals(true, activity(received.copy(transactionOutputs = listOf(ironwood)), null).isShielded)
+        for (mixed in listOf(listOf(publicOutput), listOf(publicOutput, privateOutput), outputs + publicOutput)) {
+            assertEquals(false, activity(confirmed.copy(transactionOutputs = mixed), null).isShielded)
         }
     }
 

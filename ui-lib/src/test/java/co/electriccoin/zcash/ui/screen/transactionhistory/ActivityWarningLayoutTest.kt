@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
@@ -92,6 +93,7 @@ class ActivityWarningLayoutTest {
                 ) { Activity(row, Modifier.width(288.dp)) }
             }
         }
+        compose.onNodeWithContentDescription("Shielded outputs", useUnmergedTree = true).assertIsDisplayed()
         val status = compose.onNodeWithText(title, useUnmergedTree = true).assertIsDisplayed()
         val amount = compose.onNodeWithText(value, useUnmergedTree = true).assertIsDisplayed()
         val amountBounds = amount.fetchSemanticsNode().boundsInRoot

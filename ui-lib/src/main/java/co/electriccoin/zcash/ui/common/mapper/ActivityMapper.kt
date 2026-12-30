@@ -1,6 +1,6 @@
 package co.electriccoin.zcash.ui.common.mapper
 
-import cash.z.ecc.android.sdk.model.TransactionPool
+import co.electriccoin.zcash.ui.common.model.isShieldedPool
 import cash.z.ecc.android.sdk.model.Zip318Kind
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_INPUT
@@ -262,9 +262,7 @@ class ActivityMapper {
     @Suppress("CyclomaticComplexMethod")
     private fun isTransactionShielded(data: ActivityData.ByTransaction) =
         data.transaction.transactionOutputs.isNotEmpty() &&
-            data.transaction.transactionOutputs.all {
-                it.pool == TransactionPool.ORCHARD || it.pool == TransactionPool.SAPLING
-            } &&
+            data.transaction.transactionOutputs.all { it.pool.isShieldedPool } &&
             data.transaction !is ShieldTransaction &&
             !(data.transaction is SendTransaction && data.transaction.overview.awaitingDetails)
 
