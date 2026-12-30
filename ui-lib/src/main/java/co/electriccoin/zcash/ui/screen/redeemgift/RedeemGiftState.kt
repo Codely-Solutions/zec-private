@@ -101,7 +101,8 @@ sealed interface RedeemGiftState {
 
         val previewRedeeming: RedeemGiftState = redeeming()
 
-        val previewSuccess: RedeemGiftState = redeemed(received = Zatoshi(PREVIEW_AMOUNT), onDone = {})
+        val previewSuccess: RedeemGiftState =
+            redeemed(received = Zatoshi(PREVIEW_AMOUNT), onDone = {}, onCopyId = {})
 
         /**
          * A card that can be redeemed now. [message] is the sender's note and [walletName] the wallet the funds go to;
@@ -230,6 +231,7 @@ sealed interface RedeemGiftState {
         fun redeemed(
             received: Zatoshi?,
             onDone: () -> Unit,
+            onCopyId: () -> Unit,
         ) = cardStatus(
             background = GiftCardStatusState.Background.SUCCESS,
             image = imageRes(R.drawable.ic_gift_open),
@@ -244,7 +246,11 @@ sealed interface RedeemGiftState {
                     style = ButtonStyle.PRIMARY,
                     onClick = onDone
                 ),
-            secondaryButton = null,
+            secondaryButton = ButtonState(
+                text = stringRes(R.string.redeemGift_copy_id),
+                style = ButtonStyle.SECONDARY,
+                onClick = onCopyId,
+            ),
             onBack = onDone,
         )
 

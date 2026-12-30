@@ -11,6 +11,7 @@ import co.electriccoin.zcash.ui.common.model.GiftCardPhase
 import co.electriccoin.zcash.ui.common.model.GiftCardSession
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.repository.GiftCardRepository
+import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetGiftCardDestinationAddressUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
@@ -47,6 +48,7 @@ class RedeemGiftVM(
     private val navigationRouter: NavigationRouter,
     getSelectedWalletAccount: GetSelectedWalletAccountUseCase,
     private val viewOnlyContent: ViewOnlyContent,
+    private val copyToClipboard: CopyToClipboardUseCase,
 ) : ViewModel() {
     /**
      * The session, collected eagerly in [viewModelScope] so that it stays observed for this view model's whole
@@ -83,6 +85,12 @@ class RedeemGiftVM(
                 val destination = getDestinationAddress.prepare(account ?: return) ?: return
                 giftCardRepository.redeem(args.linkId, reviewed, destination)
             }
+        }
+
+        fun copyReceipt(receipt: GiftCardPhase.Redeemed) {
+            if (origin == null || this@RedeemGiftVM.origin.value !== origin || !origin.permits()) return
+            if (session.replayCache.lastOrNull()?.phase !== receipt) return
+            copyToClipboard(receipt.redemption.txId)
         }
 
         fun retry() {
@@ -153,7 +161,11 @@ class RedeemGiftVM(
             }
 
             is GiftCardPhase.Redeemed -> {
-                RedeemGiftState.redeemed(received = phase.redemption.received, onDone = actions::done)
+                RedeemGiftState.redeemed(
+                    received = phase.redemption.received,
+                    onDone = actions::done,
+                    onCopyId = { actions.copyReceipt(phase) },
+                )
             }
 
             is GiftCardPhase.Failed -> {

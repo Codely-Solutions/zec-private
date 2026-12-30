@@ -21,6 +21,7 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.repository.GiftCardLinkStoreImpl
 import co.electriccoin.zcash.ui.common.repository.GiftCardRepositoryImpl
+import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetGiftCardDestinationAddressUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.design.component.ButtonStyle
@@ -39,6 +40,7 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.unmockkAll
+import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -103,6 +105,7 @@ internal abstract class GiftVmFixture {
         val accounts = MutableStateFlow(account)
         val dataSource = FakeGiftCardDataSource()
         val store = GiftCardLinkStoreImpl()
+        val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
         val router = RecordingNavigationRouter()
         val linkId = store.stash(LINK)
         private val repository =
@@ -146,6 +149,7 @@ internal abstract class GiftVmFixture {
             return RedeemGiftVM(
                 args = RedeemGiftArgs(linkId),
                 giftCardRepository = repository,
+                copyToClipboard = clipboard,
                 getDestinationAddress = getDestinationAddress,
                 navigationRouter = router,
                 getSelectedWalletAccount = getSelectedWalletAccount,
@@ -343,6 +347,18 @@ internal class RedeemGiftVMTest : GiftVmFixture() {
             val progress = cardStatusOf(vm)
             assertEquals(GiftCardStatusState.Background.SUCCESS, progress.background)
             assertEquals(imageRes(R.drawable.ic_gift_open), progress.image)
+            val copy = assertNotNull(progress.secondaryButton)
+            assertEquals(stringRes(R.string.redeemGift_copy_id), copy.text)
+            verify(exactly = 0) { env.clipboard(any()) }
+            copy.onClick()
+            verify(exactly = 1) { env.clipboard(GiftCardSummaryFixture.TX_ID) }
+            var unlocked = true
+            vm.display(GiftScreenOrigin(env.router.entryId) { unlocked })
+            runCurrent()
+            copy.onClick()
+            unlocked = false
+            assertNotNull(cardStatusOf(vm).secondaryButton).onClick()
+            verify(exactly = 1) { env.clipboard(any()) }
             assertEquals(stringRes(R.string.redeemGift_success_title), progress.title)
             assertEquals(
                 stringRes(
