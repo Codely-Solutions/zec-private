@@ -4,18 +4,9 @@ import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSlippageUseCase
 import co.electriccoin.zcash.ui.design.util.stringRes
-import io.mockk.coVerify
+import io.mockk.verify
 import io.mockk.mockk
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import java.math.BigDecimal
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -28,18 +19,7 @@ import kotlin.test.assertTrue
  * below the default, and routes confirm/back through [NavigateToSlippageUseCase] instead of the
  * repository.
  */
-@OptIn(ExperimentalCoroutinesApi::class)
 class SwapSlippageVMTest {
-    @BeforeTest
-    fun setUp() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
-    }
-
-    @AfterTest
-    fun tearDown() {
-        Dispatchers.resetMain()
-    }
-
     @Test
     fun seedsPickerFromArgsCurrentSlippage() {
         val vm = vm(currentSlippage = "5")
@@ -48,37 +28,46 @@ class SwapSlippageVMTest {
     }
 
     @Test
-    fun warnsWhenSelectionBelowDefault() =
-        runTest {
-            // The warning sub-flow starts at null and only computes once state is collected.
-            val below = vm(currentSlippage = "1")
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { below.state.collect {} }
-            assertNotNull(below.state.value.warning)
-
-            val atDefault = vm(currentSlippage = "2")
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { atDefault.state.collect {} }
-            assertNull(atDefault.state.value.warning)
-        }
+    fun warnsWhenSelectionBelowDefault() {
+        assertNotNull(vm(currentSlippage = "1").state.value.warning)
+        assertNull(vm(currentSlippage = "2").state.value.warning)
+    }
 
     @Test
-    fun confirmRoutesSelectionThroughUseCase() =
-        runTest {
-            val navigateToSlippage = mockk<NavigateToSlippageUseCase>(relaxed = true)
-            val args = args(currentSlippage = "5")
-            val vm = SwapSlippageVM(args = args, navigateToSlippage = navigateToSlippage)
+    fun aPreviousConfirmCannotAcceptANewValidLimit() {
+        val route = mockk<NavigateToSlippageUseCase>(relaxed = true)
+        val args = args(currentSlippage = "1")
+        val vm = SwapSlippageVM(args, route)
+        val old = vm.state.value
+        old.picker.onAmountChange(BigDecimal("10"))
+        old.primary.onClick()
+        verify(exactly = 0) { route.onSelected(any(), any()) }
 
-            vm.state.value.primary
-                .onClick()
-
-            coVerify(exactly = 1) { navigateToSlippage.onSelected(BigDecimal("5"), args) }
-        }
+        val updated = vm.state.value
+        assertEquals(BigDecimal("10"), updated.picker.amount)
+        assertEquals(SwapSlippageInfoState.Mode.HIGH, updated.info?.mode)
+        assertNull(updated.warning)
+        updated.primary.onClick()
+        verify(exactly = 1) { route.onSelected(BigDecimal("10"), args) }
+    }
 
     @Test
-    fun confirmRejectsSlippageAboveTheLimitAndAcceptsTheLimit() = runTest {
+    fun confirmRoutesSelectionThroughUseCase() {
+        val navigateToSlippage = mockk<NavigateToSlippageUseCase>(relaxed = true)
+        val args = args(currentSlippage = "5")
+        val vm = SwapSlippageVM(args = args, navigateToSlippage = navigateToSlippage)
+
+        vm.state.value.primary
+            .onClick()
+
+        verify(exactly = 1) { navigateToSlippage.onSelected(BigDecimal("5"), args) }
+    }
+
+    @Test
+    fun confirmRejectsSlippageAboveTheLimitAndAcceptsTheLimit() {
         val navigateToSlippage = mockk<NavigateToSlippageUseCase>(relaxed = true)
         val args = args(currentSlippage = "30")
         val vm = SwapSlippageVM(args = args, navigateToSlippage = navigateToSlippage)
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
 
         val staleConfirm = vm.state.value.primary
         assertTrue(staleConfirm.isEnabled)
@@ -89,25 +78,24 @@ class SwapSlippageVMTest {
         assertFalse(vm.state.value.primary.isEnabled)
         assertEquals(stringRes(R.string.private_swap_slippage_precision), vm.state.value.info?.title)
         staleConfirm.onClick()
-        coVerify(exactly = 0) { navigateToSlippage.onSelected(any(), any()) }
+        verify(exactly = 0) { navigateToSlippage.onSelected(any(), any()) }
 
         vm.state.value.picker.onAmountChange(BigDecimal("30"))
         assertTrue(vm.state.value.primary.isEnabled)
         vm.state.value.primary.onClick()
-        coVerify(exactly = 1) { navigateToSlippage.onSelected(BigDecimal("30"), args) }
+        verify(exactly = 1) { navigateToSlippage.onSelected(BigDecimal("30"), args) }
     }
 
     @Test
-    fun backRoutesCancellationThroughUseCase() =
-        runTest {
-            val navigateToSlippage = mockk<NavigateToSlippageUseCase>(relaxed = true)
-            val args = args(currentSlippage = "5")
-            val vm = SwapSlippageVM(args = args, navigateToSlippage = navigateToSlippage)
+    fun backRoutesCancellationThroughUseCase() {
+        val navigateToSlippage = mockk<NavigateToSlippageUseCase>(relaxed = true)
+        val args = args(currentSlippage = "5")
+        val vm = SwapSlippageVM(args = args, navigateToSlippage = navigateToSlippage)
 
-            vm.state.value.onBack()
+        vm.state.value.onBack()
 
-            coVerify(exactly = 1) { navigateToSlippage.onSelectionCancelled(args) }
-        }
+        verify(exactly = 1) { navigateToSlippage.onSelectionCancelled(args) }
+    }
 
     private fun args(currentSlippage: String) =
         SwapSlippageArgs(currentSlippage = currentSlippage, fiatAmount = null, mode = SwapMode.EXACT_INPUT)

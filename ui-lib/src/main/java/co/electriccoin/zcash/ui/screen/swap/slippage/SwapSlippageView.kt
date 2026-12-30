@@ -102,10 +102,10 @@ fun SwapSlippageView(state: SwapSlippageState?) {
                         Spacer(24.dp)
                         PrivateSheetField(Modifier.fillMaxWidth()) {
                             SlippagePicker(state = innerState.picker)
-                        }
-                        if (innerState.info != null) {
-                            Spacer(20.dp)
-                            SlippageInfoCard(innerState.info)
+                            if (innerState.info != null) {
+                                Spacer(20.dp)
+                                SlippageInfoCard(innerState.info)
+                            }
                         }
                         Spacer(1f)
                         innerState.warning?.let {

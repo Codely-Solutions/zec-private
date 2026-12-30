@@ -2,9 +2,7 @@ package co.electriccoin.zcash.ui.screen.swap.slippage
 
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.FiatCurrency
-import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.SWAP_SLIPPAGE_RANGE
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_INPUT
@@ -22,17 +20,11 @@ import co.electriccoin.zcash.ui.design.util.stringResByDynamicCurrencyNumber
 import co.electriccoin.zcash.ui.design.util.stringResByNumber
 import co.electriccoin.zcash.ui.design.util.styledStringResource
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.WhileSubscribed
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.asStateFlow
 import java.math.BigDecimal
 import java.math.MathContext
 
-@Suppress("TooManyFunctions")
 class SwapSlippageVM(
     private val args: SwapSlippageArgs,
     private val navigateToSlippage: NavigateToSlippageUseCase,
@@ -41,112 +33,34 @@ class SwapSlippageVM(
 
     private val fiatAmount = args.fiatAmount?.toBigDecimal()
 
-    private val slippageSelection: MutableStateFlow<BigDecimal?> =
-        MutableStateFlow(args.currentSlippage.toBigDecimal())
+    private val selection = MutableStateFlow(createState(args.currentSlippage.toBigDecimal()))
+    val state: StateFlow<SwapSlippageState> = selection.asStateFlow()
 
-    private val slippagePickerState =
-        slippageSelection
-            .map {
-                createSlippagePickerState(it)
-            }.stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(),
-                initialValue = createSlippagePickerState(slippageSelection.value)
-            )
-
-    private val slippageInfoState =
-        slippageSelection
-            .map {
-                createSlippageInfoState(it)
-            }.stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(),
-                initialValue = createSlippageInfoState(slippageSelection.value)
-            )
-
-    private val confirmButtonState =
-        slippageSelection
-            .map {
-                createButtonState(it)
-            }.stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(),
-                initialValue = createButtonState(slippageSelection.value)
-            )
-
-    private val slippageWarning =
-        slippageSelection
-            .map {
-                if (it != null && it < DEFAULT_SLIPPAGE) {
-                    val style =
-                        StyledStringStyle(
-                            color = StringResourceColor.WARNING,
-                            fontWeight = FontWeight.Bold
-                        )
-                    ZashiDisclaimerState.warning(
-                        styledStringResource(
-                            R.string.swap_slippage_low_warning,
-                            StyledStringStyle(StringResourceColor.WARNING),
-                            styledStringResource(
-                                resource = R.string.swap_slippage_low_warning_1,
-                                style,
-                                DEFAULT_SLIPPAGE
-                            ),
-                            styledStringResource(
-                                resource = R.string.swap_slippage_low_warning_2,
-                                style,
-                                DEFAULT_SLIPPAGE
-                            )
-                        )
-                    )
-                } else {
-                    null
-                }
-            }.stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(),
-                initialValue = null
-            )
-
-    val state: StateFlow<SwapSlippageState> =
-        combine(
-            slippagePickerState,
-            slippageInfoState,
-            slippageWarning,
-            confirmButtonState
-        ) { slippagePickerState, slippageInfoState, slippageWarning, confirmButtonState ->
-            createState(slippagePickerState, slippageInfoState, slippageWarning, confirmButtonState)
-        }.stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
-            initialValue =
-                createState(
-                    slippagePickerState = slippagePickerState.value,
-                    slippageInfoState = slippageInfoState.value,
-                    slippageWarning = slippageWarning.value,
-                    confirmButtonState = confirmButtonState.value
-                )
+    private fun createState(amount: BigDecimal?) =
+        SwapSlippageState(
+            picker = SlippagePickerState(amount = amount, onAmountChange = ::onSlippageChanged),
+            info = createSlippageInfoState(amount),
+            warning = createWarning(amount),
+            primary = ButtonState(
+                text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_confirm),
+                isEnabled = amount?.toSwapSlippageBpsOrNull() != null,
+                onClick = { onConfirmClick(amount) }
+            ),
+            onBack = ::onBack,
         )
 
-    private fun createState(
-        slippagePickerState: SlippagePickerState,
-        slippageInfoState: SwapSlippageInfoState?,
-        slippageWarning: ZashiDisclaimerState?,
-        confirmButtonState: ButtonState
-    ) = SwapSlippageState(
-        picker = slippagePickerState,
-        info = slippageInfoState,
-        warning = slippageWarning,
-        primary = confirmButtonState,
-        onBack = ::onBack,
-    )
-
-    private fun createButtonState(amount: BigDecimal?) =
-        ButtonState(
-            text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_confirm),
-            isEnabled = amount?.toSwapSlippageBpsOrNull() != null,
-            onClick = ::onConfirmClick
+    private fun createWarning(amount: BigDecimal?): ZashiDisclaimerState? {
+        if (amount == null || amount >= DEFAULT_SLIPPAGE) return null
+        val style = StyledStringStyle(color = StringResourceColor.WARNING, fontWeight = FontWeight.Bold)
+        return ZashiDisclaimerState.warning(
+            styledStringResource(
+                R.string.swap_slippage_low_warning,
+                StyledStringStyle(StringResourceColor.WARNING),
+                styledStringResource(R.string.swap_slippage_low_warning_1, style, DEFAULT_SLIPPAGE),
+                styledStringResource(R.string.swap_slippage_low_warning_2, style, DEFAULT_SLIPPAGE)
+            )
         )
+    }
 
     @Suppress("MagicNumber")
     private fun createSlippageInfoState(percent: BigDecimal?): SwapSlippageInfoState? {
@@ -197,17 +111,13 @@ class SwapSlippageVM(
         )
     }
 
-    private fun createSlippagePickerState(amount: BigDecimal?) =
-        SlippagePickerState(
-            amount = amount,
-            onAmountChange = ::onSlippageChanged
-        )
+    private fun onSlippageChanged(new: BigDecimal?) {
+        selection.value = createState(new)
+    }
 
-    private fun onSlippageChanged(new: BigDecimal?) = slippageSelection.update { new }
-
-    private fun onConfirmClick() {
-        val selected = slippageSelection.value?.takeIf { it.toSwapSlippageBpsOrNull() != null } ?: return
-        navigateToSlippage.onSelected(selected, args)
+    private fun onConfirmClick(amount: BigDecimal?) {
+        if (amount == null || amount != state.value.picker.amount || amount.toSwapSlippageBpsOrNull() == null) return
+        navigateToSlippage.onSelected(amount, args)
     }
 
     private fun onBack() {

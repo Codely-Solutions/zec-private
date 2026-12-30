@@ -95868,46 +95868,208 @@ index 1685bb112..19f7b2afb 100644
 +        SwapSlippageView(state)
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVM.kt
-index e9a82f687..b00147c17 100644
+index e9a82f687..0a093671a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVM.kt
-@@ -8,0 +9 @@ import co.electriccoin.zcash.ui.R
+@@ -5 +4,0 @@ import androidx.lifecycle.ViewModel
+-import androidx.lifecycle.viewModelScope
+@@ -7 +5,0 @@ import cash.z.ecc.android.sdk.model.FiatCurrency
+-import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+@@ -8,0 +7 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.model.SWAP_SLIPPAGE_RANGE
-@@ -11,0 +13 @@ import co.electriccoin.zcash.ui.common.model.SwapMode.FLEX_INPUT
+@@ -11,0 +11 @@ import co.electriccoin.zcash.ui.common.model.SwapMode.FLEX_INPUT
 +import co.electriccoin.zcash.ui.common.model.toSwapSlippageBpsOrNull
-@@ -30 +31,0 @@ import kotlinx.coroutines.flow.update
+@@ -23 +22,0 @@ import kotlinx.coroutines.flow.MutableStateFlow
+-import kotlinx.coroutines.flow.SharingStarted
+@@ -25,6 +24 @@ import kotlinx.coroutines.flow.StateFlow
+-import kotlinx.coroutines.flow.WhileSubscribed
+-import kotlinx.coroutines.flow.combine
+-import kotlinx.coroutines.flow.map
+-import kotlinx.coroutines.flow.stateIn
+-import kotlinx.coroutines.flow.update
 -import kotlinx.coroutines.launch
-@@ -38,0 +40,2 @@ class SwapSlippageVM(
++import kotlinx.coroutines.flow.asStateFlow
+@@ -34 +27,0 @@ import java.math.MathContext
+-@Suppress("TooManyFunctions")
+@@ -39,24 +32 @@ class SwapSlippageVM(
+-    private val fiatAmount = args.fiatAmount?.toBigDecimal()
+-
+-    private val slippageSelection: MutableStateFlow<BigDecimal?> =
+-        MutableStateFlow(args.currentSlippage.toBigDecimal())
+-
+-    private val slippagePickerState =
+-        slippageSelection
+-            .map {
+-                createSlippagePickerState(it)
+-            }.stateIn(
+-                scope = viewModelScope,
+-                started = SharingStarted.WhileSubscribed(),
+-                initialValue = createSlippagePickerState(slippageSelection.value)
+-            )
+-
+-    private val slippageInfoState =
+-        slippageSelection
+-            .map {
+-                createSlippageInfoState(it)
+-            }.stateIn(
+-                scope = viewModelScope,
+-                started = SharingStarted.WhileSubscribed(),
+-                initialValue = createSlippageInfoState(slippageSelection.value)
+-            )
 +    internal val requests get() = navigateToSlippage.requests
+@@ -64,43 +34 @@ class SwapSlippageVM(
+-    private val confirmButtonState =
+-        slippageSelection
+-            .map {
+-                createButtonState(it)
+-            }.stateIn(
+-                scope = viewModelScope,
+-                started = SharingStarted.WhileSubscribed(),
+-                initialValue = createButtonState(slippageSelection.value)
+-            )
+-
+-    private val slippageWarning =
+-        slippageSelection
+-            .map {
+-                if (it != null && it < DEFAULT_SLIPPAGE) {
+-                    val style =
+-                        StyledStringStyle(
+-                            color = StringResourceColor.WARNING,
+-                            fontWeight = FontWeight.Bold
+-                        )
+-                    ZashiDisclaimerState.warning(
+-                        styledStringResource(
+-                            R.string.swap_slippage_low_warning,
+-                            StyledStringStyle(StringResourceColor.WARNING),
+-                            styledStringResource(
+-                                resource = R.string.swap_slippage_low_warning_1,
+-                                style,
+-                                DEFAULT_SLIPPAGE
+-                            ),
+-                            styledStringResource(
+-                                resource = R.string.swap_slippage_low_warning_2,
+-                                style,
+-                                DEFAULT_SLIPPAGE
+-                            )
+-                        )
+-                    )
+-                } else {
+-                    null
+-                }
+-            }.stateIn(
+-                scope = viewModelScope,
+-                started = SharingStarted.WhileSubscribed(),
+-                initialValue = null
+-            )
++    private val fiatAmount = args.fiatAmount?.toBigDecimal()
+@@ -108,18 +36,14 @@ class SwapSlippageVM(
+-    val state: StateFlow<SwapSlippageState> =
+-        combine(
+-            slippagePickerState,
+-            slippageInfoState,
+-            slippageWarning,
+-            confirmButtonState
+-        ) { slippagePickerState, slippageInfoState, slippageWarning, confirmButtonState ->
+-            createState(slippagePickerState, slippageInfoState, slippageWarning, confirmButtonState)
+-        }.stateIn(
+-            scope = viewModelScope,
+-            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
+-            initialValue =
+-                createState(
+-                    slippagePickerState = slippagePickerState.value,
+-                    slippageInfoState = slippageInfoState.value,
+-                    slippageWarning = slippageWarning.value,
+-                    confirmButtonState = confirmButtonState.value
+-                )
++    private val selection = MutableStateFlow(createState(args.currentSlippage.toBigDecimal()))
++    val state: StateFlow<SwapSlippageState> = selection.asStateFlow()
 +
-@@ -144 +147 @@ class SwapSlippageVM(
++    private fun createState(amount: BigDecimal?) =
++        SwapSlippageState(
++            picker = SlippagePickerState(amount = amount, onAmountChange = ::onSlippageChanged),
++            info = createSlippageInfoState(amount),
++            warning = createWarning(amount),
++            primary = ButtonState(
++                text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_confirm),
++                isEnabled = amount?.toSwapSlippageBpsOrNull() != null,
++                onClick = { onConfirmClick(amount) }
++            ),
++            onBack = ::onBack,
+@@ -128,18 +52,10 @@ class SwapSlippageVM(
+-    private fun createState(
+-        slippagePickerState: SlippagePickerState,
+-        slippageInfoState: SwapSlippageInfoState?,
+-        slippageWarning: ZashiDisclaimerState?,
+-        confirmButtonState: ButtonState
+-    ) = SwapSlippageState(
+-        picker = slippagePickerState,
+-        info = slippageInfoState,
+-        warning = slippageWarning,
+-        primary = confirmButtonState,
+-        onBack = ::onBack,
+-    )
+-
+-    private fun createButtonState(amount: BigDecimal?) =
+-        ButtonState(
+-            text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_confirm),
 -            isEnabled = amount != null,
-+            isEnabled = amount?.toSwapSlippageBpsOrNull() != null,
-@@ -154 +157 @@ class SwapSlippageVM(
+-            onClick = ::onConfirmClick
++    private fun createWarning(amount: BigDecimal?): ZashiDisclaimerState? {
++        if (amount == null || amount >= DEFAULT_SLIPPAGE) return null
++        val style = StyledStringStyle(color = StringResourceColor.WARNING, fontWeight = FontWeight.Bold)
++        return ZashiDisclaimerState.warning(
++            styledStringResource(
++                R.string.swap_slippage_low_warning,
++                StyledStringStyle(StringResourceColor.WARNING),
++                styledStringResource(R.string.swap_slippage_low_warning_1, style, DEFAULT_SLIPPAGE),
++                styledStringResource(R.string.swap_slippage_low_warning_2, style, DEFAULT_SLIPPAGE)
++            )
+@@ -146,0 +63 @@ class SwapSlippageVM(
++    }
+@@ -154 +71 @@ class SwapSlippageVM(
 -                percent > BigDecimal("30") -> {
 +                percent > SWAP_SLIPPAGE_RANGE.endInclusive -> {
-@@ -157,0 +161,2 @@ class SwapSlippageVM(
+@@ -157,0 +75,2 @@ class SwapSlippageVM(
 +                percent.toSwapSlippageBpsOrNull() == null -> stringRes(R.string.private_swap_slippage_precision)
 +
-@@ -204,2 +209,2 @@ class SwapSlippageVM(
+@@ -195,7 +114,3 @@ class SwapSlippageVM(
+-    private fun createSlippagePickerState(amount: BigDecimal?) =
+-        SlippagePickerState(
+-            amount = amount,
+-            onAmountChange = ::onSlippageChanged
+-        )
+-
+-    private fun onSlippageChanged(new: BigDecimal?) = slippageSelection.update { new }
++    private fun onSlippageChanged(new: BigDecimal?) {
++        selection.value = createState(new)
++    }
+@@ -203,3 +118,3 @@ class SwapSlippageVM(
+-    private fun onConfirmClick() {
 -        val selected = slippageSelection.value ?: return
 -        viewModelScope.launch { navigateToSlippage.onSelected(selected, args) }
-+        val selected = slippageSelection.value?.takeIf { it.toSwapSlippageBpsOrNull() != null } ?: return
-+        navigateToSlippage.onSelected(selected, args)
-@@ -209 +214 @@ class SwapSlippageVM(
++    private fun onConfirmClick(amount: BigDecimal?) {
++        if (amount == null || amount != state.value.picker.amount || amount.toSwapSlippageBpsOrNull() == null) return
++        navigateToSlippage.onSelected(amount, args)
+@@ -209 +124 @@ class SwapSlippageVM(
 -        viewModelScope.launch { navigateToSlippage.onSelectionCancelled(args) }
 +        navigateToSlippage.onSelectionCancelled(args)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageView.kt
-index 51961dd24..515ddcb2e 100644
+index 51961dd24..acaeea4cb 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageView.kt
 @@ -39,0 +40 @@ import co.electriccoin.zcash.ui.design.newcomponent.PreviewScreens
 +import co.electriccoin.zcash.ui.common.compose.PrivateSheetField
-@@ -102 +103,3 @@ fun SwapSlippageView(state: SwapSlippageState?) {
+@@ -102,4 +103,6 @@ fun SwapSlippageView(state: SwapSlippageState?) {
 -                        SlippagePicker(state = innerState.picker)
+-                        if (innerState.info != null) {
+-                            Spacer(20.dp)
+-                            SlippageInfoCard(innerState.info)
 +                        PrivateSheetField(Modifier.fillMaxWidth()) {
 +                            SlippagePicker(state = innerState.picker)
-+                        }
++                            if (innerState.info != null) {
++                                Spacer(20.dp)
++                                SlippageInfoCard(innerState.info)
++                            }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ui/SwapAmountTextField.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ui/SwapAmountTextField.kt
 index 9ab88c494..70987bda1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ui/SwapAmountTextField.kt
@@ -148180,25 +148342,103 @@ index 000000000..8aa8068cb
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVMTest.kt
-index 6b3aed4d0..e5ae109ba 100644
+index 6b3aed4d0..b74294ce1 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageVMTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.swap.slippage
 +import co.electriccoin.zcash.ui.R
-@@ -4,0 +6 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSlippageUseCase
+@@ -5 +6,2 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSlippageUseCase
+-import io.mockk.coVerify
 +import co.electriccoin.zcash.ui.design.util.stringRes
-@@ -18,0 +21 @@ import kotlin.test.assertEquals
++import io.mockk.verify
+@@ -7,7 +8,0 @@ import io.mockk.mockk
+-import kotlinx.coroutines.Dispatchers
+-import kotlinx.coroutines.ExperimentalCoroutinesApi
+-import kotlinx.coroutines.launch
+-import kotlinx.coroutines.test.UnconfinedTestDispatcher
+-import kotlinx.coroutines.test.resetMain
+-import kotlinx.coroutines.test.runTest
+-import kotlinx.coroutines.test.setMain
+@@ -15,2 +9,0 @@ import java.math.BigDecimal
+-import kotlin.test.AfterTest
+-import kotlin.test.BeforeTest
+@@ -18,0 +12 @@ import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
-@@ -20,0 +24 @@ import kotlin.test.assertNull
+@@ -20,0 +15 @@ import kotlin.test.assertNull
 +import kotlin.test.assertTrue
-@@ -71,0 +76,24 @@ class SwapSlippageVMTest {
+@@ -27 +21,0 @@ import kotlin.test.assertNull
+-@OptIn(ExperimentalCoroutinesApi::class)
+@@ -29,3 +23,5 @@ class SwapSlippageVMTest {
+-    @BeforeTest
+-    fun setUp() {
+-        Dispatchers.setMain(UnconfinedTestDispatcher())
 +    @Test
-+    fun confirmRejectsSlippageAboveTheLimitAndAcceptsTheLimit() = runTest {
++    fun seedsPickerFromArgsCurrentSlippage() {
++        val vm = vm(currentSlippage = "5")
++
++        assertEquals(BigDecimal("5"), vm.state.value.picker.amount)
+@@ -34,3 +30,4 @@ class SwapSlippageVMTest {
+-    @AfterTest
+-    fun tearDown() {
+-        Dispatchers.resetMain()
++    @Test
++    fun warnsWhenSelectionBelowDefault() {
++        assertNotNull(vm(currentSlippage = "1").state.value.warning)
++        assertNull(vm(currentSlippage = "2").state.value.warning)
+@@ -40,2 +37,8 @@ class SwapSlippageVMTest {
+-    fun seedsPickerFromArgsCurrentSlippage() {
+-        val vm = vm(currentSlippage = "5")
++    fun aPreviousConfirmCannotAcceptANewValidLimit() {
++        val route = mockk<NavigateToSlippageUseCase>(relaxed = true)
++        val args = args(currentSlippage = "1")
++        val vm = SwapSlippageVM(args, route)
++        val old = vm.state.value
++        old.picker.onAmountChange(BigDecimal("10"))
++        old.primary.onClick()
++        verify(exactly = 0) { route.onSelected(any(), any()) }
+@@ -43 +46,6 @@ class SwapSlippageVMTest {
+-        assertEquals(BigDecimal("5"), vm.state.value.picker.amount)
++        val updated = vm.state.value
++        assertEquals(BigDecimal("10"), updated.picker.amount)
++        assertEquals(SwapSlippageInfoState.Mode.HIGH, updated.info?.mode)
++        assertNull(updated.warning)
++        updated.primary.onClick()
++        verify(exactly = 1) { route.onSelected(BigDecimal("10"), args) }
+@@ -47,11 +55,10 @@ class SwapSlippageVMTest {
+-    fun warnsWhenSelectionBelowDefault() =
+-        runTest {
+-            // The warning sub-flow starts at null and only computes once state is collected.
+-            val below = vm(currentSlippage = "1")
+-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { below.state.collect {} }
+-            assertNotNull(below.state.value.warning)
+-
+-            val atDefault = vm(currentSlippage = "2")
+-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { atDefault.state.collect {} }
+-            assertNull(atDefault.state.value.warning)
+-        }
++    fun confirmRoutesSelectionThroughUseCase() {
++        val navigateToSlippage = mockk<NavigateToSlippageUseCase>(relaxed = true)
++        val args = args(currentSlippage = "5")
++        val vm = SwapSlippageVM(args = args, navigateToSlippage = navigateToSlippage)
++
++        vm.state.value.primary
++            .onClick()
++
++        verify(exactly = 1) { navigateToSlippage.onSelected(BigDecimal("5"), args) }
++    }
+@@ -60,5 +67,4 @@ class SwapSlippageVMTest {
+-    fun confirmRoutesSelectionThroughUseCase() =
+-        runTest {
+-            val navigateToSlippage = mockk<NavigateToSlippageUseCase>(relaxed = true)
+-            val args = args(currentSlippage = "5")
+-            val vm = SwapSlippageVM(args = args, navigateToSlippage = navigateToSlippage)
++    fun confirmRejectsSlippageAboveTheLimitAndAcceptsTheLimit() {
 +        val navigateToSlippage = mockk<NavigateToSlippageUseCase>(relaxed = true)
 +        val args = args(currentSlippage = "30")
 +        val vm = SwapSlippageVM(args = args, navigateToSlippage = navigateToSlippage)
-+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
-+
+@@ -66,2 +72,10 @@ class SwapSlippageVMTest {
+-            vm.state.value.primary
+-                .onClick()
 +        val staleConfirm = vm.state.value.primary
 +        assertTrue(staleConfirm.isEnabled)
 +        vm.state.value.picker.onAmountChange(BigDecimal("30.01"))
@@ -148208,14 +148448,33 @@ index 6b3aed4d0..e5ae109ba 100644
 +        assertFalse(vm.state.value.primary.isEnabled)
 +        assertEquals(stringRes(R.string.private_swap_slippage_precision), vm.state.value.info?.title)
 +        staleConfirm.onClick()
-+        coVerify(exactly = 0) { navigateToSlippage.onSelected(any(), any()) }
-+
++        verify(exactly = 0) { navigateToSlippage.onSelected(any(), any()) }
+@@ -69,2 +83,5 @@ class SwapSlippageVMTest {
+-            coVerify(exactly = 1) { navigateToSlippage.onSelected(BigDecimal("5"), args) }
+-        }
 +        vm.state.value.picker.onAmountChange(BigDecimal("30"))
 +        assertTrue(vm.state.value.primary.isEnabled)
 +        vm.state.value.primary.onClick()
-+        coVerify(exactly = 1) { navigateToSlippage.onSelected(BigDecimal("30"), args) }
++        verify(exactly = 1) { navigateToSlippage.onSelected(BigDecimal("30"), args) }
 +    }
-+
+@@ -73,5 +90,4 @@ class SwapSlippageVMTest {
+-    fun backRoutesCancellationThroughUseCase() =
+-        runTest {
+-            val navigateToSlippage = mockk<NavigateToSlippageUseCase>(relaxed = true)
+-            val args = args(currentSlippage = "5")
+-            val vm = SwapSlippageVM(args = args, navigateToSlippage = navigateToSlippage)
++    fun backRoutesCancellationThroughUseCase() {
++        val navigateToSlippage = mockk<NavigateToSlippageUseCase>(relaxed = true)
++        val args = args(currentSlippage = "5")
++        val vm = SwapSlippageVM(args = args, navigateToSlippage = navigateToSlippage)
+@@ -79 +95 @@ class SwapSlippageVMTest {
+-            vm.state.value.onBack()
++        vm.state.value.onBack()
+@@ -81,2 +97,2 @@ class SwapSlippageVMTest {
+-            coVerify(exactly = 1) { navigateToSlippage.onSelectionCancelled(args) }
+-        }
++        verify(exactly = 1) { navigateToSlippage.onSelectionCancelled(args) }
++    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportFailureTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportFailureTest.kt
 new file mode 100644
 index 000000000..1dbff0867
