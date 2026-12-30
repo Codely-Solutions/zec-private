@@ -163,6 +163,7 @@ class ActivityHistoryVMTest {
     @Test
     fun ordinaryOutgoingTransactionKeepsDebitAmountAndOpensTransactionDetails() = runTest(dispatcher) {
         val overview = mockk<TransactionOverview> {
+            every { minedHeight } returns null
             every { zip318Kind } returns Zip318Kind.NOT_CLASSIFIED
         }
         val transaction = SendTransaction.Success(

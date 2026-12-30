@@ -19,6 +19,7 @@ import co.electriccoin.zcash.ui.common.model.ZecSimpleSwapAsset
 import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
 import co.electriccoin.zcash.ui.common.repository.SendTransaction
 import co.electriccoin.zcash.ui.common.repository.ShieldTransaction
+import co.electriccoin.zcash.ui.common.repository.awaitingDetails
 import co.electriccoin.zcash.ui.common.repository.Transaction
 import co.electriccoin.zcash.ui.common.usecase.ActivityData
 import co.electriccoin.zcash.ui.design.util.StringResource
@@ -263,7 +264,8 @@ class ActivityMapper {
         data.transaction
             .transactionOutputs
             .none { output -> output.pool == TransactionPool.TRANSPARENT } &&
-            data.transaction !is ShieldTransaction
+            data.transaction !is ShieldTransaction &&
+            !(data.transaction is SendTransaction && data.transaction.overview.awaitingDetails)
 
     @Suppress("CyclomaticComplexMethod")
     private fun getTransactionValue(data: ActivityData.ByTransaction): StyledStringResource {

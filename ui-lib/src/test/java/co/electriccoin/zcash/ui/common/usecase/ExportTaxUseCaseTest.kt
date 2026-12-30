@@ -222,6 +222,7 @@ class ExportTaxUseCaseTest {
             mockk {
                 every { netValue } returns Zatoshi(1_000)
                 every { poolCrossingValue } returns Zatoshi(500_000)
+                every { minedHeight } returns null
                 every { sentNoteCount } returns 0
                 every { receivedNoteCount } returns 0
                 every { totalReceived } returns Zatoshi(500_000)
@@ -232,6 +233,7 @@ class ExportTaxUseCaseTest {
             mockk {
                 every { netValue } returns Zatoshi(2_000)
                 every { poolCrossingValue } returns null
+                every { minedHeight } returns null
                 every { sentNoteCount } returns 0
                 every { receivedNoteCount } returns 0
                 every { totalReceived } returns Zatoshi(600_000)

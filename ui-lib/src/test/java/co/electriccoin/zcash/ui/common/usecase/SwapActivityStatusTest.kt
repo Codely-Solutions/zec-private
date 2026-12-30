@@ -56,6 +56,7 @@ class SwapActivityStatusTest {
     private val id = TransactionId.new(ByteArray(32))
     private val deposit = "fixture-deposit"
     private val overview = mockk<TransactionOverview> {
+        every { minedHeight } returns null
         every { zip318Kind } returns Zip318Kind.NOT_CLASSIFIED
     }
     private val failed = SendTransaction.Failed(
@@ -373,6 +374,15 @@ class SwapActivityStatusTest {
             recordedStatus = status,
             amountOutFormatted = BigDecimal.ZERO
         )
+
+    @Test
+    fun shieldedBadgeWaitsForOutgoingDetails() {
+        every { overview.minedHeight } returns cash.z.ecc.android.sdk.model.BlockHeight.new(100L)
+        every { overview.raw } returns null
+        assertEquals(false, activity(confirmed, null).isShielded)
+        every { overview.raw } returns cash.z.ecc.android.sdk.model.FirstClassByteArray(byteArrayOf(1))
+        assertEquals(true, activity(confirmed, null).isShielded)
+    }
 
     private fun activity(transaction: Transaction, swap: TransactionSwapMetadata?) =
         ActivityMapper().createTransactionState(

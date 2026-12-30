@@ -283,8 +283,9 @@ class TransactionRepositoryImpl(
 
                     transaction.isSentTransaction -> {
                         SendTransaction.Success(
-                            canRepeatPayment = !transaction.awaitingDetails &&
-                                hasOneExternalPayment(details.recipients, accountUuid),
+                            canRepeatPayment = hasOneExternalPayment(
+                                details.recipients, accountUuid, transaction.awaitingDetails
+                            ),
                             timestamp = createTimestamp(transaction),
                             transactionOutputs = details.outputs,
                             amount = sentTransactionAmount(transaction),
@@ -670,8 +671,12 @@ private const val TRANSACTIONS_RETRY_DELAY_CAP = 10L
 internal fun TransactionOverview.activeRejection(verdict: SubmitRejection?): SubmitRejection? =
     verdict?.takeIf { (isSentTransaction || isShielding) && minedHeight == null && transactionState == Pending }
 
-internal fun hasOneExternalPayment(recipients: List<TransactionRecipient>, owner: AccountUuid): Boolean =
-    recipients.filter { it.accountUuid != owner }.singleOrNull()?.let {
+internal fun hasOneExternalPayment(
+    recipients: List<TransactionRecipient>,
+    owner: AccountUuid,
+    awaitingDetails: Boolean = false,
+): Boolean =
+    !awaitingDetails && recipients.filter { it.accountUuid != owner }.singleOrNull()?.let {
         it.accountUuid == null && !it.addressValue.isNullOrBlank()
     } == true
 

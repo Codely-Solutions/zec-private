@@ -72,6 +72,8 @@ class TransactionRepositorySelectDisplayRecipientTest {
             ReceiptRecipient("payee"),
             receiptRecipient(listOf(internal, payee), owner, awaitingDetails = true)
         )
+        assertEquals(false, hasOneExternalPayment(listOf(payee), owner, awaitingDetails = true))
+        assertEquals(true, hasOneExternalPayment(listOf(payee), owner))
         assertEquals(ReceiptRecipient("change"), receiptRecipient(listOf(internal), owner))
     }
 
