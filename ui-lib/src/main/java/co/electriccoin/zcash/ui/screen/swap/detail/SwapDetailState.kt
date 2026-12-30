@@ -28,6 +28,7 @@ data class SwapDetailState(
     val refundedAmount: TransactionDetailInfoRowState? = null,
     val donationBasisZec: String? = null,
     val minimumDeposit: TransactionDetailInfoRowState? = null,
+    val originalDeadline: TransactionDetailInfoRowState? = null,
     val refresh: ButtonState? = null,
     val offlineSupport: ButtonState? = null,
     val showLiveDetails: Boolean = true,

@@ -26,7 +26,9 @@ import co.electriccoin.zcash.ui.design.component.ZashiMessageState
 import co.electriccoin.zcash.ui.design.util.Ellipsize
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByAddress
+import co.electriccoin.zcash.ui.design.util.stringResByDateTime
 import co.electriccoin.zcash.ui.design.util.stringResByNumber
+import co.electriccoin.zcash.ui.design.util.withStyle
 import co.electriccoin.zcash.ui.screen.swap.detail.support.SwapSupportArgs
 import co.electriccoin.zcash.ui.screen.transactiondetail.CommonTransactionDetailMapper
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailSwapStatusRowState.Mode
@@ -87,6 +89,28 @@ class SwapDetailVMTest {
         assertEquals(stringRes(R.string.swapAndPay_status_pendingDeposit), harness.state().transactionHeader.title)
         assertNotNull(harness.state().infoFooter)
         assertNeutralRetry(harness)
+    }
+
+    @Test
+    fun originalDeadlineSurvivesAnOutageAndNeverComesFromAProviderRefresh() = runTest {
+        val deadline = Instant.ofEpochMilli(1800000123456L)
+        val incoming = saved(SwapStatus.INCOMPLETE_DEPOSIT).copy(originalDepositDeadline = deadline)
+        val harness = harness(SwapQuoteStatusData(isLoading = false, error = unavailable(), savedMetadata = incoming))
+        val expected = stringResByDateTime(deadline.atZone(java.time.ZoneId.systemDefault()), true).withStyle()
+        assertEquals(expected, harness.state().originalDeadline?.message)
+        val live = SwapQuoteStatusData(isLoading = false, savedMetadata = incoming, status = status(SwapStatus.PENDING))
+        harness.emit(live)
+        runCurrent()
+        assertEquals(expected, harness.state().originalDeadline?.message)
+        for (other in listOf(
+            incoming.copy(originalDepositDeadline = null),
+            incoming.copy(depositAddress = "other"),
+            incoming.copy(hasFundingReservation = true),
+        )) {
+            harness.emit(live.copy(savedMetadata = other))
+            runCurrent()
+            assertNull(harness.state().originalDeadline)
+        }
     }
 
     @Test

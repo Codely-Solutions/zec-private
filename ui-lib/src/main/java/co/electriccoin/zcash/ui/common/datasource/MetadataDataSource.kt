@@ -80,6 +80,7 @@ interface MetadataDataSource {
         fundingReservation: String? = null,
         approvedRecipientHash: String? = null,
         minimumOutput: BigDecimal? = null,
+        originalDepositDeadlineMillis: Long? = null,
     ): Boolean
 
     suspend fun markSwapFundingNotSubmitted(depositAddress: String, reservation: String, key: MetadataKey): Boolean
@@ -228,6 +229,7 @@ class MetadataDataSourceImpl(
         fundingReservation: String?,
         approvedRecipientHash: String?,
         minimumOutput: BigDecimal?,
+        originalDepositDeadlineMillis: Long?,
     ) = mutex.withLock {
         updateMetadata(
             key = key,
@@ -269,6 +271,7 @@ class MetadataDataSourceImpl(
                                             exactInput = mode == EXACT_INPUT,
                                             status = status,
                                             fundingReservation = fundingReservation,
+                                            originalDepositDeadlineMillis = originalDepositDeadlineMillis,
                                             approvedRecipientHash = approvedRecipientHash,
                                             approvedOutput = if (mode == SwapMode.EXACT_OUTPUT) {
                                                 amountOutFormatted.takeIf { fundingReservation != null }

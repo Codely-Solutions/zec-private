@@ -158,6 +158,10 @@ fun SwapDetailView(
                     Spacer(8.dp)
                     TransactionDetailInfoContainer {
                         TransactionDetailSwapStatusRow(state = state.status)
+                        state.originalDeadline?.let {
+                            ZashiHorizontalDivider()
+                            TransactionDetailInfoRow(it, stacked = true, selectableValue = true)
+                        }
                         state.minimumDeposit?.let {
                             ZashiHorizontalDivider()
                             TransactionDetailInfoRow(it, stacked = true)

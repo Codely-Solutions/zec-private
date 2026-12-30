@@ -61,6 +61,10 @@ class SwapDetailVM(
             .observe(args.depositAddress)
             .map { swapData ->
                 val hasDetails = swapData.status != null || swapData.savedMetadata != null
+                val incoming = swapData.savedMetadata?.takeIf {
+                    it.destination is ZecSimpleSwapAsset && !it.hasFundingReservation &&
+                        it.depositAddress == args.depositAddress
+                }
                 SwapDetailState(
                     transactionHeader = createTransactionHeaderState(swapData),
                     quoteHeader =
@@ -83,15 +87,18 @@ class SwapDetailVM(
                             mode = if (swapData.isOutgoingAttempt()) Mode.SWAP_FROM_ZEC else Mode.SWAP_INTO_ZEC,
                             pendingLabel = swapData.savedPendingLabel(),
                         ),
-                    depositTo = swapData.savedMetadata?.takeIf {
-                        it.destination is ZecSimpleSwapAsset && !it.hasFundingReservation &&
-                            it.depositAddress == args.depositAddress
-                    }?.let { saved ->
+                    depositTo = incoming?.let { saved ->
                         TransactionDetailInfoRowState(
                             title = stringRes(R.string.private_past_deposit),
                             message = stringResByAddress(saved.depositAddress, Ellipsize.NONE),
                             trailingIcon = R.drawable.ic_transaction_detail_info_copy,
                             onClick = copyDisplayed(saved.depositAddress),
+                        )
+                    },
+                    originalDeadline = incoming?.originalDepositDeadline?.let { deadline ->
+                        TransactionDetailInfoRowState(
+                            title = stringRes(R.string.private_original_deposit_deadline),
+                            message = stringResByDateTime(deadline.atZone(ZoneId.systemDefault()), true).withStyle(),
                         )
                     },
                     minimumDeposit = swapData.status?.takeIf { swapData.error == null }?.let { report ->

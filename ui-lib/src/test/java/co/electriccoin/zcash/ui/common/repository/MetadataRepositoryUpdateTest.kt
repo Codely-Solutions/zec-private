@@ -161,6 +161,7 @@ class MetadataRepositoryUpdateTest {
             every { mode } returns SwapMode.FLEX_INPUT
             every { amountOutFormatted } returns BigDecimal.ONE
             every { minimumAmountOut } returns BigDecimal("0.97")
+            every { deadline } returns kotlin.time.Instant.fromEpochMilliseconds(123456789L)
             every { destinationAddress.address } returns "receiver"
         }
         var current = true
@@ -169,7 +170,8 @@ class MetadataRepositoryUpdateTest {
         coEvery {
             metadataDataSource.markTxAsSwap(
                 any(), any(), any(), any(), any(), any(), any(), any(), any(), key,
-                approvedRecipientHash = paymentRecipientHash("receiver"), minimumOutput = BigDecimal("0.97")
+                approvedRecipientHash = paymentRecipientHash("receiver"), minimumOutput = BigDecimal("0.97"),
+                originalDepositDeadlineMillis = 123456789L,
             )
         } returns true
         assertTrue(repository.trackIncoming(expected))
@@ -178,7 +180,8 @@ class MetadataRepositoryUpdateTest {
         coVerify(exactly = 1) {
             metadataDataSource.markTxAsSwap(
                 any(), any(), any(), any(), any(), any(), any(), any(), any(), key,
-                approvedRecipientHash = paymentRecipientHash("receiver"), minimumOutput = BigDecimal("0.97")
+                approvedRecipientHash = paymentRecipientHash("receiver"), minimumOutput = BigDecimal("0.97"),
+                originalDepositDeadlineMillis = 123456789L,
             )
         }
     }

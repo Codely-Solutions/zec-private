@@ -149,6 +149,8 @@ data class SwapMetadataV3(
     val outputVerified: Boolean = false,
     val payoutUnconfirmed: Boolean = false,
     val fundingNotSubmitted: Boolean = false,
+    // Captured at approval. A later provider response can report a longer address lifetime.
+    val originalDepositDeadlineMillis: Long? = null,
 ) {
     @Transient
     val totalFeesUsd: BigDecimal = checkNotNull(totalFeesUsdInternal ?: totalUSDFeesInternal)

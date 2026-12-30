@@ -415,6 +415,31 @@ class MetadataDataSourceFileTest {
         assertFalse(storedSwaps().swapIds.single().payoutUnconfirmed)
     }
 
+    @Test
+    fun incomingDeadlineSurvivesAStatusChangeAndCannotBeExtendedByReusingTheAddress() = runTest {
+        val source = dataSource()
+        val input = swapAsset("btc", "btc")
+        val output = swapAsset("zec", "zec")
+        val deadline = 1800000123456L
+        suspend fun save(time: Long) = source.markTxAsSwap(
+            "deposit", "near", input, output, Zatoshi(0), BigDecimal.ZERO,
+            SwapMode.FLEX_INPUT, BigDecimal.ONE, SwapStatus.PENDING, key,
+            originalDepositDeadlineMillis = time,
+        )
+        assertTrue(save(deadline))
+        assertFalse(save(deadline + 1000))
+        assertTrue(source.updateSwap(
+            depositAddress = "deposit",
+            amountOutFormatted = BigDecimal.ONE,
+            status = SwapStatus.INCOMPLETE_DEPOSIT,
+            mode = SwapMode.FLEX_INPUT,
+            origin = input,
+            destination = output,
+            key = key,
+        ))
+        assertEquals(deadline, storedSwaps().swapIds.single().originalDepositDeadlineMillis)
+    }
+
     private suspend fun markSwap(
         dataSource: MetadataDataSourceImpl,
         provider: String,

@@ -1518,6 +1518,7 @@
     <string name="editAccount_save">Save changes</string>
 
     <string name="private_refresh_swap">Refresh status</string>
+    <string name="private_original_deposit_deadline">Original deposit deadline</string>
     <string name="private_past_deposit">Deposit · Do not reuse</string>
     <string name="private_swap_saved_status">Saved status</string>
     <string name="private_swap_provider_update">Last provider update</string>
