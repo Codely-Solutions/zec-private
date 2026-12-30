@@ -7,6 +7,6 @@
     <string-array name="private_release_highlights">
         <item>Pay from a link on this phone. Copy the payment link, open Send, tap the QR icon and choose Paste link. Anyone with the link can read its memo.</item>
         <item>See how much you can send after fees. On a software account, enter a recipient, leave the amount blank and tap Review max from shielded funds.</item>
-        <item>Export one year of payments. Open Advanced Settings → Data Export and choose a year for your CSV file. Dates use UTC.</item>
+        <item>Export one year of payments. Open Advanced Settings → Export history (CSV) and choose a year for your CSV file. Dates use UTC.</item>
     </string-array>
 </resources>

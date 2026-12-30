@@ -6,11 +6,8 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
-import co.electriccoin.zcash.ui.common.model.VersionInfo
+import co.electriccoin.zcash.ui.screen.common.earliestHeightButton
 import co.electriccoin.zcash.ui.design.component.ButtonState
-import co.electriccoin.zcash.ui.design.component.ButtonStyle
-import co.electriccoin.zcash.ui.design.component.InnerTextFieldState
-import co.electriccoin.zcash.ui.design.component.TextSelection
 import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
 import co.electriccoin.zcash.ui.screen.common.heightField
@@ -32,7 +29,6 @@ class RestoreHeightVM(
     private val restoreHeight: RestoreHeight,
     private val navigationRouter: NavigationRouter,
 ) : ViewModel() {
-    private val earliest = VersionInfo.NETWORK.saplingActivationHeight.value
     private val blockHeightText = MutableStateFlow(NumberTextFieldInnerState())
 
     val state: StateFlow<BlockHeightState> =
@@ -64,12 +60,7 @@ class RestoreHeightVM(
                     isEnabled = height != null,
                     hapticFeedbackType = HapticFeedbackType.Confirm
                 ),
-            earliestHeightButton = ButtonState(
-                text = stringRes(R.string.restore_earliest_height),
-                style = ButtonStyle.TERTIARY,
-                isEnabled = height != earliest,
-                onClick = ::fillEarliestHeight,
-            ),
+            earliestHeightButton = earliestHeightButton(height, onChange = ::onValueChanged),
             primaryButtonTestTag = RestoreHeightTags.RESTORE_BTN,
             blockHeightFieldTestTag = RestoreHeightTags.BLOCK_HEIGHT_FIELD,
             secondaryButton =
@@ -78,15 +69,6 @@ class RestoreHeightVM(
                     onClick = ::onEstimateClick
                 ),
             blockHeight = blockHeight.heightField(onValueChange = ::onValueChanged)
-        )
-    }
-
-    private fun fillEarliestHeight() {
-        val amount = earliest.toBigDecimal()
-        blockHeightText.value = NumberTextFieldInnerState(
-            innerTextFieldState = InnerTextFieldState(stringRes(earliest.toString()), TextSelection.End),
-            amount = amount,
-            lastValidAmount = amount,
         )
     }
 

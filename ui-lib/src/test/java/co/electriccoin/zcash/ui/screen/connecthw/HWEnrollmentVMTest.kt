@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.screen.connecthw
 
 import cash.z.ecc.android.sdk.model.BlockHeight
+import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.usecase.CreateHWWalletAccountUseCase
@@ -400,6 +401,27 @@ class HWEnrollmentVMTest {
      * do, so the disabled button of the next state cannot be what stops the second import.
      */
     @Test
+    fun earliestHeightFillsTheFieldAndRequiresConfirmation() =
+        runTest {
+            val earliest = VersionInfo.NETWORK.saplingActivationHeight
+            enrollments.forEach { enrollment ->
+                val createAccount = readyUseCase()
+                val vm = heightVM(enrollment, createAccount)
+                collect { vm.state.collect { } }
+                val initial = assertNotNull(vm.state.value.content)
+                assertNotNull(initial.earliestHeightButton).onClick()
+                runCurrent()
+                val ready = assertNotNull(vm.state.value.content)
+                assertFalse(assertNotNull(ready.earliestHeightButton).isEnabled)
+                assertTrue(ready.primaryButton.isEnabled)
+                coVerify(exactly = 0) { createAccount.invoke(enrollment, any()) }
+                ready.primaryButton.onClick()
+                runCurrent()
+                coVerify(exactly = 1) { createAccount.invoke(enrollment, earliest) }
+            }
+        }
+
+    @Test
     fun aSecondTapOnImportAtATypedHeightStartsNoSecondImport() =
         runTest {
             enrollments.forEach { enrollment ->
@@ -413,9 +435,11 @@ class HWEnrollmentVMTest {
                 val ready = assertNotNull(vm.state.value.content)
                 ready.primaryButton.onClick()
                 ready.blockHeight.onValueChange(heightText("2600000"))
+                assertNotNull(ready.earliestHeightButton).onClick()
                 runCurrent()
                 val active = assertNotNull(vm.state.value.content)
                 assertFalse(active.blockHeight.isEnabled)
+                assertFalse(assertNotNull(active.earliestHeightButton).isEnabled)
                 assertEquals(ready.blockHeight.innerState, active.blockHeight.innerState)
                 ready.primaryButton.onClick()
                 runCurrent()

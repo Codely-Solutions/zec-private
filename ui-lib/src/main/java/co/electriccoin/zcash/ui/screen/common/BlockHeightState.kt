@@ -1,5 +1,8 @@
 package co.electriccoin.zcash.ui.screen.common
 
+import co.electriccoin.zcash.ui.design.component.ButtonStyle
+import co.electriccoin.zcash.ui.design.component.InnerTextFieldState
+import co.electriccoin.zcash.ui.design.component.TextSelection
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
@@ -55,3 +58,26 @@ internal fun NumberTextFieldInnerState.heightField(
     },
     onValueChange = onValueChange,
 )
+
+internal fun earliestHeightButton(
+    height: Long?,
+    enabled: Boolean = true,
+    onChange: (NumberTextFieldInnerState) -> Unit,
+): ButtonState {
+    val earliest = VersionInfo.NETWORK.saplingActivationHeight.value
+    return ButtonState(
+        text = stringRes(R.string.restore_earliest_height),
+        style = ButtonStyle.TERTIARY,
+        isEnabled = enabled && height != earliest,
+        onClick = {
+            val amount = earliest.toBigDecimal()
+            onChange(
+                NumberTextFieldInnerState(
+                    innerTextFieldState = InnerTextFieldState(stringRes(earliest.toString()), TextSelection.End),
+                    amount = amount,
+                    lastValidAmount = amount,
+                )
+            )
+        },
+    )
+}

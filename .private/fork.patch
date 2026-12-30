@@ -39224,6 +39224,16 @@ index 2d38073f4..9f4f03188 100644
 -        contentDescription = state.text.getValue(),
 -    )
 +    ZashiSelectionIndicator(isChecked = true, isEnabled = state.isEnabled, circular = true)
+diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiScreenModalBottomSheet.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiScreenModalBottomSheet.kt
+index 9fb16bf29..25fa6bf68 100644
+--- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiScreenModalBottomSheet.kt
++++ b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiScreenModalBottomSheet.kt
+@@ -9,0 +10 @@ import androidx.compose.foundation.layout.systemBars
++import androidx.compose.material3.BottomSheetDefaults
+@@ -73 +74,2 @@ fun <T : ModalBottomSheetState> ZashiScreenModalBottomSheet(
+-            scrimColor = Color.Transparent,
++            // Inline sheets have no navigation dialog to dim the screen underneath.
++            scrimColor = if (hostWindow == null) BottomSheetDefaults.ScrimColor else Color.Transparent,
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiSeedText.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiSeedText.kt
 index 5b408f746..c88b50f94 100644
 --- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiSeedText.kt
@@ -74420,15 +74430,19 @@ index 61d54cff3..de2df8981 100644
 +                onClick = { if (stillSelected()) state.confirmSelection(stillSelected) },
 +            ),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/BlockHeightState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/BlockHeightState.kt
-index 210b67a37..2f28f022d 100644
+index 210b67a37..01072c561 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/BlockHeightState.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/BlockHeightState.kt
-@@ -3,0 +4,2 @@ import co.electriccoin.zcash.ui.R
+@@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.common
++import co.electriccoin.zcash.ui.design.component.ButtonStyle
++import co.electriccoin.zcash.ui.design.component.InnerTextFieldState
++import co.electriccoin.zcash.ui.design.component.TextSelection
+@@ -3,0 +7,2 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.model.VersionInfo
 +import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
-@@ -24,0 +27,30 @@ data class BlockHeightState(
+@@ -24,0 +30 @@ data class BlockHeightState(
 +    val earliestHeightButton: ButtonState? = null,
-+)
+@@ -25,0 +32,52 @@ data class BlockHeightState(
 +
 +// The SDK accepts unsigned 32-bit heights. Never truncate a decimal or wrap a pasted value.
 +internal fun NumberTextFieldInnerState.birthdayHeight(): Long? {
@@ -74457,6 +74471,30 @@ index 210b67a37..2f28f022d 100644
 +        null
 +    },
 +    onValueChange = onValueChange,
++)
++
++internal fun earliestHeightButton(
++    height: Long?,
++    enabled: Boolean = true,
++    onChange: (NumberTextFieldInnerState) -> Unit,
++): ButtonState {
++    val earliest = VersionInfo.NETWORK.saplingActivationHeight.value
++    return ButtonState(
++        text = stringRes(R.string.restore_earliest_height),
++        style = ButtonStyle.TERTIARY,
++        isEnabled = enabled && height != earliest,
++        onClick = {
++            val amount = earliest.toBigDecimal()
++            onChange(
++                NumberTextFieldInnerState(
++                    innerTextFieldState = InnerTextFieldState(stringRes(earliest.toString()), TextSelection.End),
++                    amount = amount,
++                    lastValidAmount = amount,
++                )
++            )
++        },
++    )
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/BlockHeightView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/BlockHeightView.kt
 index 565c9cbee..9a6cc4ff9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/BlockHeightView.kt
@@ -74585,24 +74623,25 @@ index 32493930f..b0ccbbfe0 100644
 +                }
 +            }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/height/HWHeightVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/height/HWHeightVM.kt
-index 5c54cac5d..92179a1b3 100644
+index 5c54cac5d..552f804c3 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/height/HWHeightVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/height/HWHeightVM.kt
 @@ -9 +8,0 @@ import co.electriccoin.zcash.ui.common.model.LceState
 -import co.electriccoin.zcash.ui.common.model.VersionInfo
-@@ -20 +19 @@ import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
+@@ -20 +19,2 @@ import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
 -import co.electriccoin.zcash.ui.design.component.NumberTextFieldState
++import co.electriccoin.zcash.ui.screen.common.earliestHeightButton
 +import co.electriccoin.zcash.ui.screen.common.heightField
-@@ -21,0 +21 @@ import co.electriccoin.zcash.ui.screen.common.BlockHeightState
+@@ -21,0 +22 @@ import co.electriccoin.zcash.ui.screen.common.BlockHeightState
 +import co.electriccoin.zcash.ui.screen.common.birthdayHeight
-@@ -46,5 +46 @@ class HWHeightVM(
+@@ -46,5 +47 @@ class HWHeightVM(
 -            val isHigherThanSaplingActivationHeight =
 -                text.amount
 -                    ?.let { it.toLong() >= VersionInfo.NETWORK.saplingActivationHeight.value }
 -                    ?: false
 -            val isValid = !text.innerTextFieldState.value.isEmpty() && isHigherThanSaplingActivationHeight
 +            val height = text.birthdayHeight()
-@@ -64,2 +60,6 @@ class HWHeightVM(
+@@ -64,2 +61,6 @@ class HWHeightVM(
 -                        onClick = { text.amount?.toLong()?.let { onConfirmClick(it) } },
 -                        isEnabled = isValid && !lce.loading,
 +                        onClick = {
@@ -74611,21 +74650,22 @@ index 5c54cac5d..92179a1b3 100644
 +                            }
 +                        },
 +                        isEnabled = height != null && !lce.loading,
-@@ -70 +70,4 @@ class HWHeightVM(
+@@ -70 +71,5 @@ class HWHeightVM(
 -                blockHeight = NumberTextFieldState(innerState = text, onValueChange = ::onValueChanged),
++                earliestHeightButton = earliestHeightButton(height, !lce.loading, ::onValueChanged),
 +                blockHeight = text.heightField(
 +                    isEnabled = !lce.loading,
 +                    onValueChange = ::onValueChanged,
 +                ),
-@@ -90 +93,3 @@ class HWHeightVM(
+@@ -90 +95,3 @@ class HWHeightVM(
 -                createHWWalletAccount(args.enrollment, BlockHeight.new(height))
 +                if (blockHeightText.value.birthdayHeight() == height) {
 +                    createHWWalletAccount(args.enrollment, BlockHeight.new(height))
 +                }
-@@ -94 +99 @@ class HWHeightVM(
+@@ -94 +101 @@ class HWHeightVM(
 -    private fun onInfoClick() = navigationRouter.forward(HeightInfoArgs)
 +    private fun onInfoClick() = createAccountLce.guardLoading { navigationRouter.forward(HeightInfoArgs) }
-@@ -98 +103,3 @@ class HWHeightVM(
+@@ -98 +105,3 @@ class HWHeightVM(
 -    private fun onValueChanged(state: NumberTextFieldInnerState) = blockHeightText.update { state }
 +    private fun onValueChanged(state: NumberTextFieldInnerState) = createAccountLce.guardLoading {
 +        blockHeightText.update { state }
@@ -86417,21 +86457,18 @@ index 2594c19dd..000000000
 -    val onBack: () -> Unit
 -)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightVM.kt
-index f257cb81f..09a9e639a 100644
+index f257cb81f..d1eb45c8a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightVM.kt
-@@ -10,0 +11,3 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
-+import co.electriccoin.zcash.ui.design.component.ButtonStyle
-+import co.electriccoin.zcash.ui.design.component.InnerTextFieldState
-+import co.electriccoin.zcash.ui.design.component.TextSelection
-@@ -13 +16 @@ import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
+@@ -9 +9 @@ import co.electriccoin.zcash.ui.R
+-import co.electriccoin.zcash.ui.common.model.VersionInfo
++import co.electriccoin.zcash.ui.screen.common.earliestHeightButton
+@@ -13 +13 @@ import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
 -import co.electriccoin.zcash.ui.design.component.NumberTextFieldState
 +import co.electriccoin.zcash.ui.screen.common.heightField
-@@ -15,0 +19 @@ import co.electriccoin.zcash.ui.screen.common.BlockHeightState
+@@ -15,0 +16 @@ import co.electriccoin.zcash.ui.screen.common.BlockHeightState
 +import co.electriccoin.zcash.ui.screen.common.birthdayHeight
-@@ -30,0 +35 @@ class RestoreHeightVM(
-+    private val earliest = VersionInfo.NETWORK.saplingActivationHeight.value
-@@ -44,8 +49 @@ class RestoreHeightVM(
+@@ -44,8 +45 @@ class RestoreHeightVM(
 -        val isHigherThanSaplingActivationHeight =
 -            blockHeight
 -                .amount
@@ -86441,38 +86478,24 @@ index f257cb81f..09a9e639a 100644
 -                ?: false
 -        val isValid = !blockHeight.innerTextFieldState.value.isEmpty() && isHigherThanSaplingActivationHeight
 +        val height = blockHeight.birthdayHeight()
-@@ -65,2 +63,2 @@ class RestoreHeightVM(
+@@ -65,2 +59,2 @@ class RestoreHeightVM(
 -                    onClick = ::onRestoreClick,
 -                    isEnabled = isValid,
 +                    onClick = { onRestoreClick(height) },
 +                    isEnabled = height != null,
-@@ -68,0 +67,6 @@ class RestoreHeightVM(
-+            earliestHeightButton = ButtonState(
-+                text = stringRes(R.string.restore_earliest_height),
-+                style = ButtonStyle.TERTIARY,
-+                isEnabled = height != earliest,
-+                onClick = ::fillEarliestHeight,
-+            ),
-@@ -76 +80 @@ class RestoreHeightVM(
+@@ -68,0 +63 @@ class RestoreHeightVM(
++            earliestHeightButton = earliestHeightButton(height, onChange = ::onValueChanged),
+@@ -76 +71 @@ class RestoreHeightVM(
 -            blockHeight = NumberTextFieldState(innerState = blockHeight, onValueChange = ::onValueChanged)
 +            blockHeight = blockHeight.heightField(onValueChange = ::onValueChanged)
-@@ -80 +84,10 @@ class RestoreHeightVM(
+@@ -80 +75 @@ class RestoreHeightVM(
 -    private fun onEstimateClick() = navigationRouter.forward(RestoreDateArgs(seed = restoreHeight.seed))
-+    private fun fillEarliestHeight() {
-+        val amount = earliest.toBigDecimal()
-+        blockHeightText.value = NumberTextFieldInnerState(
-+            innerTextFieldState = InnerTextFieldState(stringRes(earliest.toString()), TextSelection.End),
-+            amount = amount,
-+            lastValidAmount = amount,
-+        )
-+    }
-+
 +    private fun onEstimateClick() = navigationRouter.forward(RestoreDateArgs(sessionId = restoreHeight.sessionId))
-@@ -82 +95,2 @@ class RestoreHeightVM(
+@@ -82 +77,2 @@ class RestoreHeightVM(
 -    private fun onRestoreClick() {
 +    private fun onRestoreClick(height: Long?) {
 +        if (height == null || blockHeightText.value.birthdayHeight() != height) return
-@@ -85,2 +99,2 @@ class RestoreHeightVM(
+@@ -85,2 +81,2 @@ class RestoreHeightVM(
 -                seed = restoreHeight.seed.trim(),
 -                blockHeight = blockHeightText.value.amount?.toLong() ?: return
 +                sessionId = restoreHeight.sessionId,
@@ -104861,7 +104884,7 @@ index 000000000..ff512c788
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values-es/release_highlights.xml b/ui-lib/src/main/res/ui/common/values-es/release_highlights.xml
 new file mode 100644
-index 000000000..600617365
+index 000000000..d38ea7c45
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values-es/release_highlights.xml
 @@ -0,0 +1,11 @@
@@ -104873,7 +104896,7 @@ index 000000000..600617365
 +    <string-array name="private_release_highlights">
 +        <item>Paga desde un enlace en este teléfono. Copia el enlace de pago, abre Enviar, toca el icono QR y elige Pegar enlace. Cualquiera con el enlace puede leer la nota.</item>
 +        <item>Consulta cuánto puedes enviar tras descontar la comisión. En una cuenta de software, introduce el destinatario, deja el importe en blanco y toca Revisar máximo de fondos blindados.</item>
-+        <item>Exporta un año de pagos. Abre Configuración avanzada → Exportación de Datos y elige el año para el archivo CSV. Las fechas usan UTC.</item>
++        <item>Exporta un año de pagos. Abre Configuración avanzada → Exportar historial (CSV) y elige el año para el archivo CSV. Las fechas usan UTC.</item>
 +    </string-array>
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values-es/request_rate_strings.xml b/ui-lib/src/main/res/ui/common/values-es/request_rate_strings.xml
@@ -105072,7 +105095,7 @@ index 000000000..d12978e14
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/release_highlights.xml b/ui-lib/src/main/res/ui/common/values/release_highlights.xml
 new file mode 100644
-index 000000000..c50100a26
+index 000000000..b784becdf
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values/release_highlights.xml
 @@ -0,0 +1,12 @@
@@ -105085,7 +105108,7 @@ index 000000000..c50100a26
 +    <string-array name="private_release_highlights">
 +        <item>Pay from a link on this phone. Copy the payment link, open Send, tap the QR icon and choose Paste link. Anyone with the link can read its memo.</item>
 +        <item>See how much you can send after fees. On a software account, enter a recipient, leave the amount blank and tap Review max from shielded funds.</item>
-+        <item>Export one year of payments. Open Advanced Settings → Data Export and choose a year for your CSV file. Dates use UTC.</item>
++        <item>Export one year of payments. Open Advanced Settings → Export history (CSV) and choose a year for your CSV file. Dates use UTC.</item>
 +    </string-array>
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/request_rate_strings.xml b/ui-lib/src/main/res/ui/common/values/request_rate_strings.xml
@@ -133663,61 +133686,63 @@ index 000000000..5e7424826
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt
-index 34f86a64f..6e472c186 100644
+index 34f86a64f..5a3b49d63 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt
-@@ -60,3 +60,3 @@ class HWEnrollmentVMTest {
+@@ -3,0 +4 @@ import cash.z.ecc.android.sdk.model.BlockHeight
++import co.electriccoin.zcash.ui.common.model.VersionInfo
+@@ -60,3 +61,3 @@ class HWEnrollmentVMTest {
 -            HWWalletEnrollment.Keystone(ur = "ur:zcash-accounts/fixture"),
 -            HWWalletEnrollment.Ledger,
 -            HWWalletEnrollment.ViewOnly,
 +            HWWalletEnrollment.Keystone(scanId = "scan"),
 +            HWWalletEnrollment.Ledger("pair"),
 +            HWWalletEnrollment.ViewOnly("test"),
-@@ -67,2 +67,2 @@ class HWEnrollmentVMTest {
+@@ -67,2 +68,2 @@ class HWEnrollmentVMTest {
 -            HWWalletEnrollment.Keystone(ur = "ur:zcash-accounts/fixture"),
 -            HWWalletEnrollment.Ledger,
 +            HWWalletEnrollment.Keystone(scanId = "scan"),
 +            HWWalletEnrollment.Ledger("pair"),
-@@ -99,2 +99,2 @@ class HWEnrollmentVMTest {
+@@ -99,2 +100,2 @@ class HWEnrollmentVMTest {
 -        val keystone = brandingOf(HWWalletEnrollment.Keystone(ur = "ur"), viewOnlyContent)
 -        val ledger = brandingOf(HWWalletEnrollment.Ledger, viewOnlyContent)
 +        val keystone = brandingOf(HWWalletEnrollment.Keystone(scanId = "scan"), viewOnlyContent)
 +        val ledger = brandingOf(HWWalletEnrollment.Ledger("pair"), viewOnlyContent)
-@@ -124,2 +124,2 @@ class HWEnrollmentVMTest {
+@@ -124,2 +125,2 @@ class HWEnrollmentVMTest {
 -        val keystone = brandingOf(HWWalletEnrollment.Keystone(ur = "ur"), viewOnlyContent)
 -        val ledger = brandingOf(HWWalletEnrollment.Ledger, viewOnlyContent)
 +        val keystone = brandingOf(HWWalletEnrollment.Keystone(scanId = "scan"), viewOnlyContent)
 +        val ledger = brandingOf(HWWalletEnrollment.Ledger("pair"), viewOnlyContent)
-@@ -138 +138 @@ class HWEnrollmentVMTest {
+@@ -138 +139 @@ class HWEnrollmentVMTest {
 -        assertSame(viewOnlyBranding, brandingOf(HWWalletEnrollment.ViewOnly, viewOnlyContent))
 +        assertSame(viewOnlyBranding, brandingOf(HWWalletEnrollment.ViewOnly("test"), viewOnlyContent))
-@@ -155 +155 @@ class HWEnrollmentVMTest {
+@@ -155 +156 @@ class HWEnrollmentVMTest {
 -            val vm = newOrActiveVM(HWWalletEnrollment.ViewOnly, createAccount, navigationRouter)
 +            val vm = newOrActiveVM(HWWalletEnrollment.ViewOnly("test"), createAccount, navigationRouter)
-@@ -172,0 +173 @@ class HWEnrollmentVMTest {
+@@ -172,0 +174 @@ class HWEnrollmentVMTest {
 +                assertEquals(R.string.keystone_addHWWallet_connectNew, state.newDevice.text.resourceId())
-@@ -188 +189,3 @@ class HWEnrollmentVMTest {
+@@ -188 +190,3 @@ class HWEnrollmentVMTest {
 -                assertNotNull(vm.state.value.content).activeDevice.onClick()
 +                val scan = assertNotNull(vm.state.value.content).activeDevice
 +                assertEquals(R.string.keystone_addHWWallet_connectActive, scan.text.resourceId())
 +                scan.onClick()
-@@ -252,2 +255,2 @@ class HWEnrollmentVMTest {
+@@ -252,2 +256,2 @@ class HWEnrollmentVMTest {
 -                        HWWalletEnrollment.Ledger -> R.drawable.ic_ledger_wordmark
 -                        HWWalletEnrollment.ViewOnly -> null
 +                        is HWWalletEnrollment.Ledger -> R.drawable.ic_ledger_wordmark
 +                        is HWWalletEnrollment.ViewOnly -> null
-@@ -271 +274 @@ class HWEnrollmentVMTest {
+@@ -271 +275 @@ class HWEnrollmentVMTest {
 -        val viewOnly = assertNotNull(dateVM(HWWalletEnrollment.ViewOnly, readyUseCase()).state.value.content)
 +        val viewOnly = assertNotNull(dateVM(HWWalletEnrollment.ViewOnly("test"), readyUseCase()).state.value.content)
-@@ -286 +289,2 @@ class HWEnrollmentVMTest {
+@@ -286 +290,2 @@ class HWEnrollmentVMTest {
 -        val selection = assertNotNull(dateVM(HWWalletEnrollment.ViewOnly, readyUseCase()).state.value.content).selection
 +        val vm = dateVM(HWWalletEnrollment.ViewOnly("test"), readyUseCase())
 +        val selection = assertNotNull(vm.state.value.content).selection
-@@ -318 +322,2 @@ class HWEnrollmentVMTest {
+@@ -318 +323,2 @@ class HWEnrollmentVMTest {
 -                assertNotNull(vm.state.value.content).blockHeight.onValueChange(heightText("1"))
 +                val field = assertNotNull(vm.state.value.content).blockHeight
 +                field.onValueChange(heightText(VALID_HEIGHT))
-@@ -320 +325,12 @@ class HWEnrollmentVMTest {
+@@ -320 +326,12 @@ class HWEnrollmentVMTest {
 -                assertFalse(assertNotNull(vm.state.value.content).primaryButton.isEnabled)
 +                val previous = assertNotNull(vm.state.value.content).primaryButton
 +                for (invalid in listOf("1", "2500000.5", "4294967296", "18446744073712051616")) {
@@ -133731,13 +133756,37 @@ index 34f86a64f..6e472c186 100644
 +                    runCurrent()
 +                }
 +                coVerify(exactly = 0) { createAccount.invoke(enrollment, any()) }
-@@ -325,0 +342 @@ class HWEnrollmentVMTest {
+@@ -325,0 +343 @@ class HWEnrollmentVMTest {
 +                assertFalse(valid.blockHeight.isError)
-@@ -397,0 +415,6 @@ class HWEnrollmentVMTest {
+@@ -385,0 +404,21 @@ class HWEnrollmentVMTest {
++    fun earliestHeightFillsTheFieldAndRequiresConfirmation() =
++        runTest {
++            val earliest = VersionInfo.NETWORK.saplingActivationHeight
++            enrollments.forEach { enrollment ->
++                val createAccount = readyUseCase()
++                val vm = heightVM(enrollment, createAccount)
++                collect { vm.state.collect { } }
++                val initial = assertNotNull(vm.state.value.content)
++                assertNotNull(initial.earliestHeightButton).onClick()
++                runCurrent()
++                val ready = assertNotNull(vm.state.value.content)
++                assertFalse(assertNotNull(ready.earliestHeightButton).isEnabled)
++                assertTrue(ready.primaryButton.isEnabled)
++                coVerify(exactly = 0) { createAccount.invoke(enrollment, any()) }
++                ready.primaryButton.onClick()
++                runCurrent()
++                coVerify(exactly = 1) { createAccount.invoke(enrollment, earliest) }
++            }
++        }
++
++    @Test
+@@ -397,0 +437,8 @@ class HWEnrollmentVMTest {
 +                ready.blockHeight.onValueChange(heightText("2600000"))
++                assertNotNull(ready.earliestHeightButton).onClick()
 +                runCurrent()
 +                val active = assertNotNull(vm.state.value.content)
 +                assertFalse(active.blockHeight.isEnabled)
++                assertFalse(assertNotNull(active.earliestHeightButton).isEnabled)
 +                assertEquals(ready.blockHeight.innerState, active.blockHeight.innerState)
 +                ready.primaryButton.onClick()
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt
@@ -137527,10 +137576,10 @@ index 000000000..dbd6893e9
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/more/ReleaseHighlightsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/more/ReleaseHighlightsTest.kt
 new file mode 100644
-index 000000000..9aa39b424
+index 000000000..9496580ff
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/more/ReleaseHighlightsTest.kt
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,76 @@
 +package co.electriccoin.zcash.ui.screen.more
 +
 +import androidx.compose.ui.test.assertIsDisplayed
@@ -137592,6 +137641,11 @@ index 000000000..9aa39b424
 +        val entries = resources.getStringArray(R.array.private_release_highlights)
 +        assertTrue(entries.isNotEmpty())
 +        for (text in entries) {
++            if ("CSV" in text) {
++                val menu = resources.getString(R.string.settings_advanced)
++                val export = resources.getString(R.string.taxExport_taxFile)
++                assertTrue("$menu → $export" in text)
++            }
 +            val node = compose.onNodeWithText(text)
 +            if (matches) node.performScrollTo().assertIsDisplayed() else node.assertDoesNotExist()
 +        }

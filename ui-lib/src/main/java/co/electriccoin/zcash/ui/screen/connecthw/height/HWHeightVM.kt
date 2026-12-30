@@ -16,6 +16,7 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
+import co.electriccoin.zcash.ui.screen.common.earliestHeightButton
 import co.electriccoin.zcash.ui.screen.common.heightField
 import co.electriccoin.zcash.ui.screen.common.BlockHeightState
 import co.electriccoin.zcash.ui.screen.common.birthdayHeight
@@ -67,6 +68,7 @@ class HWHeightVM(
                         hapticFeedbackType = HapticFeedbackType.Confirm,
                     ),
                 secondaryButton = null,
+                earliestHeightButton = earliestHeightButton(height, !lce.loading, ::onValueChanged),
                 blockHeight = text.heightField(
                     isEnabled = !lce.loading,
                     onValueChange = ::onValueChanged,

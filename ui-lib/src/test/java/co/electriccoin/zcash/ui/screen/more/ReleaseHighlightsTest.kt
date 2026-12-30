@@ -59,6 +59,11 @@ class ReleaseHighlightsTest {
         val entries = resources.getStringArray(R.array.private_release_highlights)
         assertTrue(entries.isNotEmpty())
         for (text in entries) {
+            if ("CSV" in text) {
+                val menu = resources.getString(R.string.settings_advanced)
+                val export = resources.getString(R.string.taxExport_taxFile)
+                assertTrue("$menu → $export" in text)
+            }
             val node = compose.onNodeWithText(text)
             if (matches) node.performScrollTo().assertIsDisplayed() else node.assertDoesNotExist()
         }
