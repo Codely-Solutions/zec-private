@@ -288,7 +288,8 @@ internal fun BindMemoRecipient(
     recipient: RecipientAddressState,
 ) {
     val memo = draft.value
-    if (recipient.paymentType is cash.z.ecc.android.sdk.type.AddressType.Valid && !recipient.paymentType.isPublicRecipient) {
+    val type = recipient.paymentType
+    if (type is cash.z.ecc.android.sdk.type.AddressType.Valid && !type.isPublicRecipient) {
         val bound = memo.bind(recipient.address)
         if (bound !== memo) SideEffect {
             if (draft.value === memo) draft.value = bound

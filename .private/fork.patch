@@ -90032,7 +90032,7 @@ index ced2a1fd1..6ff1fe8fe 100644
 +        navigationRouter.forward(HWNewOrActiveArgs(HWWalletEnrollment.Keystone(args.scanId)))
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt
-index ab537808f..d96ea89a1 100644
+index ab537808f..b247f0c0f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt
 @@ -5 +5,11 @@ package co.electriccoin.zcash.ui.screen.send
@@ -90355,7 +90355,7 @@ index ab537808f..d96ea89a1 100644
 +            sendAddressBookState = viewModel.bindAddressBook(sendAddressBookState) {
 +                capturePaymentOrigin(selectedAccount)
 +            },
-@@ -330,0 +284,54 @@ internal fun WrapSend(
+@@ -330,0 +284,55 @@ internal fun WrapSend(
 +
 +@Composable
 +internal fun BindMemoRecipient(
@@ -90363,7 +90363,8 @@ index ab537808f..d96ea89a1 100644
 +    recipient: RecipientAddressState,
 +) {
 +    val memo = draft.value
-+    if (recipient.paymentType is cash.z.ecc.android.sdk.type.AddressType.Valid && !recipient.paymentType.isPublicRecipient) {
++    val type = recipient.paymentType
++    if (type is cash.z.ecc.android.sdk.type.AddressType.Valid && !type.isPublicRecipient) {
 +        val bound = memo.bind(recipient.address)
 +        if (bound !== memo) SideEffect {
 +            if (draft.value === memo) draft.value = bound
@@ -109351,10 +109352,10 @@ index 000000000..a2100fd1b
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/WalletAutofillTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/WalletAutofillTest.kt
 new file mode 100644
-index 000000000..20af097c4
+index 000000000..bfa94b494
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/WalletAutofillTest.kt
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,56 @@
 +package co.electriccoin.zcash.ui.common.compose
 +
 +import android.util.TypedValue
@@ -109395,7 +109396,8 @@ index 000000000..20af097c4
 +        val app = RuntimeEnvironment.getApplication()
 +        val starting = ContextThemeWrapper(app, R.style.Theme_App_Starting)
 +        val theme = TypedValue()
-+        assertTrue(starting.theme.resolveAttribute(androidx.core.splashscreen.R.attr.postSplashScreenTheme, theme, true))
++        val postSplash = androidx.core.splashscreen.R.attr.postSplashScreenTheme
++        assertTrue(starting.theme.resolveAttribute(postSplash, theme, true))
 +        for (resource in listOf(theme.resourceId, R.style.Theme_App_Transparent)) {
 +            val view = View(ContextThemeWrapper(app, resource))
 +            assertEquals(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS, view.importantForAutofill)

@@ -38,7 +38,8 @@ class WalletAutofillTest {
         val app = RuntimeEnvironment.getApplication()
         val starting = ContextThemeWrapper(app, R.style.Theme_App_Starting)
         val theme = TypedValue()
-        assertTrue(starting.theme.resolveAttribute(androidx.core.splashscreen.R.attr.postSplashScreenTheme, theme, true))
+        val postSplash = androidx.core.splashscreen.R.attr.postSplashScreenTheme
+        assertTrue(starting.theme.resolveAttribute(postSplash, theme, true))
         for (resource in listOf(theme.resourceId, R.style.Theme_App_Transparent)) {
             val view = View(ContextThemeWrapper(app, resource))
             assertEquals(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS, view.importantForAutofill)
