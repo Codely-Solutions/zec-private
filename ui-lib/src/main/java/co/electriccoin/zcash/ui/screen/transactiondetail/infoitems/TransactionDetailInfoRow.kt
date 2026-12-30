@@ -85,6 +85,22 @@ internal fun SentRecipientRow(
 }
 
 @Composable
+internal fun TransactionTimingRow(value: StringResource, isPending: Boolean) {
+    CompositionLocalProvider(LocalBalancesAvailable provides (isPending || LocalBalancesAvailable.current)) {
+        TransactionDetailInfoRow(
+            modifier = Modifier.fillMaxWidth(),
+            stacked = !isPending,
+            selectableValue = true,
+            wrapMessage = true,
+            state = TransactionDetailInfoRowState(
+                title = stringRes(if (isPending) R.string.swapAndPay_status else R.string.transactionHistory_timestamp),
+                message = value.withStyle(),
+            )
+        )
+    }
+}
+
+@Composable
 internal fun TransactionIdRow(
     id: StringResource,
     onCopy: () -> Unit,

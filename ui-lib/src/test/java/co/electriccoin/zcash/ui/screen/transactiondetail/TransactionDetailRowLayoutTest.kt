@@ -24,6 +24,7 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.info.TransactionDetailM
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoRow
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoRowState
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailMemo
+import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionTimingRow
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionIdRow
 import kotlin.test.Test
 import kotlin.test.assertFalse
@@ -99,8 +100,14 @@ class TransactionDetailRowLayoutTest {
     }
 
     @Test
-    fun fullIdWrapsAndRespectsHiddenBalances() {
-        val id = "a1".repeat(32)
+    fun receiptTimeWrapsAndHidesWithBalances() =
+        checkWrapping("8 de noviembre de 2026, 12:00:00") { TransactionTimingRow(stringRes(it), false) }
+
+    @Test
+    fun fullIdWrapsAndRespectsHiddenBalances() =
+        checkWrapping("a1".repeat(32)) { TransactionIdRow(stringRes(it), {}) }
+
+    private fun checkWrapping(value: String, row: @androidx.compose.runtime.Composable (String) -> Unit) {
         val visible = mutableStateOf(true)
         compose.setContent {
             val density = LocalDensity.current
@@ -109,18 +116,18 @@ class TransactionDetailRowLayoutTest {
             ) {
                 ZcashTheme(balancesAvailable = visible.value) {
                     androidx.compose.foundation.layout.Box(Modifier.width(272.dp)) {
-                        TransactionIdRow(stringRes(id), {})
+                        row(value)
                     }
                 }
             }
         }
         val layouts = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText(id, useUnmergedTree = true)
+        compose.onNodeWithText(value, useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertTrue(layouts.single().lineCount > 1)
         assertFalse(layouts.single().hasVisualOverflow)
         compose.runOnIdle { visible.value = false }
-        compose.onNodeWithText(id, useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText(value, useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test

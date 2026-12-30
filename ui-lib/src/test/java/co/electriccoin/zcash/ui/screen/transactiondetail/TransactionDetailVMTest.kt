@@ -250,6 +250,12 @@ class TransactionDetailVMTest {
         val messages = assertNotNull(assertIs<ReceiveShieldedState>(loaded.info).memo.memos)
         assertEquals(stringRes("memo"), messages.single().content)
         assertEquals(requireNotNull(unread.noteOwner), loaded.unreadMemoOwner)
+        val unknown = detail.copy(transaction = received.copy(memoCount = 0), metadata = unread)
+        val retry = state(unknown.copy(memos = null, memoRetry = reload))
+        assertNotNull(assertIs<ReceiveShieldedState>(retry.info).memo.onRetry)
+        val available = state(unknown.copy(memos = listOf("memo")))
+        assertEquals(1, assertIs<ReceiveShieldedState>(available.info).memo.memos?.size)
+        assertNull(available.unreadMemoOwner)
     }
 
     @Test

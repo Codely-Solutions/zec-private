@@ -95479,12 +95479,21 @@ index 000000000..ac7820f75
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/ReceiveShielded.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/ReceiveShielded.kt
-index 074898cf6..2d9c21771 100644
+index 074898cf6..eb8fd94bd 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/ReceiveShielded.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/ReceiveShielded.kt
-@@ -25,0 +26 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
+@@ -8 +7,0 @@ import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.CompositionLocalProvider
+@@ -16 +14,0 @@ import co.electriccoin.zcash.ui.design.theme.ZcashTheme
+-import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
+@@ -18 +15,0 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+-import co.electriccoin.zcash.ui.design.util.withStyle
+@@ -24,2 +21,2 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
+-import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoRow
+-import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoRowState
++import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionTimingRow
 +import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionIdRow
-@@ -57,10 +58 @@ fun ReceiveShielded(
+@@ -57,10 +54 @@ fun ReceiveShielded(
 -            TransactionDetailInfoRow(
 -                modifier = Modifier.fillMaxWidth(),
 -                state =
@@ -95496,13 +95505,42 @@ index 074898cf6..2d9c21771 100644
 -                    )
 -            )
 +            TransactionIdRow(state.transactionId, state.onTransactionIdClick)
+@@ -80,18 +68 @@ fun ReceiveShielded(
+-            CompositionLocalProvider(
+-                LocalBalancesAvailable provides
+-                    (state.isPending || LocalBalancesAvailable.current)
+-            ) {
+-                TransactionDetailInfoRow(
+-                    modifier = Modifier.fillMaxWidth(),
+-                    state =
+-                        TransactionDetailInfoRowState(
+-                            title =
+-                                if (state.isPending) {
+-                                    stringRes(R.string.swapAndPay_status)
+-                                } else {
+-                                    stringRes(R.string.transactionHistory_timestamp)
+-                                },
+-                            message = state.completedTimestamp.withStyle()
+-                        )
+-                )
+-            }
++            TransactionTimingRow(state.completedTimestamp, state.isPending)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/ReceiveTransparent.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/ReceiveTransparent.kt
-index ce1446078..016bd2db3 100644
+index ce1446078..6efacb8a0 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/ReceiveTransparent.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/ReceiveTransparent.kt
-@@ -25,0 +26 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
+@@ -8 +7,0 @@ import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.CompositionLocalProvider
+@@ -16 +14,0 @@ import co.electriccoin.zcash.ui.design.theme.ZcashTheme
+-import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
+@@ -18 +15,0 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+-import co.electriccoin.zcash.ui.design.util.withStyle
+@@ -24,2 +21,2 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
+-import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoRow
+-import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoRowState
++import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionTimingRow
 +import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionIdRow
-@@ -45,10 +46 @@ fun ReceiveTransparent(
+@@ -45,10 +42 @@ fun ReceiveTransparent(
 -            TransactionDetailInfoRow(
 -                modifier = Modifier.fillMaxWidth(),
 -                state =
@@ -95514,17 +95552,43 @@ index ce1446078..016bd2db3 100644
 -                    )
 -            )
 +            TransactionIdRow(state.transactionId, state.onTransactionIdClick)
+@@ -68,18 +56 @@ fun ReceiveTransparent(
+-            CompositionLocalProvider(
+-                LocalBalancesAvailable provides
+-                    (state.isPending || LocalBalancesAvailable.current)
+-            ) {
+-                TransactionDetailInfoRow(
+-                    modifier = Modifier.fillMaxWidth(),
+-                    state =
+-                        TransactionDetailInfoRowState(
+-                            title =
+-                                if (state.isPending) {
+-                                    stringRes(R.string.swapAndPay_status)
+-                                } else {
+-                                    stringRes(R.string.transactionHistory_timestamp)
+-                                },
+-                            message = state.completedTimestamp.withStyle()
+-                        )
+-                )
+-            }
++            TransactionTimingRow(state.completedTimestamp, state.isPending)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendShielded.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendShielded.kt
-index 13b042bd7..35caa5057 100644
+index 13b042bd7..4424a747a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendShielded.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendShielded.kt
-@@ -27,0 +28 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.SendShieldStateFixture
+@@ -11 +10,0 @@ import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.CompositionLocalProvider
+@@ -24 +22,0 @@ import co.electriccoin.zcash.ui.design.theme.ZcashTheme
+-import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
+@@ -27,0 +26 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.SendShieldStateFixture
 +import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.SentRecipientRow
-@@ -36,0 +38 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
+@@ -31,0 +31 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
++import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionTimingRow
+@@ -36,0 +37 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
 +import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionIdRow
-@@ -54,0 +57 @@ fun SendShielded(
+@@ -54,0 +56 @@ fun SendShielded(
 +        val hasRecipient = state.address != null || state.contact != null
-@@ -56,14 +59,3 @@ fun SendShielded(
+@@ -56,14 +58,3 @@ fun SendShielded(
 -            CompositionLocalProvider(
 -                LocalBalancesAvailable provides (state.contact != null || LocalBalancesAvailable.current)
 -            ) {
@@ -95542,7 +95606,7 @@ index 13b042bd7..35caa5057 100644
 +            SentRecipientRow(
 +                state.contact, state.address, isExpanded, state.onTransactionAddressClick, state.recipientKind
 +            )
-@@ -76,11 +68,2 @@ fun SendShielded(
+@@ -76,11 +67,2 @@ fun SendShielded(
 -                    ZashiHorizontalDivider(thickness = 2.dp)
 -                    TransactionDetailInfoRow(
 -                        modifier = Modifier.fillMaxWidth(),
@@ -95556,10 +95620,29 @@ index 13b042bd7..35caa5057 100644
 -                    )
 +                    if (hasRecipient) ZashiHorizontalDivider(thickness = 2.dp)
 +                    TransactionIdRow(state.transactionId, state.onTransactionIdClick)
-@@ -93 +76 @@ fun SendShielded(
+@@ -93 +75 @@ fun SendShielded(
 -                                    stringRes(R.string.transactionDetail_feeSummary),
 +                                    stringRes(R.string.private_wallet_transaction_fee),
-@@ -118 +101 @@ fun SendShielded(
+@@ -98,17 +80 @@ fun SendShielded(
+-                    CompositionLocalProvider(
+-                        LocalBalancesAvailable provides (state.isPending || LocalBalancesAvailable.current)
+-                    ) {
+-                        TransactionDetailInfoRow(
+-                            modifier = Modifier.fillMaxWidth(),
+-                            state =
+-                                TransactionDetailInfoRowState(
+-                                    title =
+-                                        if (state.isPending) {
+-                                            stringRes(R.string.swapAndPay_status)
+-                                        } else {
+-                                            stringRes(R.string.transactionHistory_timestamp)
+-                                        },
+-                                    message = state.completedTimestamp.withStyle()
+-                                )
+-                        )
+-                    }
++                    TransactionTimingRow(state.completedTimestamp, state.isPending)
+@@ -118 +84 @@ fun SendShielded(
 -                ZashiHorizontalDivider(thickness = 2.dp)
 +                if (hasRecipient || isExpanded) ZashiHorizontalDivider(thickness = 2.dp)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt
@@ -95696,14 +95779,20 @@ index ad8bc8549..0e46af685 100644
 @@ -191 +221,0 @@ private fun Preview() =
 -                        onDepositAddressClick = {},
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendTransparent.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendTransparent.kt
-index 4dc191b75..1da889a3d 100644
+index 4dc191b75..d3b1bd6e5 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendTransparent.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendTransparent.kt
-@@ -27,0 +28 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.SendTransparentStateFix
+@@ -11 +10,0 @@ import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.CompositionLocalProvider
+@@ -24 +22,0 @@ import co.electriccoin.zcash.ui.design.theme.ZcashTheme
+-import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
+@@ -27,0 +26 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.SendTransparentStateFix
 +import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.SentRecipientRow
-@@ -33,0 +35 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
+@@ -30,0 +30 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
++import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionTimingRow
+@@ -33,0 +34 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
 +import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionIdRow
-@@ -53,15 +55,3 @@ fun SendTransparent(
+@@ -53,15 +54,3 @@ fun SendTransparent(
 -            CompositionLocalProvider(
 -                LocalBalancesAvailable provides (state.contact != null || LocalBalancesAvailable.current)
 -            ) {
@@ -95722,7 +95811,7 @@ index 4dc191b75..1da889a3d 100644
 +            SentRecipientRow(
 +                state.contact, state.address, isExpanded, state.onTransactionAddressClick, state.recipientKind
 +            )
-@@ -75,10 +65 @@ fun SendTransparent(
+@@ -75,10 +64 @@ fun SendTransparent(
 -                    TransactionDetailInfoRow(
 -                        modifier = Modifier.fillMaxWidth(),
 -                        state =
@@ -95734,16 +95823,42 @@ index 4dc191b75..1da889a3d 100644
 -                            )
 -                    )
 +                    TransactionIdRow(state.transactionId, state.onTransactionIdClick)
-@@ -90 +71 @@ fun SendTransparent(
+@@ -90 +70 @@ fun SendTransparent(
 -                                title = stringRes(R.string.transactionDetail_feeSummary),
 +                                title = stringRes(R.string.private_wallet_transaction_fee),
+@@ -95,18 +75 @@ fun SendTransparent(
+-                    CompositionLocalProvider(
+-                        LocalBalancesAvailable provides
+-                            (state.isPending || LocalBalancesAvailable.current)
+-                    ) {
+-                        TransactionDetailInfoRow(
+-                            modifier = Modifier.fillMaxWidth(),
+-                            state =
+-                                TransactionDetailInfoRowState(
+-                                    title =
+-                                        if (state.isPending) {
+-                                            stringRes(R.string.swapAndPay_status)
+-                                        } else {
+-                                            stringRes(R.string.transactionHistory_timestamp)
+-                                        },
+-                                    message = state.completedTimestamp.withStyle()
+-                                )
+-                        )
+-                    }
++                    TransactionTimingRow(state.completedTimestamp, state.isPending)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/Shielding.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/Shielding.kt
-index bf4730e36..59b0e300c 100644
+index bf4730e36..a029fbbac 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/Shielding.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/Shielding.kt
-@@ -25,0 +26 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
+@@ -8 +7,0 @@ import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.CompositionLocalProvider
+@@ -16 +14,0 @@ import co.electriccoin.zcash.ui.design.theme.ZcashTheme
+-import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
+@@ -23,0 +22 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
++import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionTimingRow
+@@ -25,0 +25 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
 +import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionIdRow
-@@ -45,10 +46 @@ fun Shielding(
+@@ -45,10 +45 @@ fun Shielding(
 -            TransactionDetailInfoRow(
 -                modifier = Modifier.fillMaxWidth(),
 -                state =
@@ -95755,9 +95870,28 @@ index bf4730e36..59b0e300c 100644
 -                    )
 -            )
 +            TransactionIdRow(state.transactionId, state.onTransactionIdClick)
-@@ -60 +52 @@ fun Shielding(
+@@ -60 +51 @@ fun Shielding(
 -                        title = stringRes(R.string.transactionDetail_feeSummary),
 +                        title = stringRes(R.string.private_wallet_transaction_fee),
+@@ -77,17 +68 @@ fun Shielding(
+-            CompositionLocalProvider(
+-                LocalBalancesAvailable provides (state.isPending || LocalBalancesAvailable.current)
+-            ) {
+-                TransactionDetailInfoRow(
+-                    modifier = Modifier.fillMaxWidth(),
+-                    state =
+-                        TransactionDetailInfoRowState(
+-                            title =
+-                                if (state.isPending) {
+-                                    stringRes(R.string.swapAndPay_status)
+-                                } else {
+-                                    stringRes(R.string.transactionHistory_timestamp)
+-                                },
+-                            message = state.completedTimestamp.withStyle(),
+-                        )
+-                )
+-            }
++            TransactionTimingRow(state.completedTimestamp, state.isPending)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/TransactionDetailInfoState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/TransactionDetailInfoState.kt
 index 553c98db2..b0ea0afb4 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/TransactionDetailInfoState.kt
@@ -95807,7 +95941,7 @@ index 51e635541..f2a61262f 100644
 +            )
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/infoitems/TransactionDetailInfoRow.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/infoitems/TransactionDetailInfoRow.kt
-index d9b22b066..92bc39244 100644
+index d9b22b066..2403a0b30 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/infoitems/TransactionDetailInfoRow.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/infoitems/TransactionDetailInfoRow.kt
 @@ -7,0 +8 @@ import androidx.compose.foundation.layout.Box
@@ -95824,7 +95958,7 @@ index d9b22b066..92bc39244 100644
 +import co.electriccoin.zcash.ui.design.util.Ellipsize
 @@ -41,0 +48 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.design.util.stringResByAddress
-@@ -44,0 +52,53 @@ import com.valentinilk.shimmer.shimmer
+@@ -44,0 +52,69 @@ import com.valentinilk.shimmer.shimmer
 +@Composable
 +internal fun SentRecipientRow(
 +    contact: StringResource?,
@@ -95861,6 +95995,22 @@ index d9b22b066..92bc39244 100644
 +}
 +
 +@Composable
++internal fun TransactionTimingRow(value: StringResource, isPending: Boolean) {
++    CompositionLocalProvider(LocalBalancesAvailable provides (isPending || LocalBalancesAvailable.current)) {
++        TransactionDetailInfoRow(
++            modifier = Modifier.fillMaxWidth(),
++            stacked = !isPending,
++            selectableValue = true,
++            wrapMessage = true,
++            state = TransactionDetailInfoRowState(
++                title = stringRes(if (isPending) R.string.swapAndPay_status else R.string.transactionHistory_timestamp),
++                message = value.withStyle(),
++            )
++        )
++    }
++}
++
++@Composable
 +internal fun TransactionIdRow(
 +    id: StringResource,
 +    onCopy: () -> Unit,
@@ -95878,11 +96028,11 @@ index d9b22b066..92bc39244 100644
 +    )
 +}
 +
-@@ -49,0 +110,3 @@ fun TransactionDetailInfoRow(
+@@ -49,0 +126,3 @@ fun TransactionDetailInfoRow(
 +    wrapMessage: Boolean = false,
 +    stacked: Boolean = false,
 +    selectableValue: Boolean = false,
-@@ -56,15 +119,6 @@ fun TransactionDetailInfoRow(
+@@ -56,15 +135,6 @@ fun TransactionDetailInfoRow(
 -        Text(
 -            maxLines = 1,
 -            text = state.title.getValue(),
@@ -95904,7 +96054,7 @@ index d9b22b066..92bc39244 100644
 +                val value: @Composable () -> Unit = {
 +                    Text(
 +                        text = state.message orHiddenString
-@@ -72,5 +126,5 @@ fun TransactionDetailInfoRow(
+@@ -72,5 +142,5 @@ fun TransactionDetailInfoRow(
 -                    style = ZashiTypography.textSm,
 -                    color = ZashiColors.Text.textPrimary,
 -                    fontWeight = FontWeight.Medium,
@@ -95915,7 +96065,7 @@ index d9b22b066..92bc39244 100644
 +                    )
 +                }
 +                if (selectableValue) SelectionContainer(content = value) else value()
-@@ -79,11 +133,20 @@ fun TransactionDetailInfoRow(
+@@ -79,11 +149,20 @@ fun TransactionDetailInfoRow(
 -            Spacer(Modifier.width(16.dp))
 -            Box(
 -                modifier =
@@ -95947,7 +96097,7 @@ index d9b22b066..92bc39244 100644
 +                        color = ZashiColors.Text.textPrimary,
 +                        fontWeight = FontWeight.Medium,
 +                        textAlign = TextAlign.End
-@@ -90,0 +154,14 @@ fun TransactionDetailInfoRow(
+@@ -90,0 +170,14 @@ fun TransactionDetailInfoRow(
 +                }
 +            } else {
 +                Spacer(Modifier.width(16.dp))
@@ -95962,7 +96112,7 @@ index d9b22b066..92bc39244 100644
 +                        measureTextStyle(
 +                            style = ZashiTypography.textSm.copy(fontWeight = FontWeight.Medium)
 +                        )
-@@ -92,5 +169,6 @@ fun TransactionDetailInfoRow(
+@@ -92,5 +185,6 @@ fun TransactionDetailInfoRow(
 -                ShimmerRectangle(
 -                    width = 64.dp,
 -                    height = textSize.size.heightDp,
@@ -144663,10 +144813,10 @@ index 000000000..5d3a27e16
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailRowLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailRowLayoutTest.kt
 new file mode 100644
-index 000000000..1305862c2
+index 000000000..ee3e9c48d
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailRowLayoutTest.kt
-@@ -0,0 +1,153 @@
+@@ -0,0 +1,160 @@
 +package co.electriccoin.zcash.ui.screen.transactiondetail
 +
 +import androidx.compose.foundation.layout.width
@@ -144693,6 +144843,7 @@ index 000000000..1305862c2
 +import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoRow
 +import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoRowState
 +import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailMemo
++import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionTimingRow
 +import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionIdRow
 +import kotlin.test.Test
 +import kotlin.test.assertFalse
@@ -144768,8 +144919,14 @@ index 000000000..1305862c2
 +    }
 +
 +    @Test
-+    fun fullIdWrapsAndRespectsHiddenBalances() {
-+        val id = "a1".repeat(32)
++    fun receiptTimeWrapsAndHidesWithBalances() =
++        checkWrapping("8 de noviembre de 2026, 12:00:00") { TransactionTimingRow(stringRes(it), false) }
++
++    @Test
++    fun fullIdWrapsAndRespectsHiddenBalances() =
++        checkWrapping("a1".repeat(32)) { TransactionIdRow(stringRes(it), {}) }
++
++    private fun checkWrapping(value: String, row: @androidx.compose.runtime.Composable (String) -> Unit) {
 +        val visible = mutableStateOf(true)
 +        compose.setContent {
 +            val density = LocalDensity.current
@@ -144778,18 +144935,18 @@ index 000000000..1305862c2
 +            ) {
 +                ZcashTheme(balancesAvailable = visible.value) {
 +                    androidx.compose.foundation.layout.Box(Modifier.width(272.dp)) {
-+                        TransactionIdRow(stringRes(id), {})
++                        row(value)
 +                    }
 +                }
 +            }
 +        }
 +        val layouts = mutableListOf<TextLayoutResult>()
-+        compose.onNodeWithText(id, useUnmergedTree = true)
++        compose.onNodeWithText(value, useUnmergedTree = true)
 +            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
 +        assertTrue(layouts.single().lineCount > 1)
 +        assertFalse(layouts.single().hasVisualOverflow)
 +        compose.runOnIdle { visible.value = false }
-+        compose.onNodeWithText(id, useUnmergedTree = true).assertDoesNotExist()
++        compose.onNodeWithText(value, useUnmergedTree = true).assertDoesNotExist()
 +    }
 +
 +    @Test
@@ -144888,10 +145045,10 @@ index 000000000..ef7052842
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
 new file mode 100644
-index 000000000..9e914a1f8
+index 000000000..f0f54fe4f
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
-@@ -0,0 +1,723 @@
+@@ -0,0 +1,729 @@
 +package co.electriccoin.zcash.ui.screen.transactiondetail
 +
 +import androidx.lifecycle.ViewModelStore
@@ -145144,6 +145301,12 @@ index 000000000..9e914a1f8
 +        val messages = assertNotNull(assertIs<ReceiveShieldedState>(loaded.info).memo.memos)
 +        assertEquals(stringRes("memo"), messages.single().content)
 +        assertEquals(requireNotNull(unread.noteOwner), loaded.unreadMemoOwner)
++        val unknown = detail.copy(transaction = received.copy(memoCount = 0), metadata = unread)
++        val retry = state(unknown.copy(memos = null, memoRetry = reload))
++        assertNotNull(assertIs<ReceiveShieldedState>(retry.info).memo.onRetry)
++        val available = state(unknown.copy(memos = listOf("memo")))
++        assertEquals(1, assertIs<ReceiveShieldedState>(available.info).memo.memos?.size)
++        assertNull(available.unreadMemoOwner)
 +    }
 +
 +    @Test
