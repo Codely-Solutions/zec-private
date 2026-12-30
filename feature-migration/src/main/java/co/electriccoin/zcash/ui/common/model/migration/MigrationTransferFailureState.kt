@@ -15,9 +15,13 @@ data class MigrationTransferFailureState(
     val checkActivity: (() -> Unit)? = null,
 )
 
-fun migrationFailureMessage(result: TransferResult): StringResource =
+fun migrationFailureMessage(result: TransferResult, offerRetry: Boolean = false): StringResource =
     when (result) {
-        is TransferResult.NetworkError -> stringRes(DesignR.string.migrationFailureMessage_networkError)
+        is TransferResult.NetworkError -> if (offerRetry && result.retryable) {
+            stringRes(DesignR.string.migrationFailureMessage_networkError)
+        } else {
+            stringRes(DesignR.string.private_migration_check_status)
+        }
         TransferResult.InvalidNote -> stringRes(DesignR.string.migrationFailureMessage_invalidNote)
         TransferResult.Expired -> stringRes(DesignR.string.migrationFailureMessage_expired)
         is TransferResult.Success -> error("migrationFailureMessage called with a Success result")

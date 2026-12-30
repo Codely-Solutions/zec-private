@@ -5,6 +5,12 @@ import cash.z.ecc.android.sdk.model.PercentDecimal
 import co.electriccoin.zcash.ui.common.model.WalletRestoringState
 import co.electriccoin.zcash.ui.common.model.WalletSnapshot
 import co.electriccoin.zcash.ui.common.repository.HomeMessageData
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -25,6 +31,31 @@ class GetHomeMessageUseCaseSyncThresholdTest {
         blocksRemaining = blocksRemaining,
         behindSeconds = behindSeconds,
     )
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun backupSurvivesReconnectionAndStillHonorsSnooze() = runTest {
+        val live = snapshot(blocksRemaining = 5000)
+        val snapshots = MutableStateFlow(live)
+        val due = WalletBackupData.Available(WalletBackupLockoutDuration.TWO_DAYS)
+        val backup = MutableStateFlow<WalletBackupData>(due)
+        val messages = backup.map {
+            if (it == due) HomeMessageData.Backup else HomeMessageData.Syncing(50f)
+        }
+        val seen = mutableListOf<HomeMessageData?>()
+        backgroundScope.launch { snapshots.homeMessages(messages, backup).collect { seen += it } }
+        runCurrent()
+        assertEquals(HomeMessageData.Backup, seen.last())
+        snapshots.value = live.copy(isChainTipFresh = false)
+        runCurrent()
+        assertEquals(HomeMessageData.Backup, seen.last())
+        backup.value = WalletBackupData.Unavailable
+        runCurrent()
+        assertNull(seen.last())
+        snapshots.value = live
+        runCurrent()
+        assertEquals(HomeMessageData.Syncing(50f), seen.last())
+    }
 
     @Test
     fun cachedTipCannotResumeAPreviousProgressBanner() {

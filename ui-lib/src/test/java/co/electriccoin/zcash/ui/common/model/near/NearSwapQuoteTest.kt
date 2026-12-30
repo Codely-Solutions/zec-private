@@ -32,7 +32,7 @@ class NearSwapQuoteTest {
             val response = quoteResponse(swapType = mode)
             val later = kotlin.time.Instant.fromEpochSeconds(7200)
             val lateAddress = response.copy(quote = response.quote.copy(deadline = later))
-            assertEquals(EPOCH, nearSwapQuote(lateAddress).deadline)
+            assertEquals(EPOCH, nearSwapQuote(lateAddress).copy(requestedDeadline = later).deadline)
             val extended = response.copy(quoteRequest = response.quoteRequest.copy(deadline = later))
             assertEquals(EPOCH, nearSwapQuote(extended).deadline)
             val bothLater = extended.copy(quote = response.quote.copy(deadline = later))

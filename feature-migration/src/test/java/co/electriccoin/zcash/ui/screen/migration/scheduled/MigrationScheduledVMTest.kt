@@ -355,7 +355,10 @@ class MigrationScheduledVMTest {
             assertNotNull(vm.failureSheet.value).onRetry?.invoke()
             advanceUntilIdle()
 
-            assertNotNull(vm.failureSheet.value)
+            assertEquals(
+                stringRes(DesignR.string.migrationFailureMessage_networkError),
+                assertNotNull(vm.failureSheet.value).message,
+            )
             coVerify(exactly = 1) { sdk.storeSignedNoteSplitPczt(any(), any()) }
             coVerify(exactly = 0) { finalize.finalizeCommittedSchedule(any(), any(), any(), any(), any()) }
             // Still pending — a retry should be able to pick this back up.
@@ -364,7 +367,11 @@ class MigrationScheduledVMTest {
             coEvery { sdk.storeSignedNoteSplitPczt(any(), any()) } returns terminal
             assertNotNull(assertNotNull(vm.failureSheet.value).onRetry).invoke()
             advanceUntilIdle()
-            assertNull(assertNotNull(vm.failureSheet.value).onRetry)
+            val failure = assertNotNull(vm.failureSheet.value)
+            assertNull(failure.onRetry)
+            if (terminal is TransferResult.NetworkError) {
+                assertEquals(stringRes(DesignR.string.private_migration_check_status), failure.message)
+            }
         }
 
     @Test

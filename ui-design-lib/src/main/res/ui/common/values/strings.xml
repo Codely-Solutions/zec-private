@@ -792,7 +792,7 @@
     <string name="send_confirmation_failure_grpc_title">Connection Issue</string>
     <string name="send_confirmation_failure_grpc_subtitle">ZEC Private encountered connection issues when submitting the
         transaction. It will retry in the next few minutes.</string>
-    <string name="send_confirmation_multiple_trx_failure_text">Some transactions were not submitted. Check Activity before trying again to avoid paying twice.</string>
+    <string name="send_confirmation_multiple_trx_failure_text">Your wallet may still send this payment. Check Activity before you try again.</string>
     <string name="send_confirmation_multiple_trx_failure_copy_button">Copy transaction IDs</string>
     <string name="send_confirmation_multiple_trx_failure_ids_title">Transaction IDs</string>
     <string name="send_confirmation_multiple_report_text">The wallet did not submit every transaction.</string>
@@ -1370,6 +1370,7 @@
     <string name="migrationLockExplainer_bullet3Bold">unlock this balance.</string>
 
     <string name="migrationFailureSheet_title">Couldn\'t Send</string>
+    <string name="private_migration_check_status">We couldn’t confirm this step. Check your migration status before starting a new plan.</string>
     <string name="migrationFailureMessage_networkError">Couldn\'t reach the network. Check your connection and try again.</string>
     <string name="migrationFailureMessage_invalidNote">This transfer\'s note was already spent elsewhere. Reschedule to plan a new one.</string>
     <string name="migrationFailureMessage_expired">This transfer\'s anchor expired. Reschedule to plan a new one.</string>

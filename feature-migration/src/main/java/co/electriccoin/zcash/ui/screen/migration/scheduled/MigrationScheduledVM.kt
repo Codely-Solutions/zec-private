@@ -128,7 +128,8 @@ class MigrationScheduledVM(
                 commitSignedBatch(sdk, schedule, pending, owner, anchorEngine)
             }) { "Migration wallet changed" }
             failure.result?.let {
-                showFinalizationError(migrationFailureMessage(it), it is TransferResult.NetworkError && it.retryable)
+                val retry = it is TransferResult.NetworkError && it.retryable
+                showFinalizationError(migrationFailureMessage(it, offerRetry = retry), retry)
             }
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()

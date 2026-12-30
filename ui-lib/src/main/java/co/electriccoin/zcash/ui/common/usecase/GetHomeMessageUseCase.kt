@@ -21,7 +21,6 @@ import co.electriccoin.zcash.ui.common.voting.VotingHomeMessageSource
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
@@ -36,7 +35,6 @@ import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -58,6 +56,26 @@ internal fun Flow<HomeMessageData?>.withDisconnectGrace(): Flow<HomeMessageData?
         }
     }
 
+// A cached height cannot justify a wallet action. The backup reminder depends on received funds and snooze.
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun Flow<WalletSnapshot?>.homeMessages(
+    messages: Flow<HomeMessageData?>,
+    backup: Flow<WalletBackupData>,
+): Flow<HomeMessageData?> = map { snapshot ->
+    when {
+        snapshot == null || snapshot.status == Synchronizer.Status.STOPPED ||
+            snapshot.status == Synchronizer.Status.INITIALIZING -> null
+        else -> snapshot.isChainTipFresh || snapshot.status == Synchronizer.Status.DISCONNECTED ||
+            snapshot.visibleSyncError != null
+    }
+}.distinctUntilChanged().flatMapLatest { live ->
+    when (live) {
+        null -> flowOf(null)
+        true -> messages
+        false -> backup.map { if (it is WalletBackupData.Available) HomeMessageData.Backup else null }
+    }
+}
+
 class GetHomeMessageUseCase(
     private val walletBackupMessageUseCase: WalletBackupMessageUseCase,
     private val crashReportingStorageProvider: CrashReportingStorageProvider,
@@ -73,14 +91,15 @@ class GetHomeMessageUseCase(
 ) {
     @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
     fun observe(): Flow<HomeMessageData?> =
-        channelFlow {
+        flow {
+            val backup = walletBackupMessageUseCase.observe()
             val messages =
                 combine(
                     observeRuntimeMessage().combine(flow {
                         emit(true)
                         emitAll(StandardPreferenceKeys.IS_HIDE_BALANCES.observe(preferences()))
                     }) { runtime, hidden -> runtime.forHomePriority(hidden, cache) },
-                    walletBackupMessageUseCase.observe(),
+                    backup,
                     observeIsTorMessageVisible(),
                     observeIsExchangeRateMessageVisible(),
                     combine(
@@ -100,29 +119,7 @@ class GetHomeMessageUseCase(
                     )
                 }
 
-            launch {
-                walletSnapshotDataSource
-                    .observe()
-                    .map { snapshot ->
-                        snapshot?.takeIf {
-                            it.isChainTipFresh || it.status == Synchronizer.Status.DISCONNECTED ||
-                                it.visibleSyncError != null
-                        }?.status
-                    }
-                    .distinctUntilChanged()
-                    .flatMapLatest {
-                        when (it) {
-                            null,
-                            Synchronizer.Status.STOPPED,
-                            Synchronizer.Status.INITIALIZING -> flowOf(null)
-
-                            else -> messages
-                        }
-                    }.distinctUntilChanged()
-                    .collect { send(it) }
-            }
-
-            awaitClose()
+            emitAll(walletSnapshotDataSource.observe().homeMessages(messages, backup))
         }.withDisconnectGrace()
             .distinctUntilChanged()
             .map { message -> prioritizeMessage(message) }

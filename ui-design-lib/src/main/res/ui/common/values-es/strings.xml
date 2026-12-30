@@ -761,7 +761,7 @@
     <string name="send_viewTransaction">Ver Transacción</string>
     <string name="send_confirmation_failure_grpc_title">Problema de Conexión</string>
     <string name="send_confirmation_failure_grpc_subtitle">ZEC Private encontró problemas de conexión al enviar la transacción. Reintentará en los próximos minutos.</string>
-    <string name="send_confirmation_multiple_trx_failure_text">No se enviaron todas las transacciones. Revisa la actividad antes de volver a intentarlo para evitar pagar dos veces.</string>
+    <string name="send_confirmation_multiple_trx_failure_text">La billetera aún podría enviar este pago. Revisa la actividad antes de volver a intentarlo.</string>
     <string name="send_confirmation_multiple_trx_failure_copy_button">Copiar IDs de transacción</string>
     <string name="send_confirmation_multiple_trx_failure_ids_title">IDs de Transacción</string>
     <string name="send_confirmation_multiple_report_text">La billetera no envió todas las transacciones.</string>
@@ -1247,6 +1247,7 @@
     <string name="migrationLockExplainer_bullet3Bold">desbloquear este saldo.</string>
 
     <string name="migrationFailureSheet_title">No se pudo enviar</string>
+    <string name="private_migration_check_status">No se pudo confirmar este paso. Revisa el estado de la migración antes de iniciar otro plan.</string>
     <string name="migrationFailureMessage_networkError">No se pudo conectar a la red. Revisa tu conexión e inténtalo de nuevo.</string>
     <string name="migrationFailureMessage_invalidNote">La nota de esta transferencia ya se gastó en otro lugar. Reprográmala para planear una nueva.</string>
     <string name="migrationFailureMessage_expired">El anchor de esta transferencia caducó. Reprográmala para planear una nueva.</string>

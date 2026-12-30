@@ -77,10 +77,8 @@ private class MultiEndpointTransactionSubmitterImpl(
         var completedNormally = false
 
         try {
-            // Submit every created transaction even after an earlier one fails. The SDK only records a
-            // retry plan (and keeps rebroadcasting in the background until the transaction mines or expires)
-            // for transactions it was asked to submit; skipping later transactions on a failure would strand
-            // them forever. Matches the iOS Broadcaster integration.
+            // Submit each leg now on the reviewed endpoints. Slipstream can later try a skipped
+            // transaction on its default endpoint, including after a restart.
             val results =
                 transactions.mapIndexed { index, transaction ->
                     val result =

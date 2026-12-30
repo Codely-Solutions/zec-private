@@ -31,16 +31,24 @@ class TransactionProgressLayoutTest {
 
     @Test
     fun incompletePaymentKeepsActivityPrimary() = checkPartial(
-        "Submission incomplete", "Copy transaction IDs", "Export diagnostics", "Open Activity",
+        "Submission incomplete", "Your wallet may still send this payment.",
+        "Copy transaction IDs", "Export diagnostics", "Open Activity",
     )
 
     @Test
     @Config(qualifiers = "es-w320dp-h640dp")
     fun incompletePaymentScrollsToAllIdsAtLargeType() = checkPartial(
-        "Envío incompleto", "Copiar IDs de transacción", "Exportar diagnóstico", "Ver actividad",
+        "Envío incompleto", "La billetera aún podría enviar este pago.",
+        "Copiar IDs de transacción", "Exportar diagnóstico", "Ver actividad",
     )
 
-    private fun checkPartial(title: String, copy: String, report: String, activity: String) {
+    private fun checkPartial(
+        title: String,
+        warning: String,
+        copy: String,
+        report: String,
+        activity: String,
+    ) {
         val actions = mutableListOf<String>()
         val ids = List(5) { it.toString().repeat(64) }
         val state = incompletePaymentProgress(
@@ -56,6 +64,7 @@ class TransactionProgressLayoutTest {
             }
         }
         compose.onNodeWithText(title).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(warning, substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(ids.last()).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(copy, ignoreCase = true).performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText(report, ignoreCase = true).assertIsDisplayed().performClick()

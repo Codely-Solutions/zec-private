@@ -553,8 +553,7 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
         }
 
         hasNotAttempted -> {
-            // The SDK can only retry a transaction after submit() registered an endpoint for it.
-            // Keeping an untouched leg pending would promise a retry that cannot happen.
+            // Report this attempt only. Slipstream can still submit a stored leg after a restart.
             SubmitResult.Partial(txIds = txIds, statuses = map { it.statusDescription() })
         }
 
