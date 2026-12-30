@@ -265,8 +265,8 @@ internal class PayVM(
         val current = internalState.value
         if (current.address != rendered.address || current.selectedABContact != rendered.selectedABContact) return
         val event = if (editingFiat) fiat else amount
-        val shown = if (editingFiat) rendered.fiatAmount else rendered.amount
-        val live = if (editingFiat) current.fiatAmount else current.amount
+        val shown = rendered.inputField(editingFiat)
+        val live = current.inputField(editingFiat)
         if (event.sameInputAs(shown) && !shown.sameInputAs(live)) return
         if (current.asset == rendered.asset) {
             onTextFieldChange(amount, fiat, editingFiat)
@@ -436,6 +436,8 @@ internal interface InternalState {
      */
     fun canSpend(amount: Zatoshi): Boolean? = account.canSpend(amount)
 }
+
+private fun InternalState.inputField(editingFiat: Boolean) = if (editingFiat) fiatAmount else amount
 
 internal enum class RequestAmount { PENDING, PREFILLED, EDITED }
 

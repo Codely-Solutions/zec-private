@@ -65,6 +65,12 @@ abstract class PayVMFixture {
         const val ETH_ADDRESS = "0xde709f2102306220921060314715629080e2fb77"
     }
 
+    protected fun contactOnChain(chainTicker: String): EnhancedABContact =
+        mockk(relaxed = true) {
+            every { blockchain } returns SwapAssetTestFixture.blockchain(chainTicker)
+            every { address } returns if (chainTicker == "btc") BTC_ADDRESS else ETH_ADDRESS
+        }
+
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(mainDispatcher)
@@ -426,205 +432,6 @@ class PayVMTest : PayVMFixture() {
         }
 
     @Test
-    fun userAmountEditAfterBitcoinRequestSurvivesNetworkCorrection() =
-        runTest {
-            val eth = SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth", decimals = 18)
-            val btc = SwapAssetTestFixture.asset(tokenTicker = "btc", chainTicker = "btc", decimals = 8)
-            val harness = harness(preselect = eth, assetResult = btc)
-            harness.collectState(this)
-            val request = "bitcoin:$BTC_ADDRESS?amount=0.5"
-            harness.onAddressChange(request)
-            val edited = NumberTextFieldInnerState.fromAmount(BigDecimal("0.75"))
-            harness.onTextFieldChange(edited, NumberTextFieldInnerState())
-
-            harness.onSwapAssetPickerClick()
-
-            assertEquals(btc, harness.capturedState.asset)
-            assertEquals(request, harness.capturedState.address)
-            assertEquals(edited, harness.capturedState.amount)
-            coVerify(exactly = 0) {
-                harness.requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any(), any())
-            }
-        }
-
-    @Test
-    fun delayedCursorMovementCannotRestoreAnEarlierInvoiceAmount() = runTest {
-        for (editingFiat in listOf(false, true)) {
-            val harness = harness(fiatRecompute = NumberTextFieldInnerState.fromAmount(BigDecimal("500")))
-            harness.collectState(this)
-            harness.onAddressChange("bitcoin:$BTC_ADDRESS?amount=0.5")
-            val shown = harness.capturedState
-            val stale = harness.editAmount
-            val updated = NumberTextFieldInnerState.fromAmount(BigDecimal("0.75"))
-            val fiat = NumberTextFieldInnerState.fromAmount(BigDecimal("750"))
-            harness.editAmount(updated, fiat, editingFiat)
-            stale(shown.amount, shown.fiatAmount, editingFiat)
-            harness.onAddressChange(BTC_ADDRESS)
-            assertEquals(updated, harness.capturedState.amount)
-            assertEquals(fiat, harness.capturedState.fiatAmount)
-        }
-    }
-
-    @Test
-    fun replacingAnInvoiceClearsItsAmountAndIgnoresOldFieldEvents() = runTest {
-        val harness = harness(
-            recipient = contactOnChain("btc"),
-            scanResult = ScanResult(address = BTC_ADDRESS, amount = null),
-            fiatRecompute = NumberTextFieldInnerState.fromAmount(BigDecimal("500")),
-        )
-        harness.collectState(this)
-        val request = "bitcoin:$BTC_ADDRESS?amount=0.5"
-        harness.onAddressChange(request)
-        val previous = harness.capturedState
-        val oldEdit = harness.editAmount
-        assertEquals(BigDecimal("0.5"), previous.amount.amount)
-        assertNotNull(previous.fiatAmount.amount)
-        harness.onQrCodeScannerClick()
-        oldEdit(previous.amount, previous.fiatAmount, false)
-        assertEquals(BTC_ADDRESS, harness.capturedState.address)
-        assertNull(harness.capturedState.amount.amount)
-        assertNull(harness.capturedState.fiatAmount.amount)
-
-        harness.onAddressChange(request)
-        harness.onAddressBookClick()
-        assertNotNull(harness.capturedState.selectedABContact)
-        assertNull(harness.capturedState.amount.amount)
-        assertNull(harness.capturedState.fiatAmount.amount)
-    }
-
-    @Test
-    fun changingNetworksNeverReusesAnInvoiceQuantityInAnotherCurrency() = runTest {
-        val eth = SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth", decimals = 18)
-        val harness = harness(
-            assetResult = eth,
-            assets = SwapAssetTestFixture.assetsData(data = listOf(SwapAssetTestFixture.asset(), eth)),
-        )
-        harness.collectState(this)
-        harness.onAddressChange("bitcoin:$BTC_ADDRESS?amount=0.5")
-        assertNotNull(harness.capturedState.amount.amount)
-        harness.onSwapAssetPickerClick()
-        assertEquals(eth, harness.capturedState.asset)
-        assertNull(harness.capturedState.amount.amount)
-        harness.onAddressChange(ETH_ADDRESS)
-        assertNull(harness.capturedState.amount.amount)
-    }
-
-    @Test
-    fun replacingARequestPreservesAnExplicitAmountEdit() = runTest {
-        val harness = harness()
-        harness.collectState(this)
-        harness.onAddressChange("bitcoin:$BTC_ADDRESS?amount=0.5")
-        val edited = NumberTextFieldInnerState.fromAmount(BigDecimal("0.75"))
-        harness.onTextFieldChange(edited, NumberTextFieldInnerState())
-        harness.onAddressChange(BTC_ADDRESS)
-        assertEquals(edited, harness.capturedState.amount)
-    }
-
-    @Test
-    fun repeatedBitcoinRequestTextPreservesUserAmountAndNewRequestPrefills() =
-        runTest {
-            val harness = harness()
-            harness.collectState(this)
-            val request = "bitcoin:$BTC_ADDRESS?amount=0.5"
-            harness.onAddressChange(request)
-            val edited = NumberTextFieldInnerState.fromAmount(BigDecimal("0.75"))
-            harness.onTextFieldChange(edited, NumberTextFieldInnerState())
-
-            harness.onAddressChange(request)
-            assertEquals(edited, harness.capturedState.amount)
-
-            harness.onAddressChange("bitcoin:$BTC_ADDRESS?amount=0.25")
-            assertEquals(0, BigDecimal("0.25").compareTo(harness.capturedState.amount.amount))
-            coVerify(exactly = 0) {
-                harness.requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any(), any())
-            }
-        }
-
-    @Test
-    fun paymentUriAmountAppliesWhenAssetIsCorrected() =
-        runTest {
-            val eth = SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth", decimals = 18)
-            val harness = harness(
-                assetResult = eth,
-                assets = SwapAssetTestFixture.assetsData(data = listOf(SwapAssetTestFixture.asset(), eth)),
-            )
-            harness.collectState(this)
-            harness.onTextFieldChange(
-                NumberTextFieldInnerState.fromAmount(BigDecimal("0.5")),
-                NumberTextFieldInnerState()
-            )
-            harness.onAddressChange("ethereum:$ETH_ADDRESS@1?value=1e18")
-            assertEquals(BigDecimal("0.5"), harness.capturedState.amount.amount)
-
-            val amount = harness.capturedState.amount
-            val end = co.electriccoin.zcash.ui.design.component.TextSelection.End
-            harness.onTextFieldChange(
-                amount.copy(innerTextFieldState = amount.innerTextFieldState.copy(selection = end)),
-                harness.capturedState.fiatAmount,
-            )
-            harness.onSwapAssetPickerClick()
-
-            assertEquals(eth, harness.capturedState.asset)
-            assertEquals(0, BigDecimal.ONE.compareTo(harness.capturedState.amount.amount))
-            assertEquals("ethereum:$ETH_ADDRESS@1?value=1e18", harness.capturedState.address)
-        }
-
-    @Test
-    fun subAtomicPaymentCannotRequestAnExactOutputQuote() = runTest {
-        val harness = harness()
-        harness.collectState(this)
-        harness.onAddressChange(BTC_ADDRESS)
-        val amount = BigDecimal("0.000000009")
-        harness.onTextFieldChange(NumberTextFieldInnerState.fromAmount(amount), NumberTextFieldInnerState())
-        harness.onRequestSwapQuoteClick(amount, null, BTC_ADDRESS)
-        coVerify(exactly = 0) {
-            harness.requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any(), any())
-        }
-    }
-
-    @Test
-    fun priceRefreshDoesNotOverwriteEditedPaymentAmount() =
-        runTest {
-            val eth = SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth", decimals = 18)
-            val harness = harness(preselect = eth, assets = SwapAssetTestFixture.assetsData(data = listOf(eth)))
-            harness.collectState(this)
-            harness.onAddressChange("ethereum:$ETH_ADDRESS@1?value=1e18")
-            val editedAmount = NumberTextFieldInnerState.fromAmount(BigDecimal("2"))
-            harness.onTextFieldChange(editedAmount, NumberTextFieldInnerState())
-            val refreshedEth = SwapAssetTestFixture.asset(
-                tokenTicker = "eth",
-                chainTicker = "eth",
-                decimals = 18,
-                usdPrice = BigDecimal("2000")
-            )
-
-            harness.repositoryAssets.value = SwapAssetTestFixture.assetsData(data = listOf(refreshedEth))
-
-            assertEquals(refreshedEth, harness.capturedState.asset)
-            assertEquals(editedAmount, harness.capturedState.amount)
-            assertEquals("ethereum:$ETH_ADDRESS@1?value=1e18", harness.capturedState.address)
-        }
-
-    @Test
-    fun paymentUriAmountAppliesWhenFirstCompatibleAssetIsSelected() =
-        runTest {
-            val eth = SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth", decimals = 18)
-            val harness = harness(
-                preselect = null,
-                assetResult = eth,
-                assets = SwapAssetTestFixture.assetsData(data = listOf(eth)),
-            )
-            harness.collectState(this)
-            harness.onAddressChange("ethereum:$ETH_ADDRESS@1?value=1e18")
-            assertNull(harness.capturedState.asset)
-
-            harness.onSwapAssetPickerClick()
-
-            assertEquals(eth, harness.capturedState.asset)
-            assertEquals(0, BigDecimal.ONE.compareTo(harness.capturedState.amount.amount))
-        }
-
-    @Test
     fun slippagePickerResultAppliedToState() =
         runTest {
             val harness = harness(slippageResult = BigDecimal("7"))
@@ -952,14 +759,211 @@ class PayVMTest : PayVMFixture() {
             }
         }
 
-    private fun contactOnChain(chainTicker: String): EnhancedABContact =
-        mockk(relaxed = true) {
-            every { blockchain } returns SwapAssetTestFixture.blockchain(chainTicker)
-            every { address } returns if (chainTicker == "btc") BTC_ADDRESS else ETH_ADDRESS
-        }
+
 }
 
 @Suppress("LongMethod")
+class PayVMInvoiceTest : PayVMFixture() {
+    @Test
+    fun userAmountEditAfterBitcoinRequestSurvivesNetworkCorrection() =
+        runTest {
+            val eth = SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth", decimals = 18)
+            val btc = SwapAssetTestFixture.asset(tokenTicker = "btc", chainTicker = "btc", decimals = 8)
+            val harness = harness(preselect = eth, assetResult = btc)
+            harness.collectState(this)
+            val request = "bitcoin:$BTC_ADDRESS?amount=0.5"
+            harness.onAddressChange(request)
+            val edited = NumberTextFieldInnerState.fromAmount(BigDecimal("0.75"))
+            harness.onTextFieldChange(edited, NumberTextFieldInnerState())
+
+            harness.onSwapAssetPickerClick()
+
+            assertEquals(btc, harness.capturedState.asset)
+            assertEquals(request, harness.capturedState.address)
+            assertEquals(edited, harness.capturedState.amount)
+            coVerify(exactly = 0) {
+                harness.requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any(), any())
+            }
+        }
+
+    @Test
+    fun delayedCursorMovementCannotRestoreAnEarlierInvoiceAmount() = runTest {
+        for (editingFiat in listOf(false, true)) {
+            val harness = harness(fiatRecompute = NumberTextFieldInnerState.fromAmount(BigDecimal("500")))
+            harness.collectState(this)
+            harness.onAddressChange("bitcoin:$BTC_ADDRESS?amount=0.5")
+            val shown = harness.capturedState
+            val stale = harness.editAmount
+            val updated = NumberTextFieldInnerState.fromAmount(BigDecimal("0.75"))
+            val fiat = NumberTextFieldInnerState.fromAmount(BigDecimal("750"))
+            harness.editAmount(updated, fiat, editingFiat)
+            stale(shown.amount, shown.fiatAmount, editingFiat)
+            harness.onAddressChange(BTC_ADDRESS)
+            assertEquals(updated, harness.capturedState.amount)
+            assertEquals(fiat, harness.capturedState.fiatAmount)
+        }
+    }
+
+    @Test
+    fun replacingAnInvoiceClearsItsAmountAndIgnoresOldFieldEvents() = runTest {
+        val harness = harness(
+            recipient = contactOnChain("btc"),
+            scanResult = ScanResult(address = BTC_ADDRESS, amount = null),
+            fiatRecompute = NumberTextFieldInnerState.fromAmount(BigDecimal("500")),
+        )
+        harness.collectState(this)
+        val request = "bitcoin:$BTC_ADDRESS?amount=0.5"
+        harness.onAddressChange(request)
+        val previous = harness.capturedState
+        val oldEdit = harness.editAmount
+        assertEquals(BigDecimal("0.5"), previous.amount.amount)
+        assertNotNull(previous.fiatAmount.amount)
+        harness.onQrCodeScannerClick()
+        oldEdit(previous.amount, previous.fiatAmount, false)
+        assertEquals(BTC_ADDRESS, harness.capturedState.address)
+        assertNull(harness.capturedState.amount.amount)
+        assertNull(harness.capturedState.fiatAmount.amount)
+
+        harness.onAddressChange(request)
+        harness.onAddressBookClick()
+        assertNotNull(harness.capturedState.selectedABContact)
+        assertNull(harness.capturedState.amount.amount)
+        assertNull(harness.capturedState.fiatAmount.amount)
+    }
+
+    @Test
+    fun changingNetworksNeverReusesAnInvoiceQuantityInAnotherCurrency() = runTest {
+        val eth = SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth", decimals = 18)
+        val harness = harness(
+            assetResult = eth,
+            assets = SwapAssetTestFixture.assetsData(data = listOf(SwapAssetTestFixture.asset(), eth)),
+        )
+        harness.collectState(this)
+        harness.onAddressChange("bitcoin:$BTC_ADDRESS?amount=0.5")
+        assertNotNull(harness.capturedState.amount.amount)
+        harness.onSwapAssetPickerClick()
+        assertEquals(eth, harness.capturedState.asset)
+        assertNull(harness.capturedState.amount.amount)
+        harness.onAddressChange(ETH_ADDRESS)
+        assertNull(harness.capturedState.amount.amount)
+    }
+
+    @Test
+    fun replacingARequestPreservesAnExplicitAmountEdit() = runTest {
+        val harness = harness()
+        harness.collectState(this)
+        harness.onAddressChange("bitcoin:$BTC_ADDRESS?amount=0.5")
+        val edited = NumberTextFieldInnerState.fromAmount(BigDecimal("0.75"))
+        harness.onTextFieldChange(edited, NumberTextFieldInnerState())
+        harness.onAddressChange(BTC_ADDRESS)
+        assertEquals(edited, harness.capturedState.amount)
+    }
+
+    @Test
+    fun repeatedBitcoinRequestTextPreservesUserAmountAndNewRequestPrefills() =
+        runTest {
+            val harness = harness()
+            harness.collectState(this)
+            val request = "bitcoin:$BTC_ADDRESS?amount=0.5"
+            harness.onAddressChange(request)
+            val edited = NumberTextFieldInnerState.fromAmount(BigDecimal("0.75"))
+            harness.onTextFieldChange(edited, NumberTextFieldInnerState())
+
+            harness.onAddressChange(request)
+            assertEquals(edited, harness.capturedState.amount)
+
+            harness.onAddressChange("bitcoin:$BTC_ADDRESS?amount=0.25")
+            assertEquals(0, BigDecimal("0.25").compareTo(harness.capturedState.amount.amount))
+            coVerify(exactly = 0) {
+                harness.requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any(), any())
+            }
+        }
+
+    @Test
+    fun paymentUriAmountAppliesWhenAssetIsCorrected() =
+        runTest {
+            val eth = SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth", decimals = 18)
+            val harness = harness(
+                assetResult = eth,
+                assets = SwapAssetTestFixture.assetsData(data = listOf(SwapAssetTestFixture.asset(), eth)),
+            )
+            harness.collectState(this)
+            harness.onTextFieldChange(
+                NumberTextFieldInnerState.fromAmount(BigDecimal("0.5")),
+                NumberTextFieldInnerState()
+            )
+            harness.onAddressChange("ethereum:$ETH_ADDRESS@1?value=1e18")
+            assertEquals(BigDecimal("0.5"), harness.capturedState.amount.amount)
+
+            val amount = harness.capturedState.amount
+            val end = co.electriccoin.zcash.ui.design.component.TextSelection.End
+            harness.onTextFieldChange(
+                amount.copy(innerTextFieldState = amount.innerTextFieldState.copy(selection = end)),
+                harness.capturedState.fiatAmount,
+            )
+            harness.onSwapAssetPickerClick()
+
+            assertEquals(eth, harness.capturedState.asset)
+            assertEquals(0, BigDecimal.ONE.compareTo(harness.capturedState.amount.amount))
+            assertEquals("ethereum:$ETH_ADDRESS@1?value=1e18", harness.capturedState.address)
+        }
+
+    @Test
+    fun subAtomicPaymentCannotRequestAnExactOutputQuote() = runTest {
+        val harness = harness()
+        harness.collectState(this)
+        harness.onAddressChange(BTC_ADDRESS)
+        val amount = BigDecimal("0.000000009")
+        harness.onTextFieldChange(NumberTextFieldInnerState.fromAmount(amount), NumberTextFieldInnerState())
+        harness.onRequestSwapQuoteClick(amount, null, BTC_ADDRESS)
+        coVerify(exactly = 0) {
+            harness.requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any(), any())
+        }
+    }
+
+    @Test
+    fun priceRefreshDoesNotOverwriteEditedPaymentAmount() =
+        runTest {
+            val eth = SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth", decimals = 18)
+            val harness = harness(preselect = eth, assets = SwapAssetTestFixture.assetsData(data = listOf(eth)))
+            harness.collectState(this)
+            harness.onAddressChange("ethereum:$ETH_ADDRESS@1?value=1e18")
+            val editedAmount = NumberTextFieldInnerState.fromAmount(BigDecimal("2"))
+            harness.onTextFieldChange(editedAmount, NumberTextFieldInnerState())
+            val refreshedEth = SwapAssetTestFixture.asset(
+                tokenTicker = "eth",
+                chainTicker = "eth",
+                decimals = 18,
+                usdPrice = BigDecimal("2000")
+            )
+
+            harness.repositoryAssets.value = SwapAssetTestFixture.assetsData(data = listOf(refreshedEth))
+
+            assertEquals(refreshedEth, harness.capturedState.asset)
+            assertEquals(editedAmount, harness.capturedState.amount)
+            assertEquals("ethereum:$ETH_ADDRESS@1?value=1e18", harness.capturedState.address)
+        }
+
+    @Test
+    fun paymentUriAmountAppliesWhenFirstCompatibleAssetIsSelected() =
+        runTest {
+            val eth = SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth", decimals = 18)
+            val harness = harness(
+                preselect = null,
+                assetResult = eth,
+                assets = SwapAssetTestFixture.assetsData(data = listOf(eth)),
+            )
+            harness.collectState(this)
+            harness.onAddressChange("ethereum:$ETH_ADDRESS@1?value=1e18")
+            assertNull(harness.capturedState.asset)
+
+            harness.onSwapAssetPickerClick()
+
+            assertEquals(eth, harness.capturedState.asset)
+            assertEquals(0, BigDecimal.ONE.compareTo(harness.capturedState.amount.amount))
+        }
+}
+
 private fun harness(
     pendingDefault: CompletableDeferred<SwapAsset>? = null,
     preselect: SwapAsset? = SwapAssetTestFixture.asset(),
