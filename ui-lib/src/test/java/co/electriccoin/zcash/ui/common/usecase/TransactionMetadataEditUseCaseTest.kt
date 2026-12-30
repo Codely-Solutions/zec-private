@@ -20,16 +20,16 @@ class TransactionMetadataEditUseCaseTest {
     fun savingANoteReturnsTheResultAndReportsOnlyToItsVisit() =
         runTest {
             val useCase = CreateOrUpdateTransactionNoteUseCase(metadataRepository, showError)
-            coEvery { metadataRepository.createOrUpdateTxNote("tx1", "note", owner, 7L) } returns false
+            coEvery { metadataRepository.createOrUpdateTxNote("tx1", "note", owner, 7L, null) } returns false
 
-            assertFalse(useCase("tx1", "  note  ", owner, 7L) { false })
+            assertFalse(useCase("tx1", "  note  ", owner, 7L, null) { false })
             verify(exactly = 0) { showError(any()) }
-            assertFalse(useCase("tx1", "  note  ", owner, 7L) { true })
+            assertFalse(useCase("tx1", "  note  ", owner, 7L, null) { true })
 
             verify(exactly = 1) { showError(any()) }
 
-            coEvery { metadataRepository.createOrUpdateTxNote("tx1", "note", owner, 7L) } returns true
-            assertTrue(useCase("tx1", "note", owner, 7L) { true })
+            coEvery { metadataRepository.createOrUpdateTxNote("tx1", "note", owner, 7L, null) } returns true
+            assertTrue(useCase("tx1", "note", owner, 7L, null) { true })
 
             verify(exactly = 1) { showError(any()) }
         }
@@ -38,14 +38,14 @@ class TransactionMetadataEditUseCaseTest {
     fun deletingANoteReturnsTheRepositoryResult() =
         runTest {
             val useCase = DeleteTransactionNoteUseCase(metadataRepository, showError)
-            coEvery { metadataRepository.deleteTxNote("tx1", owner, 7L) } returns false
+            coEvery { metadataRepository.deleteTxNote("tx1", owner, 7L, null) } returns false
 
-            assertFalse(useCase("tx1", owner, 7L) { true })
+            assertFalse(useCase("tx1", owner, 7L, null) { true })
 
             verify(exactly = 1) { showError(any()) }
 
-            coEvery { metadataRepository.deleteTxNote("tx1", owner, 7L) } returns true
-            assertTrue(useCase("tx1", owner, 7L) { true })
+            coEvery { metadataRepository.deleteTxNote("tx1", owner, 7L, null) } returns true
+            assertTrue(useCase("tx1", owner, 7L, null) { true })
 
             verify(exactly = 1) { showError(any()) }
         }
@@ -53,14 +53,14 @@ class TransactionMetadataEditUseCaseTest {
     @Test
     fun flippingABookmarkReturnsTheRepositoryResult() =
         runTest {
-            val useCase = FlipTransactionBookmarkUseCase(metadataRepository, showError)
-            coEvery { metadataRepository.flipTxBookmark("tx1", TransactionNoteOwner(owner, 7L)) } returns false
+            val useCase = SetTransactionBookmarkUseCase(metadataRepository, showError)
+            coEvery { metadataRepository.setTxBookmark("tx1", TransactionNoteOwner(owner, 7L), true) } returns false
 
-            assertFalse(useCase("tx1", TransactionNoteOwner(owner, 7L)))
+            assertFalse(useCase("tx1", TransactionNoteOwner(owner, 7L), true))
             verify(exactly = 1) { showError(any()) }
 
-            coEvery { metadataRepository.flipTxBookmark("tx1", TransactionNoteOwner(owner, 7L)) } returns true
-            assertTrue(useCase("tx1", TransactionNoteOwner(owner, 7L)))
+            coEvery { metadataRepository.setTxBookmark("tx1", TransactionNoteOwner(owner, 7L), true) } returns true
+            assertTrue(useCase("tx1", TransactionNoteOwner(owner, 7L), true))
             verify(exactly = 1) { showError(any()) }
         }
 }

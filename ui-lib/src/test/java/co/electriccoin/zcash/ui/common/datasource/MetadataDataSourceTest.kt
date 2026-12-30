@@ -791,16 +791,16 @@ class MetadataDataSourceTest {
             every { metadataProvider.readMetadataFromFile(canonicalFile, key) } returns metadata(lastUpdated = 1)
             val dataSource = dataSource()
 
-            assertTrue(dataSource.flipTxAsBookmarked("tx1", key))
-            assertTrue(dataSource.createOrUpdateTxNote("tx1", "note", key))
-            assertTrue(dataSource.deleteTxNote("tx1", key))
+            assertTrue(dataSource.setTxBookmarked("tx1", key, true))
+            assertTrue(dataSource.replaceTxNote("tx1", key, null, "note"))
+            assertTrue(dataSource.replaceTxNote("tx1", key, null, null))
             assertTrue(dataSource.markTxMemoAsRead("tx1", key))
 
             every { metadataProvider.writeMetadataToFile(any(), any(), any()) } throws IOException("disk full")
 
-            assertFalse(dataSource.flipTxAsBookmarked("tx1", key))
-            assertFalse(dataSource.createOrUpdateTxNote("tx1", "note", key))
-            assertFalse(dataSource.deleteTxNote("tx1", key))
+            assertFalse(dataSource.setTxBookmarked("tx1", key, true))
+            assertFalse(dataSource.replaceTxNote("tx1", key, null, "note"))
+            assertFalse(dataSource.replaceTxNote("tx1", key, null, null))
             assertFalse(dataSource.markTxMemoAsRead("tx1", key))
             assertFalse(
                 dataSource.updateSwap(
@@ -852,11 +852,33 @@ class MetadataDataSourceTest {
         }
 
     @Test
-    fun aBookmarkFlipKeepsTheStoredAppearance() =
+    fun recoveringHistoryPreservesUnseenNotesAndTheRequestedBookmark() =
+        runTest {
+            val written = storedWithAppearance()
+            every { metadataStorageProvider.getStorageFiles(key) } returns listOf(canonicalFile, legacyFile)
+            every { metadataProvider.readMetadataFromFile(legacyFile, key) } throws IOException("offline")
+            val source = dataSource()
+            assertEquals(null, source.readTxNote("tx1", key))
+            val recovered = metadata(
+                lastUpdated = 2,
+                annotations = listOf(annotation("tx1", "recovered", 2)),
+                bookmarked = listOf(bookmark("tx1", true, 2))
+            )
+            every { metadataProvider.readMetadataFromFile(legacyFile, key) } returns recovered
+
+            assertFalse(source.replaceTxNote("tx1", key, null, "draft"))
+            assertFalse(source.replaceTxNote("tx1", key, "older", null))
+            assertTrue(source.setTxBookmarked("tx1", key, true))
+            assertEquals("recovered", written.captured.accountMetadata.annotations.single().content)
+            assertTrue(written.captured.accountMetadata.bookmarked.single().isBookmarked)
+        }
+
+    @Test
+    fun settingABookmarkKeepsTheStoredAppearance() =
         runTest {
             val written = storedWithAppearance()
 
-            assertTrue(dataSource().flipTxAsBookmarked("tx1", key))
+            assertTrue(dataSource().setTxBookmarked("tx1", key, true))
 
             assertEquals(STORED_APPEARANCE, written.captured.accountMetadata.appearance)
             assertEquals(
@@ -872,7 +894,7 @@ class MetadataDataSourceTest {
         runTest {
             val written = storedWithAppearance()
 
-            assertTrue(dataSource().createOrUpdateTxNote("tx1", "rent", key))
+            assertTrue(dataSource().replaceTxNote("tx1", key, null, "rent"))
 
             assertEquals(STORED_APPEARANCE, written.captured.accountMetadata.appearance)
             assertEquals(
@@ -972,7 +994,7 @@ class MetadataDataSourceTest {
             every { metadataStorageProvider.getStorageFiles(key) } throws IOException()
             every { metadataProvider.readMetadataFromFile(canonicalFile, key) } returns metadata(lastUpdated = 1)
 
-            assertFalse(dataSource().createOrUpdateTxNote("tx1", "note", key))
+            assertFalse(dataSource().replaceTxNote("tx1", key, null, "note"))
         }
 
     @Test

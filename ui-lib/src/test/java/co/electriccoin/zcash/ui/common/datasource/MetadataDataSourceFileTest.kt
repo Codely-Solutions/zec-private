@@ -136,14 +136,14 @@ class MetadataDataSourceFileTest {
         }
 
     @Test
-    fun flippingABookmarkTwiceKeepsAnUnbookmarkedEntry() =
+    fun clearingABookmarkKeepsAnUnbookmarkedEntry() =
         runTest {
             val dataSource = dataSource()
 
-            dataSource.flipTxAsBookmarked("tx1", key)
+            dataSource.setTxBookmarked("tx1", key, true)
             assertEquals(listOf(true), read(canonicalName).accountMetadata.bookmarked.map { it.isBookmarked })
 
-            dataSource.flipTxAsBookmarked("tx1", key)
+            dataSource.setTxBookmarked("tx1", key, false)
             val bookmarks = read(canonicalName).accountMetadata.bookmarked
             assertEquals(listOf("tx1" to false), bookmarks.map { it.txId to it.isBookmarked })
         }
@@ -153,11 +153,13 @@ class MetadataDataSourceFileTest {
         runTest {
             val dataSource = dataSource()
 
-            dataSource.createOrUpdateTxNote("tx1", "first", key)
-            dataSource.createOrUpdateTxNote("tx1", "second", key)
+            dataSource.replaceTxNote("tx1", key, null, "first")
+            dataSource.replaceTxNote("tx1", key, "first", "second")
+            assertFalse(dataSource.replaceTxNote("tx1", key, "first", null))
+            assertFalse(dataSource.replaceTxNote("tx1", key, "first", "stale"))
             assertEquals(listOf("tx1" to "second"), notes())
 
-            dataSource.deleteTxNote("tx1", key)
+            dataSource.replaceTxNote("tx1", key, "second", null)
             assertEquals(listOf("tx1" to null), notes())
         }
 

@@ -77,17 +77,17 @@ interface MetadataRepository {
      * Returns whether the change was saved. The write finishes in the repository's own scope even
      * when the caller is cancelled, and a false result has already been logged.
      */
-    suspend fun flipTxBookmark(txId: String, owner: TransactionNoteOwner): Boolean
+    suspend fun setTxBookmark(txId: String, owner: TransactionNoteOwner, bookmarked: Boolean): Boolean
 
     /**
-     * Returns whether the note was saved; see [flipTxBookmark].
+     * Returns whether the note was saved; see [setTxBookmark].
      */
-    suspend fun createOrUpdateTxNote(txId: String, note: String, accountUuid: AccountUuid, token: Long): Boolean
+    suspend fun createOrUpdateTxNote(txId: String, note: String, accountUuid: AccountUuid, token: Long, expected: String?): Boolean
 
     /**
-     * Returns whether the note was deleted; see [flipTxBookmark].
+     * Returns whether the note was deleted; see [setTxBookmark].
      */
-    suspend fun deleteTxNote(txId: String, accountUuid: AccountUuid, token: Long): Boolean
+    suspend fun deleteTxNote(txId: String, accountUuid: AccountUuid, token: Long, expected: String?): Boolean
 
     suspend fun readTxNote(txId: String, accountUuid: AccountUuid, token: Long): String?
 
@@ -115,7 +115,7 @@ interface MetadataRepository {
     /** [accountUuid]'s icon colour from [metadata], null while unread or when it has none. */
     fun observeColor(accountUuid: AccountUuid): Flow<Color?>
 
-    /** Stores [color] as [account]'s icon colour and returns whether it was saved; see [flipTxBookmark]. */
+    /** Stores [color] as [account]'s icon colour and returns whether it was saved; see [setTxBookmark]. */
     suspend fun setAccountColor(account: WalletAccount, color: Color): Boolean
 
     suspend fun delete()
@@ -170,16 +170,16 @@ class MetadataRepositoryImpl(
 
     private val selectedMetadata = selectedSnapshot.map { it?.second }
 
-    override suspend fun flipTxBookmark(txId: String, owner: TransactionNoteOwner) =
+    override suspend fun setTxBookmark(txId: String, owner: TransactionNoteOwner, bookmarked: Boolean) =
         writeTransactionMetadata(owner.accountUuid, owner.token) {
-            metadataDataSource.flipTxAsBookmarked(txId = txId, key = it)
+            metadataDataSource.setTxBookmarked(txId, it, bookmarked)
         }
 
-    override suspend fun createOrUpdateTxNote(txId: String, note: String, accountUuid: AccountUuid, token: Long) =
-        writeTransactionMetadata(accountUuid, token) { metadataDataSource.createOrUpdateTxNote(txId, note, it) }
+    override suspend fun createOrUpdateTxNote(txId: String, note: String, accountUuid: AccountUuid, token: Long, expected: String?) =
+        writeTransactionMetadata(accountUuid, token) { metadataDataSource.replaceTxNote(txId, it, expected, note) }
 
-    override suspend fun deleteTxNote(txId: String, accountUuid: AccountUuid, token: Long) =
-        writeTransactionMetadata(accountUuid, token) { metadataDataSource.deleteTxNote(txId, it) }
+    override suspend fun deleteTxNote(txId: String, accountUuid: AccountUuid, token: Long, expected: String?) =
+        writeTransactionMetadata(accountUuid, token) { metadataDataSource.replaceTxNote(txId, it, expected, null) }
 
     override suspend fun readTxNote(txId: String, accountUuid: AccountUuid, token: Long): String? {
         requireCurrentNoteSession(token)

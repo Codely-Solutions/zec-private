@@ -4,4 +4,5 @@
     <string name="transaction_note_load_failed">Couldn’t load the note.</string>
     <string name="transaction_note_session_expired">Go back to the transaction details and reopen the note.</string>
     <string name="transaction_note_retry">Try again</string>
+    <string name="transaction_note_write_failed">Couldn’t save your changes. Reopen the transaction to check for a newer note.</string>
 </resources>

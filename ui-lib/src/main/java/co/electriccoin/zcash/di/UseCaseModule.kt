@@ -15,6 +15,7 @@ import co.electriccoin.zcash.ui.common.usecase.CreateKeystoneAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.CreateOrUpdateTransactionNoteUseCase
 import co.electriccoin.zcash.ui.common.usecase.PreparePaymentReviewUseCase
 import co.electriccoin.zcash.ui.common.usecase.QueueReviewedPaymentUseCase
+import co.electriccoin.zcash.ui.common.usecase.SetTransactionBookmarkUseCase
 import co.electriccoin.zcash.ui.common.usecase.SubmissionProgressStore
 import co.electriccoin.zcash.ui.common.usecase.ReviewedPaymentStore
 import co.electriccoin.zcash.ui.common.usecase.CreateProposalUseCase
@@ -30,7 +31,6 @@ import co.electriccoin.zcash.ui.common.usecase.FilterSwapAssetsUseCase
 import co.electriccoin.zcash.ui.common.usecase.FilterSwapBlockchainsUseCase
 import co.electriccoin.zcash.ui.common.usecase.FixEnhancementUseCase
 import co.electriccoin.zcash.ui.common.usecase.FixEphemeralAddressUseCase
-import co.electriccoin.zcash.ui.common.usecase.FlipTransactionBookmarkUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetABContactByIdUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetABContactsUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetABSwapContactsUseCase
@@ -225,7 +225,7 @@ val useCaseModule =
         factoryOf(::GetABSwapContactsUseCase)
         factoryOf(::NavigateToSelectRecipientUseCase)
         factoryOf(::GetTransactionMetadataUseCase)
-        factoryOf(::FlipTransactionBookmarkUseCase)
+        factoryOf(::SetTransactionBookmarkUseCase)
         factoryOf(::DeleteTransactionNoteUseCase)
         factoryOf(::DisconnectUseCase)
         factoryOf(::CreateOrUpdateTransactionNoteUseCase)

@@ -149,7 +149,7 @@ internal class TransactionNoteViewModel(
                 val accountUuid = checkNotNull(transactionNote.accountUuid())
                 val token = checkNotNull(transactionNote.walletWriteToken)
                 val note = getTransactionNote(transactionNote.txId, accountUuid, token)
-                editor.value = NoteEditor.Ready(note.orEmpty(), hasSavedNote = note != null)
+                editor.value = NoteEditor.Ready(note.orEmpty(), note)
             } catch (e: CancellationException) {
                 editor.value = NoteEditor.Failed
                 throw e
@@ -171,6 +171,7 @@ internal class TransactionNoteViewModel(
                 note = ready.text,
                 accountUuid = checkNotNull(transactionNote.accountUuid()),
                 token = checkNotNull(transactionNote.walletWriteToken),
+                expected = ready.original,
                 isStillDisplayed = ownsDisplay,
             )
         }
@@ -184,6 +185,7 @@ internal class TransactionNoteViewModel(
                 transactionNote.txId,
                 checkNotNull(transactionNote.accountUuid()),
                 checkNotNull(transactionNote.walletWriteToken),
+                ready.original,
                 ownsDisplay,
             )
         }
@@ -202,8 +204,8 @@ internal class TransactionNoteViewModel(
                 if (block(visit.isCurrent)) {
                     val savedText = (editor.value as? NoteEditor.Ready)?.text.orEmpty().trim()
                     editor.value = when (save) {
-                        NoteSave.SAVE -> NoteEditor.Ready(savedText, hasSavedNote = true)
-                        NoteSave.DELETE -> NoteEditor.Ready("", hasSavedNote = false)
+                        NoteSave.SAVE -> NoteEditor.Ready(savedText, savedText)
+                        NoteSave.DELETE -> NoteEditor.Ready("", null)
                     }
                     if (visit.isCurrent() && !visit.dismiss()) reopenRequests.update { it + 1 }
                 }
@@ -239,7 +241,9 @@ private sealed interface NoteEditor {
 
     data object Expired : NoteEditor
 
-    data class Ready(val text: String, val hasSavedNote: Boolean) : NoteEditor
+    data class Ready(val text: String, val original: String?) : NoteEditor {
+        val hasSavedNote get() = original != null
+    }
 }
 
 private val NoteEditor.loadMessage

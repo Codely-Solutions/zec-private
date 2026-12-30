@@ -19,10 +19,10 @@ import co.electriccoin.zcash.ui.common.repository.ShieldTransaction
 import co.electriccoin.zcash.ui.common.repository.TransactionNoteOwner
 import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.DetailedTransactionData
-import co.electriccoin.zcash.ui.common.usecase.FlipTransactionBookmarkUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetTransactionDetailByIdUseCase
 import co.electriccoin.zcash.ui.common.usecase.MarkTxMemoAsReadUseCase
 import co.electriccoin.zcash.ui.common.usecase.SendTransactionAgainUseCase
+import co.electriccoin.zcash.ui.common.usecase.SetTransactionBookmarkUseCase
 import co.electriccoin.zcash.ui.common.usecase.SwapQuoteStatusData
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.IconButtonState
@@ -67,7 +67,7 @@ class TransactionDetailVM(
     private val copyToClipboard: CopyToClipboardUseCase,
     private val navigationRouter: NavigationRouter,
     private val sendTransactionAgain: SendTransactionAgainUseCase,
-    private val flipTransactionBookmark: FlipTransactionBookmarkUseCase,
+    private val setTransactionBookmark: SetTransactionBookmarkUseCase,
     private val mapper: CommonTransactionDetailMapper,
     private val getSwapMessage: SwapSupportMapper,
 ) : ViewModel() {
@@ -140,7 +140,7 @@ class TransactionDetailVM(
                             } else {
                                 R.drawable.ic_transaction_detail_no_bookmark
                             },
-                        onClick = { onBookmarkClick(owner) },
+                        onClick = { onBookmarkClick(owner, !transaction.metadata.isBookmarked) },
                         hapticFeedbackType =
                             if (transaction.metadata.isBookmarked) {
                                 HapticFeedbackType.ToggleOff
@@ -549,10 +549,10 @@ class TransactionDetailVM(
 
     private fun onBack() = navigationRouter.back()
 
-    private fun onBookmarkClick(owner: TransactionNoteOwner) =
+    private fun onBookmarkClick(owner: TransactionNoteOwner, bookmarked: Boolean) =
         viewModelScope.launch {
             if (transaction.value?.metadata?.noteOwner == owner) {
-                flipTransactionBookmark(transactionDetailArgs.transactionId, owner)
+                setTransactionBookmark(transactionDetailArgs.transactionId, owner, bookmarked)
             }
         }
 }

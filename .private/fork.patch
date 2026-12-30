@@ -47769,7 +47769,7 @@ index 1c2a8787c..f10597d5f 100644
 @@ -66 +59,0 @@ val repositoryModule =
 -        singleOf(::MockOrchardBalanceRepositoryImpl) bind MockOrchardBalanceRepository::class
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/di/UseCaseModule.kt b/ui-lib/src/main/java/co/electriccoin/zcash/di/UseCaseModule.kt
-index c9262f680..335797231 100644
+index c9262f680..07fe803cf 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/di/UseCaseModule.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/di/UseCaseModule.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.di
@@ -47784,15 +47784,18 @@ index c9262f680..335797231 100644
 -import co.electriccoin.zcash.ui.common.usecase.CreateIncreaseEphemeralGapLimitProposalUseCase
 @@ -16 +14,0 @@ import co.electriccoin.zcash.ui.common.usecase.CreateKeystoneAccountUseCase
 -import co.electriccoin.zcash.ui.common.usecase.CreateKeystoneProposalPCZTEncoderUseCase
-@@ -17,0 +16,4 @@ import co.electriccoin.zcash.ui.common.usecase.CreateOrUpdateTransactionNoteUseC
+@@ -17,0 +16,5 @@ import co.electriccoin.zcash.ui.common.usecase.CreateOrUpdateTransactionNoteUseC
 +import co.electriccoin.zcash.ui.common.usecase.PreparePaymentReviewUseCase
 +import co.electriccoin.zcash.ui.common.usecase.QueueReviewedPaymentUseCase
++import co.electriccoin.zcash.ui.common.usecase.SetTransactionBookmarkUseCase
 +import co.electriccoin.zcash.ui.common.usecase.SubmissionProgressStore
 +import co.electriccoin.zcash.ui.common.usecase.ReviewedPaymentStore
-@@ -20,0 +23 @@ import co.electriccoin.zcash.ui.common.usecase.DeleteSharedQRImagesUseCase
+@@ -20,0 +24 @@ import co.electriccoin.zcash.ui.common.usecase.DeleteSharedQRImagesUseCase
 +import co.electriccoin.zcash.ui.common.usecase.DeleteLegacySharedExportsUseCase
-@@ -24 +26,0 @@ import co.electriccoin.zcash.ui.common.usecase.DisconnectUseCase
+@@ -24 +27,0 @@ import co.electriccoin.zcash.ui.common.usecase.DisconnectUseCase
 -import co.electriccoin.zcash.ui.common.usecase.EnsureSwapAssetsLoadedUseCase
+@@ -31 +33,0 @@ import co.electriccoin.zcash.ui.common.usecase.FixEphemeralAddressUseCase
+-import co.electriccoin.zcash.ui.common.usecase.FlipTransactionBookmarkUseCase
 @@ -38 +39,0 @@ import co.electriccoin.zcash.ui.common.usecase.GetBalancePoolsUseCase
 -import co.electriccoin.zcash.ui.common.usecase.GetConfigurationUseCase
 @@ -40 +40,0 @@ import co.electriccoin.zcash.ui.common.usecase.GetCuratedSwapAssetsUseCase
@@ -47876,6 +47879,9 @@ index c9262f680..335797231 100644
 -        factoryOf(::ObserveTransactionSubmitStateUseCase)
 @@ -246 +225,0 @@ val useCaseModule =
 -        factoryOf(::NavigateToAddressBookUseCase)
+@@ -249 +228 @@ val useCaseModule =
+-        factoryOf(::FlipTransactionBookmarkUseCase)
++        factoryOf(::SetTransactionBookmarkUseCase)
 @@ -255,2 +233,0 @@ val useCaseModule =
 -        factoryOf(::NavigateToTaxExportUseCase)
 -        factoryOf(::CreateFlexaTransactionUseCase)
@@ -51025,7 +51031,7 @@ index 6127bbaef..5a9200ee1 100644
 -    val canShowShieldMessage: Boolean,
 +    val shieldingAccounts: Set<AccountUuid>,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
-index abf14322d..ad22d9a96 100644
+index abf14322d..336518f3a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -51040,22 +51046,31 @@ index abf14322d..ad22d9a96 100644
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 @@ -50,0 +55 @@ import kotlin.time.Duration.Companion.milliseconds
 +@Suppress("TooManyFunctions")
-@@ -53,0 +59,2 @@ interface MetadataDataSource {
+@@ -54 +59 @@ interface MetadataDataSource {
+-    suspend fun flipTxAsBookmarked(txId: String, key: MetadataKey): Boolean
 +    fun observe(key: MetadataKey, version: Long): Flow<MetadataV3?> = observe(key)
+@@ -56,5 +61,3 @@ interface MetadataDataSource {
+-    suspend fun createOrUpdateTxNote(
+-        txId: String,
+-        note: String,
+-        key: MetadataKey
+-    ): Boolean
++    suspend fun setTxBookmarked(txId: String, key: MetadataKey, bookmarked: Boolean): Boolean
 +
-@@ -55,0 +63,2 @@ interface MetadataDataSource {
 +    suspend fun readTxNote(txId: String, key: MetadataKey): String?
-+
-@@ -76 +85,4 @@ interface MetadataDataSource {
+@@ -62 +65 @@ interface MetadataDataSource {
+-    suspend fun deleteTxNote(txId: String, key: MetadataKey): Boolean
++    suspend fun replaceTxNote(txId: String, key: MetadataKey, expected: String?, note: String?): Boolean
+@@ -76 +79,4 @@ interface MetadataDataSource {
 -        key: MetadataKey
 +        key: MetadataKey,
 +        fundingReservation: String? = null,
 +        approvedRecipientHash: String? = null,
 +        minimumOutput: BigDecimal? = null,
-@@ -78,0 +91,2 @@ interface MetadataDataSource {
+@@ -78,0 +85,2 @@ interface MetadataDataSource {
 +    suspend fun markSwapFundingNotSubmitted(depositAddress: String, reservation: String, key: MetadataKey): Boolean
 +
-@@ -86,9 +100,4 @@ interface MetadataDataSource {
+@@ -86,9 +94,4 @@ interface MetadataDataSource {
 -        key: MetadataKey
 -    ): Boolean
 -
@@ -51069,22 +51084,22 @@ index abf14322d..ad22d9a96 100644
 +        refund: BigDecimal? = null,
 +        payoutUnconfirmed: Boolean = false,
 +        onSaved: (BigDecimal?) -> Unit = {},
-@@ -100 +109 @@ interface MetadataDataSource {
+@@ -100 +103 @@ interface MetadataDataSource {
 -    suspend fun delete(key: MetadataKey)
 +    suspend fun delete()
-@@ -114 +122,0 @@ class MetadataDataSourceImpl(
+@@ -114 +116,0 @@ class MetadataDataSourceImpl(
 -    private val simpleSwapAssetProvider: SimpleSwapAssetProvider,
-@@ -115,0 +124 @@ class MetadataDataSourceImpl(
+@@ -115,0 +118 @@ class MetadataDataSourceImpl(
 +    private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
-@@ -119 +128 @@ class MetadataDataSourceImpl(
+@@ -119 +122 @@ class MetadataDataSourceImpl(
 -    private val metadataUpdatePipeline = MutableSharedFlow<Pair<MetadataKey, MetadataV3?>>()
 +    private val metadataUpdatePipeline = MutableSharedFlow<Pair<MetadataKey?, MetadataV3?>>()
-@@ -146 +155,3 @@ class MetadataDataSourceImpl(
+@@ -146 +149,3 @@ class MetadataDataSourceImpl(
 -    override fun observe(key: MetadataKey): Flow<MetadataV3?> =
 +    override fun observe(key: MetadataKey): Flow<MetadataV3?> = observe(key, walletWriteAccess.token())
 +
 +    override fun observe(key: MetadataKey, version: Long): Flow<MetadataV3?> =
-@@ -151,3 +162,8 @@ class MetadataDataSourceImpl(
+@@ -151,3 +156,8 @@ class MetadataDataSourceImpl(
 -                mutex.withLock {
 -                    launch(start = CoroutineStart.UNDISPATCHED) {
 -                        metadataUpdatePipeline.collect { (k, m) -> if (k.isSameAs(key)) updates.send(m) }
@@ -51096,35 +51111,70 @@ index abf14322d..ad22d9a96 100644
 +                            }
 +                        }
 +                        readMetadata(key)
-@@ -155,2 +171 @@ class MetadataDataSourceImpl(
+@@ -155,2 +165 @@ class MetadataDataSourceImpl(
 -                    getMetadataInternal(key)
 -                }
 +                } ?: return@channelFlow
-@@ -158 +173,3 @@ class MetadataDataSourceImpl(
+@@ -158 +167,3 @@ class MetadataDataSourceImpl(
 -            for (update in updates) send(update)
 +            for (update in updates) {
 +                if (update == null || walletWriteAccess.permits(version)) send(update)
 +            }
-@@ -170,0 +188,7 @@ class MetadataDataSourceImpl(
+@@ -161 +172 @@ class MetadataDataSourceImpl(
+-    override suspend fun flipTxAsBookmarked(txId: String, key: MetadataKey) =
++    override suspend fun setTxBookmarked(txId: String, key: MetadataKey, bookmarked: Boolean) =
+@@ -165 +176 @@ class MetadataDataSourceImpl(
+-                    isBookmarked = !it.isBookmarked,
++                    isBookmarked = bookmarked,
+@@ -171 +182 @@ class MetadataDataSourceImpl(
+-    override suspend fun createOrUpdateTxNote(txId: String, note: String, key: MetadataKey) =
 +    override suspend fun readTxNote(txId: String, key: MetadataKey): String? =
-+        mutex.withLock {
+@@ -173,9 +184,3 @@ class MetadataDataSourceImpl(
+-            updateMetadataAnnotation(
+-                txId = txId,
+-                key = key
+-            ) {
+-                it.copy(
+-                    content = note,
+-                    lastUpdated = Instant.now(),
+-                )
+-            }
 +            val content = readMetadata(key)
 +            if (!content.isWritable) throw IOException("Transaction metadata is unavailable")
 +            content.accountMetadata.annotations.find { it.txId == txId }?.content
-+        }
-+
-@@ -219 +243,4 @@ class MetadataDataSourceImpl(
+@@ -184 +189 @@ class MetadataDataSourceImpl(
+-    override suspend fun deleteTxNote(txId: String, key: MetadataKey) =
++    override suspend fun replaceTxNote(txId: String, key: MetadataKey, expected: String?, note: String?) =
+@@ -186,7 +191,10 @@ class MetadataDataSourceImpl(
+-            updateMetadataAnnotation(
+-                txId = txId,
+-                key = key
+-            ) {
+-                it.copy(
+-                    content = null,
+-                    lastUpdated = Instant.now(),
++            updateMetadata(key, refreshOnConflict = true) { metadata ->
++                // A file missing when the editor opened can rejoin the merge before this write.
++                if (metadata.annotations.find { it.txId == txId }?.content != expected) return@updateMetadata null
++                metadata.copy(
++                    annotations = metadata.annotations.replaceOrAdd(
++                        predicate = { it.txId == txId },
++                        transform = {
++                            (it ?: defaultAnnotationMetadata(txId)).copy(content = note, lastUpdated = Instant.now())
++                        }
++                    )
+@@ -219 +227,4 @@ class MetadataDataSourceImpl(
 -        key: MetadataKey
 +        key: MetadataKey,
 +        fundingReservation: String?,
 +        approvedRecipientHash: String?,
 +        minimumOutput: BigDecimal?,
-@@ -223,0 +251,4 @@ class MetadataDataSourceImpl(
+@@ -223,0 +235,4 @@ class MetadataDataSourceImpl(
 +                val reserve = fundingReservation != null || mode == SwapMode.FLEX_INPUT
 +                if (reserve && metadata.swaps.swapIds.any { it.depositAddress == depositAddress }) {
 +                    return@updateMetadata null
 +                }
-@@ -226,0 +258,8 @@ class MetadataDataSourceImpl(
+@@ -226,0 +242,8 @@ class MetadataDataSourceImpl(
 +                            lastUsedAssetHistory = if (fundingReservation == null) {
 +                                metadata.swaps.lastUsedAssetHistory
 +                            } else {
@@ -51133,7 +51183,7 @@ index abf14322d..ad22d9a96 100644
 +                                    .take(MAX_SWAP_ASSETS_IN_HISTORY)
 +                                    .toSet()
 +                            },
-@@ -247,0 +287,7 @@ class MetadataDataSourceImpl(
+@@ -247,0 +271,7 @@ class MetadataDataSourceImpl(
 +                                            fundingReservation = fundingReservation,
 +                                            approvedRecipientHash = approvedRecipientHash,
 +                                            approvedOutput = if (mode == SwapMode.EXACT_OUTPUT) {
@@ -51141,7 +51191,7 @@ index abf14322d..ad22d9a96 100644
 +                                            } else {
 +                                                minimumOutput
 +                                            },
-@@ -256,0 +303,16 @@ class MetadataDataSourceImpl(
+@@ -256,0 +287,16 @@ class MetadataDataSourceImpl(
 +    override suspend fun markSwapFundingNotSubmitted(
 +        depositAddress: String,
 +        reservation: String,
@@ -51158,15 +51208,15 @@ index abf14322d..ad22d9a96 100644
 +        }
 +    }
 +
-@@ -264,0 +327,3 @@ class MetadataDataSourceImpl(
+@@ -264,0 +311,3 @@ class MetadataDataSourceImpl(
 +        refund: BigDecimal?,
 +        payoutUnconfirmed: Boolean,
 +        onSaved: (BigDecimal?) -> Unit,
-@@ -267 +332,2 @@ class MetadataDataSourceImpl(
+@@ -267 +316,2 @@ class MetadataDataSourceImpl(
 -            updateMetadata(
 +            var effectiveRefund = refund
 +            val written = updateMetadata(
-@@ -269,0 +336,7 @@ class MetadataDataSourceImpl(
+@@ -269,0 +320,7 @@ class MetadataDataSourceImpl(
 +                    // A different poll may have learned the payment mode since this observer started.
 +                    val current = metadata.swaps.swapIds.singleOrNull { it.depositAddress == depositAddress }
 +                    val lostTarget = origin is ZecSimpleSwapAsset && current?.exactInput == false && mode == EXACT_INPUT
@@ -51174,12 +51224,12 @@ index abf14322d..ad22d9a96 100644
 +                    // A late poll can report expiry or failure even after a payment or refund settled.
 +                    if (current.blocksStaleReport(status, mode, payoutUnconfirmed)) return@updateMetadata null
 +                    effectiveRefund = refund ?: current.refund
-@@ -277,0 +351,4 @@ class MetadataDataSourceImpl(
+@@ -277,0 +335,4 @@ class MetadataDataSourceImpl(
 +                                                payoutUnconfirmed = payoutUnconfirmed,
 +                                                outputVerified = status == SwapStatus.SUCCESS &&
 +                                                    mode == SwapMode.EXACT_OUTPUT,
 +                                                refund = effectiveRefund,
-@@ -279 +356,7 @@ class MetadataDataSourceImpl(
+@@ -279 +340,7 @@ class MetadataDataSourceImpl(
 -                                                exactInput = mode == EXACT_INPUT,
 +                                                exactInput = if (
 +                                                    it.fundingReservation == null && it.exactInput != false
@@ -51188,10 +51238,10 @@ index abf14322d..ad22d9a96 100644
 +                                                } else {
 +                                                    it.exactInput
 +                                                },
-@@ -295,0 +379,2 @@ class MetadataDataSourceImpl(
+@@ -295,0 +363,2 @@ class MetadataDataSourceImpl(
 +            if (written) onSaved(effectiveRefund)
 +            written
-@@ -298,31 +382,0 @@ class MetadataDataSourceImpl(
+@@ -298,31 +366,0 @@ class MetadataDataSourceImpl(
 -    // override suspend fun deleteSwap(depositAddress: String, key: MetadataKey) {
 -    //     updateMetadata(
 -    //         key = key,
@@ -51223,47 +51273,47 @@ index abf14322d..ad22d9a96 100644
 -        )
 -    }
 -
-@@ -336 +390 @@ class MetadataDataSourceImpl(
+@@ -336 +374 @@ class MetadataDataSourceImpl(
 -    override suspend fun delete(key: MetadataKey) =
 +    override suspend fun delete() =
-@@ -339,2 +393,4 @@ class MetadataDataSourceImpl(
+@@ -339,2 +377,4 @@ class MetadataDataSourceImpl(
 -                metadataStorageProvider.deleteStorageFiles(key)
 -                metadataUpdatePipeline.emit(key to null)
 +                metadataStorageProvider.deleteStorageFiles()
 +                undecodableFiles.clear()
 +                mergedFiles.clear()
 +                metadataUpdatePipeline.emit(null to null)
-@@ -344,2 +399,0 @@ class MetadataDataSourceImpl(
+@@ -344,2 +383,0 @@ class MetadataDataSourceImpl(
 -    private suspend fun getMetadataInternal(key: MetadataKey): MetadataV3 = readMetadata(key).metadata
 -
-@@ -370 +424 @@ class MetadataDataSourceImpl(
+@@ -370 +408 @@ class MetadataDataSourceImpl(
 -    private suspend fun readMetadata(key: MetadataKey): MetadataRead =
 +    private suspend fun readMetadata(key: MetadataKey): MetadataV3 =
-@@ -386 +440 @@ class MetadataDataSourceImpl(
+@@ -386 +424 @@ class MetadataDataSourceImpl(
 -            if (canonicalRead == FileRead.Unreadable || canonicalRead == FileRead.Undecodable) {
 +            if (canonicalRead.incomplete) {
-@@ -396,4 +450,2 @@ class MetadataDataSourceImpl(
+@@ -396,4 +434,2 @@ class MetadataDataSourceImpl(
 -                return@withContext MetadataRead(
 -                    metadata = decodedOthers.map { it.second.metadata }.mergeOrDefault(),
 -                    isWritable = false
 -                )
 +                return@withContext decodedOthers.map { it.second.metadata }.mergeOrDefault()
 +                    .copy(access = MetadataAccess.READ_ONLY)
-@@ -403,0 +456 @@ class MetadataDataSourceImpl(
+@@ -403,0 +440 @@ class MetadataDataSourceImpl(
 +            val incomplete = canonicalRead.incomplete || otherReads.any { (_, read) -> read.incomplete }
-@@ -406,4 +459 @@ class MetadataDataSourceImpl(
+@@ -406,4 +443 @@ class MetadataDataSourceImpl(
 -                return@withContext MetadataRead(
 -                    metadata = canonicalMetadata ?: defaultMetadata(),
 -                    isWritable = true
 -                )
 +                return@withContext (canonicalMetadata ?: defaultMetadata()).withReadStatus(incomplete)
-@@ -417 +467 @@ class MetadataDataSourceImpl(
+@@ -417 +451 @@ class MetadataDataSourceImpl(
 -            MetadataRead(metadata = merged, isWritable = true)
 +            merged.withReadStatus(incomplete)
-@@ -443 +493 @@ class MetadataDataSourceImpl(
+@@ -443 +477 @@ class MetadataDataSourceImpl(
 -    private suspend fun readOnly(files: List<File>, key: MetadataKey): MetadataRead {
 +    private suspend fun readOnly(files: List<File>, key: MetadataKey): MetadataV3 {
-@@ -447,9 +497,4 @@ class MetadataDataSourceImpl(
+@@ -447,9 +481,4 @@ class MetadataDataSourceImpl(
 -        return MetadataRead(
 -            metadata =
 -                files
@@ -51277,15 +51327,37 @@ index abf14322d..ad22d9a96 100644
 +            val fingerprint = keyFingerprint.takeIf { file.name != canonicalName }
 +            readWithRetry(file, key, fingerprint).decoded()
 +        }.mergeOrDefault().copy(access = MetadataAccess.READ_ONLY)
-@@ -541 +586 @@ class MetadataDataSourceImpl(
+@@ -541 +570 @@ class MetadataDataSourceImpl(
 -        if (read == FileRead.Unreadable || read == FileRead.Undecodable) {
 +        if (read?.incomplete == true) {
-@@ -580 +625,3 @@ class MetadataDataSourceImpl(
+@@ -580 +609,3 @@ class MetadataDataSourceImpl(
 -                metadataProvider.writeMetadataToFile(file, metadata, key)
 +                val edit = currentCoroutineContext()[AccountEdit]
 +                edit?.requireCurrent()
 +                metadataProvider.writeMetadataToFile(file, metadata, key, edit?.let { { it.requireCurrent() } })
-@@ -627,25 +673,0 @@ class MetadataDataSourceImpl(
+@@ -585,21 +615,0 @@ class MetadataDataSourceImpl(
+-    private suspend fun updateMetadataAnnotation(
+-        txId: String,
+-        key: MetadataKey,
+-        transform: (AnnotationMetadataV3) -> AnnotationMetadataV3
+-    ) = updateMetadata(
+-        key = key,
+-        transform = { metadata ->
+-            metadata.copy(
+-                annotations =
+-                    metadata.annotations
+-                        .replaceOrAdd(
+-                            predicate = { it.txId == txId },
+-                            transform = {
+-                                val bookmarkMetadata = it ?: defaultAnnotationMetadata(txId)
+-                                transform(bookmarkMetadata)
+-                            }
+-                        )
+-            )
+-        }
+-    )
+-
+@@ -627,25 +636,0 @@ class MetadataDataSourceImpl(
 -    private suspend fun prependSwapAssetToHistory(
 -        tokenTicker: String,
 -        chainTicker: String,
@@ -51311,27 +51383,31 @@ index abf14322d..ad22d9a96 100644
 -        )
 -    }
 -
-@@ -654 +676 @@ class MetadataDataSourceImpl(
+@@ -654 +639,2 @@ class MetadataDataSourceImpl(
 -        transform: (AccountMetadataV3) -> AccountMetadataV3
++        refreshOnConflict: Boolean = false,
 +        transform: (AccountMetadataV3) -> AccountMetadataV3?
-@@ -657,2 +679,2 @@ class MetadataDataSourceImpl(
+@@ -657,2 +643,2 @@ class MetadataDataSourceImpl(
 -            val read = readMetadata(key)
 -            if (!read.isWritable) {
 +            val metadata = readMetadata(key)
 +            if (!metadata.isWritable) {
-@@ -662 +683,0 @@ class MetadataDataSourceImpl(
+@@ -662 +647,0 @@ class MetadataDataSourceImpl(
 -            val metadata = read.metadata
-@@ -669 +690 @@ class MetadataDataSourceImpl(
+@@ -669 +654,4 @@ class MetadataDataSourceImpl(
 -                    accountMetadata = transform(accountMetadata)
-+                    accountMetadata = transform(accountMetadata) ?: return@withContext false
-@@ -694,6 +714,0 @@ class MetadataDataSourceImpl(
++                    accountMetadata = transform(accountMetadata) ?: run {
++                        if (refreshOnConflict) metadataUpdatePipeline.emit(key to metadata)
++                        return@withContext false
++                    }
+@@ -694,6 +681,0 @@ class MetadataDataSourceImpl(
 -    private fun Set<String>.toSimpleAssetSet() =
 -        this
 -            .map {
 -                val data = it.split(":")
 -                simpleSwapAssetProvider.get(data[0], data[1])
 -            }.toSet()
-@@ -713,9 +728,2 @@ private data class FileSignature(
+@@ -713,9 +695,2 @@ private data class FileSignature(
 -/**
 - * The metadata a read produced and whether it may be written back, which it may not when the
 - * files could not be listed, the canonical file could not be created, the canonical file does not
@@ -51343,10 +51419,10 @@ index abf14322d..ad22d9a96 100644
 -)
 +private fun MetadataV3.withReadStatus(incomplete: Boolean): MetadataV3 =
 +    if (incomplete) copy(access = MetadataAccess.PARTIAL) else this
-@@ -726,0 +735,2 @@ private sealed interface FileRead {
+@@ -726,0 +702,2 @@ private sealed interface FileRead {
 +    fun decoded(): MetadataV3? = (this as? Decoded)?.metadata
 +
-@@ -751 +761,2 @@ private sealed interface FileRead {
+@@ -751 +728,2 @@ private sealed interface FileRead {
 -private fun FileRead.decoded(): MetadataV3? = (this as? FileRead.Decoded)?.metadata
 +private val FileRead.incomplete: Boolean
 +    get() = this == FileRead.Unreadable || this == FileRead.Undecodable
@@ -58986,7 +59062,7 @@ index f9a562c53..003b0b875 100644
 -    val error: Exception? = null
 -)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
-index a4216cc0a..a86250dbf 100644
+index a4216cc0a..f95a64494 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.repository
@@ -59023,13 +59099,19 @@ index a4216cc0a..a86250dbf 100644
 -import kotlinx.coroutines.launch
 @@ -65 +80 @@ interface MetadataRepository {
 -    suspend fun flipTxBookmark(txId: String): Boolean
-+    suspend fun flipTxBookmark(txId: String, owner: TransactionNoteOwner): Boolean
++    suspend fun setTxBookmark(txId: String, owner: TransactionNoteOwner, bookmarked: Boolean): Boolean
+@@ -68 +83 @@ interface MetadataRepository {
+-     * Returns whether the note was saved; see [flipTxBookmark].
++     * Returns whether the note was saved; see [setTxBookmark].
 @@ -70 +85 @@ interface MetadataRepository {
 -    suspend fun createOrUpdateTxNote(txId: String, note: String): Boolean
-+    suspend fun createOrUpdateTxNote(txId: String, note: String, accountUuid: AccountUuid, token: Long): Boolean
++    suspend fun createOrUpdateTxNote(txId: String, note: String, accountUuid: AccountUuid, token: Long, expected: String?): Boolean
+@@ -73 +88 @@ interface MetadataRepository {
+-     * Returns whether the note was deleted; see [flipTxBookmark].
++     * Returns whether the note was deleted; see [setTxBookmark].
 @@ -75 +90,3 @@ interface MetadataRepository {
 -    suspend fun deleteTxNote(txId: String): Boolean
-+    suspend fun deleteTxNote(txId: String, accountUuid: AccountUuid, token: Long): Boolean
++    suspend fun deleteTxNote(txId: String, accountUuid: AccountUuid, token: Long, expected: String?): Boolean
 +
 +    suspend fun readTxNote(txId: String, accountUuid: AccountUuid, token: Long): String?
 @@ -80 +97 @@ interface MetadataRepository {
@@ -59082,6 +59164,9 @@ index a4216cc0a..a86250dbf 100644
 @@ -120 +111 @@ interface MetadataRepository {
 -    suspend fun getSwapMetadata(depositAddress: String): TransactionSwapMetadata?
 +    fun observeActivityMetadata(): Flow<ActivityMetadata?>
+@@ -127 +118 @@ interface MetadataRepository {
+-    /** Stores [color] as [account]'s icon colour and returns whether it was saved; see [flipTxBookmark]. */
++    /** Stores [color] as [account]'s icon colour and returns whether it was saved; see [setTxBookmark]. */
 @@ -130 +121 @@ interface MetadataRepository {
 -    fun delete()
 +    suspend fun delete()
@@ -59109,22 +59194,24 @@ index a4216cc0a..a86250dbf 100644
 +        ) { uuid, all ->
 +            uuid?.let { id -> all[id]?.let { id to it } }
 +        }.distinctUntilChanged()
-@@ -173,2 +171,4 @@ class MetadataRepositoryImpl(
+@@ -173,3 +171,5 @@ class MetadataRepositoryImpl(
 -    override suspend fun flipTxBookmark(txId: String) =
 -        updateMetadataAndAwait {
+-            metadataDataSource.flipTxAsBookmarked(txId = txId, key = it)
 +    private val selectedMetadata = selectedSnapshot.map { it?.second }
 +
-+    override suspend fun flipTxBookmark(txId: String, owner: TransactionNoteOwner) =
++    override suspend fun setTxBookmark(txId: String, owner: TransactionNoteOwner, bookmarked: Boolean) =
 +        writeTransactionMetadata(owner.accountUuid, owner.token) {
++            metadataDataSource.setTxBookmarked(txId, it, bookmarked)
 @@ -178,3 +178,17 @@ class MetadataRepositoryImpl(
 -    override suspend fun createOrUpdateTxNote(txId: String, note: String) =
 -        updateMetadataAndAwait {
 -            metadataDataSource.createOrUpdateTxNote(txId = txId, key = it, note = note)
-+    override suspend fun createOrUpdateTxNote(txId: String, note: String, accountUuid: AccountUuid, token: Long) =
-+        writeTransactionMetadata(accountUuid, token) { metadataDataSource.createOrUpdateTxNote(txId, note, it) }
++    override suspend fun createOrUpdateTxNote(txId: String, note: String, accountUuid: AccountUuid, token: Long, expected: String?) =
++        writeTransactionMetadata(accountUuid, token) { metadataDataSource.replaceTxNote(txId, it, expected, note) }
 +
-+    override suspend fun deleteTxNote(txId: String, accountUuid: AccountUuid, token: Long) =
-+        writeTransactionMetadata(accountUuid, token) { metadataDataSource.deleteTxNote(txId, it) }
++    override suspend fun deleteTxNote(txId: String, accountUuid: AccountUuid, token: Long, expected: String?) =
++        writeTransactionMetadata(accountUuid, token) { metadataDataSource.replaceTxNote(txId, it, expected, null) }
 +
 +    override suspend fun readTxNote(txId: String, accountUuid: AccountUuid, token: Long): String? {
 +        requireCurrentNoteSession(token)
@@ -62377,23 +62464,25 @@ index 87b98187e..000000000
 -    suspend operator fun invoke(): UREncoder = keystoneProposalRepository.createPCZTEncoder()
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateOrUpdateTransactionNoteUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateOrUpdateTransactionNoteUseCase.kt
-index c9908dc7c..3d5f4f511 100644
+index c9908dc7c..f15371afe 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateOrUpdateTransactionNoteUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateOrUpdateTransactionNoteUseCase.kt
-@@ -3 +3 @@ package co.electriccoin.zcash.ui.common.usecase
+@@ -3 +3,2 @@ package co.electriccoin.zcash.ui.common.usecase
 -import co.electriccoin.zcash.ui.NavigationRouter
 +import cash.z.ecc.android.sdk.model.AccountUuid
-@@ -4,0 +5,3 @@ import co.electriccoin.zcash.ui.common.repository.MetadataRepository
++import co.electriccoin.zcash.ui.R
+@@ -4,0 +6,4 @@ import co.electriccoin.zcash.ui.common.repository.MetadataRepository
++import co.electriccoin.zcash.ui.design.util.stringRes
 +import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
-@@ -8 +10,0 @@ class CreateOrUpdateTransactionNoteUseCase(
+@@ -8 +12,0 @@ class CreateOrUpdateTransactionNoteUseCase(
 -    private val navigationRouter: NavigationRouter,
-@@ -12,2 +14 @@ class CreateOrUpdateTransactionNoteUseCase(
+@@ -12,2 +16 @@ class CreateOrUpdateTransactionNoteUseCase(
 -     * Saves the note, leaves the note sheet and returns whether the note was saved, showing the
 -     * generic error when it was not.
 +     * Returns the acknowledgement for this account-bound write.
-@@ -15,4 +16,17 @@ class CreateOrUpdateTransactionNoteUseCase(
+@@ -15,4 +18,18 @@ class CreateOrUpdateTransactionNoteUseCase(
 -    suspend operator fun invoke(txId: String, note: String): Boolean {
 -        val isSaved = metadataRepository.createOrUpdateTxNote(txId, note.trim())
 -        navigationRouter.back()
@@ -62404,17 +62493,18 @@ index c9908dc7c..3d5f4f511 100644
 +        note: String,
 +        accountUuid: AccountUuid,
 +        token: Long,
++        expected: String?,
 +        isStillDisplayed: () -> Boolean,
 +    ): Boolean {
 +        val isSaved = try {
-+            metadataRepository.createOrUpdateTxNote(txId, note.trim(), accountUuid, token)
++            metadataRepository.createOrUpdateTxNote(txId, note.trim(), accountUuid, token, expected)
 +        } catch (e: CancellationException) {
 +            throw e
 +        } catch (_: Exception) {
 +            false
 +        }
 +        currentCoroutineContext().ensureActive()
-+        if (!isSaved && isStillDisplayed()) showError()
++        if (!isSaved && isStillDisplayed()) showError(stringRes(R.string.transaction_note_write_failed))
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateProposalUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateProposalUseCase.kt
 index 01bc0c9c1..6cb35322b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateProposalUseCase.kt
@@ -62631,23 +62721,25 @@ index d7bbe4c3c..a693fc126 100644
 @@ -27,0 +41 @@ class DeleteSharedQRImagesUseCase(
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/DeleteTransactionNoteUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/DeleteTransactionNoteUseCase.kt
-index 7407f5c7f..4240a73c9 100644
+index 7407f5c7f..1f4b118ff 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/DeleteTransactionNoteUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/DeleteTransactionNoteUseCase.kt
-@@ -3 +3 @@ package co.electriccoin.zcash.ui.common.usecase
+@@ -3 +3,2 @@ package co.electriccoin.zcash.ui.common.usecase
 -import co.electriccoin.zcash.ui.NavigationRouter
 +import cash.z.ecc.android.sdk.model.AccountUuid
-@@ -4,0 +5,3 @@ import co.electriccoin.zcash.ui.common.repository.MetadataRepository
++import co.electriccoin.zcash.ui.R
+@@ -4,0 +6,4 @@ import co.electriccoin.zcash.ui.common.repository.MetadataRepository
++import co.electriccoin.zcash.ui.design.util.stringRes
 +import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
-@@ -8 +10,0 @@ class DeleteTransactionNoteUseCase(
+@@ -8 +12,0 @@ class DeleteTransactionNoteUseCase(
 -    private val navigationRouter: NavigationRouter,
-@@ -12,2 +14 @@ class DeleteTransactionNoteUseCase(
+@@ -12,2 +16 @@ class DeleteTransactionNoteUseCase(
 -     * Deletes the note, leaves the note sheet and returns whether the note was deleted, showing the
 -     * generic error when it was not.
 +     * Returns the acknowledgement for this account-bound write.
-@@ -15,4 +16,16 @@ class DeleteTransactionNoteUseCase(
+@@ -15,4 +18,17 @@ class DeleteTransactionNoteUseCase(
 -    suspend operator fun invoke(txId: String): Boolean {
 -        val isDeleted = metadataRepository.deleteTxNote(txId)
 -        navigationRouter.back()
@@ -62657,17 +62749,18 @@ index 7407f5c7f..4240a73c9 100644
 +        txId: String,
 +        accountUuid: AccountUuid,
 +        token: Long,
++        expected: String?,
 +        isStillDisplayed: () -> Boolean,
 +    ): Boolean {
 +        val isDeleted = try {
-+            metadataRepository.deleteTxNote(txId, accountUuid, token)
++            metadataRepository.deleteTxNote(txId, accountUuid, token, expected)
 +        } catch (e: CancellationException) {
 +            throw e
 +        } catch (_: Exception) {
 +            false
 +        }
 +        currentCoroutineContext().ensureActive()
-+        if (!isDeleted && isStillDisplayed()) showError()
++        if (!isDeleted && isStillDisplayed()) showError(stringRes(R.string.transaction_note_write_failed))
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/DisconnectUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/DisconnectUseCase.kt
 index 9f6c40008..10424f18b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/DisconnectUseCase.kt
@@ -63302,17 +63395,6 @@ index b7fd29555..ca4924cc9 100644
 -            }
 +            requireCurrent()
 +            engine.fetchUtxosByAddress(account.sdkAccount.accountUuid, target).also { requireCurrent() }
-diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/FlipTransactionBookmarkUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/FlipTransactionBookmarkUseCase.kt
-index f84238f28..da01eb374 100644
---- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/FlipTransactionBookmarkUseCase.kt
-+++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/FlipTransactionBookmarkUseCase.kt
-@@ -3,0 +4 @@ import co.electriccoin.zcash.ui.common.repository.MetadataRepository
-+import co.electriccoin.zcash.ui.common.repository.TransactionNoteOwner
-@@ -12,2 +13,2 @@ class FlipTransactionBookmarkUseCase(
--    suspend operator fun invoke(txId: String): Boolean =
--        metadataRepository.flipTxBookmark(txId).also { isSaved ->
-+    suspend operator fun invoke(txId: String, owner: TransactionNoteOwner): Boolean =
-+        metadataRepository.flipTxBookmark(txId, owner).also { isSaved ->
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetABContactByIdUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetABContactByIdUseCase.kt
 index 7a62827d2..81974a692 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetABContactByIdUseCase.kt
@@ -68854,6 +68936,23 @@ index 5c148d4ed..a481ac5a8 100644
 +        val selected = accounts.allAccounts.value?.singleOrNull { it.isSelected } ?: return false
 +        return current == payment && revision == accounts.selectionRevision &&
 +            selected.sdkAccount.accountUuid == payment.accountUuid && selected.isSpendable
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/FlipTransactionBookmarkUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SetTransactionBookmarkUseCase.kt
+similarity index 56%
+rename from ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/FlipTransactionBookmarkUseCase.kt
+rename to ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SetTransactionBookmarkUseCase.kt
+index f84238f28..93f1be7be 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/FlipTransactionBookmarkUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SetTransactionBookmarkUseCase.kt
+@@ -3,0 +4 @@ import co.electriccoin.zcash.ui.common.repository.MetadataRepository
++import co.electriccoin.zcash.ui.common.repository.TransactionNoteOwner
+@@ -5 +6 @@ import co.electriccoin.zcash.ui.common.repository.MetadataRepository
+-class FlipTransactionBookmarkUseCase(
++class SetTransactionBookmarkUseCase(
+@@ -12,2 +13,2 @@ class FlipTransactionBookmarkUseCase(
+-    suspend operator fun invoke(txId: String): Boolean =
+-        metadataRepository.flipTxBookmark(txId).also { isSaved ->
++    suspend operator fun invoke(txId: String, owner: TransactionNoteOwner, bookmarked: Boolean): Boolean =
++        metadataRepository.setTxBookmark(txId, owner, bookmarked).also { isSaved ->
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShareImageUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShareImageUseCase.kt
 index b74cbfd37..11aeaff29 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShareImageUseCase.kt
@@ -96263,7 +96362,7 @@ index a7daa6d5b..d519324aa 100644
 +    primaryButton = ButtonState(text = stringRes(R.string.transaction_retry_details), onClick = retry),
 +)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
-index 00fe60557..4e383fe35 100644
+index 00fe60557..7ae074d6a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
 @@ -6 +6 @@ import androidx.lifecycle.viewModelScope
@@ -96289,7 +96388,10 @@ index 00fe60557..4e383fe35 100644
 +import co.electriccoin.zcash.ui.common.repository.RecipientKind
 @@ -25,0 +19 @@ import co.electriccoin.zcash.ui.common.repository.ShieldTransaction
 +import co.electriccoin.zcash.ui.common.repository.TransactionNoteOwner
-@@ -31,0 +26 @@ import co.electriccoin.zcash.ui.common.usecase.SendTransactionAgainUseCase
+@@ -28 +21,0 @@ import co.electriccoin.zcash.ui.common.usecase.DetailedTransactionData
+-import co.electriccoin.zcash.ui.common.usecase.FlipTransactionBookmarkUseCase
+@@ -31,0 +25,2 @@ import co.electriccoin.zcash.ui.common.usecase.SendTransactionAgainUseCase
++import co.electriccoin.zcash.ui.common.usecase.SetTransactionBookmarkUseCase
 +import co.electriccoin.zcash.ui.common.usecase.SwapQuoteStatusData
 @@ -33,0 +29 @@ import co.electriccoin.zcash.ui.design.component.IconButtonState
 +import co.electriccoin.zcash.ui.design.util.Ellipsize
@@ -96315,6 +96417,9 @@ index 00fe60557..4e383fe35 100644
 +import kotlinx.coroutines.isActive
 @@ -66 +60,0 @@ import kotlinx.coroutines.launch
 -import kotlinx.coroutines.withContext
+@@ -76 +70 @@ class TransactionDetailVM(
+-    private val flipTransactionBookmark: FlipTransactionBookmarkUseCase,
++    private val setTransactionBookmark: SetTransactionBookmarkUseCase,
 @@ -80 +74,3 @@ class TransactionDetailVM(
 -    val log = loggableNot("TransactionDetailVM")
 +    private val reload = MutableStateFlow(0L)
@@ -96418,7 +96523,7 @@ index 00fe60557..4e383fe35 100644
 +                            } else {
 +                                R.drawable.ic_transaction_detail_no_bookmark
 +                            },
-+                        onClick = { onBookmarkClick(owner) },
++                        onClick = { onBookmarkClick(owner, !transaction.metadata.isBookmarked) },
 +                        hapticFeedbackType =
 +                            if (transaction.metadata.isBookmarked) {
 +                                HapticFeedbackType.ToggleOff
@@ -97016,11 +97121,11 @@ index 00fe60557..4e383fe35 100644
 +    }
 @@ -626 +552 @@ class TransactionDetailVM(
 -    private fun onBookmarkClick() =
-+    private fun onBookmarkClick(owner: TransactionNoteOwner) =
++    private fun onBookmarkClick(owner: TransactionNoteOwner, bookmarked: Boolean) =
 @@ -628 +554,3 @@ class TransactionDetailVM(
 -            flipTransactionBookmark(transactionDetailArgs.transactionId)
 +            if (transaction.value?.metadata?.noteOwner == owner) {
-+                flipTransactionBookmark(transactionDetailArgs.transactionId, owner)
++                setTransactionBookmark(transactionDetailArgs.transactionId, owner, bookmarked)
 +            }
 @@ -630,0 +559,10 @@ class TransactionDetailVM(
 +
@@ -98736,7 +98841,7 @@ index 7e5175034..603d670bd 100644
 +}
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/TransactionNoteViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/TransactionNoteViewModel.kt
-index bced75ea2..165bed1bb 100644
+index bced75ea2..2fbbeaf7a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/TransactionNoteViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/TransactionNoteViewModel.kt
 @@ -7 +7 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -98862,7 +98967,7 @@ index bced75ea2..165bed1bb 100644
 +                val accountUuid = checkNotNull(transactionNote.accountUuid())
 +                val token = checkNotNull(transactionNote.walletWriteToken)
 +                val note = getTransactionNote(transactionNote.txId, accountUuid, token)
-+                editor.value = NoteEditor.Ready(note.orEmpty(), hasSavedNote = note != null)
++                editor.value = NoteEditor.Ready(note.orEmpty(), note)
 +            } catch (e: CancellationException) {
 +                editor.value = NoteEditor.Failed
 +                throw e
@@ -98872,7 +98977,7 @@ index bced75ea2..165bed1bb 100644
 +                Twig.warn { "Unable to load transaction note: ${e.javaClass.simpleName}" }
 +                editor.value = NoteEditor.Failed
 +            }
-@@ -114,3 +165,11 @@ internal class TransactionNoteViewModel(
+@@ -114,3 +165,12 @@ internal class TransactionNoteViewModel(
 -    private fun onAddOrUpdateNoteClick() =
 -        runSave(NoteSave.SAVE) {
 -            createOrUpdateTransactionNote(txId = transactionNote.txId, note = noteText.value)
@@ -98885,11 +98990,12 @@ index bced75ea2..165bed1bb 100644
 +                note = ready.text,
 +                accountUuid = checkNotNull(transactionNote.accountUuid()),
 +                token = checkNotNull(transactionNote.walletWriteToken),
++                expected = ready.original,
 +                isStillDisplayed = ownsDisplay,
 +            )
-@@ -117,0 +177 @@ internal class TransactionNoteViewModel(
+@@ -117,0 +178 @@ internal class TransactionNoteViewModel(
 +    }
-@@ -119,3 +179,10 @@ internal class TransactionNoteViewModel(
+@@ -119,3 +180,11 @@ internal class TransactionNoteViewModel(
 -    private fun onDeleteNoteClick() =
 -        runSave(NoteSave.DELETE) {
 -            deleteTransactionNote(transactionNote.txId)
@@ -98901,11 +99007,12 @@ index bced75ea2..165bed1bb 100644
 +                transactionNote.txId,
 +                checkNotNull(transactionNote.accountUuid()),
 +                checkNotNull(transactionNote.walletWriteToken),
++                ready.original,
 +                ownsDisplay,
 +            )
-@@ -122,0 +190 @@ internal class TransactionNoteViewModel(
+@@ -122,0 +192 @@ internal class TransactionNoteViewModel(
 +    }
-@@ -124,13 +192,17 @@ internal class TransactionNoteViewModel(
+@@ -124,13 +194,17 @@ internal class TransactionNoteViewModel(
 -    /**
 -     * Runs one save at a time: a tap while a save is running is ignored, and the pressed button
 -     * shows loading until the save returns.
@@ -98932,24 +99039,32 @@ index bced75ea2..165bed1bb 100644
 +                if (block(visit.isCurrent)) {
 +                    val savedText = (editor.value as? NoteEditor.Ready)?.text.orEmpty().trim()
 +                    editor.value = when (save) {
-+                        NoteSave.SAVE -> NoteEditor.Ready(savedText, hasSavedNote = true)
-+                        NoteSave.DELETE -> NoteEditor.Ready("", hasSavedNote = false)
++                        NoteSave.SAVE -> NoteEditor.Ready(savedText, savedText)
++                        NoteSave.DELETE -> NoteEditor.Ready("", null)
 +                    }
 +                    if (visit.isCurrent() && !visit.dismiss()) reopenRequests.update { it + 1 }
-@@ -137,0 +210,2 @@ internal class TransactionNoteViewModel(
+@@ -137,0 +212,2 @@ internal class TransactionNoteViewModel(
 +            } finally {
 +                runningSave.value = null
-@@ -138,0 +213 @@ internal class TransactionNoteViewModel(
+@@ -138,0 +215,8 @@ internal class TransactionNoteViewModel(
 +        }
-@@ -141,2 +216,5 @@ internal class TransactionNoteViewModel(
--    private fun onNoteTextChanged(newValue: String) {
--        noteText.update { newValue }
++    }
++
 +    private fun onNoteTextChanged(ready: NoteEditor.Ready?, ownsDisplay: () -> Boolean, newValue: String) {
 +        if (ready == null || !ownsDisplay() || runningSave.value != null) return
 +        editor.update { current ->
 +            if (current is NoteEditor.Ready) current.copy(text = newValue) else current
 +        }
-@@ -145,8 +223,4 @@ internal class TransactionNoteViewModel(
+@@ -141,2 +225,4 @@ internal class TransactionNoteViewModel(
+-    private fun onNoteTextChanged(newValue: String) {
+-        noteText.update { newValue }
++    private fun onBack(visit: TransactionNoteVisit?) {
++        if (runningSave.value != null || visit?.isCurrent() != true || !visit.dismiss()) {
++            reopenRequests.update { it + 1 }
++        }
+@@ -143,0 +230 @@ internal class TransactionNoteViewModel(
++}
+@@ -145,8 +232,14 @@ internal class TransactionNoteViewModel(
 -    /**
 -     * Ignored while a save runs: the save leaves the sheet itself when it returns, so a back or a
 -     * dismissal now would make that second back pop the screen underneath. Every dismiss path of
@@ -98958,11 +99073,6 @@ index bced75ea2..165bed1bb 100644
 -    private fun onBack() {
 -        if (runningSave.value != null) return
 -        navigationRouter.back()
-+    private fun onBack(visit: TransactionNoteVisit?) {
-+        if (runningSave.value != null || visit?.isCurrent() != true || !visit.dismiss()) {
-+            reopenRequests.update { it + 1 }
-+        }
-@@ -155,0 +230,23 @@ internal class TransactionNoteViewModel(
 +internal class TransactionNoteVisit(
 +    val isCurrent: () -> Boolean,
 +    val dismiss: () -> Boolean,
@@ -98975,9 +99085,9 @@ index bced75ea2..165bed1bb 100644
 +
 +    data object Expired : NoteEditor
 +
-+    data class Ready(val text: String, val hasSavedNote: Boolean) : NoteEditor
-+}
-+
++    data class Ready(val text: String, val original: String?) : NoteEditor {
++        val hasSavedNote get() = original != null
+@@ -155,0 +249,8 @@ internal class TransactionNoteViewModel(
 +private val NoteEditor.loadMessage
 +    get() = when (this) {
 +        NoteEditor.Loading -> stringRes(R.string.transaction_note_loading)
@@ -103886,16 +103996,17 @@ index 000000000..1fdaba6a0
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values-es/transaction_note_loading_strings.xml b/ui-lib/src/main/res/ui/common/values-es/transaction_note_loading_strings.xml
 new file mode 100644
-index 000000000..2b3b3b725
+index 000000000..2e776329d
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values-es/transaction_note_loading_strings.xml
-@@ -0,0 +1,7 @@
+@@ -0,0 +1,8 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <string name="transaction_note_loading">Cargando la nota…</string>
 +    <string name="transaction_note_load_failed">No se pudo cargar la nota.</string>
 +    <string name="transaction_note_session_expired">Vuelve a los detalles de la transacción y abre la nota de nuevo.</string>
 +    <string name="transaction_note_retry">Inténtalo de nuevo</string>
++    <string name="transaction_note_write_failed">No se pudieron guardar los cambios. Vuelve a abrir la transacción para comprobar si hay una nota más reciente.</string>
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values-es/wallet_initialization_strings.xml b/ui-lib/src/main/res/ui/common/values-es/wallet_initialization_strings.xml
 new file mode 100644
@@ -104077,16 +104188,17 @@ index 000000000..6d650b565
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/transaction_note_loading_strings.xml b/ui-lib/src/main/res/ui/common/values/transaction_note_loading_strings.xml
 new file mode 100644
-index 000000000..85f11555f
+index 000000000..f7dd35a37
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values/transaction_note_loading_strings.xml
-@@ -0,0 +1,7 @@
+@@ -0,0 +1,8 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <string name="transaction_note_loading">Loading note…</string>
 +    <string name="transaction_note_load_failed">Couldn’t load the note.</string>
 +    <string name="transaction_note_session_expired">Go back to the transaction details and reopen the note.</string>
 +    <string name="transaction_note_retry">Try again</string>
++    <string name="transaction_note_write_failed">Couldn’t save your changes. Reopen the transaction to check for a newer note.</string>
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/wallet_initialization_strings.xml b/ui-lib/src/main/res/ui/common/values/wallet_initialization_strings.xml
 new file mode 100644
@@ -110763,7 +110875,7 @@ index 000000000..47e392a1c
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt
-index aa5a81f8c..dffbd0cd6 100644
+index aa5a81f8c..18215a5d6 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt
 @@ -5,0 +6 @@ import co.electriccoin.zcash.ui.common.model.SimpleSwapAsset
@@ -110783,13 +110895,32 @@ index aa5a81f8c..dffbd0cd6 100644
 @@ -135 +131 @@ class MetadataDataSourceFileTest {
 -            dataSource.delete(key)
 +            dataSource.delete()
-@@ -190,0 +187 @@ class MetadataDataSourceFileTest {
+@@ -143 +139 @@ class MetadataDataSourceFileTest {
+-    fun flippingABookmarkTwiceKeepsAnUnbookmarkedEntry() =
++    fun clearingABookmarkKeepsAnUnbookmarkedEntry() =
+@@ -147 +143 @@ class MetadataDataSourceFileTest {
+-            dataSource.flipTxAsBookmarked("tx1", key)
++            dataSource.setTxBookmarked("tx1", key, true)
+@@ -150 +146 @@ class MetadataDataSourceFileTest {
+-            dataSource.flipTxAsBookmarked("tx1", key)
++            dataSource.setTxBookmarked("tx1", key, false)
+@@ -160,2 +156,4 @@ class MetadataDataSourceFileTest {
+-            dataSource.createOrUpdateTxNote("tx1", "first", key)
+-            dataSource.createOrUpdateTxNote("tx1", "second", key)
++            dataSource.replaceTxNote("tx1", key, null, "first")
++            dataSource.replaceTxNote("tx1", key, "first", "second")
++            assertFalse(dataSource.replaceTxNote("tx1", key, "first", null))
++            assertFalse(dataSource.replaceTxNote("tx1", key, "first", "stale"))
+@@ -164 +162 @@ class MetadataDataSourceFileTest {
+-            dataSource.deleteTxNote("tx1", key)
++            dataSource.replaceTxNote("tx1", key, "second", null)
+@@ -190,0 +189 @@ class MetadataDataSourceFileTest {
 +            assertEquals(null, storedSwaps().swapIds.single().refund)
-@@ -193,0 +191 @@ class MetadataDataSourceFileTest {
+@@ -193,0 +193 @@ class MetadataDataSourceFileTest {
 +                refund = BigDecimal("0.00012345"),
-@@ -211,0 +210 @@ class MetadataDataSourceFileTest {
+@@ -211,0 +212 @@ class MetadataDataSourceFileTest {
 +            assertEquals(BigDecimal("0.00012345"), swap.refund)
-@@ -225,3 +224,10 @@ class MetadataDataSourceFileTest {
+@@ -225,3 +226,10 @@ class MetadataDataSourceFileTest {
 -            (0..10).forEach { dataSource.addSwapAssetToHistory("token$it", "chain", key) }
 -            dataSource.addSwapAssetToHistory("token5", "chain", key)
 -
@@ -110803,9 +110934,9 @@ index aa5a81f8c..dffbd0cd6 100644
 +                dataSource, "test", SwapMode.EXACT_INPUT, "duplicate",
 +                deposit = "deposit-0", destination = swapAsset("ignored", "chain")
 +            ))
-@@ -263 +268,0 @@ class MetadataDataSourceFileTest {
+@@ -263 +270,0 @@ class MetadataDataSourceFileTest {
 -            simpleSwapAssetProvider = simpleSwapAssetProvider,
-@@ -280,2 +285,9 @@ class MetadataDataSourceFileTest {
+@@ -280,2 +287,9 @@ class MetadataDataSourceFileTest {
 -    private suspend fun markSwap(dataSource: MetadataDataSourceImpl, provider: String, mode: SwapMode) =
 -        dataSource.markTxAsSwap(
 +    @Test
@@ -110817,7 +110948,7 @@ index aa5a81f8c..dffbd0cd6 100644
 +            every { chainTicker } returns "zec"
 +        }
 +        suspend fun report(status: SwapStatus, mode: SwapMode) = source.updateSwap(
-@@ -283 +295,105 @@ class MetadataDataSourceFileTest {
+@@ -283 +297,105 @@ class MetadataDataSourceFileTest {
 -            provider = provider,
 +            amountOutFormatted = BigDecimal.ONE,
 +            status = status,
@@ -110924,7 +111055,7 @@ index aa5a81f8c..dffbd0cd6 100644
 +            amountOutFormatted = if (status == SwapStatus.SUCCESS) BigDecimal.TEN else BigDecimal.ONE,
 +            status = status,
 +            mode = SwapMode.EXACT_INPUT,
-@@ -285,0 +402,28 @@ class MetadataDataSourceFileTest {
+@@ -285,0 +404,28 @@ class MetadataDataSourceFileTest {
 +            key = key,
 +            payoutUnconfirmed = warning,
 +        )
@@ -110953,15 +111084,15 @@ index aa5a81f8c..dffbd0cd6 100644
 +            provider = provider,
 +            origin = swapAsset("zec", "zec"),
 +            destination = destination,
-@@ -289 +433 @@ class MetadataDataSourceFileTest {
+@@ -289 +435 @@ class MetadataDataSourceFileTest {
 -            amountOutFormatted = BigDecimal.ONE,
 +            amountOutFormatted = if (reservation == null) BigDecimal.ONE else BigDecimal("2"),
-@@ -290,0 +435,3 @@ class MetadataDataSourceFileTest {
+@@ -290,0 +437,3 @@ class MetadataDataSourceFileTest {
 +            fundingReservation = reservation,
 +            approvedRecipientHash = reservation?.let { "recipient-hash" },
 +            minimumOutput = minimum,
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceTest.kt
-index 555126883..064670b5b 100644
+index 555126883..fee400e67 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceTest.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -110998,7 +111129,52 @@ index 555126883..064670b5b 100644
 -            assertEquals(metadata(lastUpdated = 2, read = listOf("r1")), result)
 +            assertEquals(metadata(lastUpdated = 2, read = listOf("r1")).copy(access = MetadataAccess.READ_ONLY), result)
 +            assertFalse(result.isWritable)
-@@ -862,0 +885,21 @@ class MetadataDataSourceTest {
+@@ -772,3 +794,3 @@ class MetadataDataSourceTest {
+-            assertTrue(dataSource.flipTxAsBookmarked("tx1", key))
+-            assertTrue(dataSource.createOrUpdateTxNote("tx1", "note", key))
+-            assertTrue(dataSource.deleteTxNote("tx1", key))
++            assertTrue(dataSource.setTxBookmarked("tx1", key, true))
++            assertTrue(dataSource.replaceTxNote("tx1", key, null, "note"))
++            assertTrue(dataSource.replaceTxNote("tx1", key, null, null))
+@@ -779,3 +801,3 @@ class MetadataDataSourceTest {
+-            assertFalse(dataSource.flipTxAsBookmarked("tx1", key))
+-            assertFalse(dataSource.createOrUpdateTxNote("tx1", "note", key))
+-            assertFalse(dataSource.deleteTxNote("tx1", key))
++            assertFalse(dataSource.setTxBookmarked("tx1", key, true))
++            assertFalse(dataSource.replaceTxNote("tx1", key, null, "note"))
++            assertFalse(dataSource.replaceTxNote("tx1", key, null, null))
+@@ -833 +855,23 @@ class MetadataDataSourceTest {
+-    fun aBookmarkFlipKeepsTheStoredAppearance() =
++    fun recoveringHistoryPreservesUnseenNotesAndTheRequestedBookmark() =
++        runTest {
++            val written = storedWithAppearance()
++            every { metadataStorageProvider.getStorageFiles(key) } returns listOf(canonicalFile, legacyFile)
++            every { metadataProvider.readMetadataFromFile(legacyFile, key) } throws IOException("offline")
++            val source = dataSource()
++            assertEquals(null, source.readTxNote("tx1", key))
++            val recovered = metadata(
++                lastUpdated = 2,
++                annotations = listOf(annotation("tx1", "recovered", 2)),
++                bookmarked = listOf(bookmark("tx1", true, 2))
++            )
++            every { metadataProvider.readMetadataFromFile(legacyFile, key) } returns recovered
++
++            assertFalse(source.replaceTxNote("tx1", key, null, "draft"))
++            assertFalse(source.replaceTxNote("tx1", key, "older", null))
++            assertTrue(source.setTxBookmarked("tx1", key, true))
++            assertEquals("recovered", written.captured.accountMetadata.annotations.single().content)
++            assertTrue(written.captured.accountMetadata.bookmarked.single().isBookmarked)
++        }
++
++    @Test
++    fun settingABookmarkKeepsTheStoredAppearance() =
+@@ -837 +881 @@ class MetadataDataSourceTest {
+-            assertTrue(dataSource().flipTxAsBookmarked("tx1", key))
++            assertTrue(dataSource().setTxBookmarked("tx1", key, true))
+@@ -853 +897 @@ class MetadataDataSourceTest {
+-            assertTrue(dataSource().createOrUpdateTxNote("tx1", "rent", key))
++            assertTrue(dataSource().replaceTxNote("tx1", key, null, "rent"))
+@@ -862,0 +907,21 @@ class MetadataDataSourceTest {
 +    @Test
 +    fun revokedEditCannotWriteAfterFileAcquisition() =
 +        runTest {
@@ -111020,18 +111196,21 @@ index 555126883..064670b5b 100644
 +            verify(exactly = 0) { metadataProvider.writeMetadataToFile(any(), any(), any()) }
 +        }
 +
-@@ -911 +953,0 @@ class MetadataDataSourceTest {
+@@ -911 +975,0 @@ class MetadataDataSourceTest {
 -                    simpleSwapAssetProvider = mockk<SimpleSwapAssetProvider>(),
-@@ -1016 +1058 @@ class MetadataDataSourceTest {
+@@ -933 +997 @@ class MetadataDataSourceTest {
+-            assertFalse(dataSource().createOrUpdateTxNote("tx1", "note", key))
++            assertFalse(dataSource().replaceTxNote("tx1", key, null, "note"))
+@@ -1016 +1080 @@ class MetadataDataSourceTest {
 -            every { metadataStorageProvider.deleteStorageFiles(key) } just Runs
 +            every { metadataStorageProvider.deleteStorageFiles() } just Runs
-@@ -1019 +1061 @@ class MetadataDataSourceTest {
+@@ -1019 +1083 @@ class MetadataDataSourceTest {
 -            dataSource().delete(key)
 +            dataSource().delete()
-@@ -1021 +1063 @@ class MetadataDataSourceTest {
+@@ -1021 +1085 @@ class MetadataDataSourceTest {
 -            verify(exactly = 1) { metadataStorageProvider.deleteStorageFiles(key) }
 +            verify(exactly = 1) { metadataStorageProvider.deleteStorageFiles() }
-@@ -1207 +1248,0 @@ class MetadataDataSourceTest {
+@@ -1207 +1270,0 @@ class MetadataDataSourceTest {
 -            simpleSwapAssetProvider = mockk<SimpleSwapAssetProvider>(),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MultiEndpointTransactionSubmitterTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MultiEndpointTransactionSubmitterTest.kt
 index 6cb0997ff..a3357ffbe 100644
@@ -117981,7 +118160,7 @@ index 37317f918..e3da6baf9 100644
 -    private fun asset(id: String): SimpleSwapAsset = assets.getOrPut(id) { mockk(name = id) }
 +    private fun asset(id: String): SimpleSwapAsset = assets.getValue(id)
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt
-index 918c80169..5ad88619b 100644
+index 918c80169..cc5aa7aa6 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt
 @@ -3 +3,3 @@ package co.electriccoin.zcash.ui.common.repository
@@ -118055,25 +118234,35 @@ index 918c80169..5ad88619b 100644
 +    fun delayedTransactionActionsStayWithTheOriginalAccountAndExpireOnReset() = runTest {
 +        val original = TransactionNoteOwner(ownerUuid, access.token())
 +        selected.value = otherOwner
-+        coEvery { metadataDataSource.flipTxAsBookmarked("tx1", key) } returns true
++        coEvery { metadataDataSource.setTxBookmarked("tx1", key, true) } returns true
 +        coEvery { metadataDataSource.markTxMemoAsRead("tx1", key) } returns true
-+        assertTrue(repository.flipTxBookmark("tx1", original))
++        assertTrue(repository.setTxBookmark("tx1", original, true))
 +        assertTrue(repository.markTxMemoAsRead("tx1", original))
 +        access.beginReset()
-+        assertFalse(repository.flipTxBookmark("tx1", original))
++        assertFalse(repository.setTxBookmark("tx1", original, true))
 +        assertFalse(repository.markTxMemoAsRead("tx1", original))
-+        coVerify(exactly = 1) { metadataDataSource.flipTxAsBookmarked("tx1", any()) }
++        coVerify(exactly = 1) { metadataDataSource.setTxBookmarked("tx1", any(), true) }
 +        coVerify(exactly = 1) { metadataDataSource.markTxMemoAsRead("tx1", any()) }
 +    }
 +
+@@ -51,3 +97,3 @@ class MetadataRepositoryUpdateTest {
+-            coEvery { metadataDataSource.flipTxAsBookmarked("tx1", key) } returns true
+-            coEvery { metadataDataSource.createOrUpdateTxNote("tx1", "note", key) } returns true
+-            coEvery { metadataDataSource.deleteTxNote("tx1", key) } returns true
++            coEvery { metadataDataSource.setTxBookmarked("tx1", key, true) } returns true
++            coEvery { metadataDataSource.replaceTxNote("tx1", key, null, "note") } returns true
++            coEvery { metadataDataSource.replaceTxNote("tx1", key, null, null) } returns true
 @@ -55,3 +101,3 @@ class MetadataRepositoryUpdateTest {
 -            assertTrue(repository.flipTxBookmark("tx1"))
 -            assertTrue(repository.createOrUpdateTxNote("tx1", "note"))
 -            assertTrue(repository.deleteTxNote("tx1"))
-+            assertTrue(repository.flipTxBookmark("tx1", TransactionNoteOwner(ownerUuid, access.token())))
-+            assertTrue(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, access.token()))
-+            assertTrue(repository.deleteTxNote("tx1", ownerUuid, access.token()))
-@@ -66,8 +112,3 @@ class MetadataRepositoryUpdateTest {
++            assertTrue(repository.setTxBookmark("tx1", TransactionNoteOwner(ownerUuid, access.token()), true))
++            assertTrue(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, access.token(), null))
++            assertTrue(repository.deleteTxNote("tx1", ownerUuid, access.token(), null))
+@@ -63,11 +109,6 @@ class MetadataRepositoryUpdateTest {
+-            coEvery { metadataDataSource.flipTxAsBookmarked("tx1", key) } returns false
+-            coEvery { metadataDataSource.createOrUpdateTxNote("tx1", "note", key) } returns false
+-            coEvery { metadataDataSource.deleteTxNote("tx1", key) } returns false
 -            coEvery {
 -                metadataDataSource.markTxAsSwap(any(), any(), any(), any(), any(), any(), any(), any(), any(), key)
 -            } returns false
@@ -118082,12 +118271,18 @@ index 918c80169..5ad88619b 100644
 -            assertFalse(repository.createOrUpdateTxNote("tx1", "note"))
 -            assertFalse(repository.deleteTxNote("tx1"))
 -            assertFalse(markSwap())
-+            assertFalse(repository.flipTxBookmark("tx1", TransactionNoteOwner(ownerUuid, access.token())))
-+            assertFalse(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, access.token()))
-+            assertFalse(repository.deleteTxNote("tx1", ownerUuid, access.token()))
++            coEvery { metadataDataSource.setTxBookmarked("tx1", key, true) } returns false
++            coEvery { metadataDataSource.replaceTxNote("tx1", key, null, "note") } returns false
++            coEvery { metadataDataSource.replaceTxNote("tx1", key, null, null) } returns false
++            assertFalse(repository.setTxBookmark("tx1", TransactionNoteOwner(ownerUuid, access.token()), true))
++            assertFalse(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, access.token(), null))
++            assertFalse(repository.deleteTxNote("tx1", ownerUuid, access.token(), null))
+@@ -79 +120 @@ class MetadataRepositoryUpdateTest {
+-            coEvery { metadataDataSource.createOrUpdateTxNote("tx1", "note", key) } throws IOException()
++            coEvery { metadataDataSource.replaceTxNote("tx1", key, null, "note") } throws IOException()
 @@ -81 +122 @@ class MetadataRepositoryUpdateTest {
 -            assertFalse(repository.createOrUpdateTxNote("tx1", "note"))
-+            assertFalse(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, access.token()))
++            assertFalse(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, access.token(), null))
 @@ -84,12 +125,131 @@ class MetadataRepositoryUpdateTest {
 -    private suspend fun markSwap() =
 -        repository.markTxAsSwap(
@@ -118105,21 +118300,21 @@ index 918c80169..5ad88619b 100644
 +    fun notesUseTheirDisplayedAccountAndRejectAnExpiredWallet() = runTest {
 +        coEvery { metadataDataSource.readTxNote("tx1", key) } returns "stored"
 +        coEvery { metadataDataSource.readTxNote("tx1", otherKey) } returns "other wallet"
-+        coEvery { metadataDataSource.createOrUpdateTxNote("tx1", "note", key) } returns true
++        coEvery { metadataDataSource.replaceTxNote("tx1", key, null, "note") } returns true
 +        val token = access.token()
 +        selected.value = otherOwner
 +        assertEquals("stored", repository.readTxNote("tx1", ownerUuid, token))
 +        assertEquals("other wallet", repository.readTxNote("tx1", otherUuid, token))
-+        assertTrue(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, token))
-+        coVerify(exactly = 0) { metadataDataSource.createOrUpdateTxNote("tx1", "note", otherKey) }
++        assertTrue(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, token, null))
++        coVerify(exactly = 0) { metadataDataSource.replaceTxNote("tx1", otherKey, null, "note") }
 +
 +        val absent = AccountUuid.new(ByteArray(16) { 3 })
-+        assertFalse(repository.createOrUpdateTxNote("tx1", "note", absent, token))
++        assertFalse(repository.createOrUpdateTxNote("tx1", "note", absent, token, null))
 +        access.beginReset()
-+        assertFalse(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, token))
++        assertFalse(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, token, null))
 +        assertFailsWith<TransactionNoteSessionExpiredException> { repository.readTxNote("tx1", ownerUuid, token) }
 +        coVerify(exactly = 1) { metadataDataSource.readTxNote("tx1", key) }
-+        coVerify(exactly = 1) { metadataDataSource.createOrUpdateTxNote("tx1", "note", key) }
++        coVerify(exactly = 1) { metadataDataSource.replaceTxNote("tx1", key, null, "note") }
 +    }
 +
 +    @Test
@@ -129490,7 +129685,7 @@ index 000000000..0fcf83d81
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/TransactionMetadataEditUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/TransactionMetadataEditUseCaseTest.kt
-index 6bdf30543..679ff99d2 100644
+index 6bdf30543..36ea91b53 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/TransactionMetadataEditUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/TransactionMetadataEditUseCaseTest.kt
 @@ -3 +3 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -129513,11 +129708,11 @@ index 6bdf30543..679ff99d2 100644
 -            val useCase = CreateOrUpdateTransactionNoteUseCase(metadataRepository, navigationRouter, showError)
 -            coEvery { metadataRepository.createOrUpdateTxNote("tx1", "note") } returns false
 +            val useCase = CreateOrUpdateTransactionNoteUseCase(metadataRepository, showError)
-+            coEvery { metadataRepository.createOrUpdateTxNote("tx1", "note", owner, 7L) } returns false
++            coEvery { metadataRepository.createOrUpdateTxNote("tx1", "note", owner, 7L, null) } returns false
 +
-+            assertFalse(useCase("tx1", "  note  ", owner, 7L) { false })
++            assertFalse(useCase("tx1", "  note  ", owner, 7L, null) { false })
 +            verify(exactly = 0) { showError(any()) }
-+            assertFalse(useCase("tx1", "  note  ", owner, 7L) { true })
++            assertFalse(useCase("tx1", "  note  ", owner, 7L, null) { true })
 @@ -28,2 +28,0 @@ class TransactionMetadataEditUseCaseTest {
 -            assertFalse(useCase("tx1", "  note  "))
 -            verify(exactly = 1) { navigationRouter.back() }
@@ -129525,8 +129720,8 @@ index 6bdf30543..679ff99d2 100644
 -            coEvery { metadataRepository.createOrUpdateTxNote("tx1", "note") } returns true
 -            assertTrue(useCase("tx1", "note"))
 -            verify(exactly = 2) { navigationRouter.back() }
-+            coEvery { metadataRepository.createOrUpdateTxNote("tx1", "note", owner, 7L) } returns true
-+            assertTrue(useCase("tx1", "note", owner, 7L) { true })
++            coEvery { metadataRepository.createOrUpdateTxNote("tx1", "note", owner, 7L, null) } returns true
++            assertTrue(useCase("tx1", "note", owner, 7L, null) { true })
 +
 @@ -39 +38 @@ class TransactionMetadataEditUseCaseTest {
 -    fun deletingANoteReturnsTheRepositoryResultAndGoesBack() =
@@ -129535,9 +129730,9 @@ index 6bdf30543..679ff99d2 100644
 -            val useCase = DeleteTransactionNoteUseCase(metadataRepository, navigationRouter, showError)
 -            coEvery { metadataRepository.deleteTxNote("tx1") } returns false
 +            val useCase = DeleteTransactionNoteUseCase(metadataRepository, showError)
-+            coEvery { metadataRepository.deleteTxNote("tx1", owner, 7L) } returns false
++            coEvery { metadataRepository.deleteTxNote("tx1", owner, 7L, null) } returns false
 +
-+            assertFalse(useCase("tx1", owner, 7L) { true })
++            assertFalse(useCase("tx1", owner, 7L, null) { true })
 @@ -44,2 +44,0 @@ class TransactionMetadataEditUseCaseTest {
 -            assertFalse(useCase("tx1"))
 -            verify(exactly = 1) { navigationRouter.back() }
@@ -129545,20 +129740,22 @@ index 6bdf30543..679ff99d2 100644
 -            coEvery { metadataRepository.deleteTxNote("tx1") } returns true
 -            assertTrue(useCase("tx1"))
 -            verify(exactly = 2) { navigationRouter.back() }
-+            coEvery { metadataRepository.deleteTxNote("tx1", owner, 7L) } returns true
-+            assertTrue(useCase("tx1", owner, 7L) { true })
++            coEvery { metadataRepository.deleteTxNote("tx1", owner, 7L, null) } returns true
++            assertTrue(useCase("tx1", owner, 7L, null) { true })
 +
-@@ -58 +57 @@ class TransactionMetadataEditUseCaseTest {
+@@ -57,2 +56,2 @@ class TransactionMetadataEditUseCaseTest {
+-            val useCase = FlipTransactionBookmarkUseCase(metadataRepository, showError)
 -            coEvery { metadataRepository.flipTxBookmark("tx1") } returns false
-+            coEvery { metadataRepository.flipTxBookmark("tx1", TransactionNoteOwner(owner, 7L)) } returns false
++            val useCase = SetTransactionBookmarkUseCase(metadataRepository, showError)
++            coEvery { metadataRepository.setTxBookmark("tx1", TransactionNoteOwner(owner, 7L), true) } returns false
 @@ -60 +59 @@ class TransactionMetadataEditUseCaseTest {
 -            assertFalse(useCase("tx1"))
-+            assertFalse(useCase("tx1", TransactionNoteOwner(owner, 7L)))
++            assertFalse(useCase("tx1", TransactionNoteOwner(owner, 7L), true))
 @@ -63,2 +62,2 @@ class TransactionMetadataEditUseCaseTest {
 -            coEvery { metadataRepository.flipTxBookmark("tx1") } returns true
 -            assertTrue(useCase("tx1"))
-+            coEvery { metadataRepository.flipTxBookmark("tx1", TransactionNoteOwner(owner, 7L)) } returns true
-+            assertTrue(useCase("tx1", TransactionNoteOwner(owner, 7L)))
++            coEvery { metadataRepository.setTxBookmark("tx1", TransactionNoteOwner(owner, 7L), true) } returns true
++            assertTrue(useCase("tx1", TransactionNoteOwner(owner, 7L), true))
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCaseTest.kt
 index 9e55e6f64..6356c54fd 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCaseTest.kt
@@ -148295,7 +148492,7 @@ index 000000000..ef7052842
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
 new file mode 100644
-index 000000000..e0a62a648
+index 000000000..12e74903f
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
 @@ -0,0 +1,814 @@
@@ -148492,7 +148689,7 @@ index 000000000..e0a62a648
 +            copyToClipboard = clipboard,
 +            navigationRouter = router,
 +            sendTransactionAgain = mockk(relaxed = true),
-+            flipTransactionBookmark = mockk(relaxed = true),
++            setTransactionBookmark = mockk(relaxed = true),
 +            mapper = CommonTransactionDetailMapper(),
 +            getSwapMessage = SwapSupportMapper()
 +        )
@@ -149882,7 +150079,7 @@ index 000000000..c85e51ce2
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/TransactionNoteViewModelTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/TransactionNoteViewModelTest.kt
-index 39dd717c7..941ceec8e 100644
+index 39dd717c7..3175d92c2 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/TransactionNoteViewModelTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/TransactionNoteViewModelTest.kt
 @@ -3,2 +3,3 @@ package co.electriccoin.zcash.ui.screen.transactionnote.viewmodel
@@ -149936,8 +150133,8 @@ index 39dd717c7..941ceec8e 100644
 -        dispatcher = StandardTestDispatcher()
 @@ -51,0 +51,3 @@ class TransactionNoteViewModelTest {
 +        coEvery { load("tx1", owner, 7L) } returns "stored"
-+        coEvery { save("tx1", any(), owner, 7L, any()) } coAnswers { saveResult.await() }
-+        coEvery { delete("tx1", owner, 7L, any()) } coAnswers { saveResult.await() }
++        coEvery { save("tx1", any(), owner, 7L, "stored", any()) } coAnswers { saveResult.await() }
++        coEvery { delete("tx1", owner, 7L, "stored", any()) } coAnswers { saveResult.await() }
 @@ -60,9 +62,9 @@ class TransactionNoteViewModelTest {
 -    fun aSecondTapWhileSavingStartsNoOtherSave() =
 -        runTest(dispatcher) {
@@ -150034,15 +150231,15 @@ index 39dd717c7..941ceec8e 100644
 +        advanceUntilIdle()
 +        assertEquals(stringRes("draft"), vm.state.value.note.value)
 +        assertFalse(vm.state.value.isSaving)
-+        coVerify(exactly = 1) { save("tx1", "draft", owner, 7L, any()) }
-+        coVerify(exactly = 0) { delete(any(), any(), any(), any()) }
++        coVerify(exactly = 1) { save("tx1", "draft", owner, 7L, "stored", any()) }
++        coVerify(exactly = 0) { delete(any(), any(), any(), any(), any()) }
 +
-+        coEvery { save("tx1", "draft", owner, 7L, any()) } returns true
++        coEvery { save("tx1", "draft", owner, 7L, "stored", any()) } returns true
 +        acceptsClose = true
 +        assertNotNull(vm.state.value.secondaryButton).onClick()
 +        advanceUntilIdle()
 +        assertEquals(1, closes)
-+        coVerify(exactly = 2) { save("tx1", "draft", owner, 7L, any()) }
++        coVerify(exactly = 2) { save("tx1", "draft", owner, 7L, "stored", any()) }
 +    }
 @@ -95,7 +143,7 @@ class TransactionNoteViewModelTest {
 -    fun aFailedSaveClearsTheLoadingState() =

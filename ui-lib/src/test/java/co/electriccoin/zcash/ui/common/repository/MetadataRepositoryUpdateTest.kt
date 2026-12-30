@@ -80,67 +80,67 @@ class MetadataRepositoryUpdateTest {
     fun delayedTransactionActionsStayWithTheOriginalAccountAndExpireOnReset() = runTest {
         val original = TransactionNoteOwner(ownerUuid, access.token())
         selected.value = otherOwner
-        coEvery { metadataDataSource.flipTxAsBookmarked("tx1", key) } returns true
+        coEvery { metadataDataSource.setTxBookmarked("tx1", key, true) } returns true
         coEvery { metadataDataSource.markTxMemoAsRead("tx1", key) } returns true
-        assertTrue(repository.flipTxBookmark("tx1", original))
+        assertTrue(repository.setTxBookmark("tx1", original, true))
         assertTrue(repository.markTxMemoAsRead("tx1", original))
         access.beginReset()
-        assertFalse(repository.flipTxBookmark("tx1", original))
+        assertFalse(repository.setTxBookmark("tx1", original, true))
         assertFalse(repository.markTxMemoAsRead("tx1", original))
-        coVerify(exactly = 1) { metadataDataSource.flipTxAsBookmarked("tx1", any()) }
+        coVerify(exactly = 1) { metadataDataSource.setTxBookmarked("tx1", any(), true) }
         coVerify(exactly = 1) { metadataDataSource.markTxMemoAsRead("tx1", any()) }
     }
 
     @Test
     fun aSavedEditReportsTrue() =
         runTest {
-            coEvery { metadataDataSource.flipTxAsBookmarked("tx1", key) } returns true
-            coEvery { metadataDataSource.createOrUpdateTxNote("tx1", "note", key) } returns true
-            coEvery { metadataDataSource.deleteTxNote("tx1", key) } returns true
+            coEvery { metadataDataSource.setTxBookmarked("tx1", key, true) } returns true
+            coEvery { metadataDataSource.replaceTxNote("tx1", key, null, "note") } returns true
+            coEvery { metadataDataSource.replaceTxNote("tx1", key, null, null) } returns true
 
-            assertTrue(repository.flipTxBookmark("tx1", TransactionNoteOwner(ownerUuid, access.token())))
-            assertTrue(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, access.token()))
-            assertTrue(repository.deleteTxNote("tx1", ownerUuid, access.token()))
+            assertTrue(repository.setTxBookmark("tx1", TransactionNoteOwner(ownerUuid, access.token()), true))
+            assertTrue(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, access.token(), null))
+            assertTrue(repository.deleteTxNote("tx1", ownerUuid, access.token(), null))
         }
 
     @Test
     fun anUnsavedEditReportsFalse() =
         runTest {
-            coEvery { metadataDataSource.flipTxAsBookmarked("tx1", key) } returns false
-            coEvery { metadataDataSource.createOrUpdateTxNote("tx1", "note", key) } returns false
-            coEvery { metadataDataSource.deleteTxNote("tx1", key) } returns false
-            assertFalse(repository.flipTxBookmark("tx1", TransactionNoteOwner(ownerUuid, access.token())))
-            assertFalse(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, access.token()))
-            assertFalse(repository.deleteTxNote("tx1", ownerUuid, access.token()))
+            coEvery { metadataDataSource.setTxBookmarked("tx1", key, true) } returns false
+            coEvery { metadataDataSource.replaceTxNote("tx1", key, null, "note") } returns false
+            coEvery { metadataDataSource.replaceTxNote("tx1", key, null, null) } returns false
+            assertFalse(repository.setTxBookmark("tx1", TransactionNoteOwner(ownerUuid, access.token()), true))
+            assertFalse(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, access.token(), null))
+            assertFalse(repository.deleteTxNote("tx1", ownerUuid, access.token(), null))
         }
 
     @Test
     fun aThrowingEditReportsFalse() =
         runTest {
-            coEvery { metadataDataSource.createOrUpdateTxNote("tx1", "note", key) } throws IOException()
+            coEvery { metadataDataSource.replaceTxNote("tx1", key, null, "note") } throws IOException()
 
-            assertFalse(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, access.token()))
+            assertFalse(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, access.token(), null))
         }
 
     @Test
     fun notesUseTheirDisplayedAccountAndRejectAnExpiredWallet() = runTest {
         coEvery { metadataDataSource.readTxNote("tx1", key) } returns "stored"
         coEvery { metadataDataSource.readTxNote("tx1", otherKey) } returns "other wallet"
-        coEvery { metadataDataSource.createOrUpdateTxNote("tx1", "note", key) } returns true
+        coEvery { metadataDataSource.replaceTxNote("tx1", key, null, "note") } returns true
         val token = access.token()
         selected.value = otherOwner
         assertEquals("stored", repository.readTxNote("tx1", ownerUuid, token))
         assertEquals("other wallet", repository.readTxNote("tx1", otherUuid, token))
-        assertTrue(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, token))
-        coVerify(exactly = 0) { metadataDataSource.createOrUpdateTxNote("tx1", "note", otherKey) }
+        assertTrue(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, token, null))
+        coVerify(exactly = 0) { metadataDataSource.replaceTxNote("tx1", otherKey, null, "note") }
 
         val absent = AccountUuid.new(ByteArray(16) { 3 })
-        assertFalse(repository.createOrUpdateTxNote("tx1", "note", absent, token))
+        assertFalse(repository.createOrUpdateTxNote("tx1", "note", absent, token, null))
         access.beginReset()
-        assertFalse(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, token))
+        assertFalse(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, token, null))
         assertFailsWith<TransactionNoteSessionExpiredException> { repository.readTxNote("tx1", ownerUuid, token) }
         coVerify(exactly = 1) { metadataDataSource.readTxNote("tx1", key) }
-        coVerify(exactly = 1) { metadataDataSource.createOrUpdateTxNote("tx1", "note", key) }
+        coVerify(exactly = 1) { metadataDataSource.replaceTxNote("tx1", key, null, "note") }
     }
 
     @Test

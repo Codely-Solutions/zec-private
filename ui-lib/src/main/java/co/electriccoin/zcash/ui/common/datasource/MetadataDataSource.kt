@@ -58,17 +58,11 @@ interface MetadataDataSource {
 
     fun observe(key: MetadataKey, version: Long): Flow<MetadataV3?> = observe(key)
 
-    suspend fun flipTxAsBookmarked(txId: String, key: MetadataKey): Boolean
+    suspend fun setTxBookmarked(txId: String, key: MetadataKey, bookmarked: Boolean): Boolean
 
     suspend fun readTxNote(txId: String, key: MetadataKey): String?
 
-    suspend fun createOrUpdateTxNote(
-        txId: String,
-        note: String,
-        key: MetadataKey
-    ): Boolean
-
-    suspend fun deleteTxNote(txId: String, key: MetadataKey): Boolean
+    suspend fun replaceTxNote(txId: String, key: MetadataKey, expected: String?, note: String?): Boolean
 
     suspend fun markTxMemoAsRead(txId: String, key: MetadataKey): Boolean
 
@@ -175,11 +169,11 @@ class MetadataDataSourceImpl(
             }
         }.distinctUntilChanged()
 
-    override suspend fun flipTxAsBookmarked(txId: String, key: MetadataKey) =
+    override suspend fun setTxBookmarked(txId: String, key: MetadataKey, bookmarked: Boolean) =
         mutex.withLock {
             updateMetadataBookmark(txId = txId, key = key) {
                 it.copy(
-                    isBookmarked = !it.isBookmarked,
+                    isBookmarked = bookmarked,
                     lastUpdated = Instant.now(),
                 )
             }
@@ -192,28 +186,18 @@ class MetadataDataSourceImpl(
             content.accountMetadata.annotations.find { it.txId == txId }?.content
         }
 
-    override suspend fun createOrUpdateTxNote(txId: String, note: String, key: MetadataKey) =
+    override suspend fun replaceTxNote(txId: String, key: MetadataKey, expected: String?, note: String?) =
         mutex.withLock {
-            updateMetadataAnnotation(
-                txId = txId,
-                key = key
-            ) {
-                it.copy(
-                    content = note,
-                    lastUpdated = Instant.now(),
-                )
-            }
-        }
-
-    override suspend fun deleteTxNote(txId: String, key: MetadataKey) =
-        mutex.withLock {
-            updateMetadataAnnotation(
-                txId = txId,
-                key = key
-            ) {
-                it.copy(
-                    content = null,
-                    lastUpdated = Instant.now(),
+            updateMetadata(key, refreshOnConflict = true) { metadata ->
+                // A file missing when the editor opened can rejoin the merge before this write.
+                if (metadata.annotations.find { it.txId == txId }?.content != expected) return@updateMetadata null
+                metadata.copy(
+                    annotations = metadata.annotations.replaceOrAdd(
+                        predicate = { it.txId == txId },
+                        transform = {
+                            (it ?: defaultAnnotationMetadata(txId)).copy(content = note, lastUpdated = Instant.now())
+                        }
+                    )
                 )
             }
         }
@@ -629,27 +613,6 @@ class MetadataDataSourceImpl(
                 .isSuccess
         }
 
-    private suspend fun updateMetadataAnnotation(
-        txId: String,
-        key: MetadataKey,
-        transform: (AnnotationMetadataV3) -> AnnotationMetadataV3
-    ) = updateMetadata(
-        key = key,
-        transform = { metadata ->
-            metadata.copy(
-                annotations =
-                    metadata.annotations
-                        .replaceOrAdd(
-                            predicate = { it.txId == txId },
-                            transform = {
-                                val bookmarkMetadata = it ?: defaultAnnotationMetadata(txId)
-                                transform(bookmarkMetadata)
-                            }
-                        )
-            )
-        }
-    )
-
     private suspend fun updateMetadataBookmark(
         txId: String,
         key: MetadataKey,
@@ -673,6 +636,7 @@ class MetadataDataSourceImpl(
 
     private suspend fun updateMetadata(
         key: MetadataKey,
+        refreshOnConflict: Boolean = false,
         transform: (AccountMetadataV3) -> AccountMetadataV3?
     ): Boolean =
         withContext(ioDispatcher) {
@@ -687,7 +651,10 @@ class MetadataDataSourceImpl(
             val updatedMetadata =
                 metadata.copy(
                     lastUpdated = Instant.now(),
-                    accountMetadata = transform(accountMetadata) ?: return@withContext false
+                    accountMetadata = transform(accountMetadata) ?: run {
+                        if (refreshOnConflict) metadataUpdatePipeline.emit(key to metadata)
+                        return@withContext false
+                    }
                 )
 
             val isWritten = writeToLocalStorage(updatedMetadata, key)

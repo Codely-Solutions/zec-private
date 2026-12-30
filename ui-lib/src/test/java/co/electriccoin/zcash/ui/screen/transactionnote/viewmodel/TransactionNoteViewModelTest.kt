@@ -49,8 +49,8 @@ class TransactionNoteViewModelTest {
     fun setUp() {
         Dispatchers.setMain(dispatcher)
         coEvery { load("tx1", owner, 7L) } returns "stored"
-        coEvery { save("tx1", any(), owner, 7L, any()) } coAnswers { saveResult.await() }
-        coEvery { delete("tx1", owner, 7L, any()) } coAnswers { saveResult.await() }
+        coEvery { save("tx1", any(), owner, 7L, "stored", any()) } coAnswers { saveResult.await() }
+        coEvery { delete("tx1", owner, 7L, "stored", any()) } coAnswers { saveResult.await() }
     }
 
     @AfterTest
@@ -128,15 +128,15 @@ class TransactionNoteViewModelTest {
         advanceUntilIdle()
         assertEquals(stringRes("draft"), vm.state.value.note.value)
         assertFalse(vm.state.value.isSaving)
-        coVerify(exactly = 1) { save("tx1", "draft", owner, 7L, any()) }
-        coVerify(exactly = 0) { delete(any(), any(), any(), any()) }
+        coVerify(exactly = 1) { save("tx1", "draft", owner, 7L, "stored", any()) }
+        coVerify(exactly = 0) { delete(any(), any(), any(), any(), any()) }
 
-        coEvery { save("tx1", "draft", owner, 7L, any()) } returns true
+        coEvery { save("tx1", "draft", owner, 7L, "stored", any()) } returns true
         acceptsClose = true
         assertNotNull(vm.state.value.secondaryButton).onClick()
         advanceUntilIdle()
         assertEquals(1, closes)
-        coVerify(exactly = 2) { save("tx1", "draft", owner, 7L, any()) }
+        coVerify(exactly = 2) { save("tx1", "draft", owner, 7L, "stored", any()) }
     }
 
     @Test

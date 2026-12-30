@@ -4,4 +4,5 @@
     <string name="transaction_note_load_failed">No se pudo cargar la nota.</string>
     <string name="transaction_note_session_expired">Vuelve a los detalles de la transacción y abre la nota de nuevo.</string>
     <string name="transaction_note_retry">Inténtalo de nuevo</string>
+    <string name="transaction_note_write_failed">No se pudieron guardar los cambios. Vuelve a abrir la transacción para comprobar si hay una nota más reciente.</string>
 </resources>
