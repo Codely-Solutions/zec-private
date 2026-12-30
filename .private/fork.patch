@@ -2227,10 +2227,10 @@ index 000000000..f7accb18e
 +Foundation runtime changes invalidate both real wallet and quote evidence. Fingerprints remain conservative across the complete runtime graph. Unit tests cover precision, flow incompatibility, stale publication, fee calculations and synthetic legacy persistence. Required real testnet and unfunded production quote acceptance remain separate. Production artifacts are promoted after acceptance without rebuilding; signing secrets remain outside build jobs.
 diff --git a/docs/PRIVACY.md b/docs/PRIVACY.md
 new file mode 100644
-index 000000000..858a9e419
+index 000000000..81796b46d
 --- /dev/null
 +++ b/docs/PRIVACY.md
-@@ -0,0 +1,21 @@
+@@ -0,0 +1,23 @@
 +# ZEC Private privacy: shielded Zcash and Tor
 +
 +Software-wallet keys and databases are stored on your device. Keep your recovery information secure. The FOSS release does not enable Firebase collection.
@@ -2247,7 +2247,9 @@ index 000000000..858a9e419
 +
 +Independent swap-price checks send public market and pool identifiers to exchanges and blockchain RPCs. They follow your Tor setting and exclude wallet addresses, swap amounts and quote data.
 +
-+Fiat conversion uses CoinMarketCap where enabled. Opening a browser or sharing data hands it to the application you select, under that application's policies.
++**Currency Conversion** checks the ZEC price over Tor even when Tor Protection is off. The standard build uses the wallet SDK for USD prices. Builds configured with CoinMarketCap also query it over Tor. Enabling conversion leaves the route for other wallet traffic unchanged.
++
++Opening a browser or sharing data hands it to the application you select, under that application's policies.
 +
 +## Sharing diagnostics
 +
@@ -2290,10 +2292,10 @@ index 000000000..3a82cb929
 +See the [wallet guide](WALLET-GUIDE.md) for instructions and [privacy](PRIVACY.md) before sharing diagnostics.
 diff --git a/docs/WALLET-GUIDE.md b/docs/WALLET-GUIDE.md
 new file mode 100644
-index 000000000..7cd84fea8
+index 000000000..f35e1c18b
 --- /dev/null
 +++ b/docs/WALLET-GUIDE.md
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,107 @@
 +# ZEC Private: Android Zcash wallet guide
 +
 +## Installation and updates
@@ -2331,6 +2333,8 @@ index 000000000..7cd84fea8
 +Check Activity before repeating a payment. A pending payment can still confirm. After a rejection, funds may remain unavailable until the transaction expires and the wallet syncs. Send again becomes available after the wallet loads the memos for a confirmed single-recipient payment on the same account. Transparent and TEX addresses require a positive amount and cannot receive a memo. Ledger signing requires the Zcash device app version 3.12.0 or later. Check the payment on the device before signing.
 +
 +To use a relay on mainnet, open Advanced Settings, choose a server, select **OHTTP via Zodl** under Connection mode and save. An independent relay forwards encrypted requests to Zodl’s gateway. The relay can see your IP address when Tor is off. Sync may take longer. Select **Automatic** to return to automatic server selection. Close any open gift before switching. Wait for pending payments to confirm before switching if the route matters. A retry uses the saved servers. If the wallet closed before recording a server, it can retry through your new selection.
++
++To see what your ZEC is worth in US dollars, open **Settings → Currency Conversion**, select **Enable** and tap **Save changes**. Price checks use Tor even if Tor Protection is off. Use conversion only where Tor is allowed. To stop these checks, select **Disable** and save. Swap quotes work separately.
 +
 +After changing Tor protection, open Android Settings from the restart notice, force stop ZEC Private and reopen it. If a gift wallet fails to close, restart the app the same way and save your Tor choice again. Keep your app data.
 +
@@ -132819,17 +132823,19 @@ index 000000000..c3336dd43
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exchangerate/settings/ExchangeRateSettingsVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exchangerate/settings/ExchangeRateSettingsVMTest.kt
 new file mode 100644
-index 000000000..d1091ccc1
+index 000000000..8e00a1963
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exchangerate/settings/ExchangeRateSettingsVMTest.kt
-@@ -0,0 +1,58 @@
+@@ -0,0 +1,62 @@
 +package co.electriccoin.zcash.ui.screen.exchangerate.settings
 +
++import androidx.lifecycle.viewModelScope
 +import cash.z.ecc.android.sdk.model.FiatCurrency
 +import co.electriccoin.zcash.ui.common.usecase.OptInExchangeRateUseCase
 +import io.mockk.coEvery
 +import io.mockk.coVerify
 +import io.mockk.mockk
++import kotlinx.coroutines.cancel
 +import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.flow.collect
@@ -132848,6 +132854,7 @@ index 000000000..d1091ccc1
 +    @Test
 +    fun staleSaveCannotEnableRatesAfterSwitchingBackToDisabled() = runTest {
 +        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
++        var owner: kotlinx.coroutines.CoroutineScope? = null
 +        try {
 +            val save = mockk<OptInExchangeRateUseCase>(relaxed = true)
 +            val vm = ExchangeRateSettingsVM(
@@ -132857,7 +132864,8 @@ index 000000000..d1091ccc1
 +                mockk { coEvery { get() } returns FiatCurrency.USD },
 +                mockk(),
 +            )
-+            val collector = backgroundScope.launch { vm.state.collect() }
++            owner = vm.viewModelScope
++            backgroundScope.launch { vm.state.collect() }
 +            runCurrent()
 +            requireNotNull(vm.state.value).isOptedIn.onClick()
 +            runCurrent()
@@ -132874,9 +132882,9 @@ index 000000000..d1091ccc1
 +            requireNotNull(vm.state.value).saveButton.onClick()
 +            runCurrent()
 +            coVerify(exactly = 1) { save(true, FiatCurrency.USD) }
-+            collector.cancel()
-+            runCurrent()
 +        } finally {
++            owner?.cancel()
++            runCurrent()
 +            Dispatchers.resetMain()
 +        }
 +    }

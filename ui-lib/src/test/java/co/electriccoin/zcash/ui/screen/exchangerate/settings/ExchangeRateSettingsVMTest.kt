@@ -1,10 +1,12 @@
 package co.electriccoin.zcash.ui.screen.exchangerate.settings
 
+import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import co.electriccoin.zcash.ui.common.usecase.OptInExchangeRateUseCase
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.collect
@@ -23,6 +25,7 @@ class ExchangeRateSettingsVMTest {
     @Test
     fun staleSaveCannotEnableRatesAfterSwitchingBackToDisabled() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        var owner: kotlinx.coroutines.CoroutineScope? = null
         try {
             val save = mockk<OptInExchangeRateUseCase>(relaxed = true)
             val vm = ExchangeRateSettingsVM(
@@ -32,7 +35,8 @@ class ExchangeRateSettingsVMTest {
                 mockk { coEvery { get() } returns FiatCurrency.USD },
                 mockk(),
             )
-            val collector = backgroundScope.launch { vm.state.collect() }
+            owner = vm.viewModelScope
+            backgroundScope.launch { vm.state.collect() }
             runCurrent()
             requireNotNull(vm.state.value).isOptedIn.onClick()
             runCurrent()
@@ -49,9 +53,9 @@ class ExchangeRateSettingsVMTest {
             requireNotNull(vm.state.value).saveButton.onClick()
             runCurrent()
             coVerify(exactly = 1) { save(true, FiatCurrency.USD) }
-            collector.cancel()
-            runCurrent()
         } finally {
+            owner?.cancel()
+            runCurrent()
             Dispatchers.resetMain()
         }
     }

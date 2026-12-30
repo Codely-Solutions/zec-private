@@ -36,6 +36,8 @@ Check Activity before repeating a payment. A pending payment can still confirm. 
 
 To use a relay on mainnet, open Advanced Settings, choose a server, select **OHTTP via Zodl** under Connection mode and save. An independent relay forwards encrypted requests to Zodl’s gateway. The relay can see your IP address when Tor is off. Sync may take longer. Select **Automatic** to return to automatic server selection. Close any open gift before switching. Wait for pending payments to confirm before switching if the route matters. A retry uses the saved servers. If the wallet closed before recording a server, it can retry through your new selection.
 
+To see what your ZEC is worth in US dollars, open **Settings → Currency Conversion**, select **Enable** and tap **Save changes**. Price checks use Tor even if Tor Protection is off. Use conversion only where Tor is allowed. To stop these checks, select **Disable** and save. Swap quotes work separately.
+
 After changing Tor protection, open Android Settings from the restart notice, force stop ZEC Private and reopen it. If a gift wallet fails to close, restart the app the same way and save your Tor choice again. Keep your app data.
 
 ## Swaps and CrossPay

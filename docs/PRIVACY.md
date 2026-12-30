@@ -14,7 +14,9 @@ NEAR receives swap assets, amounts, recipient/refund addresses and timing. Publi
 
 Independent swap-price checks send public market and pool identifiers to exchanges and blockchain RPCs. They follow your Tor setting and exclude wallet addresses, swap amounts and quote data.
 
-Fiat conversion uses CoinMarketCap where enabled. Opening a browser or sharing data hands it to the application you select, under that application's policies.
+**Currency Conversion** checks the ZEC price over Tor even when Tor Protection is off. The standard build uses the wallet SDK for USD prices. Builds configured with CoinMarketCap also query it over Tor. Enabling conversion leaves the route for other wallet traffic unchanged.
+
+Opening a browser or sharing data hands it to the application you select, under that application's policies.
 
 ## Sharing diagnostics
 
