@@ -49890,6 +49890,33 @@ index 000000000..bce805d9e
 +        paste.onRead(entry?.clipData?.let { PasteOwner.fromClip(it) })
 +    }
 +}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/compose/PrivateSheetField.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/compose/PrivateSheetField.kt
+new file mode 100644
+index 000000000..c2d5088bc
+--- /dev/null
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/compose/PrivateSheetField.kt
+@@ -0,0 +1,21 @@
++package co.electriccoin.zcash.ui.common.compose
++
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.rememberUpdatedState
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.viewinterop.AndroidView
++import co.electriccoin.zcash.ui.common.extension.WalletContent
++
++// Modal sheets have their own window outside the activity's autofill boundary.
++@Composable
++internal fun PrivateSheetField(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
++    val current = rememberUpdatedState(content)
++    AndroidView(
++        modifier = modifier,
++        factory = { context ->
++            WalletContent(context).apply {
++                contentView.setContent { current.value() }
++            }
++        }
++    )
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/compose/ScreenSecurity.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/compose/ScreenSecurity.kt
 index 2b794bc0e..28c845043 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/compose/ScreenSecurity.kt
@@ -52506,20 +52533,20 @@ index 7dcfb0a20..fcf83a594 100644
 +                root,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/extension/WalletContent.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/extension/WalletContent.kt
 new file mode 100644
-index 000000000..eacd14c0a
+index 000000000..29354cd57
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/extension/WalletContent.kt
 @@ -0,0 +1,15 @@
 +package co.electriccoin.zcash.ui.common.extension
 +
++import android.content.Context
 +import android.view.ViewStructure
 +import android.widget.FrameLayout
-+import androidx.activity.ComponentActivity
 +import androidx.compose.ui.platform.ComposeView
 +
 +// A manual autofill request can ignore importantForAutofill. Never export the wallet view tree.
-+internal class WalletContent(activity: ComponentActivity) : FrameLayout(activity) {
-+    val contentView = ComposeView(activity).also { addView(it) }
++internal class WalletContent(context: Context) : FrameLayout(context) {
++    val contentView = ComposeView(context).also { addView(it) }
 +
 +    override fun dispatchProvideAutofillStructure(structure: ViewStructure, flags: Int) {
 +        structure.setChildCount(0)
@@ -94552,6 +94579,23 @@ index 145323d43..eb824033e 100644
 @@ -116 +117 @@ class SwapAssetPickerVM(
 -        viewModelScope.launch { navigateToSwapAssetPicker.onSelectionCancelled(args) }
 +        navigateToSwapAssetPicker.onSelectionCancelled(args)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapAssetPickerView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapAssetPickerView.kt
+index c8e2c2258..99f16bea4 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapAssetPickerView.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapAssetPickerView.kt
+@@ -23,0 +24 @@ import androidx.compose.runtime.Composable
++import co.electriccoin.zcash.ui.common.compose.PrivateSheetField
+@@ -92,7 +93,3 @@ fun SwapAssetPickerView(state: SwapAssetPickerState?) {
+-                        SearchTextField(
+-                            modifier =
+-                                Modifier
+-                                    .fillMaxWidth()
+-                                    .padding(horizontal = 24.dp),
+-                            innerState = innerState
+-                        )
++                        PrivateSheetField(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
++                            SearchTextField(innerState, Modifier.fillMaxWidth())
++                        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapBlockchainPickerScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapBlockchainPickerScreen.kt
 index 55a272ed5..633a9dc18 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapBlockchainPickerScreen.kt
@@ -99138,23 +99182,25 @@ index 0895cc037..c239c88b5 100644
 +    val retry: ButtonState? = null,
 +    val reopenRequest: Long = 0,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/view/TransactionNoteView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/view/TransactionNoteView.kt
-index 7e5175034..603d670bd 100644
+index 7e5175034..813f49ad1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/view/TransactionNoteView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/view/TransactionNoteView.kt
-@@ -58,0 +59,4 @@ internal fun TransactionNoteView(
+@@ -18,0 +19 @@ import androidx.compose.runtime.Composable
++import co.electriccoin.zcash.ui.common.compose.PrivateSheetField
+@@ -58,0 +60,4 @@ internal fun TransactionNoteView(
 +    val reopenRequest = state?.reopenRequest ?: 0
 +    LaunchedEffect(sheetState, reopenRequest) {
 +        if (reopenRequest > 0 && sheetState.targetValue == SheetValue.Hidden) sheetState.show()
 +    }
-@@ -72,2 +76,2 @@ internal fun TransactionNoteView(
+@@ -72,2 +77,2 @@ internal fun TransactionNoteView(
 -            LaunchedEffect(sheetState.currentValue) {
 -                if (sheetState.currentValue == SheetValue.Expanded) {
 +            LaunchedEffect(sheetState.currentValue, state.note.isEnabled) {
 +                if (sheetState.currentValue == SheetValue.Expanded && state.note.isEnabled) {
-@@ -83 +87 @@ internal fun TransactionNoteView(
+@@ -83 +88 @@ internal fun TransactionNoteView(
 - * away before the save leaves it.
 + * away before the save result is known. A failed save keeps the editor available for retry.
-@@ -114,23 +118,11 @@ private fun BottomSheetContent(
+@@ -114,23 +119,11 @@ private fun BottomSheetContent(
 -            ZashiTextField(
 -                modifier =
 -                    Modifier
@@ -99187,12 +99233,12 @@ index 7e5175034..603d670bd 100644
 +                    color = ZashiColors.Text.textPrimary,
 +                )
 +            } else {
-+                NoteField(state, focusRequester)
++                PrivateSheetField(Modifier.fillMaxWidth()) { NoteField(state, focusRequester) }
 +            }
-@@ -146,0 +139,2 @@ private fun BottomSheetContent(
+@@ -146,0 +140,2 @@ private fun BottomSheetContent(
 +                state.retry?.let { ZashiButton(state = it, modifier = Modifier.weight(1f)) }
 +
-@@ -189,0 +184,27 @@ private fun BottomSheetContent(
+@@ -189,0 +185,27 @@ private fun BottomSheetContent(
 +@Composable
 +private fun NoteField(state: TransactionNoteState, focusRequester: FocusRequester) {
 +    ZashiTextField(
@@ -109452,10 +109498,10 @@ index 000000000..a2100fd1b
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/WalletAutofillTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/WalletAutofillTest.kt
 new file mode 100644
-index 000000000..5864aaaed
+index 000000000..bfe52554b
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/WalletAutofillTest.kt
-@@ -0,0 +1,120 @@
+@@ -0,0 +1,153 @@
 +package co.electriccoin.zcash.ui.common.compose
 +
 +import android.util.TypedValue
@@ -109565,6 +109611,39 @@ index 000000000..5864aaaed
 +            verify(exactly = 0) { request.newChild(any()) }
 +            verify(exactly = 0) { request.setAutofillValue(any()) }
 +            verify(exactly = 0) { request.setText(any()) }
++        }
++    }
++
++    @OptIn(ExperimentalMaterial3Api::class)
++    @Test
++    fun manualAutofillCannotReadAnEditableSheet() {
++        val windows = mutableMapOf<String, View>()
++        compose.setContent {
++            ZcashTheme {
++                ModalBottomSheet(onDismissRequest = {}) {
++                    ObserveWindow("sheet", windows)
++                    PrivateSheetField {
++                        ObserveWindow("editor", windows)
++                        ZodlViewingKeyTextField(TextFieldState(stringRes("synthetic"), onValueChange = {}))
++                    }
++                }
++            }
++        }
++        compose.onNode(hasSetTextAction()).assertExists()
++        compose.runOnIdle {
++            val flags = View.AUTOFILL_FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
++            fun capture(view: View): ViewStructure {
++                val structure = mockk<ViewStructure>(relaxed = true)
++                every { structure.autofillId } returns view.autofillId
++                every { structure.newChild(any()) } returns structure
++                view.dispatchProvideAutofillStructure(structure, flags)
++                return structure
++            }
++            val control = capture(windows.getValue("editor"))
++            verify { control.setAutofillValue(match { it.isText && it.textValue == "synthetic" }) }
++            val request = capture(windows.getValue("sheet"))
++            verify(exactly = 0) { request.setAutofillValue(match { it.isText && it.textValue == "synthetic" }) }
++            verify(exactly = 0) { request.setText("synthetic") }
 +        }
 +    }
 +
@@ -150738,10 +150817,10 @@ index 000000000..5a4b2e9a0
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionnote/TransactionNoteViewTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionnote/TransactionNoteViewTest.kt
 new file mode 100644
-index 000000000..c85e51ce2
+index 000000000..ab69feaac
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionnote/TransactionNoteViewTest.kt
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,99 @@
 +package co.electriccoin.zcash.ui.screen.transactionnote
 +
 +import androidx.activity.ComponentActivity
@@ -150750,6 +150829,8 @@ index 000000000..c85e51ce2
 +import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.runtime.rememberCoroutineScope
 +import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertIsFocused
++import androidx.compose.ui.test.performTextReplacement
 +import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 +import androidx.compose.ui.test.onNodeWithText
 +import co.electriccoin.zcash.ui.design.component.TextFieldState
@@ -150816,19 +150897,27 @@ index 000000000..c85e51ce2
 +        )
 +        val state = mutableStateOf(loading)
 +        var autofocus = 0
++        var edited = ""
 +        compose.setContent {
-+            ZcashTheme { TransactionNoteView(state.value, onSheetOpen = { autofocus++ }) }
++            ZcashTheme { TransactionNoteView(state.value, onSheetOpen = {
++                autofocus++
++                it.requestFocus()
++            }) }
 +        }
 +        compose.onNodeWithText("Loading note").assertIsDisplayed()
 +        compose.runOnIdle { assertEquals(0, autofocus) }
 +        compose.runOnIdle {
 +            state.value = loading.copy(
 +                loadMessage = null,
-+                note = TextFieldState(value = stringRes("Stored note"), isEnabled = true, onValueChange = {}),
++                note = TextFieldState(value = stringRes("Stored note"), isEnabled = true, onValueChange = { edited = it }),
 +            )
 +        }
 +        compose.onNodeWithText("Stored note").assertIsDisplayed()
-+        compose.runOnIdle { assertEquals(1, autofocus) }
++        compose.onNodeWithText("Stored note").assertIsFocused().performTextReplacement("Updated note")
++        compose.runOnIdle {
++            assertEquals(1, autofocus)
++            assertEquals("Updated note", edited)
++        }
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/TransactionNoteViewModelTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/TransactionNoteViewModelTest.kt

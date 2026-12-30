@@ -16,6 +16,7 @@ import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import co.electriccoin.zcash.ui.common.compose.PrivateSheetField
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -124,7 +125,7 @@ private fun BottomSheetContent(
                     color = ZashiColors.Text.textPrimary,
                 )
             } else {
-                NoteField(state, focusRequester)
+                PrivateSheetField(Modifier.fillMaxWidth()) { NoteField(state, focusRequester) }
             }
 
             Spacer(modifier = Modifier.height(24.dp))

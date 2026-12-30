@@ -21,6 +21,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import co.electriccoin.zcash.ui.common.compose.PrivateSheetField
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -89,13 +90,9 @@ fun SwapAssetPickerView(state: SwapAssetPickerState?) {
                     ) {
                         TopAppBar(innerState, windowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp))
 
-                        SearchTextField(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 24.dp),
-                            innerState = innerState
-                        )
+                        PrivateSheetField(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
+                            SearchTextField(innerState, Modifier.fillMaxWidth())
+                        }
                     }
                 }
             ) { padding ->

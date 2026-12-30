@@ -6,6 +6,8 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import co.electriccoin.zcash.ui.design.component.TextFieldState
@@ -72,18 +74,26 @@ class TransactionNoteViewTest {
         )
         val state = mutableStateOf(loading)
         var autofocus = 0
+        var edited = ""
         compose.setContent {
-            ZcashTheme { TransactionNoteView(state.value, onSheetOpen = { autofocus++ }) }
+            ZcashTheme { TransactionNoteView(state.value, onSheetOpen = {
+                autofocus++
+                it.requestFocus()
+            }) }
         }
         compose.onNodeWithText("Loading note").assertIsDisplayed()
         compose.runOnIdle { assertEquals(0, autofocus) }
         compose.runOnIdle {
             state.value = loading.copy(
                 loadMessage = null,
-                note = TextFieldState(value = stringRes("Stored note"), isEnabled = true, onValueChange = {}),
+                note = TextFieldState(value = stringRes("Stored note"), isEnabled = true, onValueChange = { edited = it }),
             )
         }
         compose.onNodeWithText("Stored note").assertIsDisplayed()
-        compose.runOnIdle { assertEquals(1, autofocus) }
+        compose.onNodeWithText("Stored note").assertIsFocused().performTextReplacement("Updated note")
+        compose.runOnIdle {
+            assertEquals(1, autofocus)
+            assertEquals("Updated note", edited)
+        }
     }
 }

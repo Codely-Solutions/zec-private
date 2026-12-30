@@ -110,6 +110,39 @@ class WalletAutofillTest {
         }
     }
 
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Test
+    fun manualAutofillCannotReadAnEditableSheet() {
+        val windows = mutableMapOf<String, View>()
+        compose.setContent {
+            ZcashTheme {
+                ModalBottomSheet(onDismissRequest = {}) {
+                    ObserveWindow("sheet", windows)
+                    PrivateSheetField {
+                        ObserveWindow("editor", windows)
+                        ZodlViewingKeyTextField(TextFieldState(stringRes("synthetic"), onValueChange = {}))
+                    }
+                }
+            }
+        }
+        compose.onNode(hasSetTextAction()).assertExists()
+        compose.runOnIdle {
+            val flags = View.AUTOFILL_FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+            fun capture(view: View): ViewStructure {
+                val structure = mockk<ViewStructure>(relaxed = true)
+                every { structure.autofillId } returns view.autofillId
+                every { structure.newChild(any()) } returns structure
+                view.dispatchProvideAutofillStructure(structure, flags)
+                return structure
+            }
+            val control = capture(windows.getValue("editor"))
+            verify { control.setAutofillValue(match { it.isText && it.textValue == "synthetic" }) }
+            val request = capture(windows.getValue("sheet"))
+            verify(exactly = 0) { request.setAutofillValue(match { it.isText && it.textValue == "synthetic" }) }
+            verify(exactly = 0) { request.setText("synthetic") }
+        }
+    }
+
     @Test
     fun viewingKeyDoesNotAdvertisePasswordAutofill() {
         compose.setContent {
