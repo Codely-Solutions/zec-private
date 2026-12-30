@@ -100,6 +100,15 @@ internal fun WalletScanSheet(
             color = ZashiColors.Text.textTertiary,
             style = ZashiTypography.textMd,
         )
+        val gap = snapshot?.blocksRemaining ?: -1L
+        if (gap > 0 && info.isScanning && LocalBalancesAvailable.current) {
+            Spacer(12.dp)
+            Text(
+                text = stringResource(R.string.private_scan_gap, gap),
+                color = ZashiColors.Text.textPrimary,
+                style = ZashiTypography.textMd,
+            )
+        }
         if (info == ScanInfo.RESTORE) {
             Spacer(12.dp)
             ZashiBulletText(
@@ -132,6 +141,9 @@ internal enum class ScanInfo(@param:StringRes val title: Int, @param:StringRes v
     RESCAN(R.string.smartBanner_help_resync_title, R.string.home_info_resyncing_message),
     SYNC(R.string.smartBanner_help_sync_title, R.string.smartBanner_help_sync_info),
 }
+
+private val ScanInfo.isScanning: Boolean
+    get() = this == ScanInfo.RESTORE || this == ScanInfo.RESCAN || this == ScanInfo.SYNC
 
 internal fun scanInfo(snapshot: WalletSnapshot?): ScanInfo =
     when {

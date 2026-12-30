@@ -73,6 +73,26 @@ class WalletScanInfoTest {
     }
 
     @Test
+    fun activeScanShowsTheChangingGapOnlyWhileItIsKnownAndFresh() {
+        val snapshot = mutableStateOf(restoring.copy(blocksRemaining = 2500))
+        compose.setContent {
+            ZcashTheme { WalletScanSheet(snapshot.value, onSettings = {}) {} }
+        }
+        compose.onNodeWithText("Blocks behind the network: 2,500").assertIsDisplayed()
+        snapshot.value = restoring.copy(restoringState = WalletRestoringState.SYNCING)
+        compose.onNodeWithText("Blocks behind the network: 1").assertIsDisplayed()
+        for (unavailable in listOf(
+            restoring.copy(blocksRemaining = -1),
+            restoring.copy(blocksRemaining = 0),
+            restoring.copy(isChainTipFresh = false),
+            restoring.copy(status = Synchronizer.Status.DISCONNECTED),
+        )) {
+            snapshot.value = unavailable
+            compose.onNodeWithText("Blocks behind", substring = true).assertDoesNotExist()
+        }
+    }
+
+    @Test
     fun openSheetTracksLossOfConnectionAndCompletionWithoutExposingFunds() {
         val snapshot = mutableStateOf<WalletSnapshot?>(restoring)
         var closed = 0
@@ -83,6 +103,7 @@ class WalletScanInfoTest {
             }
         }
         compose.onNodeWithText("Wallet Restore in Progress").assertIsDisplayed()
+        compose.onNodeWithText("Blocks behind", substring = true).assertDoesNotExist()
         snapshot.value = restoring.copy(isChainTipFresh = false)
         compose.onNodeWithText("Waiting for sync status").assertIsDisplayed()
         compose.onNodeWithText("Funds cannot", substring = true).assertDoesNotExist()
