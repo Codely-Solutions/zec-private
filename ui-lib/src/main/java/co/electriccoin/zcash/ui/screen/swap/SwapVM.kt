@@ -250,6 +250,7 @@ internal class SwapVM(
         if (isSelectedAccountSpendable.value != true) return
         internalState.update {
             it.copy(
+                quoteChanged = false,
                 swapDirection =
                     when (it.swapDirection) {
                         SWAP_FROM_ZEC -> SWAP_INTO_ZEC
@@ -266,7 +267,8 @@ internal class SwapVM(
         )
     }
 
-    private fun onDeleteSelectedContactClick() = internalState.update { it.copy(selectedContact = null) }
+    private fun onDeleteSelectedContactClick() =
+        internalState.update { it.copy(selectedContact = null, quoteChanged = false) }
 
     private fun onTryAgainClick() = swapRepository.requestRefreshAssets()
 
@@ -283,7 +285,12 @@ internal class SwapVM(
                 null
             }
             internalState.update {
-                it.copy(selectedContact = selected, addressText = "", swapAsset = it.swapAsset ?: matching)
+                it.copy(
+                    selectedContact = selected,
+                    addressText = "",
+                    swapAsset = it.swapAsset ?: matching,
+                    quoteChanged = false,
+                )
             }
         }
 
@@ -291,12 +298,7 @@ internal class SwapVM(
         viewModelScope.launch {
             val result = navigateToScanAddress()
             if (result != null) {
-                internalState.update {
-                    it.copy(
-                        selectedContact = null,
-                        addressText = result.rawInput ?: result.address
-                    )
-                }
+                onAddressChange(result.rawInput ?: result.address)
             }
         }
 
@@ -309,7 +311,7 @@ internal class SwapVM(
                     mode = internalState.value.swapDirection.toSwapMode()
                 )
             if (newSlippage != null) {
-                internalState.update { it.copy(slippage = newSlippage) }
+                internalState.update { it.copy(slippage = newSlippage, quoteChanged = false) }
             }
         }
 
@@ -373,13 +375,16 @@ internal class SwapVM(
                         amount = amount,
                         lastValidAmount = amount
                     ),
+                quoteChanged = false,
                 currencyType = if (isTokenInput) CurrencyType.TOKEN else CurrencyType.FIAT
             )
         }
     }
 
     private fun onTextFieldChange(new: NumberTextFieldInnerState) =
-        internalState.update { it.copy(amountTextState = new) }
+        internalState.update {
+            it.copy(amountTextState = new, quoteChanged = it.quoteChanged && it.amountTextState.amount == new.amount)
+        }
 
     /** Gates the quote request behind the refund warning, on the direction snapshotted at tap time. */
     private fun onRequestSwapQuoteClick(
@@ -464,7 +469,7 @@ internal class SwapVM(
     private fun onSwapInfoClick() = navigateToSwapInfo()
 
     private fun onAddressChange(new: String) =
-        internalState.update { it.copy(selectedContact = null, addressText = new) }
+        internalState.update { it.copy(selectedContact = null, addressText = new, quoteChanged = false) }
 
     private fun onSwapAssetPickerClick() =
         viewModelScope.launch {
@@ -473,7 +478,7 @@ internal class SwapVM(
             internalState.update { state ->
                 val current = swapRepository.assets.value.data?.resolveSelection(picked)
                 if (state.isRequestingQuote || current == null || current == state.swapAsset) state
-                else state.copy(swapAsset = current)
+                else state.copy(swapAsset = current, quoteChanged = false)
             }
         }
 }

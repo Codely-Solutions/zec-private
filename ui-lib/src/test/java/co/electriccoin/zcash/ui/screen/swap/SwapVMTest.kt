@@ -516,7 +516,9 @@ class SwapVMTest {
         assertEquals(message, harness.vm.state.value?.infoFooter)
         coVerify(exactly = 0) { harness.requestSwapQuote.requestExactInput(any(), any(), any(), any(), any(), any()) }
         assertEquals(false, harness.capturedState.isRequestingQuote)
-
+        harness.onChangeButtonClick()
+        assertNull(harness.vm.state.value?.infoFooter)
+        harness.onChangeButtonClick()
         assertNotNull(harness.vm.state.value?.primaryButton).onClick()
         coVerify(exactly = 1) {
             harness.requestSwapQuote.requestExactInput(

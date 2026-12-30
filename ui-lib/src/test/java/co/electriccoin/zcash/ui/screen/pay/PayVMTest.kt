@@ -135,6 +135,9 @@ class PayVMQuoteOwnershipTest : PayVMFixture() {
         coVerify(exactly = 0) {
             harness.requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any(), any())
         }
+        harness.onAddressChange("")
+        assertNull(harness.vm.state.value?.infoFooter)
+        harness.onAddressChange(BTC_ADDRESS)
         harness.onRequestSwapQuoteClick(assertNotNull(revised.amount), fiat.amount, BTC_ADDRESS)
         coVerify(exactly = 1) {
             harness.requestSwapQuote.requestExactOutput(BigDecimal("0.002"), BTC_ADDRESS, live, any(), any(), null)

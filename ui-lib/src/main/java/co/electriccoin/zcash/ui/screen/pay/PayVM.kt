@@ -191,7 +191,8 @@ internal class PayVM(
         }
     }
 
-    private fun onDeleteSelectedContactClick() = internalState.update { it.copy(selectedABContact = null) }
+    private fun onDeleteSelectedContactClick() =
+        internalState.update { it.copy(selectedABContact = null, quoteChanged = false) }
 
     private fun onTryAgainClick() = swapRepository.requestRefreshAssets()
 
@@ -221,7 +222,7 @@ internal class PayVM(
                     mode = SwapMode.EXACT_OUTPUT
                 )
             if (newSlippage != null) {
-                internalState.update { it.copy(slippage = newSlippage) }
+                internalState.update { it.copy(slippage = newSlippage, quoteChanged = false) }
             }
         }
 
@@ -296,6 +297,7 @@ internal class PayVM(
             it.copy(
                 amount = if (editingFiat && !edited) it.amount else amount,
                 fiatAmount = if (!editingFiat && !edited) it.fiatAmount else fiat,
+                quoteChanged = it.quoteChanged && !edited,
                 requestAmount = if (edited) RequestAmount.EDITED else it.requestAmount,
                 enteredFiat = if (edited) editingFiat else it.enteredFiat,
             )
@@ -373,7 +375,7 @@ internal class PayVM(
             internalState.update { state ->
                 val current = swapRepository.assets.value.data?.resolveSelection(picked)
                 if (state.isRequestingQuote || current == null) state
-                else state.selectAsset(current)
+                else state.selectAsset(current).copy(quoteChanged = false)
             }
         }
 
@@ -453,10 +455,11 @@ private fun InternalStateImpl.forNewRecipient(): InternalStateImpl =
             amount = NumberTextFieldInnerState(),
             fiatAmount = NumberTextFieldInnerState(),
             enteredFiat = false,
+            quoteChanged = false,
             requestAmount = RequestAmount.PENDING,
         )
     } else {
-        copy(requestAmount = RequestAmount.PENDING)
+        copy(requestAmount = RequestAmount.PENDING, quoteChanged = false)
     }
 
 internal data class InternalStateImpl(

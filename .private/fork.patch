@@ -82305,7 +82305,7 @@ index c2f3bd73f..35a84e0f6 100644
 @@ -29 +28,0 @@ internal data class PayState(
 -    val isABHintVisible: Boolean,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayVM.kt
-index 5cf20b207..e2d94ccef 100644
+index 5cf20b207..7a3d652e0 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayVM.kt
 @@ -8,0 +9,2 @@ import co.electriccoin.zcash.ui.R
@@ -82401,7 +82401,11 @@ index 5cf20b207..e2d94ccef 100644
 -                        refreshed != null && selected.usdPrice != null -> state.copy(asset = refreshed)
 -                        refreshed != null -> state.withAsset(refreshed)
 +                        refreshed != null -> state.selectAsset(refreshed)
-@@ -198,5 +200,5 @@ internal class PayVM(
+@@ -192 +194,2 @@ internal class PayVM(
+-    private fun onDeleteSelectedContactClick() = internalState.update { it.copy(selectedABContact = null) }
++    private fun onDeleteSelectedContactClick() =
++        internalState.update { it.copy(selectedABContact = null, quoteChanged = false) }
+@@ -198,5 +201,5 @@ internal class PayVM(
 -            val selected = navigateToSelectSwapRecipient()
 -
 -            if (selected != null) {
@@ -82412,7 +82416,7 @@ index 5cf20b207..e2d94ccef 100644
 +                navigateToSelectSwapRecipient(network = network)
 +            } ?: return@launch
 +            internalState.update { it.forNewRecipient().copy(selectedABContact = selected, address = "") }
-@@ -209,13 +211 @@ internal class PayVM(
+@@ -209,13 +212 @@ internal class PayVM(
 -                navigationRouter.back()
 -                internalState.update {
 -                    it.copy(
@@ -82427,7 +82431,10 @@ index 5cf20b207..e2d94ccef 100644
 -                    )
 -                }
 +                onAddressChange(result.rawInput ?: result.address)
-@@ -273,2 +263,40 @@ internal class PayVM(
+@@ -234 +225 @@ internal class PayVM(
+-                internalState.update { it.copy(slippage = newSlippage) }
++                internalState.update { it.copy(slippage = newSlippage, quoteChanged = false) }
+@@ -273,2 +264,41 @@ internal class PayVM(
 -    private fun onTextFieldChange(amount: NumberTextFieldInnerState, fiat: NumberTextFieldInnerState) {
 -        internalState.update { it.copy(amount = amount, fiatAmount = fiat) }
 +    // A price refresh can land between a field event and its delivery to the wallet.
@@ -82466,11 +82473,12 @@ index 5cf20b207..e2d94ccef 100644
 +            it.copy(
 +                amount = if (editingFiat && !edited) it.amount else amount,
 +                fiatAmount = if (!editingFiat && !edited) it.fiatAmount else fiat,
++                quoteChanged = it.quoteChanged && !edited,
 +                requestAmount = if (edited) RequestAmount.EDITED else it.requestAmount,
 +                enteredFiat = if (edited) editingFiat else it.enteredFiat,
 +            )
 +        }
-@@ -278,6 +306,38 @@ internal class PayVM(
+@@ -278,6 +308,38 @@ internal class PayVM(
 -    private fun onRequestSwapQuoteClick(amount: BigDecimal, fiatAmount: BigDecimal?, address: String) =
 -        viewModelScope.launch {
 -            val asset = internalState.value.asset ?: return@launch
@@ -82515,7 +82523,7 @@ index 5cf20b207..e2d94ccef 100644
 +                    canNavigateToSwapQuote = { !isCancelStateVisible.value },
 +                    contactNetwork = contactNetwork
 +                )
-@@ -285,8 +345,2 @@ internal class PayVM(
+@@ -285,8 +347,2 @@ internal class PayVM(
 -            internalState.update { it.copy(isRequestingQuote = true) }
 -            requestSwapQuote.requestExactOutput(
 -                amount = amount,
@@ -82526,9 +82534,9 @@ index 5cf20b207..e2d94ccef 100644
 -            )
 +        } finally {
 +            quoteActionInProgress = false
-@@ -294,0 +349 @@ internal class PayVM(
+@@ -294,0 +351 @@ internal class PayVM(
 +    }
-@@ -299 +354,14 @@ internal class PayVM(
+@@ -299 +356,14 @@ internal class PayVM(
 -        internalState.update { it.copy(selectedABContact = null, address = new) }
 +        internalState.update { state ->
 +            val recipient = validateSwapRecipient(new, state.asset?.chainTicker, state.asset?.tokenTicker)
@@ -82544,7 +82552,7 @@ index 5cf20b207..e2d94ccef 100644
 +                fiatAmount = NumberTextFieldInnerState()
 +            ).withAsset(state.asset)
 +        }
-@@ -303,9 +371,6 @@ internal class PayVM(
+@@ -303,9 +373,6 @@ internal class PayVM(
 -            val asset =
 -                navigateToSwapAssetPicker(
 -                    onlyChainTicker =
@@ -82559,8 +82567,8 @@ index 5cf20b207..e2d94ccef 100644
 +            internalState.update { state ->
 +                val current = swapRepository.assets.value.data?.resolveSelection(picked)
 +                if (state.isRequestingQuote || current == null) state
-+                else state.selectAsset(current)
-@@ -315,18 +380,36 @@ internal class PayVM(
++                else state.selectAsset(current).copy(quoteChanged = false)
+@@ -315,18 +382,36 @@ internal class PayVM(
 -    /**
 -     * Sets the selected asset and atomically recomputes the fiat amount inner state in a single
 -     * update so the displayed fiat value always reflects the current asset's USD price — without an
@@ -82615,7 +82623,7 @@ index 5cf20b207..e2d94ccef 100644
 +            }
 +
 +            else -> copy(
-@@ -334,6 +417,4 @@ internal class PayVM(
+@@ -334,6 +419,4 @@ internal class PayVM(
 -                fiatAmount =
 -                    exactOutputVMMapper.createFiatAmountInnerState(
 -                        amountInnerState = amount,
@@ -82626,11 +82634,11 @@ index 5cf20b207..e2d94ccef 100644
 +                requestAmount = if (requestedAmount != null) RequestAmount.PREFILLED else requestAmount,
 +                amount = amountState,
 +                fiatAmount = exactOutputVMMapper.createFiatAmountInnerState(amountState, fiatAmount, asset)
-@@ -341,0 +423 @@ internal class PayVM(
+@@ -341,0 +425 @@ internal class PayVM(
 +    }
-@@ -346 +427,0 @@ internal interface InternalState {
+@@ -346 +429,0 @@ internal interface InternalState {
 -    val isABHintVisible: Boolean
-@@ -364,0 +446,16 @@ internal interface InternalState {
+@@ -364,0 +448,17 @@ internal interface InternalState {
 +private fun InternalState.inputField(editingFiat: Boolean) = if (editingFiat) fiatAmount else amount
 +
 +internal enum class RequestAmount { PENDING, PREFILLED, EDITED }
@@ -82641,15 +82649,16 @@ index 5cf20b207..e2d94ccef 100644
 +            amount = NumberTextFieldInnerState(),
 +            fiatAmount = NumberTextFieldInnerState(),
 +            enteredFiat = false,
++            quoteChanged = false,
 +            requestAmount = RequestAmount.PENDING,
 +        )
 +    } else {
-+        copy(requestAmount = RequestAmount.PENDING)
++        copy(requestAmount = RequestAmount.PENDING, quoteChanged = false)
 +    }
 +
-@@ -367 +463,0 @@ internal data class InternalStateImpl(
+@@ -367 +466,0 @@ internal data class InternalStateImpl(
 -    override val isABHintVisible: Boolean,
-@@ -376 +472,5 @@ internal data class InternalStateImpl(
+@@ -376 +475,5 @@ internal data class InternalStateImpl(
 -    override val isEphemeralAddressLocked: Boolean
 +    override val isEphemeralAddressLocked: Boolean,
 +    val quoteChanged: Boolean = false,
@@ -92412,7 +92421,7 @@ index 000000000..c51321f7e
 +    data class Actions(val button: ButtonState, val dismiss: () -> Unit)
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVM.kt
-index 79f574053..be98799b8 100644
+index 79f574053..df03603c6 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVM.kt
 @@ -8,0 +9,2 @@ import co.electriccoin.zcash.ui.R
@@ -92499,7 +92508,13 @@ index 79f574053..be98799b8 100644
 +        ) {
 +            navigationRouter.forward(SpendableBalanceArgs)
 +        }
-@@ -236,5 +275,12 @@ internal class SwapVM(
+@@ -213,0 +253 @@ internal class SwapVM(
++                quoteChanged = false,
+@@ -230 +270,2 @@ internal class SwapVM(
+-    private fun onDeleteSelectedContactClick() = internalState.update { it.copy(selectedContact = null) }
++    private fun onDeleteSelectedContactClick() =
++        internalState.update { it.copy(selectedContact = null, quoteChanged = false) }
+@@ -236,5 +277,17 @@ internal class SwapVM(
 -            val selected = navigateToSelectSwapRecipient()
 -
 -            if (selected != null) {
@@ -92516,8 +92531,13 @@ index 79f574053..be98799b8 100644
 +                null
 +            }
 +            internalState.update {
-+                it.copy(selectedContact = selected, addressText = "", swapAsset = it.swapAsset ?: matching)
-@@ -244,17 +289,0 @@ internal class SwapVM(
++                it.copy(
++                    selectedContact = selected,
++                    addressText = "",
++                    swapAsset = it.swapAsset ?: matching,
++                    quoteChanged = false,
++                )
+@@ -244,17 +296,0 @@ internal class SwapVM(
 -    private fun preselectChain(selected: EnhancedABContact) {
 -        if (internalState.value.swapDirection != SWAP_INTO_ZEC) return
 -
@@ -92535,9 +92555,11 @@ index 79f574053..be98799b8 100644
 -        }
 -    }
 -
-@@ -265 +293,0 @@ internal class SwapVM(
+@@ -265,13 +301 @@ internal class SwapVM(
 -                navigationRouter.back()
-@@ -269,7 +297 @@ internal class SwapVM(
+-                internalState.update {
+-                    it.copy(
+-                        selectedContact = null,
 -                        addressText = result.address,
 -                        amountTextState =
 -                            if (result.amount != null) {
@@ -92545,13 +92567,18 @@ index 79f574053..be98799b8 100644
 -                            } else {
 -                                it.amountTextState
 -                            }
-+                        addressText = result.rawInput ?: result.address
-@@ -330,4 +351,0 @@ internal class SwapVM(
+-                    )
+-                }
++                onAddressChange(result.rawInput ?: result.address)
+@@ -290 +314 @@ internal class SwapVM(
+-                internalState.update { it.copy(slippage = newSlippage) }
++                internalState.update { it.copy(slippage = newSlippage, quoteChanged = false) }
+@@ -330,4 +353,0 @@ internal class SwapVM(
 -        val value =
 -            newTextFieldAmount
 -                ?.let { stringResByDynamicNumber(it, includeGroupingSeparator = false) }
 -                ?: stringRes("")
-@@ -334,0 +353,16 @@ internal class SwapVM(
+@@ -334,0 +355,16 @@ internal class SwapVM(
 +            val isTokenInput = it.currencyType == CurrencyType.FIAT
 +            val decimals = if (it.swapDirection == SWAP_FROM_ZEC) ZEC_DECIMALS else it.swapAsset?.decimals
 +            val amount =
@@ -92568,19 +92595,25 @@ index 79f574053..be98799b8 100644
 +                        stringResByDynamicNumber(number, includeGroupingSeparator = false)
 +                    }
 +                } ?: stringRes("")
-@@ -339,2 +373,2 @@ internal class SwapVM(
+@@ -339,2 +375,2 @@ internal class SwapVM(
 -                        amount = newTextFieldAmount,
 -                        lastValidAmount = newTextFieldAmount
 +                        amount = amount,
 +                        lastValidAmount = amount
-@@ -342,5 +376 @@ internal class SwapVM(
+@@ -342,5 +378,2 @@ internal class SwapVM(
 -                currencyType =
 -                    when (it.currencyType) {
 -                        CurrencyType.TOKEN -> CurrencyType.FIAT
 -                        CurrencyType.FIAT -> CurrencyType.TOKEN
 -                    }
++                quoteChanged = false,
 +                currencyType = if (isTokenInput) CurrencyType.TOKEN else CurrencyType.FIAT
-@@ -355,18 +385,30 @@ internal class SwapVM(
+@@ -352 +385,3 @@ internal class SwapVM(
+-        internalState.update { it.copy(amountTextState = new) }
++        internalState.update {
++            it.copy(amountTextState = new, quoteChanged = it.quoteChanged && it.amountTextState.amount == new.amount)
++        }
+@@ -355,18 +390,30 @@ internal class SwapVM(
 -    private fun onRequestSwapQuoteClick(amount: BigDecimal, fiatAmount: BigDecimal?, address: String) =
 -        viewModelScope.launch {
 -            val asset = internalState.value.swapAsset ?: return@launch
@@ -92629,7 +92662,7 @@ index 79f574053..be98799b8 100644
 +                if (!snapshot.stillMatchesQuote(amount, asset, direction)) {
 +                    internalState.update { it.copy(quoteChanged = true) }
 +                    return@afterRefundWarning
-@@ -373,0 +416,12 @@ internal class SwapVM(
+@@ -373,0 +421,12 @@ internal class SwapVM(
 +                internalState.update { it.copy(isRequestingQuote = true, quoteChanged = false) }
 +                when (direction) {
 +                    SWAP_FROM_ZEC -> {
@@ -92642,7 +92675,7 @@ index 79f574053..be98799b8 100644
 +                            contactNetwork = contactNetwork
 +                        )
 +                    }
-@@ -375,8 +429,10 @@ internal class SwapVM(
+@@ -375,8 +434,10 @@ internal class SwapVM(
 -                SWAP_INTO_ZEC -> {
 -                    requestSwapQuote.requestFlexInputIntoZec(
 -                        amount = amount,
@@ -92661,10 +92694,10 @@ index 79f574053..be98799b8 100644
 +                            contactNetwork = contactNetwork
 +                        )
 +                    }
-@@ -384,0 +441,2 @@ internal class SwapVM(
+@@ -384,0 +446,2 @@ internal class SwapVM(
 +        } finally {
 +            quoteActionInProgress = false
-@@ -386,0 +445,18 @@ internal class SwapVM(
+@@ -386,0 +450,18 @@ internal class SwapVM(
 +    }
 +
 +    // A refund warning can outlive the rate used to convert a fiat entry.
@@ -92683,7 +92716,10 @@ index 79f574053..be98799b8 100644
 +        return currencyType == CurrencyType.TOKEN ||
 +            origin?.tokensForFiat(amountTextState.amount)?.compareTo(amount) == 0
 +    }
-@@ -395,9 +471,6 @@ internal class SwapVM(
+@@ -391 +472 @@ internal class SwapVM(
+-        internalState.update { it.copy(selectedContact = null, addressText = new) }
++        internalState.update { it.copy(selectedContact = null, addressText = new, quoteChanged = false) }
+@@ -395,9 +476,6 @@ internal class SwapVM(
 -            val asset =
 -                navigateToSwapAssetPicker(
 -                    onlyChainTicker =
@@ -92698,8 +92734,8 @@ index 79f574053..be98799b8 100644
 +            internalState.update { state ->
 +                val current = swapRepository.assets.value.data?.resolveSelection(picked)
 +                if (state.isRequestingQuote || current == null || current == state.swapAsset) state
-+                else state.copy(swapAsset = current)
-@@ -452,0 +526 @@ internal data class InternalStateImpl(
++                else state.copy(swapAsset = current, quoteChanged = false)
+@@ -452,0 +531 @@ internal data class InternalStateImpl(
 +    val quoteChanged: Boolean = false,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapper.kt
 index d7080a80c..19c65d85e 100644
@@ -137689,7 +137725,7 @@ index d59e700c3..eec2fb4c0 100644
 -            onTextFieldChange = { _, _ -> },
 +            onTextFieldChange = { _, _, _ -> },
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/PayVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/PayVMTest.kt
-index 73415ae6a..adba3b717 100644
+index 73415ae6a..f660167e9 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/PayVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/PayVMTest.kt
 @@ -3,0 +4 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -137750,7 +137786,7 @@ index 73415ae6a..adba3b717 100644
 +            every { blockchain } returns SwapAssetTestFixture.blockchain(chainTicker)
 +            every { address } returns if (chainTicker == "btc") BTC_ADDRESS else ETH_ADDRESS
 +        }
-@@ -68,0 +83,245 @@ class PayVMTest {
+@@ -68,0 +83,248 @@ class PayVMTest {
 +}
 +
 +class PayVMQuoteOwnershipTest : PayVMFixture() {
@@ -137806,6 +137842,9 @@ index 73415ae6a..adba3b717 100644
 +        coVerify(exactly = 0) {
 +            harness.requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any(), any())
 +        }
++        harness.onAddressChange("")
++        assertNull(harness.vm.state.value?.infoFooter)
++        harness.onAddressChange(BTC_ADDRESS)
 +        harness.onRequestSwapQuoteClick(assertNotNull(revised.amount), fiat.amount, BTC_ADDRESS)
 +        coVerify(exactly = 1) {
 +            harness.requestSwapQuote.requestExactOutput(BigDecimal("0.002"), BTC_ADDRESS, live, any(), any(), null)
@@ -137996,28 +138035,28 @@ index 73415ae6a..adba3b717 100644
 +        pending.complete(initial)
 +        assertNull(harness.capturedState.asset)
 +    }
-@@ -76 +335,5 @@ class PayVMTest {
+@@ -76 +338,5 @@ class PayVMTest {
 -            val harness = harness(assetResult = asset, amountRecompute = recomputedAmount)
 +            val harness = harness(
 +                assetResult = asset,
 +                assets = SwapAssetTestFixture.assetsData(data = listOf(asset)),
 +                amountRecompute = recomputedAmount,
 +            )
-@@ -90 +353 @@ class PayVMTest {
+@@ -90 +356 @@ class PayVMTest {
 -    fun livePricePreservesTypedFiatAndRecomputesTokenAmount() =
 +    fun reselectingCachedAssetKeepsFiatUntilLivePriceRecomputesTokenAmount() =
-@@ -103,0 +367 @@ class PayVMTest {
+@@ -103,0 +370 @@ class PayVMTest {
 +                    assetResult = cachedAsset,
-@@ -110,0 +375,5 @@ class PayVMTest {
+@@ -110,0 +378,5 @@ class PayVMTest {
 +            harness.onSwapAssetPickerClick()
 +            assertEquals(typedFiat, harness.capturedState.fiatAmount)
 +            assertNull(harness.capturedState.amount.amount)
 +            verify(exactly = 0) { harness.mapper.createAmountInnerState(any(), any(), cachedAsset) }
 +
-@@ -112,0 +382,2 @@ class PayVMTest {
+@@ -112,0 +385,2 @@ class PayVMTest {
 +            // A cached picker result delivered after live prices must not replace the refreshed draft.
 +            harness.onSwapAssetPickerClick()
-@@ -122 +393,6 @@ class PayVMTest {
+@@ -122 +396,6 @@ class PayVMTest {
 -    fun periodicPriceUpdatePreservesTypedValues() =
 +    fun periodicPriceUpdatePreservesTypedTokens() = checkPriceUpdate(fromPicker = false)
 +
@@ -138025,11 +138064,11 @@ index 73415ae6a..adba3b717 100644
 +    fun pickerReturningDuringPriceUpdatePreservesTypedTokens() = checkPriceUpdate(fromPicker = true)
 +
 +    private fun checkPriceUpdate(fromPicker: Boolean) =
-@@ -141 +417,2 @@ class PayVMTest {
+@@ -141 +420,2 @@ class PayVMTest {
 -                    assets = SwapAssetsData(data = listOf(selectedAsset))
 +                    assets = SwapAssetsData(data = listOf(selectedAsset)),
 +                    fiatRecompute = NumberTextFieldInnerState.fromAmount(BigDecimal("75")),
-@@ -146,2 +423,8 @@ class PayVMTest {
+@@ -146,2 +426,8 @@ class PayVMTest {
 -            harness.repositoryAssets.value =
 -                SwapAssetsData(data = listOf(refreshedAsset), isLoading = false)
 +            val live = SwapAssetsData(data = listOf(refreshedAsset), isLoading = false)
@@ -138040,94 +138079,94 @@ index 73415ae6a..adba3b717 100644
 +            }
 +            if (fromPicker) harness.onSwapAssetPickerClick() else harness.repositoryAssets.value = live
 +            verify(exactly = 1) { harness.mapper.createFiatAmountInnerState(any(), any(), refreshedAsset) }
-@@ -150 +433 @@ class PayVMTest {
+@@ -150 +436 @@ class PayVMTest {
 -            assertEquals(typedFiat, harness.capturedState.fiatAmount)
 +            assertEquals(BigDecimal("75"), harness.capturedState.fiatAmount.amount)
-@@ -173 +456,3 @@ class PayVMTest {
+@@ -173 +459,3 @@ class PayVMTest {
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, "destination-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, BTC_ADDRESS)
-@@ -178 +463 @@ class PayVMTest {
+@@ -178 +466 @@ class PayVMTest {
 -                    address = "destination-address",
 +                    address = BTC_ADDRESS,
-@@ -181 +466,2 @@ class PayVMTest {
+@@ -181 +469,2 @@ class PayVMTest {
 -                    canNavigateToSwapQuote = any()
 +                    canNavigateToSwapQuote = any(),
 +                    contactNetwork = null
-@@ -194 +480,3 @@ class PayVMTest {
+@@ -194 +483,3 @@ class PayVMTest {
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, "destination-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, BTC_ADDRESS)
-@@ -198 +486 @@ class PayVMTest {
+@@ -198 +489 @@ class PayVMTest {
 -                harness.requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any())
 +                harness.requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any(), any())
-@@ -209 +497,3 @@ class PayVMTest {
+@@ -209 +500,3 @@ class PayVMTest {
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, "destination-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, BTC_ADDRESS)
-@@ -222 +512,3 @@ class PayVMTest {
+@@ -222 +515,3 @@ class PayVMTest {
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), BigDecimal("100"), "destination-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), BigDecimal("100"), BTC_ADDRESS)
-@@ -225 +517 @@ class PayVMTest {
+@@ -225 +520 @@ class PayVMTest {
 -                harness.requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any())
 +                harness.requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any(), any())
-@@ -236 +528,3 @@ class PayVMTest {
+@@ -236 +531,3 @@ class PayVMTest {
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), BigDecimal("100"), "destination-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), BigDecimal("100"), BTC_ADDRESS)
-@@ -265 +559,2 @@ class PayVMTest {
+@@ -265 +562,2 @@ class PayVMTest {
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, "destination-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, BTC_ADDRESS)
-@@ -278 +573,2 @@ class PayVMTest {
+@@ -278 +576,2 @@ class PayVMTest {
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, "destination-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, BTC_ADDRESS)
-@@ -294 +590,2 @@ class PayVMTest {
+@@ -294 +593,2 @@ class PayVMTest {
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, "destination-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, BTC_ADDRESS)
-@@ -313 +610,2 @@ class PayVMTest {
+@@ -313 +613,2 @@ class PayVMTest {
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, "destination-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, BTC_ADDRESS)
-@@ -330 +628 @@ class PayVMTest {
+@@ -330 +631 @@ class PayVMTest {
 -    fun scanResultAppliesAddressAndAmountAndClearsContact() =
 +    fun scanResultPreservesCompatiblePaymentRequestAndClearsContact() =
-@@ -335 +633,5 @@ class PayVMTest {
+@@ -335 +636,5 @@ class PayVMTest {
 -                    scanResult = ScanResult(address = "scanned-address", amount = BigDecimal("2.5"))
 +                    scanResult = ScanResult(
 +                        address = BTC_ADDRESS,
 +                        amount = BigDecimal("2.5"),
 +                        rawInput = "bitcoin:$BTC_ADDRESS?amount=2.5"
 +                    )
-@@ -342 +644 @@ class PayVMTest {
+@@ -342 +647 @@ class PayVMTest {
 -            assertEquals("scanned-address", harness.capturedState.address)
 +            assertEquals("bitcoin:$BTC_ADDRESS?amount=2.5", harness.capturedState.address)
-@@ -345 +647 @@ class PayVMTest {
+@@ -345 +650 @@ class PayVMTest {
 -            verify { harness.navigationRouter.back() }
 +            verify(exactly = 0) { harness.navigationRouter.back() }
-@@ -351 +653,2 @@ class PayVMTest {
+@@ -351 +656,2 @@ class PayVMTest {
 -            val harness = harness(recipient = contactOnChain("btc"))
 +            val pending = CompletableDeferred<SwapAsset>()
 +            val harness = harness(recipient = contactOnChain("btc"), pendingDefault = pending)
-@@ -355,0 +659,2 @@ class PayVMTest {
+@@ -355,0 +662,2 @@ class PayVMTest {
 +            pending.complete(SwapAssetTestFixture.asset())
 +            assertNull(harness.capturedState.asset)
-@@ -376 +681 @@ class PayVMTest {
+@@ -376 +684 @@ class PayVMTest {
 -    fun assetPickerIsFilteredBySelectedContactChain() =
 +    fun assetPickerRemainsEditableAfterSelectingContact() =
-@@ -384 +689,2 @@ class PayVMTest {
+@@ -384 +692,2 @@ class PayVMTest {
 -            coVerify { harness.navigateToSwapAssetPicker(onlyChainTicker = "eth") }
 +            coVerify { harness.navigateToSwapAssetPicker() }
 +            coVerify { harness.navigateToSelectSwapRecipient(network = "btc") }
-@@ -389,18 +695,21 @@ class PayVMTest {
+@@ -389,18 +698,21 @@ class PayVMTest {
 -    private fun contactOnChain(chainTicker: String): EnhancedABContact =
 -        mockk(relaxed = true) { every { blockchain } returns SwapAssetTestFixture.blockchain(chainTicker) }
 -
@@ -138167,7 +138206,7 @@ index 73415ae6a..adba3b717 100644
 +            harness.onRequestSwapQuoteClick(BigDecimal.ONE, null, ETH_ADDRESS)
 +            coVerify(exactly = 0) {
 +                harness.requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any(), any())
-@@ -408,3 +717,7 @@ class PayVMTest {
+@@ -408,3 +720,7 @@ class PayVMTest {
 -        val navigateToSwapAssetPicker =
 -            mockk<NavigateToSwapAssetPickerUseCase> {
 -                coEvery { this@mockk.invoke(any()) } returns assetResult
@@ -138178,7 +138217,7 @@ index 73415ae6a..adba3b717 100644
 +            coVerify(exactly = 1) {
 +                harness.requestSwapQuote.requestExactOutput(BigDecimal.ONE, ETH_ADDRESS, eth, BigDecimal("2"),
 +                    any(), "eth")
-@@ -412,12 +725,11 @@ class PayVMTest {
+@@ -412,12 +728,11 @@ class PayVMTest {
 -        val navigateToSelectSwapRecipient =
 -            mockk<NavigateToSelectABSwapRecipientUseCase> { coEvery { this@mockk.invoke() } returns recipient }
 -        val navigateToScanAddress =
@@ -138202,7 +138241,7 @@ index 73415ae6a..adba3b717 100644
 +            harness.onRequestSwapQuoteClick(BigDecimal.ONE, null, "stale-address")
 +            coVerify(exactly = 0) {
 +                harness.requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any(), any())
-@@ -425,3 +737,12 @@ class PayVMTest {
+@@ -425,3 +740,12 @@ class PayVMTest {
 -        val navigateToSwapRefundWarning =
 -            mockk<NavigateToSwapRefundWarningUseCase> {
 -                coEvery { this@mockk.invoke(any(), any()) } returns refundWarningResult
@@ -138218,7 +138257,7 @@ index 73415ae6a..adba3b717 100644
 +            } coAnswers {
 +                attempts++
 +                if (attempts == 1) throw CancellationException("Controlled test cancellation")
-@@ -429,9 +750,12 @@ class PayVMTest {
+@@ -429,9 +753,12 @@ class PayVMTest {
 -        val requestSwapQuote = mockk<RequestSwapQuoteUseCase>(relaxed = true)
 -        val cancelSwap = mockk<CancelSwapUseCase>(relaxed = true)
 -        val navigateToSwapQuoteIfAvailable = mockk<NavigateToSwapQuoteIfAvailableUseCase>(relaxed = true)
@@ -138240,7 +138279,7 @@ index 73415ae6a..adba3b717 100644
 +            assertEquals(false, harness.capturedState.isRequestingQuote)
 +            coVerify(exactly = 1) {
 +                harness.requestSwapQuote.requestExactOutput(any(), corrected, any(), any(), any(), null)
-@@ -439,6 +763,26 @@ class PayVMTest {
+@@ -439,6 +766,26 @@ class PayVMTest {
 -        val isABContactHintVisible =
 -            mockk<IsABContactHintVisibleUseCase> { every { observe(any(), any()) } returns flowOf(false) }
 -        val mapper =
@@ -138273,7 +138312,7 @@ index 73415ae6a..adba3b717 100644
 +            assertEquals(edited, harness.capturedState.amount)
 +            coVerify(exactly = 0) {
 +                harness.requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any(), any())
-@@ -446,4 +790,92 @@ class PayVMTest {
+@@ -446,4 +793,92 @@ class PayVMTest {
 -        val repositoryAssets = MutableStateFlow(assets)
 -        val swapRepository =
 -            mockk<SwapRepository>(relaxed = true) {
@@ -138370,9 +138409,9 @@ index 73415ae6a..adba3b717 100644
 +            assertEquals(0, BigDecimal("0.25").compareTo(harness.capturedState.amount.amount))
 +            coVerify(exactly = 0) {
 +                harness.requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any(), any())
-@@ -450,0 +883 @@ class PayVMTest {
+@@ -450,0 +886 @@ class PayVMTest {
 +        }
-@@ -452,11 +885,7 @@ class PayVMTest {
+@@ -452,11 +888,7 @@ class PayVMTest {
 -        val harness =
 -            Harness(
 -                navigateToSlippage = navigateToSlippage,
@@ -138391,7 +138430,7 @@ index 73415ae6a..adba3b717 100644
 +            val harness = harness(
 +                assetResult = eth,
 +                assets = SwapAssetTestFixture.assetsData(data = listOf(SwapAssetTestFixture.asset(), eth)),
-@@ -463,0 +893,15 @@ class PayVMTest {
+@@ -463,0 +896,15 @@ class PayVMTest {
 +            harness.collectState(this)
 +            harness.onTextFieldChange(
 +                NumberTextFieldInnerState.fromAmount(BigDecimal("0.5")),
@@ -138407,7 +138446,7 @@ index 73415ae6a..adba3b717 100644
 +                harness.capturedState.fiatAmount,
 +            )
 +            harness.onSwapAssetPickerClick()
-@@ -465,3 +909,164 @@ class PayVMTest {
+@@ -465,3 +912,164 @@ class PayVMTest {
 -        // The VM exposes its callbacks only through ExactOutputVMMapper.createState; capture the
 -        // callbacks object and pull each handler out by name, so adding/reordering a callback can't
 -        // silently misroute the others.
@@ -138575,10 +138614,10 @@ index 73415ae6a..adba3b717 100644
 +    )
 +    // Avoid instrumenting immutable UI values while MockK records the mapper return type.
 +    withInstanceFactory({ renderedState }) {
-@@ -476 +1081 @@ class PayVMTest {
+@@ -476 +1084 @@ class PayVMTest {
 -            harness.onTextFieldChange = callbacks.onTextFieldChange
 +            harness.editAmount = callbacks.onTextFieldChange
-@@ -479,22 +1084,2 @@ class PayVMTest {
+@@ -479,22 +1087,2 @@ class PayVMTest {
 -            mockk()
 -        }
 -
@@ -138603,7 +138642,7 @@ index 73415ae6a..adba3b717 100644
 -        return harness
 +            renderedState
 +        }
-@@ -503,30 +1088,19 @@ class PayVMTest {
+@@ -503,30 +1091,19 @@ class PayVMTest {
 -    private class Harness(
 -        val navigateToSlippage: NavigateToSlippageUseCase,
 -        val navigateToSwapAssetPicker: NavigateToSwapAssetPickerUseCase,
@@ -138653,7 +138692,7 @@ index 73415ae6a..adba3b717 100644
 +        )
 +    return harness
 +}
-@@ -534,4 +1108,40 @@ class PayVMTest {
+@@ -534,4 +1111,40 @@ class PayVMTest {
 -        fun collectState(scope: TestScope) {
 -            scope.backgroundScope.launch(UnconfinedTestDispatcher(scope.testScheduler)) { vm.state.collect {} }
 -            scope.backgroundScope.launch(UnconfinedTestDispatcher(scope.testScheduler)) { vm.cancelState.collect {} }
@@ -145380,7 +145419,7 @@ index 23393674d..6c082a48b 100644
 +    }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMTest.kt
-index bf5467055..7d327fe9e 100644
+index bf5467055..ef4b6df7f 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMTest.kt
 @@ -2,0 +3,5 @@ package co.electriccoin.zcash.ui.screen.swap
@@ -145606,7 +145645,7 @@ index bf5467055..7d327fe9e 100644
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), BigDecimal("50"), "destination-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), BigDecimal("50"), BTC_ADDRESS)
-@@ -333,0 +458,138 @@ class SwapVMTest {
+@@ -333,0 +458,140 @@ class SwapVMTest {
 +    @Test
 +    fun accountChangedDuringWarningCaptureCannotStartAQuote() = runTest {
 +        val harness = harness()
@@ -145668,7 +145707,9 @@ index bf5467055..7d327fe9e 100644
 +        assertEquals(message, harness.vm.state.value?.infoFooter)
 +        coVerify(exactly = 0) { harness.requestSwapQuote.requestExactInput(any(), any(), any(), any(), any(), any()) }
 +        assertEquals(false, harness.capturedState.isRequestingQuote)
-+
++        harness.onChangeButtonClick()
++        assertNull(harness.vm.state.value?.infoFooter)
++        harness.onChangeButtonClick()
 +        assertNotNull(harness.vm.state.value?.primaryButton).onClick()
 +        coVerify(exactly = 1) {
 +            harness.requestSwapQuote.requestExactInput(
@@ -145745,23 +145786,23 @@ index bf5467055..7d327fe9e 100644
 +            }
 +        }
 +
-@@ -354 +616,2 @@ class SwapVMTest {
+@@ -354 +618,2 @@ class SwapVMTest {
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, "refund-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, BTC_ADDRESS)
-@@ -367 +630,2 @@ class SwapVMTest {
+@@ -367 +632,2 @@ class SwapVMTest {
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, "refund-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, BTC_ADDRESS)
-@@ -383 +647,2 @@ class SwapVMTest {
+@@ -383 +649,2 @@ class SwapVMTest {
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, "refund-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, BTC_ADDRESS)
-@@ -402 +667,2 @@ class SwapVMTest {
+@@ -402 +669,2 @@ class SwapVMTest {
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, "refund-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, BTC_ADDRESS)
-@@ -417,0 +684,17 @@ class SwapVMTest {
+@@ -417,0 +686,17 @@ class SwapVMTest {
 +    @Test
 +    fun aSecondTapCannotTreatTheSameConvertedDollarAmountAsTokens() = runTest {
 +        val harness = harness()
@@ -145779,7 +145820,7 @@ index bf5467055..7d327fe9e 100644
 +        assertEquals(0, BigDecimal.ONE.compareTo(harness.capturedState.amountTextState.amount))
 +    }
 +
-@@ -431,0 +715,36 @@ class SwapVMTest {
+@@ -431,0 +717,36 @@ class SwapVMTest {
 +    @Test
 +    fun computedTokenInputKeepsDisplayedAndStoredAmountIdentical() =
 +        runTest {
@@ -145816,7 +145857,7 @@ index bf5467055..7d327fe9e 100644
 +            assertEquals(0, BigDecimal("0.12345678").compareTo(harness.capturedState.amountTextState.amount))
 +        }
 +
-@@ -477 +796,6 @@ class SwapVMTest {
+@@ -477 +798,6 @@ class SwapVMTest {
 -                    recipient = mockk(relaxed = true) { every { blockchain } returns null }
 +                    recipient = EnhancedABContact(
 +                        AddressBookContact(
@@ -145824,34 +145865,34 @@ index bf5467055..7d327fe9e 100644
 +                        ),
 +                        null
 +                    )
-@@ -487 +811 @@ class SwapVMTest {
+@@ -487 +813 @@ class SwapVMTest {
 -    fun scanResultAppliesAddressAndAmountAndClearsContact() =
 +    fun scanResultPreservesRawRequestWithoutApplyingDestinationAmountToInput() =
-@@ -492 +816,5 @@ class SwapVMTest {
+@@ -492 +818,5 @@ class SwapVMTest {
 -                    scanResult = ScanResult(address = "scanned-address", amount = BigDecimal("2.5"))
 +                    scanResult = ScanResult(
 +                        address = BTC_ADDRESS,
 +                        amount = BigDecimal("2.5"),
 +                        rawInput = "bitcoin:$BTC_ADDRESS?amount=2.5"
 +                    )
-@@ -499,2 +827,2 @@ class SwapVMTest {
+@@ -499,2 +829,2 @@ class SwapVMTest {
 -            assertEquals("scanned-address", harness.capturedState.addressText)
 -            assertEquals(0, BigDecimal("2.5").compareTo(harness.capturedState.amountTextState.amount))
 +            assertEquals("bitcoin:$BTC_ADDRESS?amount=2.5", harness.capturedState.addressText)
 +            assertNull(harness.capturedState.amountTextState.amount)
-@@ -502 +830 @@ class SwapVMTest {
+@@ -502 +832 @@ class SwapVMTest {
 -            verify { harness.navigationRouter.back() }
 +            verify(exactly = 0) { harness.navigationRouter.back() }
-@@ -520 +848 @@ class SwapVMTest {
+@@ -520 +850 @@ class SwapVMTest {
 -    fun assetPickerIsFilteredBySelectedContactChain() =
 +    fun assetPickerRemainsEditableAfterSelectingContact() =
-@@ -525,0 +854 @@ class SwapVMTest {
+@@ -525,0 +856 @@ class SwapVMTest {
 +                    preselect = eth,
-@@ -533 +862,2 @@ class SwapVMTest {
+@@ -533 +864,2 @@ class SwapVMTest {
 -            coVerify { harness.navigateToSwapAssetPicker(onlyChainTicker = "eth") }
 +            coVerify { harness.navigateToSwapAssetPicker() }
 +            coVerify { harness.navigateToSelectSwapRecipient(network = "eth") }
-@@ -553,3 +883,127 @@ class SwapVMTest {
+@@ -553,3 +885,127 @@ class SwapVMTest {
 -    /** A relaxed account mock reports `isSpendable = false`, so the spend authority is always stubbed explicitly. */
 -    private fun account(isSpendable: Boolean): WalletAccount =
 -        mockk(relaxed = true) { every { this@mockk.isSpendable } returns isSpendable }
@@ -145982,7 +146023,7 @@ index bf5467055..7d327fe9e 100644
 +            )
 +        }
 +    }
-@@ -558 +1012,9 @@ class SwapVMTest {
+@@ -558 +1014,9 @@ class SwapVMTest {
 -        mockk(relaxed = true) { every { blockchain } returns SwapAssetTestFixture.blockchain(chainTicker) }
 +        EnhancedABContact(
 +            contact = AddressBookContact(
@@ -145993,42 +146034,42 @@ index bf5467055..7d327fe9e 100644
 +            ),
 +            blockchain = SwapAssetTestFixture.blockchain(chainTicker),
 +        )
-@@ -561,0 +1024 @@ class SwapVMTest {
+@@ -561,0 +1026 @@ class SwapVMTest {
 +        pendingDefault: CompletableDeferred<SwapAsset>? = null,
-@@ -580 +1043 @@ class SwapVMTest {
+@@ -580 +1045 @@ class SwapVMTest {
 -            mockk<NavigateToSelectABSwapRecipientUseCase> { coEvery { this@mockk.invoke() } returns recipient }
 +            mockk<NavigateToSelectABSwapRecipientUseCase> { coEvery { this@mockk.invoke(any()) } returns recipient }
-@@ -585 +1048,3 @@ class SwapVMTest {
+@@ -585 +1050,3 @@ class SwapVMTest {
 -                if (preselect != null) {
 +                if (pendingDefault != null) {
 +                    coEvery { this@mockk.invoke() } coAnswers { pendingDefault.await() }
 +                } else if (preselect != null) {
-@@ -599,0 +1065 @@ class SwapVMTest {
+@@ -599,0 +1067 @@ class SwapVMTest {
 +        val repositoryAssets = MutableStateFlow(assets)
-@@ -602,2 +1068,2 @@ class SwapVMTest {
+@@ -602,2 +1070,2 @@ class SwapVMTest {
 -                every { observe() } returns MutableStateFlow(assets)
 -                every { this@mockk() } returns assets
 +                every { observe() } returns repositoryAssets
 +                every { this@mockk() } answers { repositoryAssets.value }
-@@ -605,0 +1072,3 @@ class SwapVMTest {
+@@ -605,0 +1074,3 @@ class SwapVMTest {
 +        coEvery { requestSwapQuote.captureWarningOwner() } coAnswers {
 +            selectedAccount.value?.let { PaymentDraftOwner(it, null) { true } }
 +        }
-@@ -608,0 +1078 @@ class SwapVMTest {
+@@ -608,0 +1080 @@ class SwapVMTest {
 +                every { currentOrNull() } answers { selectedAccount.value }
-@@ -610 +1080 @@ class SwapVMTest {
+@@ -610 +1082 @@ class SwapVMTest {
 -        val mapper = mockk<SwapVMMapper>()
 +        val mapper = SwapVMMapper()
-@@ -612 +1082 @@ class SwapVMTest {
+@@ -612 +1084 @@ class SwapVMTest {
 -            mockk<SwapRepository>(relaxed = true) { every { this@mockk.assets } returns MutableStateFlow(assets) }
 +            mockk<SwapRepository>(relaxed = true) { every { this@mockk.assets } returns repositoryAssets }
-@@ -615,0 +1086 @@ class SwapVMTest {
+@@ -615,0 +1088 @@ class SwapVMTest {
 +                navigateToSelectSwapRecipient = navigateToSelectSwapRecipient,
-@@ -623 +1094,2 @@ class SwapVMTest {
+@@ -623 +1096,2 @@ class SwapVMTest {
 -                selectedAccount = selectedAccount
 +                selectedAccount = selectedAccount,
 +                repositoryAssets = repositoryAssets
-@@ -626,19 +1097,0 @@ class SwapVMTest {
+@@ -626,19 +1099,0 @@ class SwapVMTest {
 -        // The VM exposes its callbacks only through SwapVMMapper.createState; capture the callbacks
 -        // object and pull each handler out by name, so the tests can drive the VM the same way the
 -        // View would — and adding/reordering a callback can't silently misroute the others.
@@ -146048,11 +146089,11 @@ index bf5467055..7d327fe9e 100644
 -            mockk()
 -        }
 -
-@@ -666,0 +1120 @@ class SwapVMTest {
+@@ -666,0 +1122 @@ class SwapVMTest {
 +        val navigateToSelectSwapRecipient: NavigateToSelectABSwapRecipientUseCase,
-@@ -674,0 +1129 @@ class SwapVMTest {
+@@ -674,0 +1131 @@ class SwapVMTest {
 +        val repositoryAssets: MutableStateFlow<SwapAssetsData>,
-@@ -677,11 +1132,26 @@ class SwapVMTest {
+@@ -677,11 +1134,26 @@ class SwapVMTest {
 -        lateinit var capturedState: InternalState
 -        var onBack: () -> Unit = {}
 -        var onSlippageClick: (BigDecimal?) -> Unit = {}
@@ -146090,7 +146131,7 @@ index bf5467055..7d327fe9e 100644
 +        val onAddressClick get() = callbacks.onAddressClick
 +        val onTextFieldChange get() = callbacks.onTextFieldChange
 +        val onRequestSwapQuoteClick get() = callbacks.onRequestSwapQuoteClick
-@@ -693 +1163 @@ class SwapVMTest {
+@@ -693 +1165 @@ class SwapVMTest {
 -                requestSwapQuote.requestFlexInputIntoZec(any(), any(), any(), any(), any())
 +                requestSwapQuote.requestFlexInputIntoZec(any(), any(), any(), any(), any(), any())
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/ab/SelectSwapABRecipientVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/ab/SelectSwapABRecipientVMTest.kt
