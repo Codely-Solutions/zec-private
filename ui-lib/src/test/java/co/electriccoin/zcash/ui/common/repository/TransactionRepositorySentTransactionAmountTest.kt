@@ -58,6 +58,19 @@ class TransactionRepositorySentTransactionAmountTest {
     }
 
     @Test
+    fun changeIsNotTheSentAmountWhileMinedDetailsAreMissing() {
+        val mined = overview(
+            sentNoteCount = 0,
+            receivedNoteCount = 0,
+            totalReceived = 500_000,
+            netValue = 42_000,
+            zip318Kind = Zip318Kind.NOT_CLASSIFIED,
+            minedHeight = BlockHeight.new(1_000_000),
+        )
+        assertEquals(42_000L, sentTransactionAmount(mined).value)
+    }
+
+    @Test
     fun mined_self_transfer_zero_zero_uses_total_received() {
         val overview =
             overview(
@@ -65,7 +78,9 @@ class TransactionRepositorySentTransactionAmountTest {
                 receivedNoteCount = 0,
                 totalReceived = 500_000,
                 netValue = 1_000,
-                zip318Kind = Zip318Kind.NOT_CLASSIFIED
+                zip318Kind = Zip318Kind.NOT_CLASSIFIED,
+                minedHeight = BlockHeight.new(1_000_000),
+                raw = FirstClassByteArray(byteArrayOf(1))
             )
         assertEquals(500_000L, sentTransactionAmount(overview).value)
     }

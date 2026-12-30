@@ -60,5 +60,20 @@ class TransactionRepositorySelectDisplayRecipientTest {
         assertEquals(ReceiptRecipient("change"), receiptRecipient(listOf(change, transfer), other))
     }
 
+    @Test
+    fun missingDetailsCannotIdentifyChangeAsThePayee() {
+        val owner = accountUuid()
+        val internal = TransactionRecipient(addressValue = "change", accountUuid = owner)
+        val lookup = TransactionRecipient(addressValue = null, accountUuid = owner)
+        val payee = TransactionRecipient(addressValue = "payee", accountUuid = null)
+        assertEquals(ReceiptRecipient(), receiptRecipient(listOf(internal), owner, awaitingDetails = true))
+        assertEquals(ReceiptRecipient(), receiptRecipient(listOf(lookup), owner, awaitingDetails = true))
+        assertEquals(
+            ReceiptRecipient("payee"),
+            receiptRecipient(listOf(internal, payee), owner, awaitingDetails = true)
+        )
+        assertEquals(ReceiptRecipient("change"), receiptRecipient(listOf(internal), owner))
+    }
+
     private fun accountUuid(): AccountUuid = AccountUuid.new(ByteArray(16) { it.toByte() })
 }

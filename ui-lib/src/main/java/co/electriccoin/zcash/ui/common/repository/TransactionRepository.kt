@@ -114,7 +114,8 @@ class TransactionRepositoryImpl(
                                         // which includes every unenhanced tx since those are never stored.
                                         val needsRefresh =
                                             transactions.any { transaction ->
-                                                enhancedTxCache[transaction.txId.txIdString()] == null
+                                                transaction.raw == null ||
+                                                    transaction.txId.txIdString() !in enhancedTxCache
                                             }
                                         val freshDetails =
                                             if (needsRefresh) {
@@ -129,7 +130,9 @@ class TransactionRepositoryImpl(
                                                         transactions.associate { transaction ->
                                                             val recipients =
                                                                 batchedRecipients[transaction.txId].orEmpty()
-                                                            val target = receiptRecipient(recipients, uuid)
+                                                            val target = receiptRecipient(
+                                                                recipients, uuid, transaction.awaitingDetails
+                                                            )
                                                             val details = TxDetails(
                                                                 recipients = recipients,
                                                                 outputs = batchedOutputs[transaction.txId].orEmpty(),
@@ -160,7 +163,7 @@ class TransactionRepositoryImpl(
                                                 val key = transaction.txId.txIdString()
                                                 val details =
                                                     freshDetails[key]
-                                                        ?: enhancedTxCache[key]
+                                                        ?: enhancedTxCache[key]?.takeIf { transaction.raw != null }
                                                         ?: TxDetails(outputs = emptyList(), recipient = null)
                                                 createTransaction(
                                                     transaction, details, uuid, rejections[transaction.txId]
@@ -280,7 +283,8 @@ class TransactionRepositoryImpl(
 
                     transaction.isSentTransaction -> {
                         SendTransaction.Success(
-                            canRepeatPayment = hasOneExternalPayment(details.recipients, accountUuid),
+                            canRepeatPayment = !transaction.awaitingDetails &&
+                                hasOneExternalPayment(details.recipients, accountUuid),
                             timestamp = createTimestamp(transaction),
                             transactionOutputs = details.outputs,
                             amount = sentTransactionAmount(transaction),
@@ -598,9 +602,9 @@ private data class TxDetails(
 
 /**
  * For an ordinary external send, [TransactionOverview.netValue] correctly nets out change
- * returned to this account. Three same-account cases collapse it down to just the fee instead of
- * the real value, and all need [TransactionOverview.totalReceived] instead:
- * - A *mined* cross-pool transfer (e.g. a pool migration), where the scanner's change-detection
+ * returned to this account. A same-account transfer can debit only the fee. Use
+ * [TransactionOverview.totalReceived] when the following shapes identify a transfer:
+ * - A fully decoded cross-pool transfer (e.g. a pool migration), where the scanner's change-detection
  *   heuristic misclassifies the crossing output as change ([TransactionOverview.sentNoteCount]
  *   and [TransactionOverview.receivedNoteCount] both end up 0).
  * - A *pending* (not-yet-broadcast) migration transaction read from `v_transactions_with_pending_migrations`,
@@ -616,7 +620,9 @@ private data class TxDetails(
  *   after a restore, so [minedHeight] != null is the terminal indicator of confirmation.
  */
 internal fun sentTransactionAmount(transaction: TransactionOverview): Zatoshi =
-    if ((transaction.sentNoteCount == 0 && transaction.receivedNoteCount == 0) ||
+    if (transaction.awaitingDetails) {
+        transaction.netValue
+    } else if ((transaction.sentNoteCount == 0 && transaction.receivedNoteCount == 0) ||
         (
             transaction.raw == null && transaction.minedHeight == null &&
                 (transaction.zip318Kind == Zip318Kind.PREPARATION || transaction.zip318Kind == Zip318Kind.TRANSFER)
@@ -627,15 +633,25 @@ internal fun sentTransactionAmount(transaction: TransactionOverview): Zatoshi =
         transaction.netValue
     }
 
+// A mined outgoing payment may show only the change until the SDK downloads the full transaction.
+internal val TransactionOverview.awaitingDetails: Boolean
+    get() = minedHeight != null && raw == null
+
 internal data class ReceiptRecipient(
     val address: String? = null,
     val account: AccountUuid? = null,
     val kind: RecipientKind = RecipientKind.PAYMENT,
 )
 
-internal fun receiptRecipient(recipients: List<TransactionRecipient>, owner: AccountUuid): ReceiptRecipient {
-    val payments = recipients.filter { it.accountUuid != owner }
-        .ifEmpty { recipients }
+internal fun receiptRecipient(
+    recipients: List<TransactionRecipient>,
+    owner: AccountUuid,
+    awaitingDetails: Boolean = false,
+): ReceiptRecipient {
+    val known = if (awaitingDetails) recipients.filter { it.accountUuid == null } else recipients
+    if (known.isEmpty() && awaitingDetails) return ReceiptRecipient()
+    val payments = known.filter { it.accountUuid != owner }
+        .ifEmpty { known }
         .distinctBy { it.accountUuid to it.addressValue }
     val external = payments.filter { it.accountUuid == null }
     val candidates = external.ifEmpty { payments }

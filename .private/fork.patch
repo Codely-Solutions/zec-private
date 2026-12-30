@@ -59525,7 +59525,7 @@ index ae774447d..4cb777992 100644
 +    SWAP,
 +    PENDING,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt
-index 26bf877f4..b2673d843 100644
+index 26bf877f4..64167cf80 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt
 @@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.common.repository
@@ -59582,7 +59582,11 @@ index 26bf877f4..b2673d843 100644
 @@ -119 +110 @@ class TransactionRepositoryImpl(
 -                                    .map { transactions ->
 +                                    .combine(synchronizer.rejectedTransactions) { transactions, rejections ->
-@@ -139,20 +130,11 @@ class TransactionRepositoryImpl(
+@@ -126 +117,2 @@ class TransactionRepositoryImpl(
+-                                                enhancedTxCache[transaction.txId.txIdString()] == null
++                                                transaction.raw == null ||
++                                                    transaction.txId.txIdString() !in enhancedTxCache
+@@ -139,20 +131,13 @@ class TransactionRepositoryImpl(
 -                                                            val details =
 -                                                                TxDetails(
 -                                                                    outputs =
@@ -59605,7 +59609,9 @@ index 26bf877f4..b2673d843 100644
 -                                                                )
 +                                                            val recipients =
 +                                                                batchedRecipients[transaction.txId].orEmpty()
-+                                                            val target = receiptRecipient(recipients, uuid)
++                                                            val target = receiptRecipient(
++                                                                recipients, uuid, transaction.awaitingDetails
++                                                            )
 +                                                            val details = TxDetails(
 +                                                                recipients = recipients,
 +                                                                outputs = batchedOutputs[transaction.txId].orEmpty(),
@@ -59614,7 +59620,10 @@ index 26bf877f4..b2673d843 100644
 +                                                                },
 +                                                                recipientKind = target.kind,
 +                                                            )
-@@ -183 +165,22 @@ class TransactionRepositoryImpl(
+@@ -181 +166 @@ class TransactionRepositoryImpl(
+-                                                        ?: enhancedTxCache[key]
++                                                        ?: enhancedTxCache[key]?.takeIf { transaction.raw != null }
+@@ -183 +168,22 @@ class TransactionRepositoryImpl(
 -                                                createTransaction(transaction, details)
 +                                                createTransaction(
 +                                                    transaction, details, uuid, rejections[transaction.txId]
@@ -59638,7 +59647,7 @@ index 26bf877f4..b2673d843 100644
 +                                                        }
 +                                                    }
 +                                                }
-@@ -206,2 +209,8 @@ class TransactionRepositoryImpl(
+@@ -206,2 +212,8 @@ class TransactionRepositoryImpl(
 -    private fun createTransaction(transaction: TransactionOverview, details: TxDetails): Transaction =
 -        when (transaction.transactionState) {
 +    private fun createTransaction(
@@ -59649,43 +59658,44 @@ index 26bf877f4..b2673d843 100644
 +    ): Transaction {
 +        val rejection = transaction.activeRejection(verdict)
 +        return when (if (rejection != null) Expired else transaction.transactionState) {
-@@ -211,0 +221 @@ class TransactionRepositoryImpl(
+@@ -211,0 +224 @@ class TransactionRepositoryImpl(
 +                            rejection = rejection,
-@@ -218,0 +229 @@ class TransactionRepositoryImpl(
+@@ -218,0 +232 @@ class TransactionRepositoryImpl(
 +                            accountUuid = accountUuid,
-@@ -224,0 +236 @@ class TransactionRepositoryImpl(
+@@ -224,0 +239 @@ class TransactionRepositoryImpl(
 +                            rejection = rejection,
-@@ -231,0 +244,2 @@ class TransactionRepositoryImpl(
+@@ -231,0 +247,2 @@ class TransactionRepositoryImpl(
 +                            accountUuid = accountUuid,
 +                            recipientKind = details.recipientKind,
-@@ -243,0 +258 @@ class TransactionRepositoryImpl(
+@@ -243,0 +261 @@ class TransactionRepositoryImpl(
 +                            accountUuid = accountUuid,
-@@ -260,0 +276 @@ class TransactionRepositoryImpl(
+@@ -260,0 +279 @@ class TransactionRepositoryImpl(
 +                            accountUuid = accountUuid,
-@@ -266,0 +283 @@ class TransactionRepositoryImpl(
-+                            canRepeatPayment = hasOneExternalPayment(details.recipients, accountUuid),
-@@ -273,0 +291,2 @@ class TransactionRepositoryImpl(
-+                            accountUuid = accountUuid,
-+                            recipientKind = details.recipientKind,
-@@ -285,0 +305 @@ class TransactionRepositoryImpl(
-+                            accountUuid = accountUuid,
-@@ -302,0 +323 @@ class TransactionRepositoryImpl(
-+                            accountUuid = accountUuid,
-@@ -315,0 +337,2 @@ class TransactionRepositoryImpl(
+@@ -266,0 +286,2 @@ class TransactionRepositoryImpl(
++                            canRepeatPayment = !transaction.awaitingDetails &&
++                                hasOneExternalPayment(details.recipients, accountUuid),
+@@ -273,0 +295,2 @@ class TransactionRepositoryImpl(
 +                            accountUuid = accountUuid,
 +                            recipientKind = details.recipientKind,
-@@ -327,0 +351 @@ class TransactionRepositoryImpl(
+@@ -285,0 +309 @@ class TransactionRepositoryImpl(
 +                            accountUuid = accountUuid,
-@@ -333,0 +358 @@ class TransactionRepositoryImpl(
+@@ -302,0 +327 @@ class TransactionRepositoryImpl(
++                            accountUuid = accountUuid,
+@@ -315,0 +341,2 @@ class TransactionRepositoryImpl(
++                            accountUuid = accountUuid,
++                            recipientKind = details.recipientKind,
+@@ -327,0 +355 @@ class TransactionRepositoryImpl(
++                            accountUuid = accountUuid,
+@@ -333,0 +362 @@ class TransactionRepositoryImpl(
 +    }
-@@ -350,3 +374,0 @@ class TransactionRepositoryImpl(
+@@ -350,3 +378,0 @@ class TransactionRepositoryImpl(
 -    private fun createTimestamp(overview: TransactionOverview): Instant? =
 -        overview.blockTimeEpochSeconds?.let { Instant.ofEpochSecond(it) }
 -
-@@ -375,0 +398,2 @@ class TransactionRepositoryImpl(
+@@ -375,0 +402,2 @@ class TransactionRepositoryImpl(
 +    override fun stillContains(payment: Transaction): Boolean = transactions.value?.contains(payment) == true
 +
-@@ -377,0 +402,15 @@ class TransactionRepositoryImpl(
+@@ -377,0 +406,15 @@ class TransactionRepositoryImpl(
 +    // The selected history is replayed and can still belong to a previously selected account.
 +    // CSV rows need the overview and rejection state only, never recipient metadata or memos.
 +    override suspend fun getTaxTransactions(accountUuid: AccountUuid): List<Transaction> {
@@ -59701,49 +59711,61 @@ index 26bf877f4..b2673d843 100644
 +        return rows
 +    }
 +
-@@ -397 +436,2 @@ class TransactionRepositoryImpl(
+@@ -397 +440,2 @@ class TransactionRepositoryImpl(
 -        uuid: AccountUuid
 +        uuid: AccountUuid,
 +        ownAddressCache: MutableMap<AccountUuid, String>,
-@@ -412,0 +453 @@ sealed interface Transaction {
+@@ -412,0 +457 @@ sealed interface Transaction {
 +    val rejection: SubmitRejection? get() = null
-@@ -413,0 +455 @@ sealed interface Transaction {
+@@ -413,0 +459 @@ sealed interface Transaction {
 +    val accountUuid: AccountUuid?
-@@ -422,0 +465,2 @@ sealed interface Transaction {
+@@ -422,0 +469,2 @@ sealed interface Transaction {
 +enum class RecipientKind { PAYMENT, MULTIPLE, WALLET_ADDRESS }
 +
-@@ -423,0 +468,2 @@ sealed interface SendTransaction : Transaction {
+@@ -423,0 +472,2 @@ sealed interface SendTransaction : Transaction {
 +    val recipientKind: RecipientKind
 +
-@@ -432,0 +479,3 @@ sealed interface SendTransaction : Transaction {
+@@ -432,0 +483,3 @@ sealed interface SendTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
 +        val canRepeatPayment: Boolean = false,
 +        override val recipientKind: RecipientKind = RecipientKind.PAYMENT,
-@@ -443,0 +493,2 @@ sealed interface SendTransaction : Transaction {
+@@ -443,0 +497,2 @@ sealed interface SendTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
 +        override val recipientKind: RecipientKind = RecipientKind.PAYMENT,
-@@ -454,0 +506,3 @@ sealed interface SendTransaction : Transaction {
+@@ -454,0 +510,3 @@ sealed interface SendTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
 +        override val rejection: SubmitRejection? = null,
 +        override val recipientKind: RecipientKind = RecipientKind.PAYMENT,
-@@ -469,0 +524 @@ sealed interface ReceiveTransaction : Transaction {
+@@ -469,0 +528 @@ sealed interface ReceiveTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -479,0 +535 @@ sealed interface ReceiveTransaction : Transaction {
+@@ -479,0 +539 @@ sealed interface ReceiveTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -489,0 +546 @@ sealed interface ReceiveTransaction : Transaction {
+@@ -489,0 +550 @@ sealed interface ReceiveTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -502,0 +560 @@ sealed interface ShieldTransaction : Transaction {
+@@ -502,0 +564 @@ sealed interface ShieldTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -513,0 +572 @@ sealed interface ShieldTransaction : Transaction {
+@@ -513,0 +576 @@ sealed interface ShieldTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -524,0 +584,2 @@ sealed interface ShieldTransaction : Transaction {
+@@ -524,0 +588,2 @@ sealed interface ShieldTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
 +        override val rejection: SubmitRejection? = null,
-@@ -532,0 +594 @@ private data class TxDetails(
+@@ -532,0 +598 @@ private data class TxDetails(
 +    val recipients: List<TransactionRecipient> = emptyList(),
-@@ -533,0 +596 @@ private data class TxDetails(
+@@ -533,0 +600 @@ private data class TxDetails(
 +    val recipientKind: RecipientKind = RecipientKind.PAYMENT,
-@@ -567,9 +630,21 @@ internal fun sentTransactionAmount(transaction: TransactionOverview): Zatoshi =
+@@ -538,3 +605,3 @@ private data class TxDetails(
+- * returned to this account. Three same-account cases collapse it down to just the fee instead of
+- * the real value, and all need [TransactionOverview.totalReceived] instead:
+- * - A *mined* cross-pool transfer (e.g. a pool migration), where the scanner's change-detection
++ * returned to this account. A same-account transfer can debit only the fee. Use
++ * [TransactionOverview.totalReceived] when the following shapes identify a transfer:
++ * - A fully decoded cross-pool transfer (e.g. a pool migration), where the scanner's change-detection
+@@ -556 +623,3 @@ internal fun sentTransactionAmount(transaction: TransactionOverview): Zatoshi =
+-    if ((transaction.sentNoteCount == 0 && transaction.receivedNoteCount == 0) ||
++    if (transaction.awaitingDetails) {
++        transaction.netValue
++    } else if ((transaction.sentNoteCount == 0 && transaction.receivedNoteCount == 0) ||
+@@ -567,9 +636,31 @@ internal fun sentTransactionAmount(transaction: TransactionOverview): Zatoshi =
 -/**
 - * Chooses the address to display as a transaction's recipient from its [recipients]. An external
 - * row ([TransactionRecipient.accountUuid] `== null`) is preferred regardless of list order; if
@@ -59753,15 +59775,25 @@ index 26bf877f4..b2673d843 100644
 - */
 -internal fun selectDisplayRecipient(recipients: List<TransactionRecipient>): String? =
 -    recipients.sortedBy { it.accountUuid != null }.firstNotNullOfOrNull { it.addressValue }
++// A mined outgoing payment may show only the change until the SDK downloads the full transaction.
++internal val TransactionOverview.awaitingDetails: Boolean
++    get() = minedHeight != null && raw == null
++
 +internal data class ReceiptRecipient(
 +    val address: String? = null,
 +    val account: AccountUuid? = null,
 +    val kind: RecipientKind = RecipientKind.PAYMENT,
 +)
 +
-+internal fun receiptRecipient(recipients: List<TransactionRecipient>, owner: AccountUuid): ReceiptRecipient {
-+    val payments = recipients.filter { it.accountUuid != owner }
-+        .ifEmpty { recipients }
++internal fun receiptRecipient(
++    recipients: List<TransactionRecipient>,
++    owner: AccountUuid,
++    awaitingDetails: Boolean = false,
++): ReceiptRecipient {
++    val known = if (awaitingDetails) recipients.filter { it.accountUuid == null } else recipients
++    if (known.isEmpty() && awaitingDetails) return ReceiptRecipient()
++    val payments = known.filter { it.accountUuid != owner }
++        .ifEmpty { known }
 +        .distinctBy { it.accountUuid to it.addressValue }
 +    val external = payments.filter { it.accountUuid == null }
 +    val candidates = external.ifEmpty { payments }
@@ -59774,7 +59806,7 @@ index 26bf877f4..b2673d843 100644
 +        else -> ReceiptRecipient(account = payments.firstOrNull()?.accountUuid, kind = RecipientKind.WALLET_ADDRESS)
 +    }
 +}
-@@ -577,0 +653,29 @@ private const val TRANSACTIONS_RETRY_DELAY_CAP = 10L
+@@ -577,0 +669,29 @@ private const val TRANSACTIONS_RETRY_DELAY_CAP = 10L
 +
 +internal fun TransactionOverview.activeRejection(verdict: SubmitRejection?): SubmitRejection? =
 +    verdict?.takeIf { (isSentTransaction || isShielding) && minedHeight == null && transactionState == Pending }
@@ -116819,7 +116851,7 @@ index 000000000..a34fedc55
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositorySelectDisplayRecipientTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositorySelectDisplayRecipientTest.kt
-index 53c41e420..331bd75e8 100644
+index 53c41e420..4740e7ecc 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositorySelectDisplayRecipientTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositorySelectDisplayRecipientTest.kt
 @@ -15,2 +15,2 @@ class TransactionRepositorySelectDisplayRecipientTest {
@@ -116833,7 +116865,7 @@ index 53c41e420..331bd75e8 100644
 @@ -30 +30 @@ class TransactionRepositorySelectDisplayRecipientTest {
 -        assertNull(selectDisplayRecipient(listOf(internal)))
 +        assertNull(receiptRecipient(listOf(internal), accountUuid()).address)
-@@ -35 +35,26 @@ class TransactionRepositorySelectDisplayRecipientTest {
+@@ -35 +35,41 @@ class TransactionRepositorySelectDisplayRecipientTest {
 -        assertNull(selectDisplayRecipient(emptyList()))
 +        assertNull(receiptRecipient(emptyList(), accountUuid()).address)
 +    }
@@ -116861,6 +116893,44 @@ index 53c41e420..331bd75e8 100644
 +            receiptRecipient(listOf(change, transfer), owner)
 +        )
 +        assertEquals(ReceiptRecipient("change"), receiptRecipient(listOf(change, transfer), other))
++    }
++
++    @Test
++    fun missingDetailsCannotIdentifyChangeAsThePayee() {
++        val owner = accountUuid()
++        val internal = TransactionRecipient(addressValue = "change", accountUuid = owner)
++        val lookup = TransactionRecipient(addressValue = null, accountUuid = owner)
++        val payee = TransactionRecipient(addressValue = "payee", accountUuid = null)
++        assertEquals(ReceiptRecipient(), receiptRecipient(listOf(internal), owner, awaitingDetails = true))
++        assertEquals(ReceiptRecipient(), receiptRecipient(listOf(lookup), owner, awaitingDetails = true))
++        assertEquals(
++            ReceiptRecipient("payee"),
++            receiptRecipient(listOf(internal, payee), owner, awaitingDetails = true)
++        )
++        assertEquals(ReceiptRecipient("change"), receiptRecipient(listOf(internal), owner))
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositorySentTransactionAmountTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositorySentTransactionAmountTest.kt
+index 70f0929ad..364c55ac1 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositorySentTransactionAmountTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositorySentTransactionAmountTest.kt
+@@ -59,0 +60,13 @@ class TransactionRepositorySentTransactionAmountTest {
++    @Test
++    fun changeIsNotTheSentAmountWhileMinedDetailsAreMissing() {
++        val mined = overview(
++            sentNoteCount = 0,
++            receivedNoteCount = 0,
++            totalReceived = 500_000,
++            netValue = 42_000,
++            zip318Kind = Zip318Kind.NOT_CLASSIFIED,
++            minedHeight = BlockHeight.new(1_000_000),
++        )
++        assertEquals(42_000L, sentTransactionAmount(mined).value)
++    }
++
+@@ -68 +81,3 @@ class TransactionRepositorySentTransactionAmountTest {
+-                zip318Kind = Zip318Kind.NOT_CLASSIFIED
++                zip318Kind = Zip318Kind.NOT_CLASSIFIED,
++                minedHeight = BlockHeight.new(1_000_000),
++                raw = FirstClassByteArray(byteArrayOf(1))
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionStateNormalizationTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionStateNormalizationTest.kt
 index e84e8e2b1..ba4b84797 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionStateNormalizationTest.kt
