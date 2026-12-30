@@ -296,6 +296,9 @@ private fun SendForm(
                 (recipientAddressState.type is AddressType.Valid &&
                     !recipientAddressState.paymentType.isPublicRecipient)
 
+        if (selectedAccount is co.electriccoin.zcash.ui.common.model.ViewOnlyAccount) {
+            Text(stringResource(R.string.balance_breakdown_view_only), style = ZashiTypography.textSm)
+        }
         SendFormAmountTextField(
             amountState = amountState,
             imeAction =

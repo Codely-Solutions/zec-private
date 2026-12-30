@@ -53383,7 +53383,7 @@ index d22757d80..e06e38186 100644
 +    ) { content, loading, error ->
 +        LceState(content = content, isLoading = loading, error = error)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/WalletAccount.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/WalletAccount.kt
-index 01a2a6fa5..244d04dda 100644
+index 01a2a6fa5..ffcb5dac1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/WalletAccount.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/WalletAccount.kt
 @@ -4,0 +5 @@ import cash.z.ecc.android.sdk.model.Account
@@ -53437,7 +53437,7 @@ index 01a2a6fa5..244d04dda 100644
 +    val paymentBalance: Zatoshi?
 +        get() = spendableShieldedBalance?.plus(spendablePq)
 +
-+    fun canSpend(amount: Zatoshi): Boolean? = paymentBalance?.let { it >= amount }
++    fun canSpend(amount: Zatoshi): Boolean? = if (isSpendable) paymentBalance?.let { it >= amount } else false
 @@ -140 +151,0 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
 -                isShieldedPending = isShieldedPending ?: return null,
 @@ -142 +153,5 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
@@ -62540,7 +62540,7 @@ index 0c438dc66..6c80c8c2c 100644
 +        return fastest?.takeIf { it in bundled } ?: persisted
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetBalancePoolsUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetBalancePoolsUseCase.kt
-index bfa432d85..9706e93fe 100644
+index bfa432d85..c5ece94a6 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetBalancePoolsUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetBalancePoolsUseCase.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -62585,18 +62585,20 @@ index bfa432d85..9706e93fe 100644
 @@ -57 +36 @@ class GetBalancePoolsUseCase(
 -                            balances?.get(account.sdkAccount.accountUuid)?.let { balance ->
 +                            balances?.get(account)?.let { balance ->
-@@ -63 +42,5 @@ class GetBalancePoolsUseCase(
+@@ -61,0 +41 @@ class GetBalancePoolsUseCase(
++                                val publicLock = balance.unshieldedLocked?.takeIf { it <= transparent } ?: Zatoshi(0)
+@@ -63 +43,5 @@ class GetBalancePoolsUseCase(
 -                                    total = orchard + sapling + transparent + ironwood,
 +                                    owner = account,
 +                                    viewOnly = !selection.second,
-+                                    locked = balance.unshieldedLocked + balance.orchard.locked +
++                                    locked = publicLock + balance.orchard.locked +
 +                                        balance.sapling.locked + balance.ironwood.locked,
 +                                    pqTransparent = balance.tpq.total,
-@@ -76 +59,2 @@ data class BalancePools(
+@@ -76 +60,2 @@ data class BalancePools(
 -    val total: Zatoshi,
 +    val owner: AccountUuid,
 +    val pqTransparent: Zatoshi,
-@@ -81 +65,6 @@ data class BalancePools(
+@@ -81 +66,6 @@ data class BalancePools(
 -)
 +    val viewOnly: Boolean = false,
 +    val locked: Zatoshi = Zatoshi(0),
@@ -72065,7 +72067,7 @@ index ead94ba5d..211fd2783 100644
 -    val amount: Zatoshi?,
 +    val amount: Zatoshi,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/BalanceWidgetVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/BalanceWidgetVM.kt
-index b0370b7b4..bffad0ed1 100644
+index b0370b7b4..4fb7ece1b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/BalanceWidgetVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/BalanceWidgetVM.kt
 @@ -5 +4,0 @@ import androidx.lifecycle.viewModelScope
@@ -72099,6 +72101,9 @@ index b0370b7b4..bffad0ed1 100644
 @@ -61 +50 @@ class BalanceWidgetVM(
 -        totalBalance = pools?.total ?: account?.totalBalance,
 +        totalBalance = pools?.takeIf { it.owner == account?.sdkAccount?.accountUuid }?.total ?: account?.ownedTotal(),
+@@ -66 +55 @@ class BalanceWidgetVM(
+-                account == null -> null
++                account?.isSpendable != true -> null
 @@ -74 +62,0 @@ class BalanceWidgetVM(
 -    @Suppress("CyclomaticComplexMethod", "ReturnCount")
 @@ -76,44 +64,10 @@ class BalanceWidgetVM(
@@ -80494,7 +80499,7 @@ index fc469c300..bf276aed9 100644
 +                }
 +            ),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/ExactOutputVMMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/ExactOutputVMMapper.kt
-index b6549dd8b..78d5ba914 100644
+index b6549dd8b..47009e484 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/ExactOutputVMMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/ExactOutputVMMapper.kt
 @@ -4,0 +5,3 @@ import co.electriccoin.zcash.ui.R
@@ -80558,15 +80563,17 @@ index b6549dd8b..78d5ba914 100644
 @@ -155 +166 @@ internal class ExactOutputVMMapper {
 -                            ?.let { stringResByDynamicNumber(it, includeGroupingSeparator = false) }
 +                            ?.let { stringResByNumber(it, minDecimals = 0, includeGroupingSeparator = false) }
-@@ -165 +176,3 @@ internal class ExactOutputVMMapper {
+@@ -165 +176,5 @@ internal class ExactOutputVMMapper {
 -        if (state.isInsufficientFunds) {
 +        if (state.precisionError != null) {
 +            state.precisionError
++        } else if (state.account is co.electriccoin.zcash.ui.common.model.ViewOnlyAccount) {
++            stringRes(R.string.balance_breakdown_view_only)
 +        } else if (state.isInsufficientFunds) {
-@@ -173 +186 @@ internal class ExactOutputVMMapper {
+@@ -173 +188 @@ internal class ExactOutputVMMapper {
 -        onTextFieldChange: (amount: NumberTextFieldInnerState, fiat: NumberTextFieldInnerState) -> Unit,
 +        onTextFieldChange: PayAmountChange,
-@@ -178,26 +191,6 @@ internal class ExactOutputVMMapper {
+@@ -178,26 +193,6 @@ internal class ExactOutputVMMapper {
 -                val amount = amountInnerState.amount
 -                val asset = state.asset
 -                val fiat =
@@ -80599,13 +80606,13 @@ index b6549dd8b..78d5ba914 100644
 +                    createFiatAmountInnerState(amountInnerState, state.fiatAmount, state.asset)
 +                }
 +                onTextFieldChange(amountInnerState, fiat, false)
-@@ -207 +200 @@ internal class ExactOutputVMMapper {
+@@ -207 +202 @@ internal class ExactOutputVMMapper {
 -                if (state.isInsufficientFunds) {
 +                if (state.precisionError != null || state.isInsufficientFunds) {
-@@ -216 +209 @@ internal class ExactOutputVMMapper {
+@@ -216 +211 @@ internal class ExactOutputVMMapper {
 -        onTextFieldChange: (amount: NumberTextFieldInnerState, fiat: NumberTextFieldInnerState) -> Unit,
 +        onTextFieldChange: PayAmountChange,
-@@ -221,23 +214,6 @@ internal class ExactOutputVMMapper {
+@@ -221,23 +216,6 @@ internal class ExactOutputVMMapper {
 -                val fiat = fiatInnerState.amount
 -                val asset = state.asset
 -                val amount =
@@ -80635,15 +80642,15 @@ index b6549dd8b..78d5ba914 100644
 +                    createAmountInnerState(fiatInnerState, state.amount, state.asset)
 +                }
 +                onTextFieldChange(amount, fiatInnerState, true)
-@@ -369 +345 @@ internal class ExactOutputVMMapper {
+@@ -369 +347 @@ internal class ExactOutputVMMapper {
 -                    state.getOriginTokenAmount()?.let {
 +                    amount?.takeIf { it.signum() > 0 && state.precisionError == null }?.let {
-@@ -387,2 +363,2 @@ internal class ExactOutputVMMapper {
+@@ -387,2 +365,2 @@ internal class ExactOutputVMMapper {
 -                            state.asset.usdPrice != null &&
 -                            state.swapAssets.zecAsset?.usdPrice != null &&
 +                            state.asset.usdPrice?.signum() == 1 &&
 +                            state.swapAssets.zecAsset?.usdPrice?.signum() == 1 &&
-@@ -393 +369,6 @@ internal class ExactOutputVMMapper {
+@@ -393 +371,6 @@ internal class ExactOutputVMMapper {
 -                            !mayContainGiftCardSecret(state.selectedABContact?.address ?: state.address) &&
 +                            validateSwapRecipient(
 +                                state.selectedABContact?.address ?: state.address,
@@ -80651,7 +80658,7 @@ index b6549dd8b..78d5ba914 100644
 +                                state.asset.tokenTicker,
 +                                state.selectedABContact?.blockchain?.chainTicker
 +                            ).isValid &&
-@@ -411,6 +392,6 @@ internal class ExactOutputVMMapper {
+@@ -411,6 +394,6 @@ internal class ExactOutputVMMapper {
 -                when {
 -                    text.isEmpty() -> null
 -                    text.isBlank() -> stringRes("")
@@ -80664,16 +80671,16 @@ index b6549dd8b..78d5ba914 100644
 +                    state.asset?.tokenTicker,
 +                    state.selectedABContact?.blockchain?.chainTicker
 +                ).errorText(state.asset?.chainTicker),
-@@ -434 +414,0 @@ private data class ExactOutputInternalState(
+@@ -434 +416,0 @@ private data class ExactOutputInternalState(
 -    override val isABHintVisible: Boolean,
-@@ -447 +426,0 @@ private data class ExactOutputInternalState(
+@@ -447 +428,0 @@ private data class ExactOutputInternalState(
 -        isABHintVisible = original.isABHintVisible,
-@@ -457,0 +437,4 @@ private data class ExactOutputInternalState(
+@@ -457,0 +439,4 @@ private data class ExactOutputInternalState(
 +    val precisionError = asset?.takeIf { amount.amount?.fitsAsset(it) == false }?.let {
 +        stringRes(R.string.private_pay_precision, it.tokenTicker, it.decimals)
 +    }
 +
-@@ -459,7 +442,2 @@ private data class ExactOutputInternalState(
+@@ -459,7 +444,2 @@ private data class ExactOutputInternalState(
 -        val tokenAmount = amount.amount
 -        val usdPrice = asset?.usdPrice
 -        return if (tokenAmount == null || usdPrice == null) {
@@ -80683,7 +80690,7 @@ index b6549dd8b..78d5ba914 100644
 -        }
 +        val price = asset?.usdPrice?.takeIf { it.signum() > 0 } ?: return null
 +        return getOriginTokenAmount()?.multiply(price, MathContext.DECIMAL128)
-@@ -470,11 +448 @@ private data class ExactOutputInternalState(
+@@ -470,11 +450 @@ private data class ExactOutputInternalState(
 -    fun getZatoshi(): Zatoshi? {
 -        val amountToken = getOriginTokenAmount()
 -        return if (swapAssets.zecAsset?.usdPrice == null || asset?.usdPrice == null || amountToken == null) {
@@ -80696,7 +80703,7 @@ index b6549dd8b..78d5ba914 100644
 -        }
 -    }
 +    fun getZatoshi(): Zatoshi? = getZec()?.convertZecToZatoshi()
-@@ -483,8 +451,2 @@ private data class ExactOutputInternalState(
+@@ -483,8 +453,2 @@ private data class ExactOutputInternalState(
 -        val amountToken = getOriginTokenAmount()
 -        return if (swapAssets.zecAsset?.usdPrice == null || asset?.usdPrice == null || amountToken == null) {
 -            null
@@ -80707,10 +80714,10 @@ index b6549dd8b..78d5ba914 100644
 -        }
 +        val price = swapAssets.zecAsset?.usdPrice?.takeIf { it.signum() > 0 } ?: return null
 +        return getOriginFiatAmount()?.divide(price, MathContext.DECIMAL128)
-@@ -507 +469 @@ internal data class ExactOutputStateCallbacks(
+@@ -507 +471 @@ internal data class ExactOutputStateCallbacks(
 -    val onTextFieldChange: (amount: NumberTextFieldInnerState, fiat: NumberTextFieldInnerState) -> Unit,
 +    val onTextFieldChange: PayAmountChange,
-@@ -511,0 +474,3 @@ internal data class ExactOutputStateCallbacks(
+@@ -511,0 +476,3 @@ internal data class ExactOutputStateCallbacks(
 +
 +internal fun NumberTextFieldInnerState.sameInputAs(other: NumberTextFieldInnerState): Boolean =
 +    amount == other.amount && innerTextFieldState.value == other.innerTextFieldState.value
@@ -89758,7 +89765,7 @@ index 402412266..52ee2604b 100644
 -                color = ZashiColors.Text.textLight
 +                color = ZashiColors.HintTooltips.defaultFg
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt
-index 4e17a4f74..5cc7e4148 100644
+index 4e17a4f74..929e85e21 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt
 @@ -45 +44,0 @@ import androidx.compose.ui.semantics.Role
@@ -89878,19 +89885,23 @@ index 4e17a4f74..5cc7e4148 100644
 -                )
 +                (recipientAddressState.type is AddressType.Valid &&
 +                    !recipientAddressState.paymentType.isPublicRecipient)
-@@ -294 +302 @@ private fun SendForm(
+@@ -290,0 +299,3 @@ private fun SendForm(
++        if (selectedAccount is co.electriccoin.zcash.ui.common.model.ViewOnlyAccount) {
++            Text(stringResource(R.string.balance_breakdown_view_only), style = ZashiTypography.textSm)
++        }
+@@ -294 +305 @@ private fun SendForm(
 -                if (recipientAddressState.type == AddressType.Transparent || !isMemoFieldAvailable) {
 +                if (!isMemoFieldAvailable) {
-@@ -299,4 +307 @@ private fun SendForm(
+@@ -299,4 +310 @@ private fun SendForm(
 -            isTransparentOrTextRecipient =
 -                recipientAddressState.type?.let {
 -                    it == AddressType.Transparent || it == AddressType.Tex
 -                } ?: false,
 +            isTransparentOrTextRecipient = recipientAddressState.paymentType.isPublicRecipient,
-@@ -305 +310 @@ private fun SendForm(
+@@ -305 +313 @@ private fun SendForm(
 -            selectedAccount = selectedAccount
 +            spendableShieldedBalance = selectedAccount.paymentBalance
-@@ -310,5 +315,9 @@ private fun SendForm(
+@@ -310,5 +318,9 @@ private fun SendForm(
 -        SendFormMemoTextField(
 -            memoState = memoState,
 -            setMemoState = setMemoState,
@@ -89905,14 +89916,14 @@ index 4e17a4f74..5cc7e4148 100644
 +                isMemoFieldAvailable = isMemoFieldAvailable,
 +            )
 +        }
-@@ -322,0 +332,4 @@ private fun SendForm(
+@@ -322,0 +335,4 @@ private fun SendForm(
 +        if (onReviewMax != null && recipientAddressState.type is AddressType.Valid) {
 +            ShieldedMaxButton(preparing, onReviewMax)
 +            Spacer(Modifier.height(8.dp))
 +        }
-@@ -323,0 +337 @@ private fun SendForm(
+@@ -323,0 +340 @@ private fun SendForm(
 +            preparing = preparing && onReviewMax == null,
-@@ -332,0 +347,71 @@ private fun SendForm(
+@@ -332,0 +350,71 @@ private fun SendForm(
 +@Composable
 +internal fun PublicMemoConflict(discard: () -> Unit) {
 +    Text(
@@ -89984,11 +89995,11 @@ index 4e17a4f74..5cc7e4148 100644
 +        is AddressType.Invalid, null -> null
 +    }
 +
-@@ -340,0 +426 @@ fun SendButton(
+@@ -340,0 +429 @@ fun SendButton(
 +    preparing: Boolean = false,
-@@ -343 +428,0 @@ fun SendButton(
+@@ -343 +431,0 @@ fun SendButton(
 -    val context = LocalContext.current
-@@ -345 +430,12 @@ fun SendButton(
+@@ -345 +433,12 @@ fun SendButton(
 -    // Common conditions continuously checked for validity
 +    val amount = (amountState as? AmountState.Valid)?.zatoshi
 +    val pqError = if (recipientAddressState.isPqOnly) pqRecipientError(selectedAccount, amount) else null
@@ -90002,14 +90013,14 @@ index 4e17a4f74..5cc7e4148 100644
 +    }
 +    val reviewMemo =
 +        recipientAddressState.paymentType.memoForReview(amount, memoState)
-@@ -347 +443 @@ fun SendButton(
+@@ -347 +446 @@ fun SendButton(
 -        recipientAddressState.type !is AddressType.Invalid &&
 +        recipientAddressState.type is AddressType.Valid &&
-@@ -352,2 +448 @@ fun SendButton(
+@@ -352,2 +451 @@ fun SendButton(
 -            // A valid memo is necessary only for non-transparent recipient
 -            (recipientAddressState.type == AddressType.Transparent || memoState is MemoState.Correct)
 +            pqError == null && reviewMemo != null
-@@ -358,55 +453,3 @@ fun SendButton(
+@@ -358,55 +456,3 @@ fun SendButton(
 -                // SDK side validations
 -                val zecSendValidation =
 -                    ZecSendExt.new(
@@ -90068,24 +90079,24 @@ index 4e17a4f74..5cc7e4148 100644
 +                if (!sendButtonEnabled || preparing) return@launch
 +                val destination = recipientAddressState.destination() ?: return@launch
 +                onCreateZecSend(ZecSend(destination, amountState.zatoshi, Memo(reviewMemo), null))
-@@ -416 +459,2 @@ fun SendButton(
+@@ -416 +462,2 @@ fun SendButton(
 -        enabled = sendButtonEnabled,
 +        enabled = sendButtonEnabled && !preparing,
 +        isLoading = preparing,
-@@ -432,0 +477 @@ fun SendFormAddressTextField(
+@@ -432,0 +480 @@ fun SendFormAddressTextField(
 +    acceptsLinks: Boolean = false,
-@@ -460 +505,4 @@ fun SendFormAddressTextField(
+@@ -460 +508,4 @@ fun SendFormAddressTextField(
 -                stringResource(id = R.string.send_error_invalidAddress)
 +                stringResource(
 +                    if (recipientAddressState.checkUnavailable) R.string.contact_error_addressCheckUnavailable
 +                    else R.string.send_error_invalidAddress
 +                )
-@@ -486 +534,3 @@ fun SendFormAddressTextField(
+@@ -486 +537,3 @@ fun SendFormAddressTextField(
 -                    text = stringResource(id = R.string.send_addressPlaceholder),
 +                    text = stringResource(
 +                        if (acceptsLinks) R.string.send_address_or_link else R.string.send_addressPlaceholder
 +                    ),
-@@ -491,38 +541,15 @@ fun SendFormAddressTextField(
+@@ -491,38 +544,15 @@ fun SendFormAddressTextField(
 -            suffix =
 -                if (hasCameraFeature) {
 -                    {
@@ -90139,7 +90150,7 @@ index 4e17a4f74..5cc7e4148 100644
 +                        painter = painterResource(sendAddressBookState.mode.icon),
 +                        contentDescription = stringResource(sendAddressBookState.mode.contentDescription),
 +                    )
-@@ -530,6 +557,20 @@ fun SendFormAddressTextField(
+@@ -530,6 +560,20 @@ fun SendFormAddressTextField(
 -                            // Spacer(modifier = Modifier.width(6.dp))
 -                        }
 -                    }
@@ -90166,48 +90177,48 @@ index 4e17a4f74..5cc7e4148 100644
 +                    )
 +                }
 +            },
-@@ -547,0 +589,5 @@ fun SendFormAddressTextField(
+@@ -547,0 +592,5 @@ fun SendFormAddressTextField(
 +        if (recipientAddressState.checkUnavailable) {
 +            ZashiTextButton(onClick = { setRecipientAddress(recipientAddressValue) }) {
 +                Text(stringResource(R.string.send_check_again))
 +            }
 +        }
-@@ -560 +606,3 @@ fun SendFormAmountTextField(
+@@ -560 +609,3 @@ fun SendFormAmountTextField(
 -    selectedAccount: WalletAccount,
 +    spendableShieldedBalance: Zatoshi?,
 +    enabled: Boolean = true,
 +    roundForSend: Boolean = true,
-@@ -579 +626,0 @@ fun SendFormAmountTextField(
+@@ -579 +629,0 @@ fun SendFormAmountTextField(
 -                val spendableShieldedBalance = selectedAccount.spendableShieldedBalance
-@@ -610,0 +658 @@ fun SendFormAmountTextField(
+@@ -610,0 +661 @@ fun SendFormAmountTextField(
 +                isEnabled = enabled,
-@@ -617 +665 @@ fun SendFormAmountTextField(
+@@ -617 +668 @@ fun SendFormAmountTextField(
 -                            fiatValue = amountState.fiatValue.getString(context),
 +                            fiatValue = "",
-@@ -642 +690 @@ fun SendFormAmountTextField(
+@@ -642 +693 @@ fun SendFormAmountTextField(
 -                        keyboardType = KeyboardType.Number,
 +                        keyboardType = KeyboardType.Decimal,
-@@ -675 +723 @@ fun SendFormAmountTextField(
+@@ -675 +726 @@ fun SendFormAmountTextField(
 -                    isEnabled = !exchangeRateState.isStale && exchangeRateState.currencyConversion != null,
 +                    isEnabled = enabled && exchangeRateState.usableConversion() != null,
-@@ -676,0 +725,6 @@ fun SendFormAmountTextField(
+@@ -676,0 +728,6 @@ fun SendFormAmountTextField(
 +                    error =
 +                        if (amountState.hasInvalidFiatInput(exchangeRateState)) {
 +                            stringResource(id = R.string.send_error_invalidAmount)
 +                        } else {
 +                            null
 +                        },
-@@ -680 +733,0 @@ fun SendFormAmountTextField(
+@@ -680 +736,0 @@ fun SendFormAmountTextField(
 -                                value = amountState.value.getString(context),
-@@ -683,0 +737 @@ fun SendFormAmountTextField(
+@@ -683,0 +740 @@ fun SendFormAmountTextField(
 +                                roundForSend = roundForSend,
-@@ -699 +753 @@ fun SendFormAmountTextField(
+@@ -699 +756 @@ fun SendFormAmountTextField(
 -                            keyboardType = KeyboardType.Number,
 +                            keyboardType = KeyboardType.Decimal,
-@@ -715 +769 @@ fun SendFormAmountTextField(
+@@ -715 +772 @@ fun SendFormAmountTextField(
 -                                if (!exchangeRateState.isStale) {
 +                                if (exchangeRateState.usableConversion() != null) {
-@@ -726,0 +781,8 @@ fun SendFormAmountTextField(
+@@ -726,0 +784,8 @@ fun SendFormAmountTextField(
 +        if ((amountState as? AmountState.Valid)?.rounded == true) {
 +            Text(
 +                text = amountState.roundedFiatEstimate(context, exchangeRateState)?.getValue()
@@ -90216,14 +90227,14 @@ index 4e17a4f74..5cc7e4148 100644
 +                style = ZashiTypography.textSm,
 +            )
 +        }
-@@ -736,0 +799 @@ fun SendFormMemoTextField(
+@@ -736,0 +802 @@ fun SendFormMemoTextField(
 +    enabled: Boolean = true,
-@@ -758 +821 @@ fun SendFormMemoTextField(
+@@ -758 +824 @@ fun SendFormMemoTextField(
 -            isEnabled = isMemoFieldAvailable,
 +            isEnabled = isMemoFieldAvailable && enabled,
-@@ -813,0 +877 @@ fun SendFormMemoTextField(
+@@ -813,0 +880 @@ fun SendFormMemoTextField(
 +            innerModifier = ZashiTextFieldDefaults.innerModifier.testTag(SendTag.SEND_MEMO_FIELD),
-@@ -817 +881,10 @@ fun SendFormMemoTextField(
+@@ -817 +884,10 @@ fun SendFormMemoTextField(
 -        if (isMemoFieldAvailable) {
 +        if (isMemoFieldAvailable && memoState.needsReplacement) {
 +            Text(
@@ -90235,18 +90246,18 @@ index 4e17a4f74..5cc7e4148 100644
 +                Text(stringResource(R.string.send_memo_discard))
 +            }
 +        } else if (isMemoFieldAvailable) {
-@@ -848,2 +921 @@ private fun PreviewSendFailure() {
+@@ -848,2 +924 @@ private fun PreviewSendFailure() {
 -                onConfirm = {},
 -                reason = "Insufficient balance"
 +                onConfirm = {}
-@@ -858 +929,0 @@ private fun SendFailure(
+@@ -858 +932,0 @@ private fun SendFailure(
 -    reason: String,
-@@ -861,4 +931,0 @@ private fun SendFailure(
+@@ -861,4 +934,0 @@ private fun SendFailure(
 -    // TODO [#1276]: Once we ensure that the reason contains a localized message, we can leverage it for the UI prompt
 -    // TODO [#1276]: Consider adding support for a specific exception in AppAlertDialog
 -    // TODO [#1276]: https://github.com/Electric-Coin-Company/zashi-android/issues/1276
 -
-@@ -868,16 +935,4 @@ private fun SendFailure(
+@@ -868,16 +938,4 @@ private fun SendFailure(
 -            Column(
 -                Modifier.verticalScroll(rememberScrollState())
 -            ) {
@@ -108107,10 +108118,12 @@ index c57c43f26..76e0a4daf 100644
 @@ -236,0 +199 @@ class AccountDataSourceImplViewOnlyDeletionTest {
 +                every { isCurrentSynchronizer(synchronizer) } returns true
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplViewOnlyTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplViewOnlyTest.kt
-index 04895fbcd..b3e0329c2 100644
+index 04895fbcd..7a198c32f 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplViewOnlyTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplViewOnlyTest.kt
-@@ -265 +265,6 @@ class AccountDataSourceImplViewOnlyTest {
+@@ -93,0 +94 @@ class AccountDataSourceImplViewOnlyTest {
++            assertEquals(false, viewOnly.canSpend(Zatoshi(1)))
+@@ -265 +266,6 @@ class AccountDataSourceImplViewOnlyTest {
 -                    dataSource(synchronizer, relaxedBindingProvider()).allAccounts.filterNotNull().first()
 +                    dataSource(synchronizer, relaxedBindingProvider()).allAccounts
 +                        .filterNotNull()
@@ -108118,7 +108131,7 @@ index 04895fbcd..b3e0329c2 100644
 +                            assertFalse(rows.any { it is ViewOnlyAccount && it.isSelected })
 +                            rows.size == 2
 +                        }
-@@ -652,0 +658 @@ class AccountDataSourceImplViewOnlyTest {
+@@ -652,0 +659 @@ class AccountDataSourceImplViewOnlyTest {
 +                    unshieldedLocked = Zatoshi(0),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AddressBookRecipientUniquenessTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AddressBookRecipientUniquenessTest.kt
 new file mode 100644
@@ -120276,7 +120289,7 @@ index 4cdbad7f5..ae7ae349a 100644
 +    }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetBalancePoolsUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetBalancePoolsUseCaseTest.kt
-index a37fd384e..5c1dac88d 100644
+index a37fd384e..630d7e374 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetBalancePoolsUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetBalancePoolsUseCaseTest.kt
 @@ -6,0 +7 @@ import cash.z.ecc.android.sdk.model.AccountUuid
@@ -120320,7 +120333,7 @@ index a37fd384e..5c1dac88d 100644
 +                MutableStateFlow<Map<AccountUuid, AccountBalance>?>(
 +                    balancesFor(accountAUuid, 500_000L, TPQBalance(Zatoshi(300L), Zatoshi(20L)))
 +                )
-@@ -94,0 +125,27 @@ class GetBalancePoolsUseCaseTest {
+@@ -94,0 +125,30 @@ class GetBalancePoolsUseCaseTest {
 +            val first = checkNotNull(emissions.last())
 +            assertEquals(accountAUuid, first.owner)
 +            assertEquals(Zatoshi(500_320L), first.total)
@@ -120342,13 +120355,16 @@ index a37fd384e..5c1dac88d 100644
 +            assertEquals(Zatoshi(50), emissions.last()?.locked)
 +            assertEquals(Zatoshi(500_456), emissions.last()?.total)
 +            assertEquals(false, emissions.last()?.viewOnly)
++            walletBalances.value = mapOf(accountAUuid to original.copy(unshieldedLocked = null))
++            advanceUntilIdle()
++            assertEquals(Zatoshi(0), emissions.last()?.locked)
 +            selectedAccount.value = mockk<WalletAccount> {
 +                every { sdkAccount } returns Account.new(accountAUuid)
 +                every { isSpendable } returns false
 +            }
 +            advanceUntilIdle()
 +            assertEquals(true, emissions.last()?.viewOnly)
-@@ -102,0 +160,7 @@ class GetBalancePoolsUseCaseTest {
+@@ -102,0 +163,7 @@ class GetBalancePoolsUseCaseTest {
 +            walletBalances.value = balancesFor(accountBUuid, 100L)
 +            advanceUntilIdle()
 +            assertEquals(accountBUuid, emissions.last()?.owner)

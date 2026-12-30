@@ -175,6 +175,8 @@ internal class ExactOutputVMMapper {
     private fun createAmountErrorState(state: ExactOutputInternalState): StringResource? =
         if (state.precisionError != null) {
             state.precisionError
+        } else if (state.account is co.electriccoin.zcash.ui.common.model.ViewOnlyAccount) {
+            stringRes(R.string.balance_breakdown_view_only)
         } else if (state.isInsufficientFunds) {
             stringRes(R.string.send_error_insufficientFunds)
         } else {

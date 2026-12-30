@@ -38,10 +38,11 @@ class GetBalancePoolsUseCase(
                                 val sapling = balance.sapling.total + balance.sapling.locked
                                 val ironwood = balance.ironwood.total + balance.ironwood.locked
                                 val transparent = balance.unshielded
+                                val publicLock = balance.unshieldedLocked?.takeIf { it <= transparent } ?: Zatoshi(0)
                                 BalancePools(
                                     owner = account,
                                     viewOnly = !selection.second,
-                                    locked = balance.unshieldedLocked + balance.orchard.locked +
+                                    locked = publicLock + balance.orchard.locked +
                                         balance.sapling.locked + balance.ironwood.locked,
                                     pqTransparent = balance.tpq.total,
                                     orchard = orchard,

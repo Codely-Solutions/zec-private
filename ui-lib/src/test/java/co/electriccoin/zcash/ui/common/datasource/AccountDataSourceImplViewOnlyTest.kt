@@ -91,6 +91,7 @@ class AccountDataSourceImplViewOnlyTest {
             assertEquals("transparent-address", viewOnly.transparentAddress)
             assertEquals(Zatoshi(100L), viewOnly.spendableShieldedBalance)
             assertEquals(Zatoshi(105L), viewOnly.totalBalance)
+            assertEquals(false, viewOnly.canSpend(Zatoshi(1)))
             assertEquals(listOf<UnifiedAddressRequest>(UnifiedAddressRequest.Orchard), requests)
             coVerify(exactly = 0) { synchronizer.getSaplingAddress(any()) }
         }

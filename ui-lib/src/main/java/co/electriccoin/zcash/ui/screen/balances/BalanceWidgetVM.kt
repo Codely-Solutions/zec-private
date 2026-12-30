@@ -52,7 +52,7 @@ class BalanceWidgetVM(
         button =
             when {
                 !args.isBalanceButtonEnabled -> null
-                account == null -> null
+                account?.isSpendable != true -> null
                 else -> createBalanceButtonState(account)
             },
         showDust = args.showDust,

@@ -134,7 +134,7 @@ sealed interface WalletAccount : Comparable<WalletAccount> {
     val paymentBalance: Zatoshi?
         get() = spendableShieldedBalance?.plus(spendablePq)
 
-    fun canSpend(amount: Zatoshi): Boolean? = paymentBalance?.let { it >= amount }
+    fun canSpend(amount: Zatoshi): Boolean? = if (isSpendable) paymentBalance?.let { it >= amount } else false
 
     /**
      * This account's [LoadedAccountBalances], bundled once every contributing figure has loaded.

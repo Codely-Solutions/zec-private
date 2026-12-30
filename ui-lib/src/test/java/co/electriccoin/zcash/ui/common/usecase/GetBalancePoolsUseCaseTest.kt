@@ -143,6 +143,9 @@ class GetBalancePoolsUseCaseTest {
             assertEquals(Zatoshi(50), emissions.last()?.locked)
             assertEquals(Zatoshi(500_456), emissions.last()?.total)
             assertEquals(false, emissions.last()?.viewOnly)
+            walletBalances.value = mapOf(accountAUuid to original.copy(unshieldedLocked = null))
+            advanceUntilIdle()
+            assertEquals(Zatoshi(0), emissions.last()?.locked)
             selectedAccount.value = mockk<WalletAccount> {
                 every { sdkAccount } returns Account.new(accountAUuid)
                 every { isSpendable } returns false
