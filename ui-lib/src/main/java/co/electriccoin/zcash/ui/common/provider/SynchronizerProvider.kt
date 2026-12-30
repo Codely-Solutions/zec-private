@@ -51,11 +51,26 @@ interface SynchronizerProvider {
 
     suspend fun getVotingWalletDbPath(): String
 
-    fun isCurrentSynchronizer(engine: Synchronizer): Boolean = synchronizer.value === engine
+    fun isCurrentSynchronizer(engine: Synchronizer): Boolean =
+        synchronizer.value === engine && !isAwaitingReplacement(engine)
 
     fun isAwaitingReplacement(engine: Synchronizer): Boolean = false
 
     fun resetSynchronizer()
+}
+
+/** The SDK schedules a reset asynchronously and can still publish the retiring engine. */
+internal class SynchronizerOwnership(private val published: StateFlow<Synchronizer?>) {
+    @Volatile
+    private var retiringEngine: java.lang.ref.WeakReference<Synchronizer>? = null
+
+    fun retire() {
+        published.value?.let { retiringEngine = java.lang.ref.WeakReference(it) }
+    }
+
+    fun retiring(engine: Synchronizer) = retiringEngine?.get() === engine
+
+    fun current(engine: Synchronizer) = published.value === engine && !retiring(engine)
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -71,6 +86,7 @@ class SynchronizerProviderImpl(
 ) : SynchronizerProvider {
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
+    private val ownership = SynchronizerOwnership(walletCoordinator.synchronizer)
     override val error = MutableStateFlow<SynchronizerError?>(null)
 
     override val isSeedMismatch: StateFlow<Boolean> = walletCoordinator.isSeedMismatch
@@ -112,7 +128,7 @@ class SynchronizerProviderImpl(
             }.collectLatest { (engine, accounts) ->
                 runCatchingRecoverable {
                     walletProvisioning.confirm(engine, accounts, walletCoordinator.keySource) {
-                        walletCoordinator.synchronizer.value === engine
+                        isCurrentSynchronizer(engine)
                     }
                 }.onFailure { Twig.warn { "Wallet provisioning confirmation is still pending" } }
             }
@@ -122,9 +138,9 @@ class SynchronizerProviderImpl(
                 .flatMapLatest { engine -> engine?.status?.map { engine to it } ?: emptyFlow() }
                 .distinctUntilChanged()
                 .collect { (engine, status) ->
-                    if (status == Synchronizer.Status.SYNCED && walletCoordinator.synchronizer.value === engine) {
+                    if (status == Synchronizer.Status.SYNCED && isCurrentSynchronizer(engine)) {
                         runCatching {
-                            migrationSyncedHook.value.onSynced { walletCoordinator.synchronizer.value === engine }
+                            migrationSyncedHook.value.onSynced { isCurrentSynchronizer(engine) }
                         }
                             .onFailure { Twig.warn { "Migration sync hook failed (${it.javaClass.simpleName})" } }
                     }
@@ -136,7 +152,7 @@ class SynchronizerProviderImpl(
         withContext(Dispatchers.IO) {
             synchronizer
                 .filterNotNull()
-                .first()
+                .first(::isCurrentSynchronizer)
         }
 
     override suspend fun getSynchronizerOrNull(): Synchronizer? =
@@ -151,16 +167,12 @@ class SynchronizerProviderImpl(
     override suspend fun getVotingWalletDbPath(): String =
         getSynchronizer().getWalletDbPathForVoting()
 
-    override fun isCurrentSynchronizer(engine: Synchronizer) = walletCoordinator.synchronizer.value === engine
+    override fun isCurrentSynchronizer(engine: Synchronizer) = ownership.current(engine)
 
-    // The SDK can still expose the previous engine while a reset is pending.
-    @Volatile
-    private var retiring: java.lang.ref.WeakReference<Synchronizer>? = null
-
-    override fun isAwaitingReplacement(engine: Synchronizer) = retiring?.get() === engine
+    override fun isAwaitingReplacement(engine: Synchronizer) = ownership.retiring(engine)
 
     override fun resetSynchronizer() {
-        walletCoordinator.synchronizer.value?.let { retiring = java.lang.ref.WeakReference(it) }
+        ownership.retire()
         walletCoordinator.resetSynchronizer()
     }
 

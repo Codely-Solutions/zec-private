@@ -502,7 +502,8 @@ class AccountDataSourceImpl(
         val id = account.sdkAccount.accountUuid
         val revision = selectionRevision
         val engine = synchronizerProvider.synchronizer.value
-        fun current() = revision == selectionRevision && engine === synchronizerProvider.synchronizer.value &&
+        fun current() = revision == selectionRevision && engine != null &&
+            engine === synchronizerProvider.synchronizer.value && synchronizerProvider.isCurrentSynchronizer(engine) &&
             allAccounts.value?.firstOrNull { it.isSelected }?.sdkAccount?.accountUuid == id &&
             owner?.permits() != false
 

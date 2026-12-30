@@ -85,6 +85,7 @@ class AccountDataSourceImplTest {
         versions: MutableStateFlow<Long> = MutableStateFlow(0L),
         committed: MutableStateFlow<AccountUuid?> = selected,
         roster: MutableStateFlow<List<Account>> = MutableStateFlow(sdkRows),
+        retiring: MutableStateFlow<Boolean> = MutableStateFlow(false),
     ): AccountDataSourceImpl {
         val synchronizer =
             mockk<Synchronizer> {
@@ -104,7 +105,7 @@ class AccountDataSourceImplTest {
         val synchronizerProvider =
             mockk<SynchronizerProvider> {
                 every { this@mockk.synchronizer } returns engines
-                every { isCurrentSynchronizer(any()) } answers { firstArg<Synchronizer>() === engines.value }
+                every { isCurrentSynchronizer(any()) } answers { !retiring.value && firstArg<Synchronizer>() === engines.value }
             }
         val selectedAccountUUIDProvider =
             mockk<SelectedAccountUUIDProvider> {
@@ -244,6 +245,26 @@ class AccountDataSourceImplTest {
             resume.complete(Unit)
         }
         assertEquals("unified-address-3", withTimeout(5000L) { source.requestNextShieldedAddress(true) })
+    }
+
+    @Test
+    fun resetDuringDerivationCannotPublishOrReturnARetiringEnginesAddress() = runBlocking {
+        val retiring = MutableStateFlow(false)
+        val requests = mutableListOf<UnifiedAddressRequest>()
+        val source = dataSource(
+            MutableStateFlow(null),
+            retiring = retiring,
+            addressRequests = requests,
+            beforeAddress = { if (it == 2) retiring.value = true },
+        )
+        withTimeout(5000L) {
+            val wallet = source.getSelectedAccount()
+            assertEquals("unified-address-1", wallet.unifiedAddress)
+            assertFailsWith<kotlinx.coroutines.CancellationException> { source.requestNextShieldedAddress(true) }
+            assertFailsWith<kotlinx.coroutines.CancellationException> { source.requestNextShieldedAddress(false) }
+            assertEquals(2, requests.size)
+            assertEquals(wallet.unifiedAddress, source.getSelectedAccount().unifiedAddress)
+        }
     }
 
     @Test
