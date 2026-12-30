@@ -54,6 +54,7 @@ class MigrationKeystoneSignVM(
     private var activeRound: SigningRound? = null
     private var build: Job? = null
     private var dismissed = false
+    private val expired = MutableStateFlow(false)
     private val qrFrameIndex = MutableStateFlow(0)
 
     // (0-based round index, total round count) for the batch currently being signed — null until
@@ -77,7 +78,7 @@ class MigrationKeystoneSignVM(
     // scanned, and so a resumed round never rebuilds (and thereby diverges from) PCZTs an earlier
     // round already got signatures for.
     private fun buildBatch() {
-        if (dismissed || build?.isActive == true) return
+        if (dismissed || expired.value || build?.isActive == true) return
         build = viewModelScope.launch {
             runCatching {
                 val owner = origin ?: captureOwner().also { origin = it }
@@ -87,7 +88,7 @@ class MigrationKeystoneSignVM(
                 val caller = coroutineContext.job
                 migrationWrites.mutate(owner) { sdk -> buildRound(sdk, round, caller) }
             }.onSuccess { result ->
-                if (result != null && !dismissed) {
+                if (result != null && !dismissed && !expired.value) {
                     val (parts, roundIndex, totalRounds) = result
                     qrFrameIndex.value = 0
                     qrParts.value = parts
@@ -95,6 +96,7 @@ class MigrationKeystoneSignVM(
                 }
             }.onFailure { error ->
                 if (error is CancellationException) throw error
+                if (expired.value || dismissed) return@onFailure
                 failureSheet.update {
                     MigrationTransferFailureState(
                         message =
@@ -116,10 +118,12 @@ class MigrationKeystoneSignVM(
                                 }
                             },
                         onRetry = {
-                            failureSheet.value = null
-                            buildBatch()
+                            if (!expired.value) {
+                                failureSheet.value = null
+                                buildBatch()
+                            }
                         },
-                        onDismiss = { failureSheet.value = null },
+                        onDismiss = { if (!expired.value) failureSheet.value = null },
                     )
                 }
             }
@@ -131,8 +135,14 @@ class MigrationKeystoneSignVM(
             getSelectedWalletAccount.observe(),
             qrParts,
             qrFrameIndex,
-            roundInfo
-        ) { account, parts, frameIndex, round ->
+            roundInfo,
+            expired,
+        ) { account, parts, frameIndex, round, unavailable ->
+            if (unavailable || dismissed) return@combine null
+            if (origin?.let { migrationWrites.currentAccount(it) == null } == true) {
+                expireRound()
+                return@combine null
+            }
             val accountKeyId = account?.sdkAccount?.accountUuid?.toStorageKeyId()
             if (account == null || accountKeyId == null || pendingSchedule.peek(accountKeyId) == null) {
                 // Edge case only (e.g. process death mid-flow) — the schedule is proposed
@@ -169,15 +179,17 @@ class MigrationKeystoneSignVM(
                     ),
                 badgeText = stringRes(DesignR.string.migrationKeystoneSign_badgeHardware),
                 generateNextQrCode = {
-                    val size = parts?.size ?: 1
-                    qrFrameIndex.value = (frameIndex + 1) % size
+                    if (!parts.isNullOrEmpty() && displayed != null && canUse(displayed)) {
+                        qrFrameIndex.value = (frameIndex + 1) % parts.size
+                    }
                 },
                 qrData = parts?.getOrNull(frameIndex),
                 positiveButton =
                     ButtonState(
                         text = stringRes(DesignR.string.migrationKeystoneSign_getSignature),
+                        isEnabled = !parts.isNullOrEmpty() && displayed != null,
                         onClick = {
-                            if (parts != null && displayed != null && isCurrent(displayed)) {
+                            if (!parts.isNullOrEmpty() && displayed != null && canUse(displayed)) {
                                 val owner = displayed.owner
                                 navigationRouter.forward(
                                     MigrationKeystoneScanArgs(
@@ -199,7 +211,10 @@ class MigrationKeystoneSignVM(
     val state: StateFlow<SignKeystoneTransactionState?> =
         combinedState.stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT.inWholeMilliseconds),
+            started = SharingStarted.WhileSubscribed(
+                stopTimeoutMillis = ANDROID_STATE_FLOW_TIMEOUT.inWholeMilliseconds,
+                replayExpirationMillis = 0,
+            ),
             initialValue = null,
         )
 
@@ -213,8 +228,15 @@ class MigrationKeystoneSignVM(
         navigationRouter.back()
     }
 
+    private fun canUse(round: SigningRound): Boolean {
+        if (activeRound !== round) return false
+        val current = isCurrent(round)
+        if (!current) expireRound()
+        return current
+    }
+
     private fun isCurrent(round: SigningRound): Boolean =
-        !dismissed && activeRound === round && migrationWrites.currentAccount(round.owner) != null &&
+        !dismissed && !expired.value && activeRound === round && migrationWrites.currentAccount(round.owner) != null &&
             pendingSchedule.peek(round.owner.accountKey) === round.schedule &&
             pendingKeystonePczts.get(round.owner.accountKey) === round.pczts
 
@@ -228,7 +250,22 @@ class MigrationKeystoneSignVM(
         val accountKeyId = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
         return checkNotNull(migrationWrites.captureSelected()?.takeIf { it.accountKey == accountKeyId }) {
             "Migration wallet changed"
+        }.also { owner ->
+            viewModelScope.launch {
+                migrationWrites.observeCurrent(owner).collect { if (!it) expireRound() }
+            }
         }
+    }
+
+    private fun expireRound() {
+        if (dismissed || !expired.compareAndSet(false, true)) return
+        build?.cancel()
+        qrParts.value = null
+        failureSheet.value = MigrationTransferFailureState(
+            message = stringRes(DesignR.string.restartMigration_expired),
+            onRetry = null,
+            onDismiss = { onReject(null) },
+        )
     }
 
     private suspend fun buildRound(

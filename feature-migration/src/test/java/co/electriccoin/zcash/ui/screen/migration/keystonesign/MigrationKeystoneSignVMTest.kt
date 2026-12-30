@@ -570,11 +570,41 @@ class MigrationKeystoneSignVMTest {
     }
 
     @Test
+    fun losingTheSelectionRetiresEvenASingleFrameAndPreservesTheNextPlan() = runTest {
+        val plans = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
+        val pczts = PendingKeystoneMigrationPcztsRepositoryImpl()
+        val router = FakeNavigationRouter()
+        val vm = vm(fakeSdk(), plans, pczts, router)
+        val collectJob = launch { vm.state.collect {} }
+        advanceUntilIdle()
+        val original = assertNotNull(vm.state.value)
+        assertNotNull(original.qrData)
+        ownerCurrent.value = false
+        advanceUntilIdle()
+        assertNull(vm.state.value)
+        val expired = assertNotNull(vm.failureSheet.value)
+        assertNull(expired.onRetry)
+        ownerCurrent.value = true
+        original.generateNextQrCode()
+        original.positiveButton.onClick()
+        advanceUntilIdle()
+        assertNull(vm.state.value)
+        assertTrue(router.forwardedRoutes.isEmpty())
+        val replacement = schedule().copy(proposalHandle = 99)
+        plans.set(testAccountKeyId, replacement)
+        expired.onDismiss()
+        expired.onDismiss()
+        assertEquals(1, router.backCount)
+        assertTrue(plans.peek(testAccountKeyId) === replacement)
+        collectJob.cancel()
+    }
+
+    @Test
     fun oldQrActionsLeaveTheReplacementRoundAndRouteUntouched() = runTest {
         val pendingSchedule = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
         val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl()
         val router = FakeNavigationRouter()
-        val vm = vm(fakeSdk(), pendingSchedule, pendingPczts, router)
+        val vm = vm(fakeSdk(listOf("a", "b")), pendingSchedule, pendingPczts, router)
         val collectJob = launch { vm.state.collect {} }
         advanceUntilIdle()
         val displayed = assertNotNull(vm.state.value)
@@ -583,6 +613,10 @@ class MigrationKeystoneSignVMTest {
 
         displayed.positiveButton.onClick()
         displayed.onBack()
+        displayed.generateNextQrCode()
+        advanceUntilIdle()
+        assertNull(vm.state.value)
+        assertNull(assertNotNull(vm.failureSheet.value).onRetry)
 
         assertTrue(pendingSchedule.peek(testAccountKeyId) === replacement)
         assertEquals(0, router.backCount)
@@ -794,9 +828,12 @@ class MigrationKeystoneSignVMTest {
         navigationRouter = router,
     )
 
+    private val ownerCurrent = kotlinx.coroutines.flow.MutableStateFlow(true)
+
     private fun migrationWrites(loadSdk: () -> OrchardMigrationSdk): MigrationWalletWrites = mockk {
         val owner = MigrationWriteOwner(testAccountKeyId, 0, 0)
         every { captureSelected() } returns owner
+        every { observeCurrent(owner) } returns ownerCurrent
         every { currentAccount(owner) } returns mockk(relaxed = true)
         coEvery { mutate<Triple<List<String>, Int, Int>>(owner, any()) } coAnswers {
             withContext(NonCancellable) {
