@@ -884,6 +884,8 @@
     <string name="swapToZec_swapDetails">Detalles del swap</string>
     <string name="private_refresh_swap">Actualizar estado</string>
     <string name="private_original_deposit_deadline">Plazo original para el depósito</string>
+    <string name="private_original_minimum">Depósito mínimo original</string>
+    <string name="private_deposit_minimum_conflict">No se pudo confirmar el mínimo original con el último informe. Toca Actualizar estado. No envíes más a esta dirección.</string>
     <string name="private_past_deposit">Depósito · No reutilizar</string>
     <string name="swapToZec_depositTo">Depositar en</string>
     <string name="swapStatus_swapExpired">Swap expirado</string>

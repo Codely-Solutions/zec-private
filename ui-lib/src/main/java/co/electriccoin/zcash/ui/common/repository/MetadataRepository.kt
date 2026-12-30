@@ -259,6 +259,7 @@ class MetadataRepositoryImpl(
                 approvedRecipientHash = paymentRecipientHash(quote.destinationAddress.address),
                 minimumOutput = checkNotNull(quote.minimumAmountOut),
                 originalDepositDeadlineMillis = quote.deadline.toEpochMilliseconds(),
+                originalMinimumDeposit = quote.minimumAmountIn,
                 status = SwapStatus.PENDING,
             )
         }
@@ -599,6 +600,7 @@ data class TransactionSwapMetadata(
     val fundingNotSubmitted: Boolean = false,
     val hasFundingReservation: Boolean = false,
     val originalDepositDeadline: Instant? = null,
+    val originalMinimumDeposit: BigDecimal? = null,
     val refund: BigDecimal? = null,
     // CrossPay fixes the payout. Other swaps keep the approved minimum separately from live amounts.
     val approvedOutput: BigDecimal? = null,
@@ -659,6 +661,7 @@ internal fun SwapMetadataV3.toBusinessObject(
         fundingNotSubmitted = fundingNotSubmitted,
         hasFundingReservation = fundingReservation != null,
         originalDepositDeadline = originalDepositDeadlineMillis?.let(Instant::ofEpochMilli),
+        originalMinimumDeposit = originalMinimumDeposit?.takeIf { it.signum() > 0 },
         approvedOutput = approvedOutput,
         approvedRecipientHash = approvedRecipientHash,
         // Preserve an explicit correction to zero. Only positive refunds are displayed.

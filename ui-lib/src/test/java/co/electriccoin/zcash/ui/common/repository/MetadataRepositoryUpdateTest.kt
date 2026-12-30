@@ -162,6 +162,7 @@ class MetadataRepositoryUpdateTest {
             every { amountOutFormatted } returns BigDecimal.ONE
             every { minimumAmountOut } returns BigDecimal("0.97")
             every { deadline } returns kotlin.time.Instant.fromEpochMilliseconds(123456789L)
+            every { minimumAmountIn } returns BigDecimal("0.91")
             every { destinationAddress.address } returns "receiver"
         }
         var current = true
@@ -172,6 +173,7 @@ class MetadataRepositoryUpdateTest {
                 any(), any(), any(), any(), any(), any(), any(), any(), any(), key,
                 approvedRecipientHash = paymentRecipientHash("receiver"), minimumOutput = BigDecimal("0.97"),
                 originalDepositDeadlineMillis = 123456789L,
+                originalMinimumDeposit = BigDecimal("0.91"),
             )
         } returns true
         assertTrue(repository.trackIncoming(expected))
@@ -182,6 +184,7 @@ class MetadataRepositoryUpdateTest {
                 any(), any(), any(), any(), any(), any(), any(), any(), any(), key,
                 approvedRecipientHash = paymentRecipientHash("receiver"), minimumOutput = BigDecimal("0.97"),
                 originalDepositDeadlineMillis = 123456789L,
+                originalMinimumDeposit = BigDecimal("0.91"),
             )
         }
     }

@@ -8,6 +8,7 @@ import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
 import co.electriccoin.zcash.ui.common.model.SwapStatus.EXPIRED
 import co.electriccoin.zcash.ui.common.model.SwapStatus.FAILED
@@ -101,17 +102,7 @@ class SwapDetailVM(
                             message = stringResByDateTime(deadline.atZone(ZoneId.systemDefault()), true).withStyle(),
                         )
                     },
-                    minimumDeposit = swapData.status?.takeIf { swapData.error == null }?.let { report ->
-                        if (report.destinationAsset.isZCashAsset) report.minimumAmountIn?.let { amount ->
-                            TransactionDetailInfoRowState(
-                                title = stringRes(R.string.private_minimum_deposit),
-                                message = stringResByCurrencyNumber(
-                                    amount, report.originAsset.tokenTicker, minDecimals = 0,
-                                    maxDecimals = report.originAsset.decimals,
-                                ).withStyle()
-                            )
-                        } else null
-                    },
+                    minimumDeposit = swapData.minimumRow(incoming),
                     refresh = if (swapData.error == null &&
                         (getSwapMessage.canRefreshReport(swapData.status, swapData.savedWarning(args.depositAddress)) ||
                             swapData.data.hasIdleRefund(args.depositAddress))
@@ -129,6 +120,7 @@ class SwapDetailVM(
                     message = getSwapMessage.getMessage(
                         swapData.status,
                         refreshFailed = swapData.error != null,
+                        originalMinimum = incoming?.originalMinimumDeposit,
                         savedWarning = swapData.savedWarning(args.depositAddress),
                         savedStatus = swapData.savedMetadata
                             ?.takeIf { it.depositAddress == args.depositAddress }?.status,
@@ -335,6 +327,27 @@ class SwapDetailVM(
             if (viewModelScope.isActive && displayed) copyToClipboard(value)
         }
     }
+}
+
+private fun SwapData.minimumRow(incoming: TransactionSwapMetadata?): TransactionDetailInfoRowState? {
+    val original = incoming?.originalMinimumDeposit
+    if (original != null) {
+        return TransactionDetailInfoRowState(
+            title = stringRes(R.string.private_original_minimum),
+            message = stringResByCurrencyNumber(
+                original, incoming.origin.tokenTicker, minDecimals = 0, maxDecimals = original.scale().coerceAtLeast(0),
+            ).withStyle()
+        )
+    }
+    // Older records have only the provider's current report.
+    val live = status?.takeIf { error == null && it.destinationAsset.isZCashAsset } ?: return null
+    val amount = live.minimumAmountIn ?: return null
+    return TransactionDetailInfoRowState(
+        title = stringRes(R.string.private_minimum_deposit),
+        message = stringResByCurrencyNumber(
+            amount, live.originAsset.tokenTicker, minDecimals = 0, maxDecimals = live.originAsset.decimals,
+        ).withStyle()
+    )
 }
 
 private fun SwapData.updateTimeRow(): TransactionDetailInfoRowState {

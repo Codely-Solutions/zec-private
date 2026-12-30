@@ -151,6 +151,8 @@ data class SwapMetadataV3(
     val fundingNotSubmitted: Boolean = false,
     // Captured at approval. A later provider response can report a longer address lifetime.
     val originalDepositDeadlineMillis: Long? = null,
+    @Serializable(BigDecimalSerializer::class)
+    val originalMinimumDeposit: BigDecimal? = null,
 ) {
     @Transient
     val totalFeesUsd: BigDecimal = checkNotNull(totalFeesUsdInternal ?: totalUSDFeesInternal)

@@ -425,6 +425,7 @@ class MetadataDataSourceFileTest {
             "deposit", "near", input, output, Zatoshi(0), BigDecimal.ZERO,
             SwapMode.FLEX_INPUT, BigDecimal.ONE, SwapStatus.PENDING, key,
             originalDepositDeadlineMillis = time,
+            originalMinimumDeposit = BigDecimal("0.12345678"),
         )
         assertTrue(save(deadline))
         assertFalse(save(deadline + 1000))
@@ -437,7 +438,9 @@ class MetadataDataSourceFileTest {
             destination = output,
             key = key,
         ))
-        assertEquals(deadline, storedSwaps().swapIds.single().originalDepositDeadlineMillis)
+        val record = storedSwaps().swapIds.single()
+        assertEquals(deadline, record.originalDepositDeadlineMillis)
+        assertEquals(BigDecimal("0.12345678"), record.originalMinimumDeposit)
     }
 
     private suspend fun markSwap(

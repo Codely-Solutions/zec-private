@@ -27,6 +27,7 @@ import co.electriccoin.zcash.ui.design.util.Ellipsize
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByAddress
 import co.electriccoin.zcash.ui.design.util.stringResByDateTime
+import co.electriccoin.zcash.ui.design.util.styledStringResource
 import co.electriccoin.zcash.ui.design.util.stringResByNumber
 import co.electriccoin.zcash.ui.design.util.withStyle
 import co.electriccoin.zcash.ui.screen.swap.detail.support.SwapSupportArgs
@@ -55,6 +56,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
@@ -111,6 +113,27 @@ class SwapDetailVMTest {
             runCurrent()
             assertNull(harness.state().originalDeadline)
         }
+    }
+
+    @Test
+    fun changedMinimumCannotSuggestAWrongShortfall() = runTest {
+        val saved = saved(SwapStatus.INCOMPLETE_DEPOSIT).copy(originalMinimumDeposit = BigDecimal("0.98"))
+        val offline = SwapQuoteStatusData(isLoading = false, savedMetadata = saved, error = unavailable())
+        val harness = harness(offline)
+        val original = assertNotNull(harness.state().minimumDeposit)
+        assertEquals(stringRes(R.string.private_original_minimum), original.title)
+        val report = status(SwapStatus.INCOMPLETE_DEPOSIT)
+        val live = offline.copy(status = report, error = null)
+        harness.emit(live)
+        runCurrent()
+        val conflict = harness.state()
+        assertEquals(original.message, conflict.minimumDeposit?.message)
+        assertEquals(styledStringResource(R.string.private_deposit_minimum_conflict), conflict.message?.text)
+        assertNotNull(conflict.refresh)
+        harness.emit(live.copy(savedMetadata = saved.copy(originalMinimumDeposit = BigDecimal("0.9900"))))
+        runCurrent()
+        val verified = assertNotNull(harness.state().message)
+        assertTrue(verified.text != verified.visibleText(balancesAvailable = false))
     }
 
     @Test

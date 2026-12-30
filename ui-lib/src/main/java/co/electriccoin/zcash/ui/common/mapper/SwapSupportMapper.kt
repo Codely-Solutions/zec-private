@@ -25,6 +25,7 @@ class SwapSupportMapper {
         refreshFailed: Boolean = false,
         savedStatus: SwapStatus? = null,
         savedWarning: Boolean = false,
+        originalMinimum: BigDecimal? = null,
     ): ZashiMessageState? =
         when (quoteStatus?.status) {
             SwapStatus.REFUNDED -> {
@@ -52,7 +53,16 @@ class SwapSupportMapper {
             }
 
             SwapStatus.INCOMPLETE_DEPOSIT -> {
-                if (refreshFailed) unverifiedDeposit() else createIncompleteDepositMessage(quoteStatus)
+                when {
+                    refreshFailed -> unverifiedDeposit()
+                    originalMinimum != null && quoteStatus.minimumAmountIn?.compareTo(originalMinimum) != 0 ->
+                        ZashiMessageState(
+                            title = stringRes(R.string.swapAndPay_status_incompleteDeposit),
+                            text = styledStringResource(R.string.private_deposit_minimum_conflict),
+                            type = ZashiMessageState.Type.WARNING,
+                        )
+                    else -> createIncompleteDepositMessage(quoteStatus)
+                }
             }
 
             SwapStatus.PROCESSING -> processingMessage(quoteStatus, refreshFailed)

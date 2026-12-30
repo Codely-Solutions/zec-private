@@ -1519,6 +1519,8 @@
 
     <string name="private_refresh_swap">Refresh status</string>
     <string name="private_original_deposit_deadline">Original deposit deadline</string>
+    <string name="private_original_minimum">Original minimum deposit</string>
+    <string name="private_deposit_minimum_conflict">We couldn’t verify the original minimum against the latest report. Tap Refresh status. Don’t send more to this address.</string>
     <string name="private_past_deposit">Deposit · Do not reuse</string>
     <string name="private_swap_saved_status">Saved status</string>
     <string name="private_swap_provider_update">Last provider update</string>
