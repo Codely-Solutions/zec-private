@@ -38,7 +38,8 @@ fun WalletDisconnectedMessage(
         title = {
             Text(
                 stringResource(
-                    if (state.waiting) R.string.private_scan_delayed else R.string.smartBanner_content_disconnected_title
+                    if (state.waiting) R.string.private_scan_delayed
+                    else R.string.smartBanner_content_disconnected_title
                 ),
             )
         },

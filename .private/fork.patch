@@ -80509,20 +80509,21 @@ index 000000000..a4e0d66c3
 +@Serializable
 +object WalletDisconnectedInfo
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/disconnected/WalletDisconnectedMessage.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/disconnected/WalletDisconnectedMessage.kt
-index 732436b21..09aabcfcb 100644
+index 732436b21..2f80c1dba 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/disconnected/WalletDisconnectedMessage.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/disconnected/WalletDisconnectedMessage.kt
-@@ -40 +40,3 @@ fun WalletDisconnectedMessage(
+@@ -40 +40,4 @@ fun WalletDisconnectedMessage(
 -                stringResource(R.string.smartBanner_content_disconnected_title),
 +                stringResource(
-+                    if (state.waiting) R.string.private_scan_delayed else R.string.smartBanner_content_disconnected_title
++                    if (state.waiting) R.string.private_scan_delayed
++                    else R.string.smartBanner_content_disconnected_title
 +                ),
-@@ -45 +47,3 @@ fun WalletDisconnectedMessage(
+@@ -45 +48,3 @@ fun WalletDisconnectedMessage(
 -                text = stringResource(R.string.smartBanner_content_disconnected_info),
 +                text = stringResource(
 +                    if (state.waiting) R.string.private_scan_help else R.string.smartBanner_content_disconnected_info
 +                ),
-@@ -52,0 +57 @@ class WalletDisconnectedMessageState(
+@@ -52,0 +58 @@ class WalletDisconnectedMessageState(
 +    val waiting: Boolean = false,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/migration/MigrationMessage.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/migration/MigrationMessage.kt
 index b7200a5d7..532d50791 100644

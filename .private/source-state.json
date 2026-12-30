@@ -2022,7 +2022,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/common/CommonShimmerLoadingScreen.kt": "239645e22dedd325d89c8ccf2e2fb4ab610d047eea5f49f0ae18fb8ff9b7e1c6",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/currency/EnableCurrencyConversionMessage.kt": "b55f03aa61ce9e47b0d767809b87f20f894307a122515ebc99e602bf0eda5550",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/disconnected/WalletDisconnectedInfo.kt": "a43e215f0902b49a30dd4f3e3a258a0a0bd9e0f160125aae1be898174a3d4ca0",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/disconnected/WalletDisconnectedMessage.kt": "5e1cc7d52d3e151152b595c8eaa19677a68c1f26cf5cf196f6a8b72b754dd55e",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/disconnected/WalletDisconnectedMessage.kt": "d202e33de06657d7cfd78612fcd168454327c11c38f60c258d6201c176f3bb26",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/error/WalletErrorMessage.kt": "5cffa45fb72685759e96224791e85535d4e58937aa2729e0028ec288ca988520",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/migration/MigrationMessage.kt": "16f066abbb478e6ac1b5295ffc651ede5f2a5f8bc4037c298f2ce8b52da753a9",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/migration/MigrationMessageState.kt": "dd12e9d9904e53245760a0ad864935cb033b005ec7a0afae3fac0bbd83a6c222",
