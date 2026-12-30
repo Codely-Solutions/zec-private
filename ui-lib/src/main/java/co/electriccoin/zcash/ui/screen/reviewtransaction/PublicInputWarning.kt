@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.screen.reviewtransaction
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
@@ -60,9 +61,13 @@ internal fun PublicInputPrompt(warning: PublicInputWarning, visit: ScreenVisit?)
     DisposableEffect(warning, visit) {
         onDispose { warning.state.value?.onBack?.invoke() }
     }
-    val current = prompt.takeIf { visit?.isCurrent() == true }
-    val visible = if (LocalBalancesAvailable.current) current else {
-        current?.copy(message = stringRes(R.string.private_public_input_message))
+    val current = prompt?.takeIf { visit?.isCurrent() == true } ?: return
+    val showAmount = LocalBalancesAvailable.current
+    // The standard sheet retains its last content during dismissal. Drop stale amounts immediately.
+    key(current, showAmount) {
+        val visible = if (showAmount) current else {
+            current.copy(message = stringRes(R.string.private_public_input_message))
+        }
+        ZashiConfirmationBottomSheet(visible)
     }
-    ZashiConfirmationBottomSheet(visible)
 }

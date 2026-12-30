@@ -41,8 +41,11 @@ class PublicInputWarningRenderTest {
         }
         compose.onNodeWithText("Use public funds?").assertIsDisplayed()
         val stale = compose.runOnIdle { checkNotNull(warning.state.value) }
+        compose.mainClock.autoAdvance = false
         valid.value = false
+        compose.mainClock.advanceTimeBy(64L)
         compose.onNodeWithText("Use public funds?").assertDoesNotExist()
+        compose.mainClock.autoAdvance = true
         compose.runOnIdle {
             stale.primaryAction.onClick()
             assertEquals(false, approved)
@@ -65,8 +68,11 @@ class PublicInputWarningRenderTest {
         compose.onNodeWithText("Use public funds?").assertIsDisplayed()
         compose.onNodeWithText("1.23456789 ZEC", substring = true).assertIsDisplayed()
         compose.onNodeWithText("change", substring = true).assertIsDisplayed()
-        compose.runOnIdle { visible.value = false }
+        compose.mainClock.autoAdvance = false
+        visible.value = false
+        compose.mainClock.advanceTimeByFrame()
         compose.onNodeWithText("1.23456789", substring = true).assertDoesNotExist()
+        compose.mainClock.autoAdvance = true
         compose.onNodeWithText("Anyone can see", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Continue anyway").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Cancel").performScrollTo().performClick()

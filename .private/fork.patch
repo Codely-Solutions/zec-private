@@ -87465,15 +87465,16 @@ index 000000000..a6d0f6bb7
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarning.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarning.kt
 new file mode 100644
-index 000000000..c253cdeed
+index 000000000..bd30b86ae
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarning.kt
-@@ -0,0 +1,68 @@
+@@ -0,0 +1,73 @@
 +package co.electriccoin.zcash.ui.screen.reviewtransaction
 +
 +import androidx.compose.runtime.Composable
 +import androidx.compose.runtime.DisposableEffect
 +import androidx.compose.runtime.getValue
++import androidx.compose.runtime.key
 +import androidx.lifecycle.compose.collectAsStateWithLifecycle
 +import cash.z.ecc.android.sdk.model.Zatoshi
 +import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
@@ -87531,11 +87532,15 @@ index 000000000..c253cdeed
 +    DisposableEffect(warning, visit) {
 +        onDispose { warning.state.value?.onBack?.invoke() }
 +    }
-+    val current = prompt.takeIf { visit?.isCurrent() == true }
-+    val visible = if (LocalBalancesAvailable.current) current else {
-+        current?.copy(message = stringRes(R.string.private_public_input_message))
++    val current = prompt?.takeIf { visit?.isCurrent() == true } ?: return
++    val showAmount = LocalBalancesAvailable.current
++    // The standard sheet retains its last content during dismissal. Drop stale amounts immediately.
++    key(current, showAmount) {
++        val visible = if (showAmount) current else {
++            current.copy(message = stringRes(R.string.private_public_input_message))
++        }
++        ZashiConfirmationBottomSheet(visible)
 +    }
-+    ZashiConfirmationBottomSheet(visible)
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionArgs.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionArgs.kt
 index 479babd2e..b898e84bc 100644
@@ -141761,10 +141766,10 @@ index 000000000..3c64bf209
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarningRenderTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarningRenderTest.kt
 new file mode 100644
-index 000000000..8c42dbc54
+index 000000000..aa8479eb1
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarningRenderTest.kt
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,81 @@
 +package co.electriccoin.zcash.ui.screen.reviewtransaction
 +
 +import androidx.compose.runtime.LaunchedEffect
@@ -141808,8 +141813,11 @@ index 000000000..8c42dbc54
 +        }
 +        compose.onNodeWithText("Use public funds?").assertIsDisplayed()
 +        val stale = compose.runOnIdle { checkNotNull(warning.state.value) }
++        compose.mainClock.autoAdvance = false
 +        valid.value = false
++        compose.mainClock.advanceTimeBy(64L)
 +        compose.onNodeWithText("Use public funds?").assertDoesNotExist()
++        compose.mainClock.autoAdvance = true
 +        compose.runOnIdle {
 +            stale.primaryAction.onClick()
 +            assertEquals(false, approved)
@@ -141832,8 +141840,11 @@ index 000000000..8c42dbc54
 +        compose.onNodeWithText("Use public funds?").assertIsDisplayed()
 +        compose.onNodeWithText("1.23456789 ZEC", substring = true).assertIsDisplayed()
 +        compose.onNodeWithText("change", substring = true).assertIsDisplayed()
-+        compose.runOnIdle { visible.value = false }
++        compose.mainClock.autoAdvance = false
++        visible.value = false
++        compose.mainClock.advanceTimeByFrame()
 +        compose.onNodeWithText("1.23456789", substring = true).assertDoesNotExist()
++        compose.mainClock.autoAdvance = true
 +        compose.onNodeWithText("Anyone can see", substring = true).assertIsDisplayed()
 +        compose.onNodeWithText("Continue anyway").performScrollTo().assertIsDisplayed()
 +        compose.onNodeWithText("Cancel").performScrollTo().performClick()
