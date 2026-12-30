@@ -25,6 +25,24 @@ import org.robolectric.annotation.Config
 class WalletScanInfoTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test
+    fun delayedConnectionHelpEndsAsSoonAsTheTipIsFresh() {
+        val snapshot = mutableStateOf(restoring.copy(isChainTipFresh = false))
+        var opened = 0
+        compose.setContent {
+            ZcashTheme {
+                WalletScanSheet(snapshot.value, onSettings = { opened++ }, connectionHelp = true) {}
+            }
+        }
+        compose.onNodeWithText("Your balance may be out of date", substring = true).assertExists()
+        compose.onNodeWithText("Advanced Settings").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(1, opened)
+            snapshot.value = restoring
+        }
+        compose.onNodeWithText("Advanced Settings").assertDoesNotExist()
+    }
+
     private val restoring = WalletSnapshot(
         isChainTipFresh = true,
         status = Synchronizer.Status.SYNCING,

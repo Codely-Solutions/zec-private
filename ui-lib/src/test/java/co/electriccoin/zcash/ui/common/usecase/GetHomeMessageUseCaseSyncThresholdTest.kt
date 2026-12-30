@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -47,6 +48,17 @@ class GetHomeMessageUseCaseSyncThresholdTest {
         runCurrent()
         assertEquals(HomeMessageData.Backup, seen.last())
         snapshots.value = live.copy(isChainTipFresh = false)
+        runCurrent()
+        assertEquals(HomeMessageData.Backup, seen.last())
+        backup.value = WalletBackupData.Unavailable
+        runCurrent()
+        assertNull(seen.last())
+        advanceTimeBy(59_999)
+        assertNull(seen.last())
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(HomeMessageData.WaitingForTip, seen.last())
+        backup.value = due
         runCurrent()
         assertEquals(HomeMessageData.Backup, seen.last())
         backup.value = WalletBackupData.Unavailable

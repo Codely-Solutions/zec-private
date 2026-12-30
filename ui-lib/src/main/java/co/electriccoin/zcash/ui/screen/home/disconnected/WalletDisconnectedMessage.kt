@@ -37,12 +37,16 @@ fun WalletDisconnectedMessage(
         },
         title = {
             Text(
-                stringResource(R.string.smartBanner_content_disconnected_title),
+                stringResource(
+                    if (state.waiting) R.string.private_scan_delayed else R.string.smartBanner_content_disconnected_title
+                ),
             )
         },
         subtitle = {
             Text(
-                text = stringResource(R.string.smartBanner_content_disconnected_info),
+                text = stringResource(
+                    if (state.waiting) R.string.private_scan_help else R.string.smartBanner_content_disconnected_info
+                ),
             )
         },
         end = null
@@ -50,6 +54,7 @@ fun WalletDisconnectedMessage(
 }
 
 class WalletDisconnectedMessageState(
+    val waiting: Boolean = false,
     val onClick: () -> Unit
 ) : HomeMessageState
 

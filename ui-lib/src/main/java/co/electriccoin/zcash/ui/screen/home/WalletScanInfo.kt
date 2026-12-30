@@ -38,17 +38,18 @@ import co.electriccoin.zcash.ui.screen.common.ZodlInfoBottomSheetView
 import org.koin.compose.koinInject
 
 @Composable
-internal fun WalletScanInfo(entry: NavBackStackEntry) {
+internal fun WalletScanInfo(entry: NavBackStackEntry, connectionHelp: Boolean = false) {
     val snapshots = koinInject<WalletSnapshotDataSource>()
     val router = koinInject<NavigationRouter>()
     val snapshot by snapshots.current.collectAsStateWithLifecycle(initialValue = null)
     val visit = rememberScreenVisit(entry)
     WalletScanSheet(
         snapshot = snapshot,
+        connectionHelp = connectionHelp,
         onSettings = {
             router.navigateFromVisit(
                 entry.id,
-                { visit?.isCurrent() == true && scanInfo(snapshot) == ScanInfo.OFFLINE },
+                { visit?.isCurrent() == true && snapshot.needsSettings(connectionHelp) },
             ) {
                 NavigationCommand.Replace(listOf(AdvancedSettingsArgs))
             }
@@ -59,11 +60,16 @@ internal fun WalletScanInfo(entry: NavBackStackEntry) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun WalletScanSheet(snapshot: WalletSnapshot?, onSettings: () -> Unit, onBack: () -> Unit) {
+internal fun WalletScanSheet(
+    snapshot: WalletSnapshot?,
+    onSettings: () -> Unit,
+    connectionHelp: Boolean = false,
+    onBack: () -> Unit,
+) {
     val info = scanInfo(snapshot)
     ZodlInfoBottomSheetView(
         onBack = onBack,
-        secondaryButton = if (info == ScanInfo.OFFLINE) {
+        secondaryButton = if (snapshot.needsSettings(connectionHelp)) {
             ButtonState(text = stringRes(R.string.settings_advanced), onClick = onSettings)
         } else {
             null
@@ -87,7 +93,10 @@ internal fun WalletScanSheet(snapshot: WalletSnapshot?, onSettings: () -> Unit, 
         )
         Spacer(12.dp)
         Text(
-            text = stringResource(info.body),
+            text = stringResource(
+                if (info == ScanInfo.WAITING && snapshot.needsSettings(connectionHelp)) R.string.private_scan_advice
+                else info.body
+            ),
             color = ZashiColors.Text.textTertiary,
             style = ZashiTypography.textMd,
         )
@@ -105,6 +114,14 @@ internal fun WalletScanSheet(snapshot: WalletSnapshot?, onSettings: () -> Unit, 
         }
     }
 }
+
+private fun WalletSnapshot?.needsSettings(connectionHelp: Boolean): Boolean =
+    when (scanInfo(this)) {
+        ScanInfo.OFFLINE -> true
+        ScanInfo.WAITING -> connectionHelp && this != null && !isChainTipFresh &&
+            status in listOf(Synchronizer.Status.SYNCING, Synchronizer.Status.SYNCED)
+        else -> false
+    }
 
 internal enum class ScanInfo(@param:StringRes val title: Int, @param:StringRes val body: Int) {
     WAITING(R.string.private_scan_waiting, R.string.private_scan_waiting_info),

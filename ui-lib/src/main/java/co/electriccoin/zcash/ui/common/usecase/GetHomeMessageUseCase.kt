@@ -50,7 +50,8 @@ internal fun Flow<HomeMessageData?>.withDisconnectGrace(): Flow<HomeMessageData?
         emit(message)
     }.debounce { message ->
         when (message) {
-            null, HomeMessageData.Disconnected, is HomeMessageData.Syncing, is HomeMessageData.Restoring,
+            null, HomeMessageData.Disconnected, HomeMessageData.WaitingForTip,
+            is HomeMessageData.Syncing, is HomeMessageData.Restoring,
             is HomeMessageData.Resyncing -> 0L
             else -> 1.seconds.inWholeMilliseconds
         }
@@ -72,7 +73,15 @@ internal fun Flow<WalletSnapshot?>.homeMessages(
     when (live) {
         null -> flowOf(null)
         true -> messages
-        false -> backup.map { if (it is WalletBackupData.Available) HomeMessageData.Backup else null }
+        false -> backup.map { it is WalletBackupData.Available }.distinctUntilChanged().transformLatest { due ->
+            if (due) {
+                emit(HomeMessageData.Backup)
+            } else {
+                emit(null)
+                delay(60.seconds)
+                emit(HomeMessageData.WaitingForTip)
+            }
+        }
     }
 }
 

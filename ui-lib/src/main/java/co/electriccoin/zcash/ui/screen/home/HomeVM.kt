@@ -251,8 +251,9 @@ class HomeVM(
                 )
             }
 
-            HomeMessageData.Disconnected -> {
+            HomeMessageData.Disconnected, HomeMessageData.WaitingForTip -> {
                 WalletDisconnectedMessageState(
+                    waiting = data == HomeMessageData.WaitingForTip,
                     onClick = ::onWalletDisconnectedMessageClick
                 )
             }

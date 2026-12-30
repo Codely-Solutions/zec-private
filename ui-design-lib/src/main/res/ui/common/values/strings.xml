@@ -394,6 +394,9 @@
     <string name="smartBanner_content_restore_infoSpendable">Your funds are ready to be used now</string>
     <string name="private_scan_complete">Wallet synced</string>
     <string name="private_scan_complete_info">Your wallet has scanned all known blocks.</string>
+    <string name="private_scan_delayed">Still checking for new payments</string>
+    <string name="private_scan_help">Tap for connection help</string>
+    <string name="private_scan_advice">Your balance may be out of date. Check your internet connection. If the wait continues, review your server and Tor settings.</string>
     <string name="private_scan_waiting">Waiting for sync status</string>
     <string name="private_scan_waiting_info">ZEC Private is checking how many blocks remain.</string>
     <string name="home_message_active_sync">Syncing wallet</string>

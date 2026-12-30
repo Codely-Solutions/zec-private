@@ -378,6 +378,9 @@
     <string name="home_message_resyncing_subtitle">Mantén ZEC Private abierto en la pantalla activa del teléfono</string>
     <string name="private_scan_complete">Billetera sincronizada</string>
     <string name="private_scan_complete_info">Tu billetera ha analizado todos los bloques conocidos.</string>
+    <string name="private_scan_delayed">Buscando pagos nuevos</string>
+    <string name="private_scan_help">Toca para revisar la conexión</string>
+    <string name="private_scan_advice">Es posible que tu saldo no esté actualizado. Comprueba tu conexión a internet. Si la espera continúa, revisa el servidor y los ajustes de Tor.</string>
     <string name="private_scan_waiting">Esperando el estado de la sincronización</string>
     <string name="private_scan_waiting_info">ZEC Private está comprobando cuántos bloques quedan.</string>
     <string name="home_message_active_sync">Sincronizando billetera</string>

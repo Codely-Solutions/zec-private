@@ -61,6 +61,8 @@ sealed interface HomeMessageData {
 
     data object Disconnected : RuntimeMessage()
 
+    data object WaitingForTip : RuntimeMessage()
+
     data class Restoring(
         val isSpendable: Boolean,
         val progress: Float
