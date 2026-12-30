@@ -137,7 +137,7 @@ internal fun WrapSend(
     capturePaymentOrigin: (WalletAccount) -> PaymentReviewOrigin? = { null },
 ) {
     val viewModel = koinViewModel<SendViewModel>()
-    if (!LocalBalancesAvailable.current) SideEffect { viewModel.onBalancesHidden() }
+    if (!LocalBalancesAvailable.current) SideEffect { viewModel.cancelReview(maxOnly = true) }
 
     LifecycleResumeEffect(viewModel) {
         onPauseOrDispose { viewModel.cancelReview() }

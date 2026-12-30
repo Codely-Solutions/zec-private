@@ -120,17 +120,12 @@ class SendViewModel(
     private var preparation by mutableStateOf<Job?>(null)
     internal val preparingReview get() = preparation != null
 
-    internal fun onBalancesHidden() {
-        if (preparingReview && preparingMax) {
-            formRevision = Any()
-            cancelReview()
-        }
-    }
-
-    internal fun cancelReview() {
-        val previous = preparation
+    internal fun cancelReview(maxOnly: Boolean = false) {
+        val previous = preparation ?: return
+        if (maxOnly && !preparingMax) return
+        if (maxOnly) formRevision = Any()
         preparation = null
-        previous?.cancel()
+        previous.cancel()
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

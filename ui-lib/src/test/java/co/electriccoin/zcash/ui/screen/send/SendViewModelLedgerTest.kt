@@ -109,7 +109,7 @@ class SendViewModelLedgerTest {
         val rendered = vm.formRevision
         vm.onCreateZecSendClick(draft, amountState(), recipient, origin, rendered) {}
         runCurrent()
-        vm.onBalancesHidden()
+        vm.cancelReview(maxOnly = true)
         kotlin.test.assertTrue(captured.captured.isCurrent())
         kotlin.test.assertTrue(vm.preparingReview)
         vm.onAmountOrMemoEdited()
@@ -135,7 +135,7 @@ class SendViewModelLedgerTest {
         tap(initial)
         runCurrent()
         kotlin.test.assertTrue(requests.single().isCurrent())
-        vm.onBalancesHidden()
+        vm.cancelReview(maxOnly = true)
         tap(initial)
         runCurrent()
         kotlin.test.assertFalse(requests.single().isCurrent())
