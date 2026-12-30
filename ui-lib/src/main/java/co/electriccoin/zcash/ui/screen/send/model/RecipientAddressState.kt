@@ -31,7 +31,7 @@ internal fun AddressType?.memoForReview(amount: Zatoshi?, memo: MemoState): Stri
     }
 
 internal fun RecipientAddressState.changedMemoRecipient(memo: MemoState): Boolean =
-    memo is MemoState.Correct && memo.recipient != null && memo.recipient != address &&
+    memo.text.isNotEmpty() && memo.recipient != null && memo.recipient != address &&
         paymentType is AddressType.Valid && !paymentType.isPublicRecipient
 
 internal fun RecipientAddressState.reviewMemo(amount: Zatoshi?, memo: MemoState): String? =

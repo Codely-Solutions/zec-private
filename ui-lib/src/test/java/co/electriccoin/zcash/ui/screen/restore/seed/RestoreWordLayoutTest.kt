@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import co.electriccoin.zcash.ui.common.compose.assertNoAutofill
 import co.electriccoin.zcash.ui.design.component.SeedTextFieldState
 import co.electriccoin.zcash.ui.design.component.SeedWordInnerTextFieldState
 import co.electriccoin.zcash.ui.design.component.SeedWordTextFieldState
@@ -57,6 +58,7 @@ class RestoreWordLayoutTest {
             check(bounds.right - bounds.left >= minimum.dp) { "Input $position had bounds $bounds" }
         }
         word(10).performScrollTo().performClick().assertIsFocused()
+        word(10).fetchSemanticsNode().config.assertNoAutofill()
         checkWidth(10, 144)
         compose.runOnIdle { scale.value = 1.5f }
         word(10).assertIsFocused()

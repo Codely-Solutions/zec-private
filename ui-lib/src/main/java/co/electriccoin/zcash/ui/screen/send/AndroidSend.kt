@@ -17,6 +17,7 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
@@ -179,10 +180,13 @@ internal fun WrapSend(
     }
 
     // Memo computation:
-    val (memoState, setMemoState) =
+    val memoDraft =
         rememberSaveable(stateSaver = MemoState.Saver) {
             mutableStateOf(MemoState.new(zecSend?.memo?.value ?: ""))
         }
+
+    val (memoState, setMemoState) = memoDraft
+    BindMemoRecipient(memoDraft, recipientAddressState)
 
     ApplySendPrefill(
         sendEntryId, sendArguments.prefillToken, prefillSend, viewModel, exchangeRateState,
@@ -275,6 +279,20 @@ internal fun WrapSend(
             },
             zashiMainTopAppBarState = zashiMainTopAppBarState
         )
+    }
+}
+
+@Composable
+internal fun BindMemoRecipient(
+    draft: androidx.compose.runtime.MutableState<MemoState>,
+    recipient: RecipientAddressState,
+) {
+    val memo = draft.value
+    if (recipient.paymentType is cash.z.ecc.android.sdk.type.AddressType.Valid && !recipient.paymentType.isPublicRecipient) {
+        val bound = memo.bind(recipient.address)
+        if (bound !== memo) SideEffect {
+            if (draft.value === memo) draft.value = bound
+        }
     }
 }
 

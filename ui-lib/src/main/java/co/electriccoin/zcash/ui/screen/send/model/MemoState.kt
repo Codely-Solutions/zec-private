@@ -5,24 +5,34 @@ import cash.z.ecc.android.sdk.model.Memo
 
 sealed class MemoState(
     open val text: String,
-    open val byteSize: Int
+    open val byteSize: Int,
+    open val recipient: String?,
 ) {
     data class Correct(
         override val text: String,
         override val byteSize: Int,
-        val recipient: String? = null,
-    ) : MemoState(text, byteSize)
+        override val recipient: String? = null,
+    ) : MemoState(text, byteSize, recipient)
 
     data class TooLong(
         override val text: String,
-        override val byteSize: Int
-    ) : MemoState(text, byteSize)
+        override val byteSize: Int,
+        override val recipient: String? = null,
+    ) : MemoState(text, byteSize, recipient)
+
+    internal fun bind(address: String?): MemoState {
+        if (recipient != null || address == null || text.isEmpty()) return this
+        return when (this) {
+            is Correct -> copy(recipient = address)
+            is TooLong -> copy(recipient = address)
+        }
+    }
 
     companion object {
         fun new(memo: String, recipient: String? = null): MemoState {
             val bytesCount = Memo.countLength(memo)
             return if (bytesCount > Memo.MAX_MEMO_LENGTH_BYTES) {
-                TooLong(memo, bytesCount)
+                TooLong(memo, bytesCount, recipient)
             } else {
                 Correct(memo, bytesCount, recipient?.takeIf { memo.isNotEmpty() })
             }
@@ -49,7 +59,7 @@ sealed class MemoState(
                                 val type = (it[KEY_TYPE] as String)
                                 when (type) {
                                     TYPE_CORRECT -> Correct(text, length, it[KEY_RECIPIENT] as? String)
-                                    TYPE_TOO_LONG -> TooLong(text, length)
+                                    TYPE_TOO_LONG -> TooLong(text, length, it[KEY_RECIPIENT] as? String)
                                     else -> null
                                 }
                             }
@@ -60,16 +70,14 @@ sealed class MemoState(
         private fun MemoState.toSaverMap(): HashMap<String, Any> {
             val saverMap = HashMap<String, Any>()
             when (this) {
-                is Correct -> {
-                    saverMap[KEY_TYPE] = TYPE_CORRECT
-                    recipient?.let { value ->
-                        // Preserve the conflict without storing a payment URI or an oversized address.
-                        saverMap[KEY_RECIPIENT] = value.takeIf {
-                            it.length <= MAX_DRAFT_FIELD_CHARS && ':' !in it && '?' !in it
-                        }.orEmpty()
-                    }
-                }
+                is Correct -> saverMap[KEY_TYPE] = TYPE_CORRECT
                 is TooLong -> saverMap[KEY_TYPE] = TYPE_TOO_LONG
+            }
+            recipient?.let { value ->
+                // Preserve the conflict without storing a payment URI or an oversized address.
+                saverMap[KEY_RECIPIENT] = value.takeIf {
+                    it.length <= MAX_DRAFT_FIELD_CHARS && ':' !in it && '?' !in it
+                }.orEmpty()
             }
             // Preserve the invalid state so restoration cannot authorize sending without a memo.
             saverMap[KEY_TEXT] = text.takeIf { it.length <= MAX_DRAFT_FIELD_CHARS }.orEmpty()

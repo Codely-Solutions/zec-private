@@ -14,6 +14,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import co.electriccoin.zcash.ui.common.compose.assertNoAutofill
 import co.electriccoin.zcash.ui.common.compose.FieldPaste
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.screen.redeemgift.GiftScreenOrigin
@@ -85,6 +86,7 @@ class PasteGiftCardLinkScreenBackTest {
         }
         fun masked() {
             val config = compose.onNode(hasSetTextAction()).fetchSemanticsNode().config
+            config.assertNoAutofill()
             assertTrue(config.contains(SemanticsProperties.Password))
             assertFalse(config.contains(SemanticsActions.CopyText))
             val displayed = config[SemanticsProperties.EditableText].text
@@ -96,6 +98,7 @@ class PasteGiftCardLinkScreenBackTest {
         compose.onNodeWithText("Show link").performClick()
         compose.onNodeWithText("Hide link").assertExists()
         val field = compose.onNode(hasSetTextAction())
+        field.fetchSemanticsNode().config.assertNoAutofill()
         assertTrue(field.fetchSemanticsNode().config[SemanticsProperties.EditableText].text.contains("zgift1preview"))
         compose.runOnIdle {
             owner.lifecycle.currentState = Lifecycle.State.STARTED

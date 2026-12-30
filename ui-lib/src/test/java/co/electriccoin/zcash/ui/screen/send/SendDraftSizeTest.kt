@@ -36,6 +36,28 @@ class SendDraftSizeTest {
     private val oversized = "7".repeat(600_000)
 
     @Test
+    fun memoBeforeAddressBindsOnValidationAndSurvivesAnOversizedEdit() {
+        val memo = mutableStateOf(MemoState.new("first message"))
+        val recipient = mutableStateOf(RecipientAddressState.new(""))
+        compose.setContent { BindMemoRecipient(memo, recipient.value) }
+        val first = RecipientAddressState.new("first", AddressType.Unified)
+        val second = RecipientAddressState.new("second", AddressType.Unified)
+        compose.runOnIdle { recipient.value = first }
+        compose.runOnIdle {
+            assertEquals(first.address, memo.value.recipient)
+            recipient.value = second
+        }
+        compose.runOnIdle {
+            assertEquals(null, second.maxMemo(memo.value))
+            val long = MemoState.new("x".repeat(513)).bind(memo.value.recipient)
+            val restored = with(MemoState.Saver) { checkNotNull(restore(checkNotNull(scope.save(long)))) }
+            val shortened = MemoState.new("short").bind(restored.recipient)
+            assertEquals(null, second.reviewMemo(Zatoshi(1), shortened))
+            assertEquals("short", first.maxMemo(shortened))
+        }
+    }
+
+    @Test
     fun changingTheRecipientRequiresAChoiceBeforeReviewOrMaxEvenAfterRestore() {
         val original = MemoState.new("reference", "first")
         val restored = with(MemoState.Saver) { checkNotNull(restore(checkNotNull(scope.save(original)))) }

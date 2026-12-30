@@ -357,13 +357,8 @@ private fun SendMemoEditor(
         SendFormMemoTextField(
             memoState = memo,
             setMemoState = { edited ->
-                val owner = recipient.address.takeIf { recipient.type is AddressType.Valid }
-                    ?: (memo as? MemoState.Correct)?.recipient
-                if (edited is MemoState.Correct && edited.text.isNotEmpty()) {
-                    setMemo(edited.copy(recipient = owner))
-                } else {
-                    setMemo(edited)
-                }
+                val current = recipient.address.takeIf { recipient.type is AddressType.Valid }
+                setMemo(edited.bind(memo.recipient ?: current))
             },
             isMemoFieldAvailable = available,
         )
