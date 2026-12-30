@@ -388,27 +388,28 @@ internal class PayVM(
                 null
             }
         val requestedAmount = recipient?.input?.amount.takeIf { recipient?.isValid == true }
-        if (requestedAmount == null && requestAmount == RequestAmount.PREFILLED &&
-            asset?.assetId != this.asset?.assetId
-        ) {
-            return forNewRecipient().copy(asset = asset)
-        }
         val amountState = requestedAmount?.let { NumberTextFieldInnerState.fromAmount(it) } ?: amount
-        if (requestedAmount == null && enteredFiat) {
-            val converted = if (asset?.usdPrice?.signum() == 1) {
-                exactOutputVMMapper.createAmountInnerState(fiatAmount, amountState, asset)
-            } else {
-                NumberTextFieldInnerState()
+        return when {
+            requestedAmount == null && requestAmount == RequestAmount.PREFILLED &&
+                asset?.assetId != this.asset?.assetId -> forNewRecipient().copy(asset = asset)
+
+            requestedAmount == null && enteredFiat -> {
+                val converted = if (asset?.usdPrice?.signum() == 1) {
+                    exactOutputVMMapper.createAmountInnerState(fiatAmount, amountState, asset)
+                } else {
+                    NumberTextFieldInnerState()
+                }
+                copy(asset = asset, amount = converted)
             }
-            return copy(asset = asset, amount = converted)
+
+            else -> copy(
+                asset = asset,
+                enteredFiat = false,
+                requestAmount = if (requestedAmount != null) RequestAmount.PREFILLED else requestAmount,
+                amount = amountState,
+                fiatAmount = exactOutputVMMapper.createFiatAmountInnerState(amountState, fiatAmount, asset)
+            )
         }
-        return copy(
-            asset = asset,
-            enteredFiat = false,
-            requestAmount = if (requestedAmount != null) RequestAmount.PREFILLED else requestAmount,
-            amount = amountState,
-            fiatAmount = exactOutputVMMapper.createFiatAmountInnerState(amountState, fiatAmount, asset)
-        )
     }
 }
 
