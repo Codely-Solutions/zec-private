@@ -331,13 +331,19 @@ class ScanPaymentOverlayTest {
     }
 
     @Test
-    fun recipientOnlyZipRetriesAfterRefusedBack() = runTest(dispatcher) {
+    fun restoredRepeatSendReplacesTheWholeRequestOnlyAfterSuccessfulBack() = runTest(dispatcher) {
         val drafts = mockk<co.electriccoin.zcash.ui.common.usecase.PrefillSendUseCase>(relaxed = true)
         val handler = OnZip321ScannedUseCase(mockk(), navigation, drafts, NavigateToErrorUseCase(navigation))
         val args = ScanArgs(ScanFlow.SEND, isScanZip321Enabled = false, sendEntryId = "send")
         val payment = Zip321ParseUriValidation.Valid(
             PAYMENT,
-            mockk { every { payments } returns listOf(mockk { every { recipientAddress.value } returns "sample" }) }
+            mockk {
+                every { payments } returns listOf(mockk {
+                    every { recipientAddress.value } returns "newRecipient"
+                    every { nonNegativeAmount?.toZecValueString() } returns "1"
+                    every { memo } returns null
+                })
+            }
         )
         val refused = backgroundScope.async { handler(payment, args, origin(original)) }
         runCurrent()
@@ -350,7 +356,9 @@ class ScanPaymentOverlayTest {
         runCurrent()
         assertEquals(NavigationCommand.Back, pendingDelivery().resolve(scannerEntry))
         assertEquals(OnZip321ScannedUseCase.Delivery.SCANNER_CLOSED, retry.await())
-        io.mockk.verify(exactly = 1) { drafts.request("send", null, any()) }
+        io.mockk.verify(exactly = 1) {
+            drafts.request("send", null, PrefillSendData.All(Zatoshi(100_000_000L), "newRecipient", null, null))
+        }
     }
 
     @Test

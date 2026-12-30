@@ -57541,10 +57541,10 @@ index 000000000..a71fe67f8
 +private fun File.sidecars(): List<File> = listOf("-journal", "-wal", "-shm").map { File(path + it) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ActivityMetadata.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ActivityMetadata.kt
 new file mode 100644
-index 000000000..74b865b1c
+index 000000000..297c2a499
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ActivityMetadata.kt
-@@ -0,0 +1,34 @@
+@@ -0,0 +1,33 @@
 +package co.electriccoin.zcash.ui.common.repository
 +
 +import co.electriccoin.zcash.ui.common.model.metadata.MetadataV3
@@ -57559,7 +57559,6 @@ index 000000000..74b865b1c
 +) {
 +    private val writable = snapshot?.isWritable == true
 +    private val data = snapshot?.accountMetadata
-+    internal val hasReadHistory = data != null
 +    val swaps = data?.swaps?.swapIds.orEmpty().map { it.toBusinessObject(assets) }
 +    private val deposits = swaps.asReversed().associateBy { it.depositAddress }
 +    private val bookmarks = data?.bookmarked.orEmpty().asReversed().associateBy { it.txId }
@@ -63490,7 +63489,7 @@ index 7a62827d2..81974a692 100644
 +            it.contact.navigationIdentity == identity
 +        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetActivitiesUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetActivitiesUseCase.kt
-index 025c2a85b..c23ea414f 100644
+index 025c2a85b..f2f0ad9a8 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetActivitiesUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetActivitiesUseCase.kt
 @@ -9 +9 @@ import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
@@ -63521,7 +63520,7 @@ index 025c2a85b..c23ea414f 100644
 +        combine(transactionRepository.transactions, metadataRepository.observeActivityMetadata()) { rows, snapshot ->
 +            if (rows == null || snapshot == null || rows.any { it.accountUuid != snapshot.owner.accountUuid }) {
 +                ActivityResults(null)
-@@ -36,16 +28,2 @@ class GetActivitiesUseCase(
+@@ -36,16 +28,4 @@ class GetActivitiesUseCase(
 -                transactions
 -                    .sortedWith(
 -                        compareByDescending<ActivityData.ByTransaction> { it.timestamp }
@@ -63538,20 +63537,18 @@ index 025c2a85b..c23ea414f 100644
 -                when (activity) {
 -                    is ActivityData.ByTransaction -> activity.transaction.timestamp ?: endOfDay
 -                    is ActivityData.BySwap -> activity.swap.lastUpdated
-+                val transactions = rows.map {
-+                    ActivityData.ByTransaction(it, snapshot.lookup(it), snapshot.hasReadHistory)
-@@ -52,0 +31,10 @@ class GetActivitiesUseCase(
++                val transactions = rows.map { ActivityData.ByTransaction(it, snapshot.lookup(it)) }
 +                val swaps = snapshot.swaps
 +                val linkedDeposits = transactions.mapNotNullTo(mutableSetOf()) {
 +                    it.metadata.swapMetadata?.depositAddress ?: it.transaction.recipient
-+                }
+@@ -52,0 +33,6 @@ class GetActivitiesUseCase(
 +                val standalone = swaps.filter { swap ->
 +                    swap.destination is ZecSimpleSwapAsset ||
 +                        swap.hasFundingReservation && swap.depositAddress !in linkedDeposits
 +                }
 +                val all = (transactions + standalone.map { ActivityData.BySwap(it) }).sortedWith(ACTIVITY_ORDER)
 +                ActivityResults(all, retryHistory = snapshot.retryHistory)
-@@ -54,24 +42 @@ class GetActivitiesUseCase(
+@@ -54,24 +40 @@ class GetActivitiesUseCase(
 -        }.flowOn(Dispatchers.Default)
 -
 -    @OptIn(ExperimentalCoroutinesApi::class)
@@ -63577,20 +63574,16 @@ index 025c2a85b..c23ea414f 100644
 -                it?.map { metadata -> ActivityData.BySwap(swap = metadata) }
 -            }
 +        }.distinctUntilChanged().flowOn(Dispatchers.Default)
-@@ -79,0 +45,5 @@ class GetActivitiesUseCase(
+@@ -79,0 +43,5 @@ class GetActivitiesUseCase(
 +// Unmined payments have no block time. Keep them visible on Home regardless of the device time zone.
 +private val ACTIVITY_ORDER = compareByDescending<ActivityData> { it.timestamp ?: Instant.MAX }
 +    .thenByDescending { it.timestamp == null && it is ActivityData.ByTransaction && it.transaction.isPending }
 +    .thenByDescending { (it as? ActivityData.ByTransaction)?.transaction?.id?.txIdString() }
 +
-@@ -85 +55,2 @@ sealed interface ActivityData {
--        val metadata: TransactionMetadata
-+        val metadata: TransactionMetadata,
-+        private val hasReadHistory: Boolean = true,
-@@ -87,0 +59,7 @@ sealed interface ActivityData {
+@@ -87,0 +56,7 @@ sealed interface ActivityData {
 +
 +        fun isUnread(restored: Instant): Boolean {
-+            if (!hasReadHistory) return false
++            if (metadata.incompleteRead) return false
 +            val zone = ZoneId.systemDefault()
 +            val date = timestamp?.atZone(zone)?.toLocalDate() ?: LocalDate.now(zone)
 +            return transaction.memoCount > 0 && !metadata.isRead && date >= restored.atZone(zone).toLocalDate()
@@ -66352,7 +66345,7 @@ index 9afb3168c..000000000
 -    }
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OnZip321ScannedUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OnZip321ScannedUseCase.kt
-index eab9cf9da..86a0418eb 100644
+index eab9cf9da..1ac184d56 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OnZip321ScannedUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OnZip321ScannedUseCase.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -66420,7 +66413,7 @@ index eab9cf9da..86a0418eb 100644
 +            showUnsupportedCount(origin)
 +        } else {
 +            routeSinglePayment(zip321, scanArgs, origin)
-@@ -58,7 +52,20 @@ class OnZip321ScannedUseCase(
+@@ -58,7 +52,16 @@ class OnZip321ScannedUseCase(
 -    private fun addressBookFlow(zip321: Zip321ParseUriValidation.Valid) {
 -        navigationRouter.replace(
 -            AddZashiABContactArgs(
@@ -66440,15 +66433,11 @@ index eab9cf9da..86a0418eb 100644
 +        SEND -> if (scanArgs.isScanZip321Enabled) {
 +            origin?.let { openReview(zip321, it, scanArgs) } ?: Delivery.REFUSED
 +        } else {
-+            origin?.let { owner ->
-+                navigationRouter.deliverFromVisit(owner.entryId, owner.isCurrent) {
-+                    prefillSend.request(scanArgs.sendEntryId, null, PrefillSendData.FromAddressScan(zip321.recipient))
-+                    NavigationCommand.Back
-+                }.delivery()
-+            } ?: Delivery.REFUSED
++            // A restored Send again route can still disable automatic review. Replace the whole draft.
++            origin?.let { editRequest(zip321, it, scanArgs, null) } ?: Delivery.REFUSED
 +        }
 +        HOMEPAGE -> origin?.let { openReview(zip321, it, scanArgs) } ?: Delivery.REFUSED
-@@ -67,60 +74,7 @@ class OnZip321ScannedUseCase(
+@@ -67,60 +70,7 @@ class OnZip321ScannedUseCase(
 -    @Suppress("TooGenericExceptionCaught")
 -    private suspend fun homepageFlow(zip321: Zip321ParseUriValidation.Valid) {
 -        try {
@@ -66516,7 +66505,7 @@ index eab9cf9da..86a0418eb 100644
 +            Delivery.OVERLAY_OPENED
 +        } else {
 +            navigateToError.deliverFromScan(origin.entryId, origin.isCurrent, failure).delivery(Delivery.OVERLAY_OPENED)
-@@ -130,16 +84,2 @@ class OnZip321ScannedUseCase(
+@@ -130,25 +80,2 @@ class OnZip321ScannedUseCase(
 -    @Suppress("TooGenericExceptionCaught")
 -    private suspend fun sendFlow(zip321: Zip321ParseUriValidation.Valid) {
 -        try {
@@ -66533,9 +66522,7 @@ index eab9cf9da..86a0418eb 100644
 -                        ledgerProposalPipeline.createPCZTFromProposal()
 -                        result
 -                    }
-+    private fun Boolean.delivery(whenDelivered: Delivery = Delivery.SCANNER_CLOSED): Delivery =
-+        if (this) whenDelivered else Delivery.REFUSED
-@@ -147,18 +87,20 @@ class OnZip321ScannedUseCase(
+-
 -                    is ViewOnlyAccount -> {
 -                        throw AccountOperationUnsupportedException.viewOnly()
 -                    }
@@ -66544,7 +66531,9 @@ index eab9cf9da..86a0418eb 100644
 -                        zashiProposalRepository.createZip321Proposal(zip321.zip321Uri)
 -                    }
 -                }
--
++    private fun Boolean.delivery(whenDelivered: Delivery = Delivery.SCANNER_CLOSED): Delivery =
++        if (this) whenDelivered else Delivery.REFUSED
+@@ -156,9 +83,20 @@ class OnZip321ScannedUseCase(
 -            prefillSend.request(
 -                PrefillSendData.All(
 -                    amount = proposal.amount,
@@ -66574,13 +66563,13 @@ index eab9cf9da..86a0418eb 100644
 +                        fee = null,
 +                        memos = proposal.memo.value.takeIf { it.isNotEmpty() }?.let { listOf(it) },
 +                    )
-@@ -166,2 +108,3 @@ class OnZip321ScannedUseCase(
+@@ -166,2 +104,3 @@ class OnZip321ScannedUseCase(
 -            )
 -            navigationRouter.replace(ReviewTransactionArgs)
 +                review.attachPrefill(route, prefill)
 +                NavigationCommand.Replace(if (fromHome) listOf(Send(prefillToken = token), route) else listOf(route))
 +            }.delivery()
-@@ -169,5 +112,3 @@ class OnZip321ScannedUseCase(
+@@ -169,5 +108,3 @@ class OnZip321ScannedUseCase(
 -            val isLedger = accountDataSource.getSelectedAccount() is LedgerAccount
 -            navigationRouter.forward(TEXUnsupportedArgs(isLedger = isLedger))
 -            keystoneProposalRepository.clear()
@@ -66589,7 +66578,7 @@ index eab9cf9da..86a0418eb 100644
 +            navigationRouter.deliverFromVisit(entry, permits) {
 +                NavigationCommand.Forward(listOf(TEXUnsupportedArgs(isLedger = origin.account is LedgerAccount)))
 +            }.delivery(Delivery.OVERLAY_OPENED)
-@@ -175,4 +116,3 @@ class OnZip321ScannedUseCase(
+@@ -175,4 +112,3 @@ class OnZip321ScannedUseCase(
 -            zashiProposalRepository.clear()
 -            keystoneProposalRepository.clear()
 -            ledgerProposalPipeline.clear()
@@ -66597,7 +66586,7 @@ index eab9cf9da..86a0418eb 100644
 +            navigationRouter.deliverFromVisit(entry, permits) {
 +                NavigationCommand.Replace(listOf(InsufficientFundsArgs))
 +            }.delivery()
-@@ -180,10 +120,14 @@ class OnZip321ScannedUseCase(
+@@ -180,10 +116,6 @@ class OnZip321ScannedUseCase(
 -            zashiProposalRepository.clear()
 -            keystoneProposalRepository.clear()
 -            ledgerProposalPipeline.clear()
@@ -66608,22 +66597,13 @@ index eab9cf9da..86a0418eb 100644
 -            keystoneProposalRepository.clear()
 -            ledgerProposalPipeline.clear()
 -            navigateToErrorUseCase(ErrorArgs.General(e)) { replace(it) }
-+            val draft = try {
-+                request.editableDraft()
-+            } catch (_: java.nio.charset.CharacterCodingException) {
-+                return Delivery.REFUSED
-+            }
-+            navigationRouter.deliverFromVisit(entry, permits) {
-+                prefillSend.request(scanArgs.sendEntryId, token, draft)
-+                if (fromHome) NavigationCommand.Replace(listOf(Send(prefillToken = token))) else NavigationCommand.Back
-+            }.delivery()
++            editRequest(request, origin, scanArgs, token)
 +        } catch (error: CancellationException) {
 +            throw error
 +        } catch (error: Exception) {
 +            navigateToError.deliverFromScan(entry, permits, ErrorArgs.General(error))
 +                .delivery(Delivery.OVERLAY_OPENED)
-@@ -192,11 +135,0 @@ class OnZip321ScannedUseCase(
--
+@@ -193,9 +125,16 @@ class OnZip321ScannedUseCase(
 -    private fun sendFlowWithDisabledZip321(zip321: Zip321ParseUriValidation.Valid) {
 -        prefillSend.request(
 -            PrefillSendData.FromAddressScan(
@@ -66633,7 +66613,22 @@ index eab9cf9da..86a0418eb 100644
 -            )
 -        )
 -        navigationRouter.back()
--    }
++    private suspend fun editRequest(
++        request: Zip321ParseUriValidation.Valid,
++        origin: PaymentReviewOrigin,
++        args: ScanArgs,
++        token: String?,
++    ): Delivery {
++        val draft = try {
++            request.editableDraft()
++        } catch (_: java.nio.charset.CharacterCodingException) {
++            return Delivery.REFUSED
++        }
++        return navigationRouter.deliverFromVisit(origin.entryId, origin.isCurrent) {
++            prefillSend.request(args.sendEntryId, token, draft)
++            if (args.flow == HOMEPAGE) NavigationCommand.Replace(listOf(Send(prefillToken = token)))
++            else NavigationCommand.Back
++        }.delivery()
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OptInExchangeRateAndTorUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OptInExchangeRateAndTorUseCase.kt
 index 35702138a..62948c464 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OptInExchangeRateAndTorUseCase.kt
@@ -68986,7 +68981,7 @@ index b63a9a929..000000000
 -    }
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SendTransactionAgainUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SendTransactionAgainUseCase.kt
-index 5c148d4ed..a481ac5a8 100644
+index 5c148d4ed..b4d4ea13d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SendTransactionAgainUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SendTransactionAgainUseCase.kt
 @@ -3,0 +4,5 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -69016,7 +69011,7 @@ index 5c148d4ed..a481ac5a8 100644
 +        if (rejectIfSelectedAccountCannotSpend() || !stillSelected(value.transaction) || !allowed()) return
 +        navigationRouter.navigateFromVisit(entryId, { allowed() && transactions.stillContains(value.transaction) }) {
 +            val token = prefillSendUseCase.requestFromTransactionDetail(value)
-+            NavigationCommand.Forward(listOf(Send(isScanZip321Enabled = false, prefillToken = token)))
++            NavigationCommand.Forward(listOf(Send(prefillToken = token)))
 +        }
 +    }
 +
@@ -118045,7 +118040,7 @@ index b236d1833..f961322e1 100644
 +            simpleSwapAssetProvider = mockk(relaxed = true),
 +            walletWriteAccess = walletWriteAccess
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositorySelectedAccountTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositorySelectedAccountTest.kt
-index 37317f918..655d6321d 100644
+index 37317f918..d376fef94 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositorySelectedAccountTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositorySelectedAccountTest.kt
 @@ -3,0 +4,6 @@ import androidx.compose.ui.graphics.Color
@@ -118105,7 +118100,7 @@ index 37317f918..655d6321d 100644
 +                        check(!failFirstKey) { "Local storage unavailable" }
 +                        firstKey
 +                    }
-@@ -81,0 +107,195 @@ class MetadataRepositorySelectedAccountTest {
+@@ -81,0 +107,201 @@ class MetadataRepositorySelectedAccountTest {
 +    @Test
 +    fun incompleteRecordsKeepTheNoteOwnerOnlyWhenTheCanonicalFileIsWritable() = runTest {
 +        val transaction = mockk<SendTransaction.Success> {
@@ -118179,10 +118174,16 @@ index 37317f918..655d6321d 100644
 +        val before = checkNotNull(failed.rows).filterIsInstance<ActivityData.ByTransaction>()
 +        assertEquals(2, before.size)
 +        assertTrue(before.none { it.isUnread(Instant.EPOCH) })
++        val complete = checkNotNull(firstMetadata.value)
++        firstMetadata.value = initial.copy(access = MetadataAccess.READ_ONLY)
 +        failFirstKey = false
 +        checkNotNull(failed.retryHistory).invoke()
-+        val loaded = repository.metadata.first { FIRST_UUID in it }
-+        assertEquals(firstMetadata.value, loaded[FIRST_UUID])
++        repository.metadata.first { FIRST_UUID in it }
++        val fallback = results.first { it.retryHistory != null }
++        val incomplete = checkNotNull(fallback.rows).filterIsInstance<ActivityData.ByTransaction>()
++        assertEquals(2, incomplete.size)
++        assertTrue(incomplete.none { it.isUnread(Instant.EPOCH) })
++        firstMetadata.value = complete
 +        val recovered = results.first { it.rows != null && it.retryHistory == null }
 +        val after = checkNotNull(recovered.rows).filterIsInstance<ActivityData.ByTransaction>()
 +        assertEquals(2, after.size)
@@ -118301,25 +118302,25 @@ index 37317f918..655d6321d 100644
 +        assertEquals(listOf(asset(SECOND_ASSET), asset(FIRST_ASSET)), seen.receive()?.toList())
 +    }
 +
-@@ -85,2 +305,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -85,2 +311,2 @@ class MetadataRepositorySelectedAccountTest {
 -            val seen = record(repository.observeLastUsedAssetHistory())
 -            assertEquals(setOf(asset(FIRST_ASSET)), repository.observeLastUsedAssetHistory().first { it != null })
 +            val seen = repository.observeLastUsedAssetHistory().dropWhile { it == null }.produceIn(backgroundScope)
 +            assertEquals(setOf(asset(FIRST_ASSET)), seen.receive())
-@@ -92 +312 @@ class MetadataRepositorySelectedAccountTest {
+@@ -92 +318 @@ class MetadataRepositorySelectedAccountTest {
 -            assertEquals(setOf(asset(SECOND_ASSET)), seen.last())
 +            assertEquals(setOf(asset(SECOND_ASSET)), seen.receive())
-@@ -98,2 +318,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -98,2 +324,2 @@ class MetadataRepositorySelectedAccountTest {
 -            val seen = record(repository.observeSwapMetadata())
 -            assertEquals(listOf(FIRST_SWAP), repository.observeSwapMetadata().first { it != null }?.depositAddresses())
 +            val seen = repository.observeActivityMetadata().dropWhile { it == null }.produceIn(backgroundScope)
 +            assertEquals(listOf(FIRST_SWAP), seen.receive()?.swaps?.depositAddresses())
-@@ -104,2 +324,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -104,2 +330,2 @@ class MetadataRepositorySelectedAccountTest {
 -            assertEquals(listOf(SECOND_SWAP), repository.observeSwapMetadata().first()?.depositAddresses())
 -            assertEquals(listOf(SECOND_SWAP), seen.last()?.depositAddresses())
 +            assertEquals(listOf(SECOND_SWAP), repository.observeActivityMetadata().first()?.swaps?.depositAddresses())
 +            assertEquals(listOf(SECOND_SWAP), seen.receive()?.swaps?.depositAddresses())
-@@ -107,0 +328,48 @@ class MetadataRepositorySelectedAccountTest {
+@@ -107,0 +334,48 @@ class MetadataRepositorySelectedAccountTest {
 +    @Test
 +    fun unavailableEngineRetriesOnlyForTheOriginalSelection() = runTest {
 +        every { first.isSelected } answers { selection.value === first }
@@ -118368,19 +118369,19 @@ index 37317f918..655d6321d 100644
 +        assertEquals(null, repository.trackedSwap(FIRST_SWAP))
 +    }
 +
-@@ -111,2 +379,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -111,2 +385,2 @@ class MetadataRepositorySelectedAccountTest {
 -            val seen = record(repository.observeColor(SECOND_UUID))
 -            repository.observeColor(SECOND_UUID).first { it != null }
 +            val seen = repository.observeColor(SECOND_UUID).dropWhile { it == null }.produceIn(backgroundScope)
 +            assertEquals(Color(SECOND_COLOR), seen.receive())
-@@ -119 +387,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -119 +393,2 @@ class MetadataRepositorySelectedAccountTest {
 -            assertEquals(listOf(Color(SECOND_COLOR)), seen.filterNotNull())
 +            runCurrent()
 +            assertTrue(seen.tryReceive().isFailure)
-@@ -122 +391 @@ class MetadataRepositorySelectedAccountTest {
+@@ -122 +397 @@ class MetadataRepositorySelectedAccountTest {
 -            repository.observeColor(SECOND_UUID).first { it == Color(OTHER_COLOR) }
 +            assertEquals(Color(OTHER_COLOR), seen.receive())
-@@ -126,7 +395 @@ class MetadataRepositorySelectedAccountTest {
+@@ -126,7 +401 @@ class MetadataRepositorySelectedAccountTest {
 -    private fun <T> TestScope.record(flow: Flow<T>): List<T> {
 -        val seen = Collections.synchronizedList(mutableListOf<T>())
 -        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { flow.collect { seen += it } }
@@ -127786,10 +127787,10 @@ index 46c7cddae..bde500d93 100644
 +    private fun StringResource.render() = getString(RuntimeEnvironment.getApplication())
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SendTransactionAgainUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SendTransactionAgainUseCaseTest.kt
 new file mode 100644
-index 000000000..93837157d
+index 000000000..d9ee723f4
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SendTransactionAgainUseCaseTest.kt
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,95 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.model.TransactionId
@@ -127806,6 +127807,7 @@ index 000000000..93837157d
 +import co.electriccoin.zcash.ui.common.repository.Transaction
 +import co.electriccoin.zcash.ui.common.repository.TransactionMetadata
 +import co.electriccoin.zcash.ui.common.repository.TransactionRepository
++import co.electriccoin.zcash.ui.screen.send.Send
 +import io.mockk.coEvery
 +import io.mockk.every
 +import io.mockk.mockk
@@ -127878,7 +127880,8 @@ index 000000000..93837157d
 +        val first = assertIs<NavigationCommand.FromEntry>(commands.first()(entry))
 +        val second = assertIs<NavigationCommand.FromEntry>(commands.last()(entry))
 +        verify(exactly = 0) { prefill.requestFromTransactionDetail(any()) }
-+        assertIs<NavigationCommand.Forward>(first.resolve(entry))
++        val forward = assertIs<NavigationCommand.Forward>(first.resolve(entry))
++        assertTrue(assertIs<Send>(forward.routes.single()).isScanZip321Enabled)
 +        assertNull(second.resolve(mockk { every { id } returns "send" }))
 +        verify(exactly = 1) { prefill.requestFromTransactionDetail(detail) }
 +    }
@@ -141789,10 +141792,10 @@ index 000000000..dab801c9c
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanPaymentOverlayTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanPaymentOverlayTest.kt
 new file mode 100644
-index 000000000..e133b40ff
+index 000000000..dbe6df7f2
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanPaymentOverlayTest.kt
-@@ -0,0 +1,434 @@
+@@ -0,0 +1,442 @@
 +package co.electriccoin.zcash.ui.screen.scan
 +
 +import androidx.navigation.NavBackStackEntry
@@ -142126,13 +142129,19 @@ index 000000000..e133b40ff
 +    }
 +
 +    @Test
-+    fun recipientOnlyZipRetriesAfterRefusedBack() = runTest(dispatcher) {
++    fun restoredRepeatSendReplacesTheWholeRequestOnlyAfterSuccessfulBack() = runTest(dispatcher) {
 +        val drafts = mockk<co.electriccoin.zcash.ui.common.usecase.PrefillSendUseCase>(relaxed = true)
 +        val handler = OnZip321ScannedUseCase(mockk(), navigation, drafts, NavigateToErrorUseCase(navigation))
 +        val args = ScanArgs(ScanFlow.SEND, isScanZip321Enabled = false, sendEntryId = "send")
 +        val payment = Zip321ParseUriValidation.Valid(
 +            PAYMENT,
-+            mockk { every { payments } returns listOf(mockk { every { recipientAddress.value } returns "sample" }) }
++            mockk {
++                every { payments } returns listOf(mockk {
++                    every { recipientAddress.value } returns "newRecipient"
++                    every { nonNegativeAmount?.toZecValueString() } returns "1"
++                    every { memo } returns null
++                })
++            }
 +        )
 +        val refused = backgroundScope.async { handler(payment, args, origin(original)) }
 +        runCurrent()
@@ -142145,7 +142154,9 @@ index 000000000..e133b40ff
 +        runCurrent()
 +        assertEquals(NavigationCommand.Back, pendingDelivery().resolve(scannerEntry))
 +        assertEquals(OnZip321ScannedUseCase.Delivery.SCANNER_CLOSED, retry.await())
-+        io.mockk.verify(exactly = 1) { drafts.request("send", null, any()) }
++        io.mockk.verify(exactly = 1) {
++            drafts.request("send", null, PrefillSendData.All(Zatoshi(100_000_000L), "newRecipient", null, null))
++        }
 +    }
 +
 +    @Test

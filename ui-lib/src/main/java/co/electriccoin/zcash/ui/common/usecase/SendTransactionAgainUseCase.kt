@@ -27,7 +27,7 @@ class SendTransactionAgainUseCase(
         if (rejectIfSelectedAccountCannotSpend() || !stillSelected(value.transaction) || !allowed()) return
         navigationRouter.navigateFromVisit(entryId, { allowed() && transactions.stillContains(value.transaction) }) {
             val token = prefillSendUseCase.requestFromTransactionDetail(value)
-            NavigationCommand.Forward(listOf(Send(isScanZip321Enabled = false, prefillToken = token)))
+            NavigationCommand.Forward(listOf(Send(prefillToken = token)))
         }
     }
 

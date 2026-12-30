@@ -14,6 +14,7 @@ import co.electriccoin.zcash.ui.common.repository.SendTransaction
 import co.electriccoin.zcash.ui.common.repository.Transaction
 import co.electriccoin.zcash.ui.common.repository.TransactionMetadata
 import co.electriccoin.zcash.ui.common.repository.TransactionRepository
+import co.electriccoin.zcash.ui.screen.send.Send
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -86,7 +87,8 @@ class SendTransactionAgainUseCaseTest {
         val first = assertIs<NavigationCommand.FromEntry>(commands.first()(entry))
         val second = assertIs<NavigationCommand.FromEntry>(commands.last()(entry))
         verify(exactly = 0) { prefill.requestFromTransactionDetail(any()) }
-        assertIs<NavigationCommand.Forward>(first.resolve(entry))
+        val forward = assertIs<NavigationCommand.Forward>(first.resolve(entry))
+        assertTrue(assertIs<Send>(forward.routes.single()).isScanZip321Enabled)
         assertNull(second.resolve(mockk { every { id } returns "send" }))
         verify(exactly = 1) { prefill.requestFromTransactionDetail(detail) }
     }

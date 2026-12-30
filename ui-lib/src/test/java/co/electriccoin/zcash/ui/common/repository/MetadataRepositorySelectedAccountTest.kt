@@ -177,10 +177,16 @@ class MetadataRepositorySelectedAccountTest {
         val before = checkNotNull(failed.rows).filterIsInstance<ActivityData.ByTransaction>()
         assertEquals(2, before.size)
         assertTrue(before.none { it.isUnread(Instant.EPOCH) })
+        val complete = checkNotNull(firstMetadata.value)
+        firstMetadata.value = initial.copy(access = MetadataAccess.READ_ONLY)
         failFirstKey = false
         checkNotNull(failed.retryHistory).invoke()
-        val loaded = repository.metadata.first { FIRST_UUID in it }
-        assertEquals(firstMetadata.value, loaded[FIRST_UUID])
+        repository.metadata.first { FIRST_UUID in it }
+        val fallback = results.first { it.retryHistory != null }
+        val incomplete = checkNotNull(fallback.rows).filterIsInstance<ActivityData.ByTransaction>()
+        assertEquals(2, incomplete.size)
+        assertTrue(incomplete.none { it.isUnread(Instant.EPOCH) })
+        firstMetadata.value = complete
         val recovered = results.first { it.rows != null && it.retryHistory == null }
         val after = checkNotNull(recovered.rows).filterIsInstance<ActivityData.ByTransaction>()
         assertEquals(2, after.size)

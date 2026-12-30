@@ -61,12 +61,8 @@ class OnZip321ScannedUseCase(
         SEND -> if (scanArgs.isScanZip321Enabled) {
             origin?.let { openReview(zip321, it, scanArgs) } ?: Delivery.REFUSED
         } else {
-            origin?.let { owner ->
-                navigationRouter.deliverFromVisit(owner.entryId, owner.isCurrent) {
-                    prefillSend.request(scanArgs.sendEntryId, null, PrefillSendData.FromAddressScan(zip321.recipient))
-                    NavigationCommand.Back
-                }.delivery()
-            } ?: Delivery.REFUSED
+            // A restored Send again route can still disable automatic review. Replace the whole draft.
+            origin?.let { editRequest(zip321, it, scanArgs, null) } ?: Delivery.REFUSED
         }
         HOMEPAGE -> origin?.let { openReview(zip321, it, scanArgs) } ?: Delivery.REFUSED
     }
@@ -117,20 +113,30 @@ class OnZip321ScannedUseCase(
                 NavigationCommand.Replace(listOf(InsufficientFundsArgs))
             }.delivery()
         } catch (_: TransactionProposalNotCreatedException) {
-            val draft = try {
-                request.editableDraft()
-            } catch (_: java.nio.charset.CharacterCodingException) {
-                return Delivery.REFUSED
-            }
-            navigationRouter.deliverFromVisit(entry, permits) {
-                prefillSend.request(scanArgs.sendEntryId, token, draft)
-                if (fromHome) NavigationCommand.Replace(listOf(Send(prefillToken = token))) else NavigationCommand.Back
-            }.delivery()
+            editRequest(request, origin, scanArgs, token)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             navigateToError.deliverFromScan(entry, permits, ErrorArgs.General(error))
                 .delivery(Delivery.OVERLAY_OPENED)
         }
+    }
+
+    private suspend fun editRequest(
+        request: Zip321ParseUriValidation.Valid,
+        origin: PaymentReviewOrigin,
+        args: ScanArgs,
+        token: String?,
+    ): Delivery {
+        val draft = try {
+            request.editableDraft()
+        } catch (_: java.nio.charset.CharacterCodingException) {
+            return Delivery.REFUSED
+        }
+        return navigationRouter.deliverFromVisit(origin.entryId, origin.isCurrent) {
+            prefillSend.request(args.sendEntryId, token, draft)
+            if (args.flow == HOMEPAGE) NavigationCommand.Replace(listOf(Send(prefillToken = token)))
+            else NavigationCommand.Back
+        }.delivery()
     }
 }
