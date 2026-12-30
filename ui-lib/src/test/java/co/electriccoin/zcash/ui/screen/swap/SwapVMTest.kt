@@ -493,6 +493,32 @@ class SwapVMTest {
     }
 
     @Test
+    fun changedZecConversionDuringRefundWarningNeedsTheUpdatedButton() = runTest {
+        val harness = harness()
+        val warning = CompletableDeferred<Boolean>()
+        coEvery { harness.navigateToSwapRefundWarning(any(), any()) } coAnswers { warning.await() }
+        harness.collectState(this)
+        harness.onChangeButtonClick()
+        harness.onAddressChange(BTC_ADDRESS)
+        harness.onSwapCurrencyTypeClick(BigDecimal("30"))
+        assertNotNull(harness.vm.state.value?.primaryButton).onClick()
+        coVerify(exactly = 1) { harness.navigateToSwapRefundWarning(any(), any()) }
+
+        val zec = SwapAssetTestFixture.asset("zec", "zec", BigDecimal("60"))
+        harness.repositoryAssets.value = SwapAssetTestFixture.assetsData(zecAsset = zec)
+        warning.complete(true)
+        coVerify(exactly = 0) { harness.requestSwapQuote.requestExactInput(any(), any(), any(), any(), any(), any()) }
+        assertEquals(false, harness.capturedState.isRequestingQuote)
+
+        assertNotNull(harness.vm.state.value?.primaryButton).onClick()
+        coVerify(exactly = 1) {
+            harness.requestSwapQuote.requestExactInput(
+                match { it.compareTo(BigDecimal("0.5")) == 0 }, BTC_ADDRESS, any(), any(), any(), null
+            )
+        }
+    }
+
+    @Test
     fun oldCurrencySwitchCannotApplyAnObsoleteZecRate() = runTest {
         val harness = harness()
         harness.collectState(this)

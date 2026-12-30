@@ -264,6 +264,10 @@ internal class PayVM(
     ) {
         val current = internalState.value
         if (current.address != rendered.address || current.selectedABContact != rendered.selectedABContact) return
+        val event = if (editingFiat) fiat else amount
+        val shown = if (editingFiat) rendered.fiatAmount else rendered.amount
+        val live = if (editingFiat) current.fiatAmount else current.amount
+        if (event.sameInputAs(shown) && !shown.sameInputAs(live)) return
         if (current.asset == rendered.asset) {
             onTextFieldChange(amount, fiat, editingFiat)
         } else if (rendered.asset == null || current.asset == null || rendered.asset.assetId == current.asset.assetId) {

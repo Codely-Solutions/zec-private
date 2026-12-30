@@ -404,6 +404,7 @@ internal class SwapVM(
                 router = navigationRouter,
                 confirm = { navigateToSwapRefundWarning(fiatAmount, direction.toSwapMode()) }
             ) {
+                if (!snapshot.stillMatchesQuote(amount, asset, direction)) return@afterRefundWarning
                 internalState.update { it.copy(isRequestingQuote = true) }
                 when (direction) {
                     SWAP_FROM_ZEC -> {
@@ -433,6 +434,23 @@ internal class SwapVM(
             quoteActionInProgress = false
             internalState.update { it.copy(isRequestingQuote = false) }
         }
+    }
+
+    // A refund warning can outlive the rate used to convert a fiat entry.
+    private fun InternalStateImpl.stillMatchesQuote(
+        amount: BigDecimal,
+        selected: SwapAsset,
+        direction: SwapDirection,
+    ): Boolean {
+        val current = internalState.value
+        val catalog = swapRepository.assets.value
+        val latest = catalog.data?.resolveSelection(selected)
+        if (latest == null || current.swapAsset?.assetId != selected.assetId ||
+            current.copy(swapAsset = selected) != this
+        ) return false
+        val origin = if (direction == SWAP_FROM_ZEC) catalog.zecAsset else latest
+        return currencyType == CurrencyType.TOKEN ||
+            origin?.tokensForFiat(amountTextState.amount)?.compareTo(amount) == 0
     }
 
     private fun onSwapInfoClick() = navigateToSwapInfo()

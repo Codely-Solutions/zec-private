@@ -567,24 +567,11 @@ private data class SwapInternalState(
             }
         }
 
-    fun getOriginTokenAmount(): BigDecimal? {
-        val fiatAmount = amountTextState.amount
-        return when (currencyType) {
-            TOKEN -> {
-                fiatAmount
-            }
-
-            FIAT -> {
-                val asset = originAsset ?: return null
-                val usdPrice = asset.usdPrice?.takeIf { it.signum() > 0 }
-                if (fiatAmount == null || usdPrice == null) {
-                    null
-                } else {
-                    fiatAmount.divide(usdPrice, asset.decimals, RoundingMode.DOWN)
-                }
-            }
+    fun getOriginTokenAmount(): BigDecimal? =
+        when (currencyType) {
+            TOKEN -> amountTextState.amount
+            FIAT -> originAsset?.tokensForFiat(amountTextState.amount)
         }
-    }
 
     fun getDestinationAssetAmount(): BigDecimal? {
         val amountToken = getOriginTokenAmount()
@@ -638,3 +625,8 @@ internal data class SwapStateCallbacks(
     val onChangeButtonClick: () -> Unit,
     val onAddressClick: () -> Unit,
 )
+
+internal fun SwapAsset.tokensForFiat(amount: BigDecimal?): BigDecimal? {
+    val price = usdPrice?.takeIf { it.signum() > 0 } ?: return null
+    return amount?.divide(price, decimals, RoundingMode.DOWN)
+}

@@ -448,6 +448,24 @@ class PayVMTest : PayVMFixture() {
         }
 
     @Test
+    fun delayedCursorMovementCannotRestoreAnEarlierInvoiceAmount() = runTest {
+        for (editingFiat in listOf(false, true)) {
+            val harness = harness(fiatRecompute = NumberTextFieldInnerState.fromAmount(BigDecimal("500")))
+            harness.collectState(this)
+            harness.onAddressChange("bitcoin:$BTC_ADDRESS?amount=0.5")
+            val shown = harness.capturedState
+            val stale = harness.editAmount
+            val updated = NumberTextFieldInnerState.fromAmount(BigDecimal("0.75"))
+            val fiat = NumberTextFieldInnerState.fromAmount(BigDecimal("750"))
+            harness.editAmount(updated, fiat, editingFiat)
+            stale(shown.amount, shown.fiatAmount, editingFiat)
+            harness.onAddressChange(BTC_ADDRESS)
+            assertEquals(updated, harness.capturedState.amount)
+            assertEquals(fiat, harness.capturedState.fiatAmount)
+        }
+    }
+
+    @Test
     fun replacingAnInvoiceClearsItsAmountAndIgnoresOldFieldEvents() = runTest {
         val harness = harness(
             recipient = contactOnChain("btc"),
