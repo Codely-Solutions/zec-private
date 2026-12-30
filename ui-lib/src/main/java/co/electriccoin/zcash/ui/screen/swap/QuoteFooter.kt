@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.swap
 
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -12,7 +13,7 @@ import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.getValue
 
 @Composable
-internal fun QuoteFooter(error: SwapErrorFooterState?, info: StringResource?) {
+internal fun ColumnScope.QuoteFooter(error: SwapErrorFooterState?, info: StringResource?) {
     if (error != null) {
         SwapErrorFooter(error)
         Spacer(36.dp)

@@ -2236,7 +2236,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/TimeInfo.kt": "a51fca0258922af81cc29d09f31435dc8620a805500f0b7a288d898e7e37cbad",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/TorInfo.kt": "3e36eb4a8d7affb893b443ba2ac0c1b9145cf030749524c65fde060183bc5de8",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/viewmodel/SupportViewModel.kt": "5c76e47b4ad26fe2df70c5f3dff2a19b726721f665215fad1a46622ccb00b475",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/QuoteFooter.kt": "3d996237a2a2e0ff86aa27d51bb18ef0c5a49a7909bb798dc8ea6703fe2cc2d2",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/QuoteFooter.kt": "0642de9c1235d96ca83efbf023b726bcc89d7730dd1ba24a28ac7bc3ec7c3fff",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapCancelView.kt": "ef5de71390f8c5aacac5822c9a4ca9f70d0d9967ac7b6c123081fbe7847c69f9",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapReport.kt": "4ba35c9466f4d90c603341888e4aa4d661e1300a5ab31682d2cc0c49dee82cc3",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapScreen.kt": "28cedc7360e21525a714d2612b181a26ab7e45ba61d583dfef7efc648dddbb93",

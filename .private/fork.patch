@@ -92333,12 +92333,13 @@ index 5d0042c58..5291d8ba2 100644
 -private fun SimpleDateFormat.formatInstant(instant: Instant) = format(Date(instant.toEpochMilliseconds()))
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/QuoteFooter.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/QuoteFooter.kt
 new file mode 100644
-index 000000000..566375579
+index 000000000..5e20fa517
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/QuoteFooter.kt
-@@ -0,0 +1,28 @@
+@@ -0,0 +1,29 @@
 +package co.electriccoin.zcash.ui.screen.swap
 +
++import androidx.compose.foundation.layout.ColumnScope
 +import androidx.compose.runtime.Composable
 +import androidx.compose.ui.Modifier
 +import androidx.compose.ui.semantics.LiveRegionMode
@@ -92351,7 +92352,7 @@ index 000000000..566375579
 +import co.electriccoin.zcash.ui.design.util.getValue
 +
 +@Composable
-+internal fun QuoteFooter(error: SwapErrorFooterState?, info: StringResource?) {
++internal fun ColumnScope.QuoteFooter(error: SwapErrorFooterState?, info: StringResource?) {
 +    if (error != null) {
 +        SwapErrorFooter(error)
 +        Spacer(36.dp)
