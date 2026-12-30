@@ -105,7 +105,9 @@ class AccountDataSourceImplTest {
         val synchronizerProvider =
             mockk<SynchronizerProvider> {
                 every { this@mockk.synchronizer } returns engines
-                every { isCurrentSynchronizer(any()) } answers { !retiring.value && firstArg<Synchronizer>() === engines.value }
+                every { isCurrentSynchronizer(any()) } answers {
+                    !retiring.value && firstArg<Synchronizer>() === engines.value
+                }
             }
         val selectedAccountUUIDProvider =
             mockk<SelectedAccountUUIDProvider> {

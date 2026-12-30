@@ -108418,7 +108418,7 @@ index 000000000..f4b12c791
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt
-index 5c72d78d5..517a5de50 100644
+index 5c72d78d5..02e5cf1a6 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt
 @@ -4 +3,0 @@ import cash.z.ecc.android.sdk.Synchronizer
@@ -108489,11 +108489,13 @@ index 5c72d78d5..517a5de50 100644
 +                }
 @@ -81,0 +104 @@ class AccountDataSourceImplTest {
 +        engines.value = synchronizer
-@@ -84 +107,2 @@ class AccountDataSourceImplTest {
+@@ -84 +107,4 @@ class AccountDataSourceImplTest {
 -                every { this@mockk.synchronizer } returns MutableStateFlow(synchronizer)
 +                every { this@mockk.synchronizer } returns engines
-+                every { isCurrentSynchronizer(any()) } answers { !retiring.value && firstArg<Synchronizer>() === engines.value }
-@@ -88 +112,13 @@ class AccountDataSourceImplTest {
++                every { isCurrentSynchronizer(any()) } answers {
++                    !retiring.value && firstArg<Synchronizer>() === engines.value
++                }
+@@ -88 +114,13 @@ class AccountDataSourceImplTest {
 -                every { uuid } returns MutableStateFlow(null)
 +                every { uuid } returns selected
 +                coEvery { getUUID() } answers { committed.value }
@@ -108508,7 +108510,7 @@ index 5c72d78d5..517a5de50 100644
 +                }
 +                every { revisions } returns versions
 +                every { revision } answers { versions.value }
-@@ -107,0 +144,188 @@ class AccountDataSourceImplTest {
+@@ -107,0 +146,188 @@ class AccountDataSourceImplTest {
 +    @Test
 +    fun hardwareSelectionRechecksOwnershipEvenBeforeTheNewAccountIsListed() = runBlocking {
 +        val selected = MutableStateFlow<AccountUuid?>(null)
@@ -108697,10 +108699,10 @@ index 5c72d78d5..517a5de50 100644
 +        }
 +    }
 +
-@@ -127 +351 @@ class AccountDataSourceImplTest {
+@@ -127 +353 @@ class AccountDataSourceImplTest {
 -            assertNull(zashiAccount.isShieldedPending)
 +            assertNull(zashiAccount.loadedBalances)
-@@ -155,0 +380,266 @@ class AccountDataSourceImplTest {
+@@ -155,0 +382,266 @@ class AccountDataSourceImplTest {
 +    @Test
 +    fun emptyAccountListDoesNotDependOnEncryptedSelection() = runBlocking {
 +        val selected = MutableStateFlow<AccountUuid?>(null)
@@ -108967,7 +108969,7 @@ index 5c72d78d5..517a5de50 100644
 +        }
 +    }
 +
-@@ -213,309 +702,0 @@ class AccountDataSourceImplTest {
+@@ -213,309 +704,0 @@ class AccountDataSourceImplTest {
 -
 -    @Test
 -    fun accountsSortDescendingAsZodlThenKeystoneThenLedger() {
