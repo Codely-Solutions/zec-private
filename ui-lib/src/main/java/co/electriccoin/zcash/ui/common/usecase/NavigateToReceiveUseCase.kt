@@ -11,8 +11,7 @@ import co.electriccoin.zcash.ui.screen.request.RequestArgs
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.util.stringRes
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
+import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
 import kotlin.reflect.KClass
 
 class NavigateToReceiveUseCase(
@@ -38,13 +37,11 @@ class NavigateToReceiveUseCase(
             visit.isCurrent() && revision == accountDataSource.selectionRevision
         }
         if (!origin.isCurrent()) return
-        try {
-            accountDataSource.requestNextShieldedAddress()
-        } catch (cancelled: CancellationException) {
-            currentCoroutineContext().ensureActive()
-            if (origin.isCurrent()) showError(stringRes(R.string.receive_address_unavailable))
-            return
+        val result = runCatchingWhileActive { accountDataSource.requestNextShieldedAddress() }
+        val failure = result.exceptionOrNull()
+        if (failure != null && failure !is CancellationException) throw failure
+        if (origin.isCurrent()) {
+            if (result.isSuccess) open(origin) else showError(stringRes(R.string.receive_address_unavailable))
         }
-        if (origin.isCurrent()) open(origin)
     }
 }

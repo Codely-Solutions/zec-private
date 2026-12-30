@@ -49872,7 +49872,7 @@ index a6896cfd7..61a711eb6 100644
 -                    color = ZashiColors.Text.textLightSupport,
 +                    color = ZashiColors.HintTooltips.defaultFg,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt
-index 4d388e80f..3aa6caacf 100644
+index 4d388e80f..2e50d85bd 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt
 @@ -15,0 +16,2 @@ import cash.z.ecc.android.sdk.model.Zip32AccountIndex
@@ -50070,7 +50070,7 @@ index 4d388e80f..3aa6caacf 100644
 +                .takeIf { it.size == registered }
 +                ?.map { createWalletAccount(it, it.account.accountUuid == snapshot.selected) as LedgerAccount }
 +        }.first()
-@@ -222 +304,9 @@ class AccountDataSourceImpl(
+@@ -222 +304,37 @@ class AccountDataSourceImpl(
 -    override suspend fun selectAccount(account: Account) =
 +    override val selectionRevision get() = selectedAccountUUIDProvider.revision
 +
@@ -50081,8 +50081,7 @@ index 4d388e80f..3aa6caacf 100644
 +        runCatchingRecoverable { confirmSelection(account) }.getOrNull() != null
 +
 +    override suspend fun confirmSelection(account: WalletAccount): ConfirmedAccountSelection? =
-@@ -224 +314,13 @@ class AccountDataSourceImpl(
--            selectedAccountUUIDProvider.setUUID(account.accountUuid)
++        withContext(Dispatchers.IO) {
 +            val engine = synchronizerProvider.synchronizer.value ?: return@withContext null
 +            val revision = selectionRevision
 +            val id = account.sdkAccount.accountUuid
@@ -50096,7 +50095,8 @@ index 4d388e80f..3aa6caacf 100644
 +            val accounts = engine.getAccounts()
 +            val committed = selectedId(accounts, selectedAccountUUIDProvider.getUUID())
 +            current.takeIf { committed == id && it.canOperate() }
-@@ -226,0 +329,17 @@ class AccountDataSourceImpl(
++        }
++
 +    // An SDK import can finish before allAccounts emits the new row.
 +    override suspend fun selectImportedAccount(account: Account, ownsImport: () -> Boolean): Boolean {
 +        val generation = walletWriteAccess.token()
@@ -50109,11 +50109,11 @@ index 4d388e80f..3aa6caacf 100644
 +
 +    override suspend fun selectAccount(account: Account) {
 +        val version = walletWriteAccess.token()
-+        withContext(Dispatchers.IO) {
+@@ -224 +342 @@ class AccountDataSourceImpl(
+-            selectedAccountUUIDProvider.setUUID(account.accountUuid)
 +            walletWriteAccess.write(version) { selectedAccountUUIDProvider.setUUID(account.accountUuid) }
-+        }
+@@ -225,0 +344 @@ class AccountDataSourceImpl(
 +    }
-+
 @@ -228,0 +348,26 @@ class AccountDataSourceImpl(
 +    override suspend fun selectAccountIfAllowed(
 +        account: WalletAccount,
@@ -50154,7 +50154,7 @@ index 4d388e80f..3aa6caacf 100644
 @@ -284 +427 @@ class AccountDataSourceImpl(
 -                        .onFailure { log("failed to roll back the Ledger account import", it) }
 +                        .onFailure { Twig.warn { "Failed to roll back the Ledger account import" } }
-@@ -355,9 +498,22 @@ class AccountDataSourceImpl(
+@@ -355,9 +498,37 @@ class AccountDataSourceImpl(
 -    @Suppress("TooGenericExceptionCaught")
 -    override suspend fun requestNextShieldedAddress(): String {
 -        var result: String? = null
@@ -50181,42 +50181,51 @@ index 4d388e80f..3aa6caacf 100644
 +            owner?.permits() != false
 +
 +        if (!current()) throw CancellationException("Account changed before address request")
++        val result = rotateShieldedAddress(id, engine, requireFresh, ::current)
++        if (!current()) throw CancellationException("Account changed during address request")
++        return result ?: if (requireFresh) {
++            throw FreshShieldedAddressUnavailableException()
++        } else {
++            account.unifiedAddress
++        }
++    }
++
++    private suspend fun rotateShieldedAddress(
++        id: AccountUuid,
++        engine: Synchronizer,
++        requireFresh: Boolean,
++        current: () -> Boolean,
++    ): String? {
 +        // A previous SDK call can still occupy the collector. Bound delivery as well as the reply.
-+        val result = withTimeoutOrNull(ADDRESS_REQUEST_TIMEOUT) {
++        return withTimeoutOrNull(ADDRESS_REQUEST_TIMEOUT) {
 +            rotationMutex.withLock {
 +                if (!current()) return@withLock null
 +                val reply = CompletableDeferred<String?>()
-@@ -365,5 +521,6 @@ class AccountDataSourceImpl(
+@@ -365,5 +536,6 @@ class AccountDataSourceImpl(
 -                    val address = withTimeoutOrNull(ADDRESS_REQUEST_TIMEOUT) { responseChannel.receive() }
 -                    if (address == null) {
 -                        log("timed out waiting for address for $accountUuid")
 -                    } else {
 -                        log("received address $address for $accountUuid")
-+                    requestNextShieldedAddressChannel.emit(AddressRequest(id, engine, reply, ::current))
++                    requestNextShieldedAddressChannel.emit(AddressRequest(id, engine, reply, current))
 +                    val rotated = reply.await()
 +                    // A quote consumes the reply directly. Receive and Request read the published
 +                    // account. Keep later rotations queued until this exact address is visible.
 +                    if (!requireFresh && rotated != null) {
 +                        selectedAccount.first { !current() || it?.unifiedAddress == rotated }
-@@ -371,3 +528,3 @@ class AccountDataSourceImpl(
+@@ -371,3 +543,3 @@ class AccountDataSourceImpl(
 -                    result = address
 -                } catch (e: Exception) {
 -                    log("failed to receive address for $accountUuid", e)
 +                    rotated
 +                } finally {
 +                    reply.cancel()
-@@ -375,3 +532,7 @@ class AccountDataSourceImpl(
+@@ -375,3 +547 @@ class AccountDataSourceImpl(
 -            }.join()
 -        return (result ?: getSelectedAccount().unifiedAddress).also {
 -            log("returning address $it")
 +            }
-+        }
-+        if (!current()) throw CancellationException("Account changed during address request")
-+        return result ?: if (requireFresh) {
-+            throw FreshShieldedAddressUnavailableException()
-+        } else {
-+            account.unifiedAddress
-@@ -391,7 +552,2 @@ class AccountDataSourceImpl(
+@@ -391,7 +561,2 @@ class AccountDataSourceImpl(
 -     * Between the cleared selection and the caller's next one there is a short window in which no
 -     * account UUID is stored and the selection falls back to the default account. DisconnectUseCase
 -     * and RemoveViewOnlyAccountUseCase close it by selecting the Zodl account right after this
@@ -50226,18 +50235,18 @@ index 4d388e80f..3aa6caacf 100644
 -     * default account as well.
 +     * A cleared or missing UUID selects the default account. Callers must leave any newer
 +     * selection intact. A failed SDK deletion leaves the stored selection untouched.
-@@ -404 +560,4 @@ class AccountDataSourceImpl(
+@@ -404 +569,4 @@ class AccountDataSourceImpl(
 -                val synchronizer = synchronizerProvider.getSynchronizer()
 +                // Never wait for a replacement wallet inside the admitted removal.
 +                val synchronizer = checkNotNull(synchronizerProvider.synchronizer.value)
 +                check(synchronizer.getAccounts().any { it.accountUuid == accountUuid })
 +                check(synchronizerProvider.isCurrentSynchronizer(synchronizer))
-@@ -415,3 +574 @@ class AccountDataSourceImpl(
+@@ -415,3 +583 @@ class AccountDataSourceImpl(
 -                if (selectedAccountUUIDProvider.getUUID() == accountUuid) {
 -                    selectedAccountUUIDProvider.clearUUID()
 -                }
 +                selectedAccountUUIDProvider.clearIfSelected(accountUuid)
-@@ -430 +587,8 @@ class AccountDataSourceImpl(
+@@ -430 +596,8 @@ class AccountDataSourceImpl(
 -        synchronizerProvider.getSynchronizer().renameAccount(account.sdkAccount.accountUuid, name)
 +        val version = coroutineContext[AccountEdit]?.version ?: walletWriteAccess.token()
 +        account.checkAccountEdit()
@@ -50247,12 +50256,12 @@ index 4d388e80f..3aa6caacf 100644
 +            engine.renameAccount(account.sdkAccount.accountUuid, name)
 +        } ?: throw CancellationException("Wallet replaced before account edit")
 +        Unit
-@@ -445,2 +609,2 @@ class AccountDataSourceImpl(
+@@ -445,2 +618,2 @@ class AccountDataSourceImpl(
 -        } catch (e: Exception) {
 -            log(failureMessage, e)
 +        } catch (_: Exception) {
 +            Twig.warn { failureMessage }
-@@ -473,6 +637,3 @@ class AccountDataSourceImpl(
+@@ -473,6 +646,3 @@ class AccountDataSourceImpl(
 -    private fun createWalletAccount(
 -        sdkAccount: Account,
 -        snapshot: AccountSnapshot,
@@ -50262,10 +50271,10 @@ index 4d388e80f..3aa6caacf 100644
 +    private fun createWalletAccount(snapshot: AccountSnapshot, isSelected: Boolean): WalletAccount {
 +        val sdkAccount = snapshot.account
 +        return when {
-@@ -483 +644 @@ class AccountDataSourceImpl(
+@@ -483 +653 @@ class AccountDataSourceImpl(
 -                    transparentAddress = snapshot.transparentAddress,
 +                    transparentAddress = requireNotNull(snapshot.transparentAddress),
-@@ -487,3 +648,5 @@ class AccountDataSourceImpl(
+@@ -487,3 +657,5 @@ class AccountDataSourceImpl(
 -                    isSelected = snapshot.isSelected,
 -                    deviceIdentity = ledgerBinding?.deviceIdentityEncoding,
 -                    zip32AccountIndex = ledgerBinding?.zip32AccountIndex,
@@ -50274,17 +50283,17 @@ index 4d388e80f..3aa6caacf 100644
 +                    isSelected = isSelected,
 +                    deviceIdentity = snapshot.ledgerBinding?.deviceIdentityEncoding,
 +                    zip32AccountIndex = snapshot.ledgerBinding?.zip32AccountIndex,
-@@ -497 +660 @@ class AccountDataSourceImpl(
+@@ -497 +669 @@ class AccountDataSourceImpl(
 -                    transparentAddress = snapshot.transparentAddress,
 +                    transparentAddress = requireNotNull(snapshot.transparentAddress),
-@@ -501 +664,3 @@ class AccountDataSourceImpl(
+@@ -501 +673,3 @@ class AccountDataSourceImpl(
 -                    isSelected = snapshot.isSelected,
 +                    transparentLocked = snapshot.balance?.unshieldedLocked,
 +                    pqBalance = snapshot.balance?.tpq,
 +                    isSelected = isSelected,
-@@ -506 +670,0 @@ class AccountDataSourceImpl(
+@@ -506 +679,0 @@ class AccountDataSourceImpl(
 -                val customName = sdkAccount.accountName?.takeIf { it.isNotBlank() }
-@@ -515,3 +679,5 @@ class AccountDataSourceImpl(
+@@ -515,3 +688,5 @@ class AccountDataSourceImpl(
 -                    isSelected = snapshot.isSelected,
 -                    name = customName?.let { stringRes(it) } ?: viewOnlyContent.defaultAccountName,
 -                    customName = customName,
@@ -50293,19 +50302,19 @@ index 4d388e80f..3aa6caacf 100644
 +                    isSelected = isSelected,
 +                    name = displayName(sdkAccount),
 +                    customName = sdkAccount.customViewOnlyName(),
-@@ -526 +692 @@ class AccountDataSourceImpl(
+@@ -526 +701 @@ class AccountDataSourceImpl(
 -                    transparentAddress = snapshot.transparentAddress,
 +                    transparentAddress = requireNotNull(snapshot.transparentAddress),
-@@ -527,0 +694 @@ class AccountDataSourceImpl(
+@@ -527,0 +703 @@ class AccountDataSourceImpl(
 +                    supportsPq = snapshot.supportsPq,
-@@ -532 +699,3 @@ class AccountDataSourceImpl(
+@@ -532 +708,3 @@ class AccountDataSourceImpl(
 -                    isSelected = snapshot.isSelected,
 +                    transparentLocked = snapshot.balance?.unshieldedLocked,
 +                    pqBalance = snapshot.balance?.tpq,
 +                    isSelected = isSelected,
-@@ -535,0 +705 @@ class AccountDataSourceImpl(
+@@ -535,0 +714 @@ class AccountDataSourceImpl(
 +    }
-@@ -544,17 +714,24 @@ class AccountDataSourceImpl(
+@@ -544,17 +723,24 @@ class AccountDataSourceImpl(
 -    /**
 -     * A stored UUID that names none of [allAccounts] counts as no stored UUID, so the default account
 -     * is selected. That heals a selection [deleteAccount] could not clear, for example when the
@@ -50347,7 +50356,7 @@ index 4d388e80f..3aa6caacf 100644
 +                ledgerBinding = binding,
 +            )
 +        }
-@@ -564,16 +741,3 @@ class AccountDataSourceImpl(
+@@ -564,16 +750,3 @@ class AccountDataSourceImpl(
 -        suspend fun rotateAddress(): String {
 -            log("deriving unified address for ${sdkAccount.accountUuid}")
 -
@@ -50367,7 +50376,7 @@ index 4d388e80f..3aa6caacf 100644
 +        // ZIP 219 discourages new Sapling receivers. Legacy Sapling access is derived separately.
 +        suspend fun rotateAddress() =
 +            synchronizer.getCustomUnifiedAddress(sdkAccount, UnifiedAddressRequest.Orchard)
-@@ -582,16 +746,13 @@ class AccountDataSourceImpl(
+@@ -582,16 +755,13 @@ class AccountDataSourceImpl(
 -            send(rotateAddress())
 -
 -            launch {
@@ -50397,7 +50406,7 @@ index 4d388e80f..3aa6caacf 100644
 +                        return@collect
 +                    }
 +                    val address =
-@@ -599,4 +760,6 @@ class AccountDataSourceImpl(
+@@ -599,4 +769,6 @@ class AccountDataSourceImpl(
 -                            it.responseChannel.send(address)
 -                            it.responseChannel.close()
 -                        } catch (_: ClosedSendChannelException) {
@@ -50408,7 +50417,7 @@ index 4d388e80f..3aa6caacf 100644
 +                        } catch (e: Exception) {
 +                            it.reply.complete(null)
 +                            throw e
-@@ -604,9 +767,5 @@ class AccountDataSourceImpl(
+@@ -604,9 +776,5 @@ class AccountDataSourceImpl(
 -                    }
 -            }
 -
@@ -50423,10 +50432,10 @@ index 4d388e80f..3aa6caacf 100644
 +                    it.reply.complete(result)
 +                }
 +        }.retryWhen { _, attempt ->
-@@ -626 +785 @@ class AccountDataSourceImpl(
+@@ -626 +794 @@ class AccountDataSourceImpl(
 -    private fun observeTransparentAddress(synchronizer: Synchronizer, sdkAccount: Account): Flow<String> =
 +    private fun observeTransparentAddress(synchronizer: Synchronizer, sdkAccount: Account): Flow<String?> =
-@@ -628 +787,12 @@ class AccountDataSourceImpl(
+@@ -628 +796,12 @@ class AccountDataSourceImpl(
 -            emit(synchronizer.getTransparentAddress(sdkAccount))
 +            emit(resolveTransparentReceiver(
 +                mayOmit = isViewOnlyAccount(sdkAccount),
@@ -50440,12 +50449,12 @@ index 4d388e80f..3aa6caacf 100644
 +                    components.hasP2pkh
 +                },
 +            ))
-@@ -649 +819,3 @@ private data class AddressRequest(
+@@ -649 +828,3 @@ private data class AddressRequest(
 -    val responseChannel: Channel<String>
 +    val engine: Synchronizer,
 +    val reply: CompletableDeferred<String?>,
 +    val current: () -> Boolean,
-@@ -652,4 +824,23 @@ private data class AddressRequest(
+@@ -652,4 +833,23 @@ private data class AddressRequest(
 -/**
 - * Everything one account's per-field flows contribute, bundled so the Ledger binding can be combined
 - * in as a further source (kotlinx's typed [combine] tops out at five).
@@ -50473,17 +50482,17 @@ index 4d388e80f..3aa6caacf 100644
 +    val isComplete: Boolean get() = rows.size == members.size
 +}
 +
-@@ -656,0 +848 @@ private data class AccountSnapshot(
+@@ -656,0 +857 @@ private data class AccountSnapshot(
 +    val account: Account,
-@@ -657,0 +850 @@ private data class AccountSnapshot(
+@@ -657,0 +859 @@ private data class AccountSnapshot(
 +    val supportsPq: Boolean,
-@@ -659 +852 @@ private data class AccountSnapshot(
+@@ -659 +861 @@ private data class AccountSnapshot(
 -    val transparentAddress: String,
 +    val transparentAddress: String?,
-@@ -661 +854 @@ private data class AccountSnapshot(
+@@ -661 +863 @@ private data class AccountSnapshot(
 -    val isSelected: Boolean,
 +    val ledgerBinding: LedgerAccountBindingData?,
-@@ -665,0 +859,15 @@ private const val RETRY_DELAY = 3L
+@@ -665,0 +868,15 @@ private const val RETRY_DELAY = 3L
 +/** Omit only a receiver the SDK confirms the view-only key does not contain. */
 +// The public SDK has no typed missing-receiver exception; confirm the key components before omitting it.
 +@Suppress("TooGenericExceptionCaught")
@@ -50499,12 +50508,12 @@ index 4d388e80f..3aa6caacf 100644
 +    if (mayOmit && !hasTransparentReceiver()) null else throw failure
 +}
 +
-@@ -670,2 +878,2 @@ private const val RETRY_DELAY = 3L
+@@ -670,2 +887,2 @@ private const val RETRY_DELAY = 3L
 - * unbounded wait can hang indefinitely; on timeout the caller falls back to the account's current
 - * address.
 + * unbounded wait can hang indefinitely. This also bounds publication to Receive and Request.
 + * Only those screens can fall back to the current address. Quotes require fresh success.
-@@ -720,0 +929,3 @@ class AccountDeletionException(
+@@ -720,0 +938,3 @@ class AccountDeletionException(
 +
 +class FreshShieldedAddressUnavailableException :
 +    IllegalStateException("A fresh shielded address is unavailable. Wait for wallet synchronization and retry.")
@@ -64948,7 +64957,7 @@ index 3161ddbfe..70f170920 100644
 -        //     navigateToError(ErrorArgs.General(e))
 -        // }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToReceiveUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToReceiveUseCase.kt
-index 4ba3d6781..5c0bb524c 100644
+index 4ba3d6781..cfc4fd0f7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToReceiveUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToReceiveUseCase.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -64957,20 +64966,19 @@ index 4ba3d6781..5c0bb524c 100644
 @@ -4,0 +7,2 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.navigateFromVisit
 +import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType
-@@ -5,0 +10,7 @@ import co.electriccoin.zcash.ui.screen.receive.ReceiveArgs
+@@ -5,0 +10,6 @@ import co.electriccoin.zcash.ui.screen.receive.ReceiveArgs
 +import co.electriccoin.zcash.ui.screen.request.RequestArgs
 +import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.design.util.stringRes
 +import kotlinx.coroutines.CancellationException
-+import kotlinx.coroutines.currentCoroutineContext
-+import kotlinx.coroutines.ensureActive
++import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
 +import kotlin.reflect.KClass
-@@ -9 +20,3 @@ class NavigateToReceiveUseCase(
+@@ -9 +19,3 @@ class NavigateToReceiveUseCase(
 -    private val accountDataSource: AccountDataSource
 +    private val accountDataSource: AccountDataSource,
 +    private val navigateToRequestZec: NavigateToRequestZecUseCase,
 +    private val showError: ShowErrorUseCase,
-@@ -11,3 +24,25 @@ class NavigateToReceiveUseCase(
+@@ -11,3 +23,23 @@ class NavigateToReceiveUseCase(
 -    suspend operator fun invoke() {
 -        accountDataSource.requestNextShieldedAddress()
 -        navigationRouter.forward(ReceiveArgs)
@@ -64991,14 +64999,12 @@ index 4ba3d6781..5c0bb524c 100644
 +            visit.isCurrent() && revision == accountDataSource.selectionRevision
 +        }
 +        if (!origin.isCurrent()) return
-+        try {
-+            accountDataSource.requestNextShieldedAddress()
-+        } catch (cancelled: CancellationException) {
-+            currentCoroutineContext().ensureActive()
-+            if (origin.isCurrent()) showError(stringRes(R.string.receive_address_unavailable))
-+            return
++        val result = runCatchingWhileActive { accountDataSource.requestNextShieldedAddress() }
++        val failure = result.exceptionOrNull()
++        if (failure != null && failure !is CancellationException) throw failure
++        if (origin.isCurrent()) {
++            if (result.isSuccess) open(origin) else showError(stringRes(R.string.receive_address_unavailable))
 +        }
-+        if (origin.isCurrent()) open(origin)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRedeemGiftCardUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRedeemGiftCardUseCase.kt
 index 337602656..827c11b51 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRedeemGiftCardUseCase.kt

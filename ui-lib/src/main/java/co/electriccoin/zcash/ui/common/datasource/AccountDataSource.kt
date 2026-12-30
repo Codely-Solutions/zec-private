@@ -512,13 +512,28 @@ class AccountDataSourceImpl(
             owner?.permits() != false
 
         if (!current()) throw CancellationException("Account changed before address request")
+        val result = rotateShieldedAddress(id, engine, requireFresh, ::current)
+        if (!current()) throw CancellationException("Account changed during address request")
+        return result ?: if (requireFresh) {
+            throw FreshShieldedAddressUnavailableException()
+        } else {
+            account.unifiedAddress
+        }
+    }
+
+    private suspend fun rotateShieldedAddress(
+        id: AccountUuid,
+        engine: Synchronizer,
+        requireFresh: Boolean,
+        current: () -> Boolean,
+    ): String? {
         // A previous SDK call can still occupy the collector. Bound delivery as well as the reply.
-        val result = withTimeoutOrNull(ADDRESS_REQUEST_TIMEOUT) {
+        return withTimeoutOrNull(ADDRESS_REQUEST_TIMEOUT) {
             rotationMutex.withLock {
                 if (!current()) return@withLock null
                 val reply = CompletableDeferred<String?>()
                 try {
-                    requestNextShieldedAddressChannel.emit(AddressRequest(id, engine, reply, ::current))
+                    requestNextShieldedAddressChannel.emit(AddressRequest(id, engine, reply, current))
                     val rotated = reply.await()
                     // A quote consumes the reply directly. Receive and Request read the published
                     // account. Keep later rotations queued until this exact address is visible.
@@ -530,12 +545,6 @@ class AccountDataSourceImpl(
                     reply.cancel()
                 }
             }
-        }
-        if (!current()) throw CancellationException("Account changed during address request")
-        return result ?: if (requireFresh) {
-            throw FreshShieldedAddressUnavailableException()
-        } else {
-            account.unifiedAddress
         }
     }
 
