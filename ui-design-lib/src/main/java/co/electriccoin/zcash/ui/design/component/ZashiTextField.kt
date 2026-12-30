@@ -667,7 +667,9 @@ private fun ErrorPreview() =
     }
 
 // Keep these semantics outside the field's own password hint, including on manual autofill requests.
+val walletAutofillExclusion = ContentType("notApplicable")
+
 private val walletFieldModifier = Modifier.semantics {
-    contentType = ContentType("notApplicable")
+    contentType = walletAutofillExclusion
     contentDataType = ContentDataType.None
 }

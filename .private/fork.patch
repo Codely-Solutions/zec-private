@@ -39527,7 +39527,7 @@ index 0a1ee696f..e3bcdaf3c 100644
 -        contentColor: Color = ZashiColors.Text.textPrimary,
 +        contentColor: Color = ZashiColors.Text.textLink,
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiTextField.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiTextField.kt
-index 930560c21..e71afc3f3 100644
+index 930560c21..222f05b8f 100644
 --- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiTextField.kt
 +++ b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiTextField.kt
 @@ -32,0 +33,5 @@ import androidx.compose.ui.Modifier
@@ -39718,11 +39718,13 @@ index 930560c21..e71afc3f3 100644
 +    fun matchesPendingPaste(value: String): Boolean
 +}
 +
-@@ -648,0 +668,6 @@ private fun ErrorPreview() =
+@@ -648,0 +668,8 @@ private fun ErrorPreview() =
 +
 +// Keep these semantics outside the field's own password hint, including on manual autofill requests.
++val walletAutofillExclusion = ContentType("notApplicable")
++
 +private val walletFieldModifier = Modifier.semantics {
-+    contentType = ContentType("notApplicable")
++    contentType = walletAutofillExclusion
 +    contentDataType = ContentDataType.None
 +}
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiTopAppBarNavigation.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiTopAppBarNavigation.kt
@@ -109352,18 +109354,17 @@ index 000000000..a2100fd1b
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/WalletAutofillTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/WalletAutofillTest.kt
 new file mode 100644
-index 000000000..f983674b7
+index 000000000..cb72de799
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/WalletAutofillTest.kt
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,85 @@
 +package co.electriccoin.zcash.ui.common.compose
 +
 +import android.util.TypedValue
 +import android.view.ContextThemeWrapper
 +import android.view.View
 +import androidx.compose.ui.autofill.ContentDataType
-+import androidx.compose.ui.autofill.contentHints
-+import androidx.compose.ui.platform.ExperimentalComposeUiHostApi
++import co.electriccoin.zcash.ui.design.component.walletAutofillExclusion
 +import androidx.compose.ui.platform.LocalView
 +import androidx.compose.ui.window.Dialog
 +import androidx.compose.ui.window.Popup
@@ -109390,10 +109391,9 @@ index 000000000..f983674b7
 +import org.robolectric.RuntimeEnvironment
 +import org.robolectric.annotation.Config
 +
-+@OptIn(ExperimentalComposeUiHostApi::class)
 +internal fun SemanticsConfiguration.assertNoAutofill() {
 +    assertEquals(ContentDataType.None, this[SemanticsProperties.ContentDataType])
-+    assertEquals(setOf("notApplicable"), this[SemanticsProperties.ContentType].contentHints)
++    assertEquals(walletAutofillExclusion, this[SemanticsProperties.ContentType])
 +}
 +
 +@RunWith(RobolectricTestRunner::class)

@@ -4,8 +4,7 @@ import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import android.view.View
 import androidx.compose.ui.autofill.ContentDataType
-import androidx.compose.ui.autofill.contentHints
-import androidx.compose.ui.platform.ExperimentalComposeUiHostApi
+import co.electriccoin.zcash.ui.design.component.walletAutofillExclusion
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.Popup
@@ -32,10 +31,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
-@OptIn(ExperimentalComposeUiHostApi::class)
 internal fun SemanticsConfiguration.assertNoAutofill() {
     assertEquals(ContentDataType.None, this[SemanticsProperties.ContentDataType])
-    assertEquals(setOf("notApplicable"), this[SemanticsProperties.ContentType].contentHints)
+    assertEquals(walletAutofillExclusion, this[SemanticsProperties.ContentType])
 }
 
 @RunWith(RobolectricTestRunner::class)
