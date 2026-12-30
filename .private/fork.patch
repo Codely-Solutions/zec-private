@@ -51025,7 +51025,7 @@ index 6127bbaef..5a9200ee1 100644
 -    val canShowShieldMessage: Boolean,
 +    val shieldingAccounts: Set<AccountUuid>,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
-index abf14322d..f6328a9c9 100644
+index abf14322d..9cfbf4175 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -51231,28 +51231,32 @@ index abf14322d..f6328a9c9 100644
 +                undecodableFiles.clear()
 +                mergedFiles.clear()
 +                metadataUpdatePipeline.emit(null to null)
+@@ -386 +441 @@ class MetadataDataSourceImpl(
+-            if (canonicalRead == FileRead.Unreadable || canonicalRead == FileRead.Undecodable) {
++            if (canonicalRead.incomplete) {
 @@ -397 +452 @@ class MetadataDataSourceImpl(
 -                    metadata = decodedOthers.map { it.second.metadata }.mergeOrDefault(),
 +                    metadata = decodedOthers.map { it.second.metadata }.mergeOrDefault().copy(incompleteRead = true),
-@@ -403,0 +459,3 @@ class MetadataDataSourceImpl(
-+            val incomplete = canonicalRead == FileRead.Undecodable || otherReads.any { (_, read) ->
-+                read == FileRead.Unreadable || read == FileRead.Undecodable
-+            }
-@@ -407 +465 @@ class MetadataDataSourceImpl(
+@@ -403,0 +459 @@ class MetadataDataSourceImpl(
++            val incomplete = canonicalRead.incomplete || otherReads.any { (_, read) -> read.incomplete }
+@@ -407 +463 @@ class MetadataDataSourceImpl(
 -                    metadata = canonicalMetadata ?: defaultMetadata(),
 +                    metadata = (canonicalMetadata ?: defaultMetadata()).copy(incompleteRead = incomplete),
-@@ -417 +475 @@ class MetadataDataSourceImpl(
+@@ -417 +473 @@ class MetadataDataSourceImpl(
 -            MetadataRead(metadata = merged, isWritable = true)
 +            MetadataRead(metadata = merged.copy(incompleteRead = incomplete), isWritable = true)
-@@ -453 +511 @@ class MetadataDataSourceImpl(
+@@ -453 +509 @@ class MetadataDataSourceImpl(
 -                    }.mergeOrDefault(),
 +                    }.mergeOrDefault().copy(incompleteRead = true),
-@@ -580 +638,3 @@ class MetadataDataSourceImpl(
+@@ -541 +597 @@ class MetadataDataSourceImpl(
+-        if (read == FileRead.Unreadable || read == FileRead.Undecodable) {
++        if (read.incomplete) {
+@@ -580 +636,3 @@ class MetadataDataSourceImpl(
 -                metadataProvider.writeMetadataToFile(file, metadata, key)
 +                val edit = currentCoroutineContext()[AccountEdit]
 +                edit?.requireCurrent()
 +                metadataProvider.writeMetadataToFile(file, metadata, key, edit?.let { { it.requireCurrent() } })
-@@ -627,25 +686,0 @@ class MetadataDataSourceImpl(
+@@ -627,25 +684,0 @@ class MetadataDataSourceImpl(
 -    private suspend fun prependSwapAssetToHistory(
 -        tokenTicker: String,
 -        chainTicker: String,
@@ -51278,19 +51282,23 @@ index abf14322d..f6328a9c9 100644
 -        )
 -    }
 -
-@@ -654 +689 @@ class MetadataDataSourceImpl(
+@@ -654 +687 @@ class MetadataDataSourceImpl(
 -        transform: (AccountMetadataV3) -> AccountMetadataV3
 +        transform: (AccountMetadataV3) -> AccountMetadataV3?
-@@ -669 +704 @@ class MetadataDataSourceImpl(
+@@ -669 +702 @@ class MetadataDataSourceImpl(
 -                    accountMetadata = transform(accountMetadata)
 +                    accountMetadata = transform(accountMetadata) ?: return@withContext false
-@@ -694,6 +728,0 @@ class MetadataDataSourceImpl(
+@@ -694,6 +726,0 @@ class MetadataDataSourceImpl(
 -    private fun Set<String>.toSimpleAssetSet() =
 -        this
 -            .map {
 -                val data = it.split(":")
 -                simpleSwapAssetProvider.get(data[0], data[1])
 -            }.toSet()
+@@ -750,0 +778,3 @@ private sealed interface FileRead {
++private val FileRead.incomplete: Boolean
++    get() = this == FileRead.Unreadable || this == FileRead.Undecodable
++
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MultiEndpointTransactionSubmitter.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MultiEndpointTransactionSubmitter.kt
 index c38424cc6..e90704f4a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MultiEndpointTransactionSubmitter.kt

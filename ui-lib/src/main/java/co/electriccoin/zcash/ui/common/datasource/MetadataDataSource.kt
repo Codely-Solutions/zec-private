@@ -438,7 +438,7 @@ class MetadataDataSourceImpl(
             }
 
             val canonicalRead = readWithRetry(canonicalFile, key, skipCacheFingerprint = null)
-            if (canonicalRead == FileRead.Unreadable || canonicalRead == FileRead.Undecodable) {
+            if (canonicalRead.incomplete) {
                 forgetMergedFiles(key)
             }
             val others = existingFiles.filterNot { it == canonicalFile }
@@ -456,9 +456,7 @@ class MetadataDataSourceImpl(
 
             otherReads.filter { (_, read) -> read == FileRead.Empty }.forEach { (file, _) -> deleteLogged(file) }
 
-            val incomplete = canonicalRead == FileRead.Undecodable || otherReads.any { (_, read) ->
-                read == FileRead.Unreadable || read == FileRead.Undecodable
-            }
+            val incomplete = canonicalRead.incomplete || otherReads.any { (_, read) -> read.incomplete }
             val canonicalMetadata = canonicalRead.decoded()
             if (decodedOthers.isEmpty()) {
                 return@withContext MetadataRead(
@@ -596,7 +594,7 @@ class MetadataDataSourceImpl(
         if (read == FileRead.Undecodable) {
             signature?.let { undecodableFiles += it }
         }
-        if (read == FileRead.Unreadable || read == FileRead.Undecodable) {
+        if (read.incomplete) {
             Twig.warn(error) { "Failed to read metadata" }
         }
         return read
@@ -776,6 +774,9 @@ private sealed interface FileRead {
      */
     data object Unreadable : FileRead
 }
+
+private val FileRead.incomplete: Boolean
+    get() = this == FileRead.Unreadable || this == FileRead.Undecodable
 
 private fun FileRead.decoded(): MetadataV3? = (this as? FileRead.Decoded)?.metadata
 
