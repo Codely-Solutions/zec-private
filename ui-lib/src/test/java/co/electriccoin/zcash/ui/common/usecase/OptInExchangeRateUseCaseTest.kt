@@ -1,138 +1,78 @@
 package co.electriccoin.zcash.ui.common.usecase
 
-import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.model.FiatCurrency
-import co.electriccoin.zcash.ui.BaseNavigationCommand
-import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.preference.StandardPreferenceProvider
+import co.electriccoin.zcash.preference.api.PreferenceProvider
+import co.electriccoin.zcash.preference.model.entry.PreferenceKey
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.common.provider.IsExchangeRateEnabledStorageProvider
-import co.electriccoin.zcash.ui.common.provider.PreferredFiatProvider
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emptyFlow
+import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.design.util.stringRes
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
-import kotlin.reflect.KClass
+import java.io.IOException
 import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNull
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
-/**
- * Behavior of opting in/out of currency conversion (MOB-1124): the selected currency must be
- * persisted before the opt-in flag, opting out must not touch the currency, and both paths
- * navigate back.
- */
 class OptInExchangeRateUseCaseTest {
-    @Test
-    fun optInWithCurrencyStoresCurrencyThenOptInAndNavigatesBack() =
-        runTest {
-            val events = mutableListOf<String>()
-            val router = FakeOptInNavigationRouter()
-            val optInProvider = FakeIsExchangeRateEnabledStorageProvider(events)
-            val fiatProvider = FakePreferredFiatProvider(events)
-            val useCase = OptInExchangeRateUseCase(router, optInProvider, fiatProvider)
-
-            useCase(optIn = true, fiatCurrency = FiatCurrency("EUR"))
-
-            // Order matters: currency is stored before the opt-in flag.
-            assertEquals(listOf("storeFiat=EUR", "storeOptIn=true"), events)
-            assertEquals(FiatCurrency("EUR"), fiatProvider.stored)
-            assertEquals(true, optInProvider.stored)
-            assertEquals(1, router.backCount)
-        }
+    private val router = mockk<NavigationRouter>(relaxed = true)
+    private val error = mockk<ShowErrorUseCase>(relaxed = true)
+    private val prefs = mockk<PreferenceProvider>()
+    private val useCase = OptInExchangeRateUseCase(
+        router,
+        mockk<StandardPreferenceProvider> { coEvery { this@mockk() } returns prefs },
+        error,
+    )
 
     @Test
-    fun optOutDoesNotStoreCurrencyAndNavigatesBack() =
-        runTest {
-            val events = mutableListOf<String>()
-            val router = FakeOptInNavigationRouter()
-            val optInProvider = FakeIsExchangeRateEnabledStorageProvider(events)
-            val fiatProvider = FakePreferredFiatProvider(events)
-            val useCase = OptInExchangeRateUseCase(router, optInProvider, fiatProvider)
-
-            useCase(optIn = false)
-
-            assertEquals(listOf("storeOptIn=false"), events)
-            assertNull(fiatProvider.stored)
-            assertEquals(false, optInProvider.stored)
-            assertEquals(1, router.backCount)
+    fun oneCommitPerChoiceAndSkipPreservesCurrency() = runTest {
+        for (enabled in listOf(true, false)) {
+            for (fiat in listOf(FiatCurrency("EUR"), null)) {
+                val expected = buildMap {
+                    put(PreferenceKey("EXCHANGE_RATE_OPTED_IN"), null)
+                    put(PreferenceKey("EXCHANGE_RATE_OPTED_IN_2"), enabled.toString())
+                    if (fiat != null) put(PreferenceKey("preferred_fiat_currency"), "EUR")
+                }
+                coEvery { prefs.putStringsWithRollbackIfAllowed(expected, any()) } coAnswers {
+                    assertTrue(secondArg<() -> Boolean>()())
+                    true
+                }
+                useCase(enabled, fiat)
+                coVerify(exactly = 1) { prefs.putStringsWithRollbackIfAllowed(expected, any()) }
+            }
         }
+        verify(exactly = 4) { router.back() }
+        verify(exactly = 0) { error(any()) }
+    }
 
     @Test
-    fun optInWithoutCurrencyLeavesCurrencyUntouched() =
-        runTest {
-            val events = mutableListOf<String>()
-            val router = FakeOptInNavigationRouter()
-            val optInProvider = FakeIsExchangeRateEnabledStorageProvider(events)
-            val fiatProvider = FakePreferredFiatProvider(events)
-            val useCase = OptInExchangeRateUseCase(router, optInProvider, fiatProvider)
+    fun failedCommitStaysOnScreenUntilRetrySucceeds() = runTest {
+        coEvery { prefs.putStringsWithRollbackIfAllowed(any(), any()) } throws IOException() andThen true
+        useCase(true, FiatCurrency.USD)
+        verify(exactly = 0) { router.back() }
+        verify(exactly = 1) { error(stringRes(R.string.currency_conversion_save_failed)) }
+        useCase(true, FiatCurrency.USD)
+        verify(exactly = 1) { router.back() }
+    }
 
-            useCase(optIn = true)
-
-            assertEquals(listOf("storeOptIn=true"), events)
-            assertNull(fiatProvider.stored)
+    @Test
+    fun leavingInvalidatesWaitingCommitAndSuppressesLateNavigation() = runTest {
+        val started = CompletableDeferred<() -> Boolean>()
+        coEvery { prefs.putStringsWithRollbackIfAllowed(any(), any()) } coAnswers {
+            started.complete(secondArg())
+            kotlinx.coroutines.awaitCancellation()
         }
-}
-
-private class FakeIsExchangeRateEnabledStorageProvider(
-    private val events: MutableList<String>
-) : IsExchangeRateEnabledStorageProvider {
-    var stored: Boolean? = null
-        private set
-
-    override suspend fun get(): Boolean? = stored
-
-    override suspend fun store(amount: Boolean) {
-        stored = amount
-        events += "storeOptIn=$amount"
+        val job = launch { useCase(false) }
+        val allowed = started.await()
+        job.cancelAndJoin()
+        assertFalse(allowed())
+        verify(exactly = 0) { router.back() }
+        verify(exactly = 0) { error(any()) }
     }
-
-    override fun observe(): Flow<Boolean?> = emptyFlow()
-
-    override suspend fun clear() {
-        stored = null
-    }
-}
-
-private class FakePreferredFiatProvider(
-    private val events: MutableList<String>
-) : PreferredFiatProvider {
-    var stored: FiatCurrency? = null
-        private set
-
-    override suspend fun get(): FiatCurrency? = stored
-
-    override suspend fun store(amount: FiatCurrency) {
-        stored = amount
-        events += "storeFiat=${amount.code}"
-    }
-
-    override fun observe(): Flow<FiatCurrency?> = emptyFlow()
-
-    override suspend fun clear() {
-        stored = null
-    }
-}
-
-private class FakeOptInNavigationRouter : NavigationRouter {
-    var backCount = 0
-        private set
-
-    override fun forward(vararg routes: Any) = Unit
-
-    override fun replace(vararg routes: Any) = Unit
-
-    override fun replaceAll(vararg routes: Any) = Unit
-
-    override fun replaceFrom(route: KClass<*>, vararg routes: Any) = Unit
-
-    override fun back() {
-        backCount++
-    }
-
-    override fun backTo(route: KClass<*>) = Unit
-
-    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
-
-    override fun backToRoot() = Unit
-
-    override fun observePipeline(): Flow<BaseNavigationCommand> = emptyFlow()
 }

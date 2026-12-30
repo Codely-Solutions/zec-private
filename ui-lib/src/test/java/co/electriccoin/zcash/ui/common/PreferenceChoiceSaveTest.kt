@@ -1,4 +1,4 @@
-package co.electriccoin.zcash.ui.screen.tor
+package co.electriccoin.zcash.ui.common
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -9,13 +9,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class TorChoiceSaveTest {
+class PreferenceChoiceSaveTest {
     @Test
     fun oneChoiceUntilStorageReturnsOrTheScreenCloses() = runTest {
         val requested = mutableListOf<Boolean>()
         val written = mutableListOf<Boolean>()
         val ready = CompletableDeferred<Unit>()
-        val choice = TorChoiceSave(this) {
+        val choice = PreferenceChoiceSave(this) {
             requested += it
             ready.await()
             written += it
@@ -42,7 +42,7 @@ class TorChoiceSaveTest {
 
     @Test
     fun leavingBeforeTheWriteStartsReleasesTheChoice() = runTest {
-        val choice = TorChoiceSave(this) { error("Unexpected save") }
+        val choice = PreferenceChoiceSave(this) { error("Unexpected save") }
         choice.save(true)
         choice.cancel()
         runCurrent()

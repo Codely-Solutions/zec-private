@@ -62,6 +62,7 @@ internal fun ExchangeRateSettingsView(state: ExchangeRateSettingsState) {
             Column(Modifier.selectableGroup()) {
                 Option(
                     modifier = Modifier.fillMaxWidth(),
+                    enabled = !state.saveButton.isLoading,
                     isChecked = state.isOptedIn.isChecked,
                     title = stringResource(R.string.torSetup_ccSheet_enable),
                     subtitle = stringResource(R.string.currencyConversion_learnMoreOptionEnableDesc),
@@ -70,6 +71,7 @@ internal fun ExchangeRateSettingsView(state: ExchangeRateSettingsState) {
                 Spacer(modifier = Modifier.height(12.dp))
                 Option(
                     modifier = Modifier.fillMaxWidth(),
+                    enabled = !state.saveButton.isLoading,
                     isChecked = state.isOptedOut.isChecked,
                     title = stringResource(R.string.currencyConversion_learnMoreOptionDisable),
                     subtitle = stringResource(R.string.currencyConversion_learnMoreOptionDisableDesc),
@@ -80,6 +82,7 @@ internal fun ExchangeRateSettingsView(state: ExchangeRateSettingsState) {
                 Spacer(modifier = Modifier.height(24.dp))
                 CurrencyField(
                     modifier = Modifier.fillMaxWidth(),
+                    enabled = !state.saveButton.isLoading,
                     state = field
                 )
             }
@@ -165,6 +168,7 @@ fun Option(
 @Composable
 internal fun CurrencyField(
     state: CurrencyFieldState,
+    enabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier) {
@@ -182,6 +186,7 @@ internal fun CurrencyField(
                     .clip(RoundedCornerShape(12.dp))
                     .background(ZashiColors.Surfaces.bgSecondary)
                     .clickable(
+                        enabled = enabled,
                         onClick = state.onClick,
                         indication = null,
                         interactionSource = remember { MutableInteractionSource() },

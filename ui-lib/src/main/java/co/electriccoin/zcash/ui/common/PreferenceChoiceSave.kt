@@ -1,4 +1,4 @@
-package co.electriccoin.zcash.ui.screen.tor
+package co.electriccoin.zcash.ui.common
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -6,8 +6,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/** Own the tap until the transport gate commits or declines it, including before recomposition. */
-internal class TorChoiceSave(
+/** Own the tap until storage commits or declines it, including before recomposition. */
+internal class PreferenceChoiceSave(
     private val scope: CoroutineScope,
     private val store: suspend (Boolean) -> Unit,
 ) {

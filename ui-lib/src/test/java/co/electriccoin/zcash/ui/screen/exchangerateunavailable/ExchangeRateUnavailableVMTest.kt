@@ -1,35 +1,30 @@
 package co.electriccoin.zcash.ui.screen.exchangerateunavailable
 
-import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.model.FiatCurrency
-import co.electriccoin.zcash.ui.BaseNavigationCommand
-import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
-import co.electriccoin.zcash.ui.common.provider.IsExchangeRateEnabledStorageProvider
-import co.electriccoin.zcash.ui.common.provider.PreferredFiatProvider
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.usecase.OptInExchangeRateUseCase
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateError
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByFiatDisplayName
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlin.reflect.KClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 
 /**
  * The exchange-rate-unavailable sheet (MOB-1124): its copy names the currency that failed,
@@ -67,24 +62,13 @@ class ExchangeRateUnavailableVMTest {
         runTest {
             Dispatchers.setMain(StandardTestDispatcher(testScheduler))
             try {
-                val router = FakeNavigationRouter()
-                val optInProvider = FakeIsExchangeRateEnabledStorageProvider()
-                val fiatProvider = FakePreferredFiatProvider()
-                val vm =
-                    vm(
-                        router = router,
-                        optInProvider = optInProvider,
-                        fiatProvider = fiatProvider
-                    )
-
-                vm.state.value.switchToUsdButton
-                    .onClick()
+                val state = vm().state.value
+                state.switchToUsdButton.onClick()
+                state.switchToUsdButton.onClick()
                 advanceUntilIdle()
 
-                assertEquals(FiatCurrency.USD, fiatProvider.stored)
-                assertEquals(true, optInProvider.stored)
-                // OptInExchangeRateUseCase navigates back, and the VM also dismisses → two pops.
-                assertEquals(2, router.backCount)
+                coVerify(exactly = 1) { save(true, FiatCurrency.USD) }
+                verify(exactly = 1) { router.back() }
             } finally {
                 Dispatchers.resetMain()
             }
@@ -92,42 +76,32 @@ class ExchangeRateUnavailableVMTest {
 
     @Test
     fun continueInZecDismissesWithoutChangingAnything() {
-        val router = FakeNavigationRouter()
-        val optInProvider = FakeIsExchangeRateEnabledStorageProvider()
-        val fiatProvider = FakePreferredFiatProvider()
-        val vm = vm(router = router, optInProvider = optInProvider, fiatProvider = fiatProvider)
-
-        vm.state.value.continueInZecButton
-            .onClick()
-
-        assertEquals(1, router.backCount)
-        assertNull(fiatProvider.stored)
-        assertNull(optInProvider.stored)
+        vm().state.value.continueInZecButton.onClick()
+        assertDismissOnly()
     }
 
     @Test
     fun backDismissesWithoutChangingAnything() {
-        val router = FakeNavigationRouter()
-        val optInProvider = FakeIsExchangeRateEnabledStorageProvider()
-        val fiatProvider = FakePreferredFiatProvider()
-        val vm = vm(router = router, optInProvider = optInProvider, fiatProvider = fiatProvider)
+        vm().state.value.onBack()
+        assertDismissOnly()
+    }
 
-        vm.state.value.onBack()
+    private fun assertDismissOnly() {
+        verify(exactly = 1) { router.back() }
+        coVerify(exactly = 0) { save(any(), any()) }
+    }
 
-        assertEquals(1, router.backCount)
-        assertNull(fiatProvider.stored)
-        assertNull(optInProvider.stored)
+    private val router = mockk<NavigationRouter>(relaxed = true)
+    private val save = mockk<OptInExchangeRateUseCase> {
+        coEvery { this@mockk(true, FiatCurrency.USD) } coAnswers { router.back() }
     }
 
     private fun vm(
         expectedCurrency: FiatCurrency = FiatCurrency("JPY"),
         repositoryState: ExchangeRateState = dataState(expectedCurrency),
-        router: FakeNavigationRouter = FakeNavigationRouter(),
-        optInProvider: FakeIsExchangeRateEnabledStorageProvider = FakeIsExchangeRateEnabledStorageProvider(),
-        fiatProvider: FakePreferredFiatProvider = FakePreferredFiatProvider(),
     ) = ExchangeRateUnavailableVM(
         navigationRouter = router,
-        optInExchangeRate = OptInExchangeRateUseCase(router, optInProvider, fiatProvider),
+        optInExchangeRate = save,
         exchangeRateRepository = FakeExchangeRateRepository(repositoryState)
     )
 }
@@ -145,63 +119,4 @@ private class FakeExchangeRateRepository(
     override val state: StateFlow<ExchangeRateState> = MutableStateFlow(state).asStateFlow()
 
     override fun refreshExchangeRateUsd() = Unit
-}
-
-private class FakeIsExchangeRateEnabledStorageProvider : IsExchangeRateEnabledStorageProvider {
-    var stored: Boolean? = null
-        private set
-
-    override suspend fun get(): Boolean? = stored
-
-    override suspend fun store(amount: Boolean) {
-        stored = amount
-    }
-
-    override fun observe(): Flow<Boolean?> = emptyFlow()
-
-    override suspend fun clear() {
-        stored = null
-    }
-}
-
-private class FakePreferredFiatProvider : PreferredFiatProvider {
-    var stored: FiatCurrency? = null
-        private set
-
-    override suspend fun get(): FiatCurrency? = stored
-
-    override suspend fun store(amount: FiatCurrency) {
-        stored = amount
-    }
-
-    override fun observe(): Flow<FiatCurrency?> = emptyFlow()
-
-    override suspend fun clear() {
-        stored = null
-    }
-}
-
-private class FakeNavigationRouter : NavigationRouter {
-    var backCount = 0
-        private set
-
-    override fun forward(vararg routes: Any) = Unit
-
-    override fun replace(vararg routes: Any) = Unit
-
-    override fun replaceAll(vararg routes: Any) = Unit
-
-    override fun replaceFrom(route: KClass<*>, vararg routes: Any) = Unit
-
-    override fun back() {
-        backCount++
-    }
-
-    override fun backTo(route: KClass<*>) = Unit
-
-    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
-
-    override fun backToRoot() = Unit
-
-    override fun observePipeline(): Flow<BaseNavigationCommand> = emptyFlow()
 }

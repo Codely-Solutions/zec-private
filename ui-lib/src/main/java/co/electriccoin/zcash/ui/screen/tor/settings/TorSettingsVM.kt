@@ -10,14 +10,14 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import co.electriccoin.zcash.ui.screen.tor.TorChoiceSave
+import co.electriccoin.zcash.ui.common.PreferenceChoiceSave
 
 class TorSettingsVM(
     isTorEnabledUseCase: IsTorEnabledUseCase,
     private val navigationRouter: NavigationRouter,
     private val optInExchangeRateAndTor: OptInExchangeRateAndTorUseCase
 ) : ViewModel() {
-    private val choice = TorChoiceSave(viewModelScope, optInExchangeRateAndTor::invoke)
+    private val choice = PreferenceChoiceSave(viewModelScope, optInExchangeRateAndTor::invoke)
 
     val state =
         isTorEnabledUseCase

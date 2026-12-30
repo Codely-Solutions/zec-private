@@ -46,10 +46,13 @@ class IsExchangeRateEnabledStorageProviderImpl(
 
 private class NewIsExchangeRateEnabledStorageProvider(
     override val preferenceHolder: StandardPreferenceProvider,
-) : BaseNullableBooleanStorageProvider(key = PreferenceKey("EXCHANGE_RATE_OPTED_IN_2")),
+) : BaseNullableBooleanStorageProvider(key = RATE_ENABLED),
     IsExchangeRateEnabledStorageProvider
 
 private class LegacyIsExchangeRateEnabledStorageProvider(
     override val preferenceHolder: StandardPreferenceProvider,
-) : BaseNullableBooleanStorageProvider(key = PreferenceKey("EXCHANGE_RATE_OPTED_IN")),
+) : BaseNullableBooleanStorageProvider(key = LEGACY_RATE_ENABLED),
     IsExchangeRateEnabledStorageProvider
+
+internal val RATE_ENABLED = PreferenceKey("EXCHANGE_RATE_OPTED_IN_2")
+internal val LEGACY_RATE_ENABLED = PreferenceKey("EXCHANGE_RATE_OPTED_IN")

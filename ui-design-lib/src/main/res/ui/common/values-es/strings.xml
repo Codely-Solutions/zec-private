@@ -124,6 +124,7 @@
     <string name="settings_exportPrivateData">Exportar base de datos</string>
     <string name="settings_chooseServer">Elegir un servidor</string>
     <string name="settings_private">Protección con Tor</string>
+    <string name="currency_conversion_save_failed">No se pudo guardar la configuración de conversión de moneda. Inténtalo de nuevo.</string>
     <string name="currencyConversion_title">Conversión de Moneda</string>
     <string name="advanced_settings_crash_reporting">Reporte de fallos</string>
     <string name="settings_deleteZashiWarning">Se te pedirá confirmación en la siguiente pantalla</string>

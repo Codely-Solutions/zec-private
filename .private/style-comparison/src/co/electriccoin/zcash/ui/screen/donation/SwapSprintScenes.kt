@@ -254,6 +254,19 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                 ), mainAppBarState = appBar,
             )
         }
+        "conversion-saving" -> co.electriccoin.zcash.ui.screen.exchangerate.settings.ExchangeRateSettingsView(
+            co.electriccoin.zcash.ui.screen.exchangerate.settings.ExchangeRateSettingsState(
+                isOptedIn = co.electriccoin.zcash.ui.screen.exchangerate.settings.SimpleCheckboxState(true, {}),
+                isOptedOut = co.electriccoin.zcash.ui.screen.exchangerate.settings.SimpleCheckboxState(false, {}),
+                currencyField = null,
+                saveButton = ButtonState(stringRes(R.string.choose_server_saving), isEnabled = false, isLoading = true),
+                info = null,
+                onBack = onBack,
+            )
+        )
+        "conversion-skip" -> co.electriccoin.zcash.ui.screen.exchangerate.optin.ExchangeRateOptInView(
+            co.electriccoin.zcash.ui.screen.exchangerate.optin.ExchangeRateOptInState(null, {}, onBack, {}, false)
+        )
         "tor-choice", "tor-saving" -> co.electriccoin.zcash.ui.screen.tor.settings.TorSettingsView(
             co.electriccoin.zcash.ui.screen.tor.settings.TorSettingsState(false, {}, onBack, true.takeIf { screen == "tor-saving" })
         )

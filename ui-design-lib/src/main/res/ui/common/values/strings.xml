@@ -130,6 +130,7 @@
     <string name="settings_exportPrivateData">Export wallet database</string>
     <string name="settings_chooseServer">Choose a Server</string>
     <string name="settings_private">Tor Protection</string>
+    <string name="currency_conversion_save_failed">Couldn’t save currency conversion settings. Try again.</string>
     <string name="currencyConversion_title">Currency Conversion</string>
     <string name="advanced_settings_crash_reporting">Crash Reporting</string>
     <string name="settings_deleteZashiWarning">You will be asked to confirm on the next screen</string>

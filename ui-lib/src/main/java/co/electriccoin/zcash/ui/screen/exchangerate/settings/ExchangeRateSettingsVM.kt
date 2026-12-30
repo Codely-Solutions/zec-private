@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.PreferenceChoiceSave
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.provider.IsExchangeRateEnabledStorageProvider
@@ -41,13 +42,18 @@ internal class ExchangeRateSettingsVM(
 
     private val selectedCurrency = MutableStateFlow<FiatCurrency?>(null)
 
+    private val choice = PreferenceChoiceSave(viewModelScope) { enabled ->
+        optInExchangeRate(enabled, selectedCurrency.value)
+    }
+
     val state =
         combine(
             isOptedIn,
             selectedCurrency.filterNotNull(),
-            isTorEnabledStorageProvider.observe()
-        ) { isOptedIn, selectedCurrency, isTorEnabled ->
-            createState(isOptedIn, selectedCurrency, isTorEnabled)
+            isTorEnabledStorageProvider.observe(),
+            choice.pending,
+        ) { isOptedIn, selectedCurrency, isTorEnabled, saving ->
+            createState(isOptedIn, selectedCurrency, isTorEnabled, saving != null)
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
@@ -66,7 +72,8 @@ internal class ExchangeRateSettingsVM(
     private fun createState(
         isOptedIn: Boolean,
         selectedCurrency: FiatCurrency,
-        isTorEnabled: Boolean?
+        isTorEnabled: Boolean?,
+        saving: Boolean,
     ) = ExchangeRateSettingsState(
         isOptedIn = SimpleCheckboxState(isOptedIn, ::onOptInClick),
         isOptedOut = SimpleCheckboxState(!isOptedIn, ::onOptOutClick),
@@ -82,9 +89,10 @@ internal class ExchangeRateSettingsVM(
             },
         saveButton =
             ButtonState(
-                stringRes(R.string.currencyConversion_saveBtn),
-                onClick = ::onOptInExchangeRateUsdClick,
-                isEnabled = isOptedIn != isOptedInOriginal || selectedCurrency != selectedCurrencyOriginal,
+                stringRes(if (saving) R.string.choose_server_saving else R.string.currencyConversion_saveBtn),
+                onClick = { choice.save(isOptedIn) },
+                isLoading = saving,
+                isEnabled = !saving && (isOptedIn != isOptedInOriginal || selectedCurrency != selectedCurrencyOriginal),
                 hapticFeedbackType = HapticFeedbackType.Confirm
             ),
         onBack = ::onBack,
@@ -96,17 +104,22 @@ internal class ExchangeRateSettingsVM(
             }
     )
 
-    private fun onBack() = navigationRouter.back()
+    private fun onBack() {
+        choice.cancel()
+        navigationRouter.back()
+    }
 
-    private fun onOptInClick() = isOptedIn.update { true }
+    private fun onOptInClick() {
+        if (choice.pending.value == null) isOptedIn.value = true
+    }
 
-    private fun onOptInExchangeRateUsdClick() =
-        viewModelScope.launch { optInExchangeRate(isOptedIn.value, selectedCurrency.value) }
-
-    private fun onOptOutClick() = isOptedIn.update { false }
+    private fun onOptOutClick() {
+        if (choice.pending.value == null) isOptedIn.value = false
+    }
 
     private fun onSelectCurrencyClick() =
         viewModelScope.launch {
+            if (choice.pending.value != null) return@launch
             navigateToSelectFiatCurrency(selectedCurrency.value)?.let { picked ->
                 selectedCurrency.update { picked }
             }

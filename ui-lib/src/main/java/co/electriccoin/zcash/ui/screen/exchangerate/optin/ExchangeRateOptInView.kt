@@ -61,6 +61,7 @@ fun ExchangeRateOptInView(state: ExchangeRateOptInState) {
                 Spacer(modifier = Modifier.height(24.dp))
                 CurrencyField(
                     modifier = Modifier.fillMaxWidth(),
+                    enabled = state.saving == null,
                     state = field
                 )
             }
@@ -69,10 +70,14 @@ fun ExchangeRateOptInView(state: ExchangeRateOptInState) {
         footer = {
             ZashiTextButton(
                 modifier = Modifier.fillMaxWidth(),
+                enabled = state.saving == null,
                 onClick = state.onSkipClick,
             ) {
                 Text(
-                    text = stringResource(R.string.currencyConversion_skipBtn),
+                    text = stringResource(
+                        if (state.saving == false) R.string.choose_server_saving else
+                            R.string.currencyConversion_skipBtn
+                    ),
                     style = ZashiTypography.textMd,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -80,7 +85,10 @@ fun ExchangeRateOptInView(state: ExchangeRateOptInState) {
             Spacer(modifier = Modifier.height(4.dp))
             ZashiButton(
                 modifier = Modifier.fillMaxWidth(),
-                text = stringResource(R.string.currencyConversion_enable),
+                text = stringResource(
+                    if (state.saving == true) R.string.choose_server_saving else R.string.currencyConversion_enable
+                ),
+                enabled = state.saving == null,
                 onClick = state.onEnableClick,
                 colors = ZashiButtonDefaults.primaryColors(),
                 hapticFeedbackType = HapticFeedbackType.Confirm

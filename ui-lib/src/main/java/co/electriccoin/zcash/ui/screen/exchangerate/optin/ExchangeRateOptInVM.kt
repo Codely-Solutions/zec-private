@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.PreferenceChoiceSave
 import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.provider.PreferredFiatProvider
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectFiatCurrencyUseCase
@@ -17,7 +18,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -30,10 +31,14 @@ class ExchangeRateOptInVM(
 ) : ViewModel() {
     private val selectedCurrency = MutableStateFlow<FiatCurrency?>(null)
 
+    private val choice = PreferenceChoiceSave(viewModelScope) { enabled ->
+        optInExchangeRate(enabled, selectedCurrency.value.takeIf { enabled })
+    }
+
     val state: StateFlow<ExchangeRateOptInState?> =
         selectedCurrency
             .filterNotNull()
-            .map { createState(it) }
+            .combine(choice.pending) { currency, saving -> createState(currency, saving) }
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
@@ -46,7 +51,7 @@ class ExchangeRateOptInVM(
         }
     }
 
-    private fun createState(currency: FiatCurrency) =
+    private fun createState(currency: FiatCurrency, saving: Boolean?) =
         ExchangeRateOptInState(
             currencyField =
                 if (VersionInfo.IS_CMC_AVAILABLE) {
@@ -58,20 +63,18 @@ class ExchangeRateOptInVM(
                 } else {
                     null
                 },
-            onBack = ::dismissOptInExchangeRateUsd,
-            onEnableClick = ::optInExchangeRateUsd,
-            onSkipClick = ::onSkipClick
+            saving = saving,
+            onBack = {
+                choice.cancel()
+                navigationRouter.back()
+            },
+            onEnableClick = { choice.save(true) },
+            onSkipClick = { choice.save(false) },
         )
-
-    private fun onSkipClick() = viewModelScope.launch { optInExchangeRate(false) }
-
-    private fun optInExchangeRateUsd() =
-        viewModelScope.launch { optInExchangeRate(true, selectedCurrency.value) }
-
-    private fun dismissOptInExchangeRateUsd() = navigationRouter.back()
 
     private fun onSelectCurrencyClick() =
         viewModelScope.launch {
+            if (choice.pending.value != null) return@launch
             navigateToSelectFiatCurrency(selectedCurrency.value)?.let { picked ->
                 selectedCurrency.update { picked }
             }

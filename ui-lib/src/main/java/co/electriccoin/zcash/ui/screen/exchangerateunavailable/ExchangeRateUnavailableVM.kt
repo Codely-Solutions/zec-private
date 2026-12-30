@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.PreferenceChoiceSave
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.usecase.OptInExchangeRateUseCase
@@ -15,13 +16,15 @@ import co.electriccoin.zcash.ui.design.util.stringResByFiatDisplayName
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 
 class ExchangeRateUnavailableVM(
     private val navigationRouter: NavigationRouter,
     private val optInExchangeRate: OptInExchangeRateUseCase,
     exchangeRateRepository: ExchangeRateRepository,
 ) : ViewModel() {
+    private val choice = PreferenceChoiceSave(viewModelScope) {
+        optInExchangeRate(optIn = true, fiatCurrency = FiatCurrency.USD)
+    }
     private val expectedCurrency =
         (exchangeRateRepository.state.value as? ExchangeRateState.Data)?.expectedCurrency ?: FiatCurrency.USD
 
@@ -50,12 +53,10 @@ class ExchangeRateUnavailableVM(
             onBack = ::onContinueInZec,
         )
 
-    private fun onSwitchToUsd() {
-        viewModelScope.launch {
-            optInExchangeRate(optIn = true, fiatCurrency = FiatCurrency.USD)
-            navigationRouter.back()
-        }
-    }
+    private fun onSwitchToUsd() = choice.save(true)
 
-    private fun onContinueInZec() = navigationRouter.back()
+    private fun onContinueInZec() {
+        choice.cancel()
+        navigationRouter.back()
+    }
 }

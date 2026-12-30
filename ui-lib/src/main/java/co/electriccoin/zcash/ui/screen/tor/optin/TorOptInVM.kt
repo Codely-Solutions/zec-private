@@ -4,7 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.usecase.OptInExchangeRateAndTorUseCase
-import co.electriccoin.zcash.ui.screen.tor.TorChoiceSave
+import co.electriccoin.zcash.ui.common.PreferenceChoiceSave
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -13,7 +13,7 @@ class TorOptInVM(
     private val optInExchangeRateAndTor: OptInExchangeRateAndTorUseCase,
     private val navigationRouter: NavigationRouter
 ) : ViewModel() {
-    private val choice = TorChoiceSave(viewModelScope, optInExchangeRateAndTor::invoke)
+    private val choice = PreferenceChoiceSave(viewModelScope, optInExchangeRateAndTor::invoke)
     private val ready = TorOptInState(
         onBack = {
             choice.cancel()

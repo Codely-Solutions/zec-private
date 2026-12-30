@@ -19,7 +19,7 @@ class PreferredFiatProviderImpl(
 ) : BaseNullableStorageProvider<FiatCurrency>(),
     PreferredFiatProvider {
     override val default: PreferenceDefault<FiatCurrency?> =
-        PreferredFiatPreferenceDefault(PreferenceKey("preferred_fiat_currency"))
+        PreferredFiatPreferenceDefault(PREFERRED_FIAT)
 }
 
 private class PreferredFiatPreferenceDefault(
@@ -38,3 +38,5 @@ private class PreferredFiatPreferenceDefault(
         preferenceProvider.putString(key, newValue?.code)
     }
 }
+
+internal val PREFERRED_FIAT = PreferenceKey("preferred_fiat_currency")
