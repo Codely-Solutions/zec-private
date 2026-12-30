@@ -145678,10 +145678,10 @@ index 000000000..ef7052842
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
 new file mode 100644
-index 000000000..f0f54fe4f
+index 000000000..2d9005244
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
-@@ -0,0 +1,729 @@
+@@ -0,0 +1,731 @@
 +package co.electriccoin.zcash.ui.screen.transactiondetail
 +
 +import androidx.lifecycle.ViewModelStore
@@ -145772,6 +145772,7 @@ index 000000000..f0f54fe4f
 +    private val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
 +    private val reload = mockk<ReloadHandle>(relaxed = true)
 +    private val overview = mockk<TransactionOverview> {
++        every { minedHeight } returns null
 +        every { zip318Kind } returns Zip318Kind.NOT_CLASSIFIED
 +    }
 +    private val sent = SendTransaction.Success(
@@ -146167,6 +146168,7 @@ index 000000000..f0f54fe4f
 +
 +            assertLocalFunding(recovered, assetId)
 +            val liveInfo = assertIs<SendSwapState>(recovered.info, assetId)
++            assertNull(assertNotNull(liveInfo.quoteHeader.from, assetId).smallIcon, assetId)
 +            val quoteDestination = assertNotNull(liveInfo.quoteHeader.to, assetId)
 +            assertEquals(destination.tokenIcon, quoteDestination.bigIcon, assetId)
 +            assertEquals(destination.chainIcon, quoteDestination.smallIcon, assetId)

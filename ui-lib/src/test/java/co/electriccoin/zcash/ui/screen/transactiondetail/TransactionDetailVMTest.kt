@@ -88,6 +88,7 @@ class TransactionDetailVMTest {
     private val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
     private val reload = mockk<ReloadHandle>(relaxed = true)
     private val overview = mockk<TransactionOverview> {
+        every { minedHeight } returns null
         every { zip318Kind } returns Zip318Kind.NOT_CLASSIFIED
     }
     private val sent = SendTransaction.Success(
@@ -483,6 +484,7 @@ class TransactionDetailVMTest {
 
             assertLocalFunding(recovered, assetId)
             val liveInfo = assertIs<SendSwapState>(recovered.info, assetId)
+            assertNull(assertNotNull(liveInfo.quoteHeader.from, assetId).smallIcon, assetId)
             val quoteDestination = assertNotNull(liveInfo.quoteHeader.to, assetId)
             assertEquals(destination.tokenIcon, quoteDestination.bigIcon, assetId)
             assertEquals(destination.chainIcon, quoteDestination.smallIcon, assetId)
