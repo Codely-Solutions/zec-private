@@ -36,7 +36,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import co.electriccoin.zcash.ui.design.R as DesignR
@@ -97,38 +96,28 @@ class MigrationKeystoneSignVM(
             }.onFailure { error ->
                 if (error is CancellationException) throw error
                 if (expired.value || dismissed) return@onFailure
-                failureSheet.update {
-                    MigrationTransferFailureState(
-                        message =
-                            when {
-                                error is MigrationPlanUnavailable -> {
-                                    stringRes(DesignR.string.migrationReview_planUnavailable)
-                                }
-
-                                error.isMigrationPausedUntilNetworkUpgrade() -> {
-                                    stringRes(DesignR.string.migrationUpgradePaused_message)
-                                }
-
-                                error.isMigrationWalletTipUnavailable() -> {
-                                    stringRes(DesignR.string.migrationTipUnavailable_message)
-                                }
-
-                                else -> {
-                                    stringRes(DesignR.string.migrationKeystoneSign_prepareErrorMessage)
-                                }
-                            },
-                        onRetry = {
-                            if (!expired.value) {
-                                failureSheet.value = null
-                                buildBatch()
-                            }
-                        },
-                        onDismiss = { if (!expired.value) failureSheet.value = null },
-                    )
-                }
+                failureSheet.value = preparationFailure(error)
             }
         }
     }
+
+    private fun preparationFailure(error: Throwable) = MigrationTransferFailureState(
+        message = stringRes(
+            when {
+                error is MigrationPlanUnavailable -> DesignR.string.migrationReview_planUnavailable
+                error.isMigrationPausedUntilNetworkUpgrade() -> DesignR.string.migrationUpgradePaused_message
+                error.isMigrationWalletTipUnavailable() -> DesignR.string.migrationTipUnavailable_message
+                else -> DesignR.string.migrationKeystoneSign_prepareErrorMessage
+            }
+        ),
+        onRetry = {
+            if (!expired.value) {
+                failureSheet.value = null
+                buildBatch()
+            }
+        },
+        onDismiss = { if (!expired.value) failureSheet.value = null },
+    )
 
     private val combinedState: Flow<SignKeystoneTransactionState?> =
         combine(

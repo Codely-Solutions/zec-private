@@ -112,9 +112,7 @@ class MigrationKeystoneSignVMTest {
     fun successfulBuildPopulatesQrPartsAndState() =
         runTest {
             val sdk = fakeSdk(qrParts = listOf("frame0", "frame1"))
-            val pendingSchedule =
-                PendingMigrationScheduleRepositoryImpl()
-                    .apply { set(testAccountKeyId, schedule()) }
+            val pendingSchedule = plan()
             val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl()
             val router = FakeNavigationRouter()
             val vm = vm(sdk, pendingSchedule, pendingPczts, router)
@@ -128,23 +126,6 @@ class MigrationKeystoneSignVMTest {
             assertNull(vm.failureSheet.value)
             // QR parts were stored in PendingKeystoneMigrationPczts so the scan screen can use them.
             assertNotNull(pendingPczts.get(testAccountKeyId))
-
-            collectJob.cancel()
-        }
-
-    @Test
-    fun successfulBuildStateContainsExpectedButtonLabels() =
-        runTest {
-            val sdk = fakeSdk()
-            val pendingSchedule =
-                PendingMigrationScheduleRepositoryImpl()
-                    .apply { set(testAccountKeyId, schedule()) }
-            val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl()
-            val router = FakeNavigationRouter()
-            val vm = vm(sdk, pendingSchedule, pendingPczts, router)
-            val collectJob = launch { vm.state.collect {} }
-
-            advanceUntilIdle()
 
             val state = vm.state.value
             assertNotNull(state)
@@ -167,9 +148,7 @@ class MigrationKeystoneSignVMTest {
         runTest {
             // A single transfer never exceeds the 96-action round budget → one round, no "(1 of 1)" suffix.
             val sdk = fakeSdk()
-            val pendingSchedule =
-                PendingMigrationScheduleRepositoryImpl()
-                    .apply { set(testAccountKeyId, schedule()) }
+            val pendingSchedule = plan()
             val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl()
             val router = FakeNavigationRouter()
             val vm = vm(sdk, pendingSchedule, pendingPczts, router)
@@ -207,9 +186,7 @@ class MigrationKeystoneSignVMTest {
                     roundIndex = 0,
                 )
             val sdk = fakeSdk()
-            val pendingSchedule =
-                PendingMigrationScheduleRepositoryImpl()
-                    .apply { set(testAccountKeyId, schedule()) }
+            val pendingSchedule = plan()
             val pendingPczts =
                 PendingKeystoneMigrationPcztsRepositoryImpl()
                     .apply { set(testAccountKeyId, existingPczts) }
@@ -247,9 +224,7 @@ class MigrationKeystoneSignVMTest {
                         (0 until NO_SPLIT_ROUND_CAPACITY).map { it.toLong() to byteArrayOf(it.toByte()) },
                 )
             val sdk = fakeSdk()
-            val pendingSchedule =
-                PendingMigrationScheduleRepositoryImpl()
-                    .apply { set(testAccountKeyId, schedule()) }
+            val pendingSchedule = plan()
             val pendingPczts =
                 PendingKeystoneMigrationPcztsRepositoryImpl()
                     .apply { set(testAccountKeyId, existingPczts) }
@@ -287,9 +262,7 @@ class MigrationKeystoneSignVMTest {
                     coEvery { isNoteSplitNeeded() } returns false
                     coEvery { createUnsignedTransferPczts(any()) } throws RuntimeException("PCZT build failed")
                 }
-            val pendingSchedule =
-                PendingMigrationScheduleRepositoryImpl()
-                    .apply { set(testAccountKeyId, schedule()) }
+            val pendingSchedule = plan()
             val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl()
             val router = FakeNavigationRouter()
             val vm = vm(sdk, pendingSchedule, pendingPczts, router)
@@ -320,9 +293,7 @@ class MigrationKeystoneSignVMTest {
                     }
                     coEvery { buildKeystoneSignBatchQrParts(any(), any(), any(), any()) } returns listOf("frame0")
                 }
-            val pendingSchedule =
-                PendingMigrationScheduleRepositoryImpl()
-                    .apply { set(testAccountKeyId, schedule()) }
+            val pendingSchedule = plan()
             val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl()
             val router = FakeNavigationRouter()
             val vm = vm(sdk, pendingSchedule, pendingPczts, router)
@@ -371,9 +342,7 @@ class MigrationKeystoneSignVMTest {
                     coEvery { buildKeystoneSignBatchQrParts(any(), any(), any(), any()) } throws
                         RuntimeException("SDK error")
                 }
-            val pendingSchedule =
-                PendingMigrationScheduleRepositoryImpl()
-                    .apply { set(testAccountKeyId, schedule()) }
+            val pendingSchedule = plan()
             val pendingPczts =
                 PendingKeystoneMigrationPcztsRepositoryImpl()
                     .apply { set(testAccountKeyId, existingPczts) }
@@ -428,9 +397,7 @@ class MigrationKeystoneSignVMTest {
     fun onGetSignatureNavigatesForwardToScanScreenWithCorrectArgs() =
         runTest {
             val sdk = fakeSdk()
-            val pendingSchedule =
-                PendingMigrationScheduleRepositoryImpl()
-                    .apply { set(testAccountKeyId, schedule()) }
+            val pendingSchedule = plan()
             val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl()
             val router = FakeNavigationRouter()
             val mode = MigrationMode.AUTOMATIC
@@ -459,9 +426,7 @@ class MigrationKeystoneSignVMTest {
     fun onGetSignatureWithImmediateModeForwardsImmediateArgs() =
         runTest {
             val sdk = fakeSdk()
-            val pendingSchedule =
-                PendingMigrationScheduleRepositoryImpl()
-                    .apply { set(testAccountKeyId, schedule()) }
+            val pendingSchedule = plan()
             val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl()
             val router = FakeNavigationRouter()
             val vm = vm(sdk, pendingSchedule, pendingPczts, router, mode = MigrationMode.IMMEDIATE)
@@ -488,9 +453,7 @@ class MigrationKeystoneSignVMTest {
     fun onRejectNavigatesBackAndClearsBothRepositories() =
         runTest {
             val sdk = fakeSdk()
-            val pendingSchedule =
-                PendingMigrationScheduleRepositoryImpl()
-                    .apply { set(testAccountKeyId, schedule()) }
+            val pendingSchedule = plan()
             val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl()
             val router = FakeNavigationRouter()
             val vm = vm(sdk, pendingSchedule, pendingPczts, router)
@@ -628,9 +591,7 @@ class MigrationKeystoneSignVMTest {
     fun negativeButtonClickAlsoCallsOnReject() =
         runTest {
             val sdk = fakeSdk()
-            val pendingSchedule =
-                PendingMigrationScheduleRepositoryImpl()
-                    .apply { set(testAccountKeyId, schedule()) }
+            val pendingSchedule = plan()
             val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl()
             val router = FakeNavigationRouter()
             val vm = vm(sdk, pendingSchedule, pendingPczts, router)
@@ -657,9 +618,7 @@ class MigrationKeystoneSignVMTest {
         runTest {
             // Provide two QR frames — clicking generateNextQrCode should advance the displayed frame.
             val sdk = fakeSdk(qrParts = listOf("frame0", "frame1"))
-            val pendingSchedule =
-                PendingMigrationScheduleRepositoryImpl()
-                    .apply { set(testAccountKeyId, schedule()) }
+            val pendingSchedule = plan()
             val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl()
             val router = FakeNavigationRouter()
             val vm = vm(sdk, pendingSchedule, pendingPczts, router)
@@ -742,9 +701,7 @@ class MigrationKeystoneSignVMTest {
                             .KeystoneSigningRoundBudget(96, 16, 3)
                     coEvery { isNoteSplitNeeded() } returns true
                 }
-            val pendingSchedule =
-                PendingMigrationScheduleRepositoryImpl()
-                    .apply { set(testAccountKeyId, schedule()) }
+            val pendingSchedule = plan()
             val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl()
             val router = FakeNavigationRouter()
             val vm = vm(sdk, pendingSchedule, pendingPczts, router)
@@ -762,9 +719,7 @@ class MigrationKeystoneSignVMTest {
     fun noSdkAvailableShowsFailureSheet() =
         runTest {
             // SDK unavailable (throws — no wallet) → runCatching in buildBatch() → onFailure → sheet.
-            val pendingSchedule =
-                PendingMigrationScheduleRepositoryImpl()
-                    .apply { set(testAccountKeyId, schedule()) }
+            val pendingSchedule = plan()
             val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl()
             val router = FakeNavigationRouter()
             val vm =
@@ -796,6 +751,8 @@ class MigrationKeystoneSignVMTest {
                 cash.z.ecc.android.sdk
                     .KeystoneSigningRoundBudget(maxActions = 96, preparationActions = 16, transferActions = 3)
         }
+
+    private fun plan() = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
 
     private fun schedule(): MigrationSchedule =
         MigrationSchedule(

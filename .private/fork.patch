@@ -10033,7 +10033,7 @@ index 2bf341dca..19e109dba 100644
 +        }
 +    }
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonesign/MigrationKeystoneSignVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonesign/MigrationKeystoneSignVM.kt
-index c910e50e2..e2a7a814c 100644
+index c910e50e2..bdb5dcb34 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonesign/MigrationKeystoneSignVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonesign/MigrationKeystoneSignVM.kt
 @@ -4,0 +5,2 @@ import androidx.lifecycle.viewModelScope
@@ -10053,28 +10053,29 @@ index c910e50e2..e2a7a814c 100644
 +import java.util.UUID
 +import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.Job
-@@ -29,0 +40 @@ import kotlinx.coroutines.flow.update
+@@ -29 +39 @@ import kotlinx.coroutines.flow.stateIn
+-import kotlinx.coroutines.flow.update
 +import kotlinx.coroutines.job
-@@ -31,2 +41,0 @@ import kotlinx.coroutines.launch
+@@ -31,2 +40,0 @@ import kotlinx.coroutines.launch
 -import java.nio.ByteBuffer
 -import java.util.UUID
-@@ -38 +47 @@ class MigrationKeystoneSignVM(
+@@ -38 +46 @@ class MigrationKeystoneSignVM(
 -    private val getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
 +    private val migrationWrites: MigrationWalletWrites,
-@@ -43,0 +53,5 @@ class MigrationKeystoneSignVM(
+@@ -43,0 +52,5 @@ class MigrationKeystoneSignVM(
 +    private var origin: MigrationWriteOwner? = null
 +    private var activeRound: SigningRound? = null
 +    private var build: Job? = null
 +    private var dismissed = false
 +    private val expired = MutableStateFlow(false)
-@@ -61 +75 @@ class MigrationKeystoneSignVM(
+@@ -61 +74 @@ class MigrationKeystoneSignVM(
 -    // MigrationKeystoneScanVM advances pendingKeystonePczts.roundIndex and replace()s back into a
 +    // MigrationKeystoneScanVM advances pendingKeystonePczts.roundIndex and replaces the round with a
-@@ -67 +81,2 @@ class MigrationKeystoneSignVM(
+@@ -67 +80,2 @@ class MigrationKeystoneSignVM(
 -        viewModelScope.launch {
 +        if (dismissed || expired.value || build?.isActive == true) return
 +        build = viewModelScope.launch {
-@@ -69,104 +84,6 @@ class MigrationKeystoneSignVM(
+@@ -69,104 +83,6 @@ class MigrationKeystoneSignVM(
 -                val accountKeyId = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
 -                val sched = pendingSchedule.get(accountKeyId) ?: return@runCatching null
 -                val sdk = getOrchardMigrationSdk()
@@ -10185,28 +10186,56 @@ index c910e50e2..e2a7a814c 100644
 +                activeRound = round
 +                val caller = coroutineContext.job
 +                migrationWrites.mutate(owner) { sdk -> buildRound(sdk, round, caller) }
-@@ -174 +91 @@ class MigrationKeystoneSignVM(
+@@ -174 +90 @@ class MigrationKeystoneSignVM(
 -                if (result != null) {
 +                if (result != null && !dismissed && !expired.value) {
-@@ -180,0 +98,2 @@ class MigrationKeystoneSignVM(
-+                if (error is CancellationException) throw error
-+                if (expired.value || dismissed) return@onFailure
-@@ -184,0 +104,4 @@ class MigrationKeystoneSignVM(
-+                                error is MigrationPlanUnavailable -> {
-+                                    stringRes(DesignR.string.migrationReview_planUnavailable)
-+                                }
-+
-@@ -198,2 +121,4 @@ class MigrationKeystoneSignVM(
+@@ -181,23 +97,3 @@ class MigrationKeystoneSignVM(
+-                failureSheet.update {
+-                    MigrationTransferFailureState(
+-                        message =
+-                            when {
+-                                error.isMigrationPausedUntilNetworkUpgrade() -> {
+-                                    stringRes(DesignR.string.migrationUpgradePaused_message)
+-                                }
+-
+-                                error.isMigrationWalletTipUnavailable() -> {
+-                                    stringRes(DesignR.string.migrationTipUnavailable_message)
+-                                }
+-
+-                                else -> {
+-                                    stringRes(DesignR.string.migrationKeystoneSign_prepareErrorMessage)
+-                                }
+-                            },
+-                        onRetry = {
 -                            failureSheet.value = null
 -                            buildBatch()
-+                            if (!expired.value) {
-+                                failureSheet.value = null
-+                                buildBatch()
-+                            }
-@@ -201 +126 @@ class MigrationKeystoneSignVM(
+-                        },
 -                        onDismiss = { failureSheet.value = null },
-+                        onDismiss = { if (!expired.value) failureSheet.value = null },
-@@ -213,2 +138,8 @@ class MigrationKeystoneSignVM(
+-                    )
+-                }
++                if (error is CancellationException) throw error
++                if (expired.value || dismissed) return@onFailure
++                failureSheet.value = preparationFailure(error)
+@@ -207,0 +104,18 @@ class MigrationKeystoneSignVM(
++    private fun preparationFailure(error: Throwable) = MigrationTransferFailureState(
++        message = stringRes(
++            when {
++                error is MigrationPlanUnavailable -> DesignR.string.migrationReview_planUnavailable
++                error.isMigrationPausedUntilNetworkUpgrade() -> DesignR.string.migrationUpgradePaused_message
++                error.isMigrationWalletTipUnavailable() -> DesignR.string.migrationTipUnavailable_message
++                else -> DesignR.string.migrationKeystoneSign_prepareErrorMessage
++            }
++        ),
++        onRetry = {
++            if (!expired.value) {
++                failureSheet.value = null
++                buildBatch()
++            }
++        },
++        onDismiss = { if (!expired.value) failureSheet.value = null },
++    )
++
+@@ -213,2 +127,8 @@ class MigrationKeystoneSignVM(
 -            roundInfo
 -        ) { account, parts, frameIndex, round ->
 +            roundInfo,
@@ -10217,17 +10246,17 @@ index c910e50e2..e2a7a814c 100644
 +                expireRound()
 +                return@combine null
 +            }
-@@ -237,0 +169 @@ class MigrationKeystoneSignVM(
+@@ -237,0 +158 @@ class MigrationKeystoneSignVM(
 +            val displayed = activeRound?.takeIf { it.owner.accountKey == accountKeyId }
-@@ -250,2 +182,3 @@ class MigrationKeystoneSignVM(
+@@ -250,2 +171,3 @@ class MigrationKeystoneSignVM(
 -                    val size = parts?.size ?: 1
 -                    qrFrameIndex.value = (frameIndex + 1) % size
 +                    if (!parts.isNullOrEmpty() && displayed != null && canUse(displayed)) {
 +                        qrFrameIndex.value = (frameIndex + 1) % parts.size
 +                    }
-@@ -254 +186,0 @@ class MigrationKeystoneSignVM(
+@@ -254 +175,0 @@ class MigrationKeystoneSignVM(
 -                secondaryButton = null,
-@@ -258 +190,12 @@ class MigrationKeystoneSignVM(
+@@ -258 +179,12 @@ class MigrationKeystoneSignVM(
 -                        onClick = ::onGetSignature
 +                        isEnabled = !parts.isNullOrEmpty() && displayed != null,
 +                        onClick = {
@@ -10241,7 +10270,7 @@ index c910e50e2..e2a7a814c 100644
 +                                )
 +                            }
 +                        }
-@@ -260,3 +203,5 @@ class MigrationKeystoneSignVM(
+@@ -260,3 +192,5 @@ class MigrationKeystoneSignVM(
 -                negativeButton =
 -                    ButtonState(text = stringRes(DesignR.string.migrationKeystoneSign_reject), onClick = ::onReject),
 -                onBack = ::onReject,
@@ -10250,13 +10279,13 @@ index c910e50e2..e2a7a814c 100644
 +                    onClick = { onReject(displayed) },
 +                ),
 +                onBack = { onReject(displayed) },
-@@ -269 +214,4 @@ class MigrationKeystoneSignVM(
+@@ -269 +203,4 @@ class MigrationKeystoneSignVM(
 -            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT.inWholeMilliseconds),
 +            started = SharingStarted.WhileSubscribed(
 +                stopTimeoutMillis = ANDROID_STATE_FLOW_TIMEOUT.inWholeMilliseconds,
 +                replayExpirationMillis = 0,
 +            ),
-@@ -273,5 +221,7 @@ class MigrationKeystoneSignVM(
+@@ -273,5 +210,7 @@ class MigrationKeystoneSignVM(
 -    private fun onGetSignature() = navigationRouter.forward(MigrationKeystoneScanArgs(mode = args.mode))
 -
 -    private fun onReject() {
@@ -10269,7 +10298,7 @@ index c910e50e2..e2a7a814c 100644
 +        if (displayed != null && pendingSchedule.clearIfCurrent(displayed.owner.accountKey, displayed.schedule)) {
 +            displayed.pczts?.let { pendingKeystonePczts.clearIfCurrent(displayed.owner.accountKey, it) }
 +        }
-@@ -280,0 +231,152 @@ class MigrationKeystoneSignVM(
+@@ -280,0 +220,152 @@ class MigrationKeystoneSignVM(
 +    private fun canUse(round: SigningRound): Boolean {
 +        if (activeRound !== round) return false
 +        val current = isCurrent(round)
@@ -17947,7 +17976,7 @@ index 7ec2ab46a..7424237d7 100644
 +            }
 +        }
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/keystonesign/MigrationKeystoneSignVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/keystonesign/MigrationKeystoneSignVMTest.kt
-index 9814d24d8..404a8f2fc 100644
+index 9814d24d8..5af70e4e5 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/keystonesign/MigrationKeystoneSignVMTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/keystonesign/MigrationKeystoneSignVMTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.migration.keystonesign
@@ -18004,11 +18033,79 @@ index 9814d24d8..404a8f2fc 100644
 +        coVerify(exactly = 0) { sdk.buildKeystoneSignBatchQrParts(any(), any(), any(), any()) }
 +    }
 +
-@@ -425,0 +451,3 @@ class MigrationKeystoneSignVMTest {
+@@ -90,3 +115 @@ class MigrationKeystoneSignVMTest {
+-            val pendingSchedule =
+-                PendingMigrationScheduleRepositoryImpl()
+-                    .apply { set(testAccountKeyId, schedule()) }
++            val pendingSchedule = plan()
+@@ -107,17 +129,0 @@ class MigrationKeystoneSignVMTest {
+-            collectJob.cancel()
+-        }
+-
+-    @Test
+-    fun successfulBuildStateContainsExpectedButtonLabels() =
+-        runTest {
+-            val sdk = fakeSdk()
+-            val pendingSchedule =
+-                PendingMigrationScheduleRepositoryImpl()
+-                    .apply { set(testAccountKeyId, schedule()) }
+-            val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl()
+-            val router = FakeNavigationRouter()
+-            val vm = vm(sdk, pendingSchedule, pendingPczts, router)
+-            val collectJob = launch { vm.state.collect {} }
+-
+-            advanceUntilIdle()
+-
+@@ -145,3 +151 @@ class MigrationKeystoneSignVMTest {
+-            val pendingSchedule =
+-                PendingMigrationScheduleRepositoryImpl()
+-                    .apply { set(testAccountKeyId, schedule()) }
++            val pendingSchedule = plan()
+@@ -185,3 +189 @@ class MigrationKeystoneSignVMTest {
+-            val pendingSchedule =
+-                PendingMigrationScheduleRepositoryImpl()
+-                    .apply { set(testAccountKeyId, schedule()) }
++            val pendingSchedule = plan()
+@@ -225,3 +227 @@ class MigrationKeystoneSignVMTest {
+-            val pendingSchedule =
+-                PendingMigrationScheduleRepositoryImpl()
+-                    .apply { set(testAccountKeyId, schedule()) }
++            val pendingSchedule = plan()
+@@ -265,3 +265 @@ class MigrationKeystoneSignVMTest {
+-            val pendingSchedule =
+-                PendingMigrationScheduleRepositoryImpl()
+-                    .apply { set(testAccountKeyId, schedule()) }
++            val pendingSchedule = plan()
+@@ -298,3 +296 @@ class MigrationKeystoneSignVMTest {
+-            val pendingSchedule =
+-                PendingMigrationScheduleRepositoryImpl()
+-                    .apply { set(testAccountKeyId, schedule()) }
++            val pendingSchedule = plan()
+@@ -349,3 +345 @@ class MigrationKeystoneSignVMTest {
+-            val pendingSchedule =
+-                PendingMigrationScheduleRepositoryImpl()
+-                    .apply { set(testAccountKeyId, schedule()) }
++            val pendingSchedule = plan()
+@@ -406,3 +400 @@ class MigrationKeystoneSignVMTest {
+-            val pendingSchedule =
+-                PendingMigrationScheduleRepositoryImpl()
+-                    .apply { set(testAccountKeyId, schedule()) }
++            val pendingSchedule = plan()
+@@ -425,0 +418,3 @@ class MigrationKeystoneSignVMTest {
 +            assertEquals(assertNotNull(pendingPczts.get(testAccountKeyId)).scanId, forwarded.scanId)
 +            assertEquals(0L, forwarded.generation)
 +            assertEquals(0L, forwarded.revision)
-@@ -486,0 +515,112 @@ class MigrationKeystoneSignVMTest {
+@@ -434,3 +429 @@ class MigrationKeystoneSignVMTest {
+-            val pendingSchedule =
+-                PendingMigrationScheduleRepositoryImpl()
+-                    .apply { set(testAccountKeyId, schedule()) }
++            val pendingSchedule = plan()
+@@ -463,3 +456 @@ class MigrationKeystoneSignVMTest {
+-            val pendingSchedule =
+-                PendingMigrationScheduleRepositoryImpl()
+-                    .apply { set(testAccountKeyId, schedule()) }
++            val pendingSchedule = plan()
+@@ -486,0 +478,112 @@ class MigrationKeystoneSignVMTest {
 +    @Test
 +    fun rejectingDuringNativePreparationStopsTheNextSdkOperation() = runTest {
 +        val admitted = CompletableDeferred<Unit>()
@@ -18121,38 +18218,61 @@ index 9814d24d8..404a8f2fc 100644
 +        collectJob.cancel()
 +    }
 +
-@@ -559,4 +698,0 @@ class MigrationKeystoneSignVMTest {
+@@ -491,3 +594 @@ class MigrationKeystoneSignVMTest {
+-            val pendingSchedule =
+-                PendingMigrationScheduleRepositoryImpl()
+-                    .apply { set(testAccountKeyId, schedule()) }
++            val pendingSchedule = plan()
+@@ -520,3 +621 @@ class MigrationKeystoneSignVMTest {
+-            val pendingSchedule =
+-                PendingMigrationScheduleRepositoryImpl()
+-                    .apply { set(testAccountKeyId, schedule()) }
++            val pendingSchedule = plan()
+@@ -559,4 +657,0 @@ class MigrationKeystoneSignVMTest {
 -            // When isNoteSplitNeeded() = true, buildBatch calls:
 -            //   prepareNoteSplit() → proposeMigrationTransfersFromSplit(proposal) →
 -            //   createUnsignedNoteSplitPczt(proposal) → createUnsignedTransferPczts(scheduleFromSplit)
 -            // Stub all four so the happy path completes; assert failureSheet == null.
-@@ -576,2 +711,0 @@ class MigrationKeystoneSignVMTest {
+@@ -576,2 +670,0 @@ class MigrationKeystoneSignVMTest {
 -                    coEvery { prepareNoteSplit() } returns fakeProposal
 -                    coEvery { proposeMigrationTransfersFromSplit(fakeProposal) } returns fakeScheduleFromSplit
-@@ -585 +719 @@ class MigrationKeystoneSignVMTest {
+@@ -585 +678 @@ class MigrationKeystoneSignVMTest {
 -                    .apply { set(testAccountKeyId, schedule()) }
 +                    .apply { set(testAccountKeyId, fakeScheduleFromSplit, fakeProposal) }
-@@ -594,0 +729,2 @@ class MigrationKeystoneSignVMTest {
+@@ -594,0 +688,2 @@ class MigrationKeystoneSignVMTest {
 +            coVerify(exactly = 0) { sdk.prepareNoteSplit() }
 +            coVerify(exactly = 1) { sdk.createUnsignedNoteSplitPczt(fakeProposal) }
-@@ -600 +736 @@ class MigrationKeystoneSignVMTest {
+@@ -600 +695 @@ class MigrationKeystoneSignVMTest {
 -    fun whenNoteSplitNeededAndSdkFailsShowsFailureSheet() =
 +    fun missingReviewedSplitRequiresAnotherReview() =
-@@ -608 +743,0 @@ class MigrationKeystoneSignVMTest {
+@@ -608 +702,0 @@ class MigrationKeystoneSignVMTest {
 -                    coEvery { prepareNoteSplit() } throws RuntimeException("split failed")
-@@ -639,4 +774 @@ class MigrationKeystoneSignVMTest {
+@@ -610,3 +704 @@ class MigrationKeystoneSignVMTest {
+-            val pendingSchedule =
+-                PendingMigrationScheduleRepositoryImpl()
+-                    .apply { set(testAccountKeyId, schedule()) }
++            val pendingSchedule = plan()
+@@ -630,3 +722 @@ class MigrationKeystoneSignVMTest {
+-            val pendingSchedule =
+-                PendingMigrationScheduleRepositoryImpl()
+-                    .apply { set(testAccountKeyId, schedule()) }
++            val pendingSchedule = plan()
+@@ -639,4 +729 @@ class MigrationKeystoneSignVMTest {
 -                    getOrchardMigrationSdk =
 -                        mockk {
 -                            coEvery { this@mockk() } throws IllegalStateException("no wallet available")
 -                        },
 +                    migrationWrites = migrationWrites { error("no wallet available") },
-@@ -693,4 +825 @@ class MigrationKeystoneSignVMTest {
+@@ -667,0 +755,2 @@ class MigrationKeystoneSignVMTest {
++    private fun plan() = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
++
+@@ -693,4 +782 @@ class MigrationKeystoneSignVMTest {
 -        getOrchardMigrationSdk =
 -            mockk<GetOrchardMigrationSdkUseCase> {
 -                coEvery { this@mockk() } returns sdk
 -            },
 +        migrationWrites = migrationWrites { sdk },
-@@ -701,0 +831,14 @@ class MigrationKeystoneSignVMTest {
+@@ -701,0 +788,14 @@ class MigrationKeystoneSignVMTest {
 +    private val ownerCurrent = kotlinx.coroutines.flow.MutableStateFlow(true)
 +
 +    private fun migrationWrites(loadSdk: () -> OrchardMigrationSdk): MigrationWalletWrites = mockk {
