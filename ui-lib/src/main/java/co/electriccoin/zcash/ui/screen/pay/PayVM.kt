@@ -196,7 +196,7 @@ internal class PayVM(
             val selected = preselection.pick<EnhancedABContact>({ it.blockchain != null }) {
                 navigateToSelectSwapRecipient(network = network)
             } ?: return@launch
-            internalState.update { it.copy(selectedABContact = selected, address = "") }
+            internalState.update { it.forNewRecipient().copy(selectedABContact = selected, address = "") }
         }
 
     private fun onQrCodeScannerClick() =
@@ -263,6 +263,7 @@ internal class PayVM(
         editingFiat: Boolean,
     ) {
         val current = internalState.value
+        if (current.address != rendered.address || current.selectedABContact != rendered.selectedABContact) return
         if (current.asset == rendered.asset) {
             onTextFieldChange(amount, fiat, editingFiat)
         } else if (rendered.asset == null || current.asset == null || rendered.asset.assetId == current.asset.assetId) {
@@ -286,7 +287,7 @@ internal class PayVM(
             it.copy(
                 amount = if (editingFiat && !edited) it.amount else amount,
                 fiatAmount = if (!editingFiat && !edited) it.fiatAmount else fiat,
-                hasEditedRequestAmount = it.hasEditedRequestAmount || edited,
+                requestAmount = if (edited) RequestAmount.EDITED else it.requestAmount,
                 enteredFiat = if (edited) editingFiat else it.enteredFiat,
             )
         }
@@ -342,13 +343,13 @@ internal class PayVM(
     private fun onAddressChange(new: String) =
         internalState.update { state ->
             val recipient = validateSwapRecipient(new, state.asset?.chainTicker, state.asset?.tokenTicker)
-            val edited = state.copy(
-                selectedABContact = null,
-                address = new,
-                hasEditedRequestAmount = state.hasEditedRequestAmount && new == state.address
-            )
-            val requestedAmount = recipient.input?.amount.takeIf { recipient.isValid && !edited.hasEditedRequestAmount }
+            val base = if (new == state.address) state else state.forNewRecipient()
+            val edited = base.copy(selectedABContact = null, address = new)
+            val requestedAmount = recipient.input?.amount.takeIf {
+                recipient.isValid && edited.requestAmount != RequestAmount.EDITED
+            }
             if (requestedAmount == null) edited else edited.copy(
+                requestAmount = RequestAmount.PREFILLED,
                 enteredFiat = false,
                 amount = NumberTextFieldInnerState.fromAmount(requestedAmount),
                 fiatAmount = NumberTextFieldInnerState()
@@ -376,7 +377,7 @@ internal class PayVM(
 
     private fun InternalStateImpl.withAsset(asset: SwapAsset?): InternalStateImpl {
         val recipient =
-            if (!hasEditedRequestAmount && asset?.assetId != this.asset?.assetId) {
+            if (requestAmount != RequestAmount.EDITED && asset?.assetId != this.asset?.assetId) {
                 validateSwapRecipient(
                     selectedABContact?.address ?: address,
                     asset?.chainTicker,
@@ -387,6 +388,11 @@ internal class PayVM(
                 null
             }
         val requestedAmount = recipient?.input?.amount.takeIf { recipient?.isValid == true }
+        if (requestedAmount == null && requestAmount == RequestAmount.PREFILLED &&
+            asset?.assetId != this.asset?.assetId
+        ) {
+            return forNewRecipient().copy(asset = asset)
+        }
         val amountState = requestedAmount?.let { NumberTextFieldInnerState.fromAmount(it) } ?: amount
         if (requestedAmount == null && enteredFiat) {
             val converted = if (asset?.usdPrice?.signum() == 1) {
@@ -399,6 +405,7 @@ internal class PayVM(
         return copy(
             asset = asset,
             enteredFiat = false,
+            requestAmount = if (requestedAmount != null) RequestAmount.PREFILLED else requestAmount,
             amount = amountState,
             fiatAmount = exactOutputVMMapper.createFiatAmountInnerState(amountState, fiatAmount, asset)
         )
@@ -425,6 +432,20 @@ internal interface InternalState {
     fun canSpend(amount: Zatoshi): Boolean? = account.canSpend(amount)
 }
 
+internal enum class RequestAmount { PENDING, PREFILLED, EDITED }
+
+private fun InternalStateImpl.forNewRecipient(): InternalStateImpl =
+    if (requestAmount == RequestAmount.PREFILLED) {
+        copy(
+            amount = NumberTextFieldInnerState(),
+            fiatAmount = NumberTextFieldInnerState(),
+            enteredFiat = false,
+            requestAmount = RequestAmount.PENDING,
+        )
+    } else {
+        copy(requestAmount = RequestAmount.PENDING)
+    }
+
 internal data class InternalStateImpl(
     override val address: String,
     override val selectedABContact: EnhancedABContact?,
@@ -437,6 +458,6 @@ internal data class InternalStateImpl(
     override val swapAssets: SwapAssetsData,
     override val isEphemeralAddressLocked: Boolean,
     // A pending URI amount may prefill after asset selection until the user edits either amount field.
-    val hasEditedRequestAmount: Boolean = false,
+    val requestAmount: RequestAmount = RequestAmount.PENDING,
     val enteredFiat: Boolean = false,
 ) : InternalState

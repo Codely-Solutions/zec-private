@@ -448,6 +448,61 @@ class PayVMTest : PayVMFixture() {
         }
 
     @Test
+    fun replacingAnInvoiceClearsItsAmountAndIgnoresOldFieldEvents() = runTest {
+        val harness = harness(
+            recipient = contactOnChain("btc"),
+            scanResult = ScanResult(address = BTC_ADDRESS, amount = null),
+            fiatRecompute = NumberTextFieldInnerState.fromAmount(BigDecimal("500")),
+        )
+        harness.collectState(this)
+        val request = "bitcoin:$BTC_ADDRESS?amount=0.5"
+        harness.onAddressChange(request)
+        val previous = harness.capturedState
+        val oldEdit = harness.editAmount
+        assertEquals(BigDecimal("0.5"), previous.amount.amount)
+        assertNotNull(previous.fiatAmount.amount)
+        harness.onQrCodeScannerClick()
+        oldEdit(previous.amount, previous.fiatAmount, false)
+        assertEquals(BTC_ADDRESS, harness.capturedState.address)
+        assertNull(harness.capturedState.amount.amount)
+        assertNull(harness.capturedState.fiatAmount.amount)
+
+        harness.onAddressChange(request)
+        harness.onAddressBookClick()
+        assertNotNull(harness.capturedState.selectedABContact)
+        assertNull(harness.capturedState.amount.amount)
+        assertNull(harness.capturedState.fiatAmount.amount)
+    }
+
+    @Test
+    fun changingNetworksNeverReusesAnInvoiceQuantityInAnotherCurrency() = runTest {
+        val eth = SwapAssetTestFixture.asset(tokenTicker = "eth", chainTicker = "eth", decimals = 18)
+        val harness = harness(
+            assetResult = eth,
+            assets = SwapAssetTestFixture.assetsData(data = listOf(SwapAssetTestFixture.asset(), eth)),
+        )
+        harness.collectState(this)
+        harness.onAddressChange("bitcoin:$BTC_ADDRESS?amount=0.5")
+        assertNotNull(harness.capturedState.amount.amount)
+        harness.onSwapAssetPickerClick()
+        assertEquals(eth, harness.capturedState.asset)
+        assertNull(harness.capturedState.amount.amount)
+        harness.onAddressChange(ETH_ADDRESS)
+        assertNull(harness.capturedState.amount.amount)
+    }
+
+    @Test
+    fun replacingARequestPreservesAnExplicitAmountEdit() = runTest {
+        val harness = harness()
+        harness.collectState(this)
+        harness.onAddressChange("bitcoin:$BTC_ADDRESS?amount=0.5")
+        val edited = NumberTextFieldInnerState.fromAmount(BigDecimal("0.75"))
+        harness.onTextFieldChange(edited, NumberTextFieldInnerState())
+        harness.onAddressChange(BTC_ADDRESS)
+        assertEquals(edited, harness.capturedState.amount)
+    }
+
+    @Test
     fun repeatedBitcoinRequestTextPreservesUserAmountAndNewRequestPrefills() =
         runTest {
             val harness = harness()
