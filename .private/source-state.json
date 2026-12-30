@@ -2837,7 +2837,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/component/ZashiEndpointTextFieldParserTest.kt": "360742ba874606ae07fd4092edc8407bde1eeb4ff3b2ed7d2a976be0aa58e46a",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/FieldClipboardTest.kt": "950831ca7ac83a9635c391074e835a5be5a21628b18896eb73af26a5ef71679e",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/FieldPasteActionTest.kt": "d02dde59f305cd6b1f2156f39ed55753f8a414f32e2f25518023a609b174ad90",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/WalletAutofillTest.kt": "9e8ca3ae1b6e90fd3b788d9f511773365eb4781c23318de7d604aa9d38d88764",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/WalletAutofillTest.kt": "244924c6762e36d398d416f796b5bafde5f3b50eccafdf654776f07c28f35ce7",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/WalletClipboardTest.kt": "8e8944c767bb069e5c06b9cb14d87a5eb6cb0f92dee16659e8e636cbc366b403",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/WalletRecentsTest.kt": "3058028ce5f7a53b5d09e00320412a0803159d769ed33ad7c0b9228e39aea5d7",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt": "897eb9b72c38435cc46106f4f7497b1d422e6e54b7247551ba48c8923040210d",

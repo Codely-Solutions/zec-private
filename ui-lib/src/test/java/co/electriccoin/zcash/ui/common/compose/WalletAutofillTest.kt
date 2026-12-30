@@ -4,11 +4,20 @@ import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import android.view.View
 import androidx.compose.ui.autofill.ContentDataType
-import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.autofill.contentHints
+import androidx.compose.ui.platform.ExperimentalComposeUiHostApi
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.Popup
 import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.activity.ComponentActivity
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.component.TextFieldState
 import co.electriccoin.zcash.ui.design.component.ZodlViewingKeyTextField
@@ -23,16 +32,18 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
+@OptIn(ExperimentalComposeUiHostApi::class)
 internal fun SemanticsConfiguration.assertNoAutofill() {
     assertEquals(ContentDataType.None, this[SemanticsProperties.ContentDataType])
-    assertEquals(ContentType("notApplicable"), this[SemanticsProperties.ContentType])
+    assertEquals(setOf("notApplicable"), this[SemanticsProperties.ContentType].contentHints)
 }
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class WalletAutofillTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+    @OptIn(ExperimentalMaterial3Api::class)
     @Test
     fun walletWindowsExcludeDescendantsAfterSplash() {
         val app = RuntimeEnvironment.getApplication()
@@ -41,9 +52,29 @@ class WalletAutofillTest {
         val postSplash = androidx.core.splashscreen.R.attr.postSplashScreenTheme
         assertTrue(starting.theme.resolveAttribute(postSplash, theme, true))
         for (resource in listOf(theme.resourceId, R.style.Theme_App_Transparent)) {
-            val view = View(ContextThemeWrapper(app, resource))
-            assertEquals(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS, view.importantForAutofill)
+            val value = TypedValue()
+            val window = ContextThemeWrapper(app, resource)
+            assertTrue(window.theme.resolveAttribute(android.R.attr.importantForAutofill, value, true))
+            assertEquals(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS, value.data)
         }
+        compose.runOnUiThread { compose.activity.setTheme(theme.resourceId) }
+        val windows = mutableMapOf<String, View>()
+        compose.setContent {
+            ObserveWindow("wallet", windows)
+            Dialog(onDismissRequest = {}) { ObserveWindow("dialog", windows) }
+            Popup { ObserveWindow("popup", windows) }
+            ModalBottomSheet(onDismissRequest = {}) { ObserveWindow("sheet", windows) }
+        }
+        compose.runOnIdle {
+            assertEquals(setOf("wallet", "dialog", "popup", "sheet"), windows.keys)
+            windows.forEach { (name, view) -> assertTrue(!view.isImportantForAutofill, name) }
+        }
+    }
+
+    @Composable
+    private fun ObserveWindow(name: String, windows: MutableMap<String, View>) {
+        val current = LocalView.current
+        SideEffect { windows[name] = current }
     }
 
     @Test
