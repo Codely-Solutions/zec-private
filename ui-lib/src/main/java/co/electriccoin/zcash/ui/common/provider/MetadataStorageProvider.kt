@@ -67,7 +67,7 @@ class MetadataStorageProviderImpl(
             .flatMap { identifier ->
                 // A failed stat must not look like an absent file. An exact name sorts before its suffixes.
                 dirFiles.filter { it.name == identifier || it.name.startsWith(identifier + UNDECODABLE_INFIX) }
-                    .onEach { it.requireRegularFile() }
+                    .filter { it.isMetadataFile() }
                     .sortedBy { it.name }
             }
     }
@@ -77,13 +77,15 @@ class MetadataStorageProviderImpl(
         if (!file.exists()) {
             file.createNewFile()
         }
-        file.requireRegularFile()
+        if (!file.isMetadataFile()) throw IOException("Expected a wallet file")
         return file
     }
 
-    private fun File.requireRegularFile() {
+    private fun File.isMetadataFile(): Boolean {
         val attributes = Files.readAttributes(toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        if (attributes.isDirectory) return false
         if (!attributes.isRegularFile) throw IOException("Unexpected wallet storage entry")
+        return true
     }
 
     override fun sizeOf(file: File): Long = Files.size(file.toPath())

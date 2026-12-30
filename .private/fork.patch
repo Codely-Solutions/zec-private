@@ -56108,7 +56108,7 @@ index 42c166e1f..f3d5552ed 100644
 @@ -81,0 +84 @@ class MetadataProviderImpl(
 +            beforeReplace?.invoke()
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/MetadataStorageProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/MetadataStorageProvider.kt
-index c6646448d..9f30f3e42 100644
+index c6646448d..537986379 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/MetadataStorageProvider.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/MetadataStorageProvider.kt
 @@ -4 +4,2 @@ import android.content.Context
@@ -56142,17 +56142,19 @@ index c6646448d..9f30f3e42 100644
 -                listOf(File(dir, identifier)).filter { it.isFile } + setAside
 +                // A failed stat must not look like an absent file. An exact name sorts before its suffixes.
 +                dirFiles.filter { it.name == identifier || it.name.startsWith(identifier + UNDECODABLE_INFIX) }
-+                    .onEach { it.requireRegularFile() }
++                    .filter { it.isMetadataFile() }
 +                    .sortedBy { it.name }
 @@ -76,0 +80 @@ class MetadataStorageProviderImpl(
-+        file.requireRegularFile()
-@@ -79,0 +84,5 @@ class MetadataStorageProviderImpl(
-+    private fun File.requireRegularFile() {
++        if (!file.isMetadataFile()) throw IOException("Expected a wallet file")
+@@ -79,0 +84,7 @@ class MetadataStorageProviderImpl(
++    private fun File.isMetadataFile(): Boolean {
 +        val attributes = Files.readAttributes(toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
++        if (attributes.isDirectory) return false
 +        if (!attributes.isRegularFile) throw IOException("Unexpected wallet storage entry")
++        return true
 +    }
 +
-@@ -101,11 +110,11 @@ class MetadataStorageProviderImpl(
+@@ -101,11 +112,11 @@ class MetadataStorageProviderImpl(
 -    override fun deleteStorageFiles(key: MetadataKey) {
 -        runCatchingRecoverable {
 -            val dir = getOrCreateMetadataDir()
@@ -56175,12 +56177,12 @@ index c6646448d..9f30f3e42 100644
 +                runCatchingRecoverable { Files.deleteIfExists(path) }.isFailure
 +            ) {
 +                failed = true
-@@ -113 +122,3 @@ class MetadataStorageProviderImpl(
+@@ -113 +124,3 @@ class MetadataStorageProviderImpl(
 -        }.onFailure { e -> Twig.error(e) { "Failed to delete metadata files" } }
 +        }
 +        if (failed) throw IOException("Could not remove all wallet metadata")
 +        directorySync.sync(dir)
-@@ -118,3 +129,10 @@ class MetadataStorageProviderImpl(
+@@ -118,3 +131,10 @@ class MetadataStorageProviderImpl(
 -        val addressBookDir = File(filesDir, "metadata")
 -        if (!addressBookDir.exists()) {
 -            addressBookDir.mkdir()
@@ -56194,7 +56196,7 @@ index c6646448d..9f30f3e42 100644
 +        if (!parentSynced) {
 +            directorySync.sync(filesDir)
 +            parentSynced = true
-@@ -122 +140,8 @@ class MetadataStorageProviderImpl(
+@@ -122 +142,8 @@ class MetadataStorageProviderImpl(
 -        return addressBookDir
 +        return metadataDir
 +    }
@@ -56204,7 +56206,7 @@ index c6646448d..9f30f3e42 100644
 +            "$METADATA_FILE_IDENTIFIER_PREFIX[0-9a-f]{${METADATA_FILE_IDENTIFIER_SIZE * 2}}" +
 +                "(?:${Regex.escape(METADATA_TEMP_FILE_SUFFIX)}|${Regex.escape(UNDECODABLE_INFIX)}-?[0-9]+)?"
 +        )
-@@ -132,7 +156,0 @@ internal const val METADATA_TEMP_FILE_SUFFIX = ".tmp"
+@@ -132,7 +158,0 @@ internal const val METADATA_TEMP_FILE_SUFFIX = ".tmp"
 -
 -/**
 - * [runCatching] for metadata file work that rethrows an [Error] or a [CancellationException]
@@ -115744,7 +115746,7 @@ index bbaf0e5cf..dc0eb27ed 100644
 @@ -94,0 +109 @@ class MetadataProviderTest {
 +                        afterWrite()
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/MetadataStorageProviderTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/MetadataStorageProviderTest.kt
-index a771c0f05..1d7c5cf1d 100644
+index a771c0f05..91ac90145 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/MetadataStorageProviderTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/MetadataStorageProviderTest.kt
 @@ -9 +9,2 @@ import io.mockk.mockk
@@ -115779,25 +115781,27 @@ index a771c0f05..1d7c5cf1d 100644
 +        assertEquals(2, attempts)
 +    }
 +
-@@ -109,0 +132,14 @@ class MetadataStorageProviderTest {
+@@ -109,0 +132,16 @@ class MetadataStorageProviderTest {
 +    @Test
-+    fun nonRegularAccountFilesCannotDisappearFromTheMerge() {
++    fun aListedFileThatDisappearsBeforeInspectionStopsTheMerge() {
 +        val key = metadataKey(0, 1)
 +        val (name, legacy) = key.fileIdentifiers()
 +        val canonical = metadataFile(name, "unchanged")
-+        val sibling = File(metadataDir, legacy)
-+        assertTrue(sibling.mkdir())
-+        assertFailsWith<IOException> { provider.getStorageFiles(key) }
-+        assertTrue(sibling.delete())
-+        assertTrue(File(metadataDir, "$legacy.undecodable-1").mkdir())
-+        assertFailsWith<IOException> { provider.getStorageFiles(key) }
++        for (missing in listOf(legacy, "$legacy.undecodable-1")) {
++            val staleListing = object : File(metadataDir.path) {
++                override fun listFiles(): Array<File> = arrayOf(canonical, File(metadataDir, missing))
++            }
++            val storage = spyk(provider)
++            every { storage["getOrCreateMetadataDir"]() } returns staleListing
++            assertFailsWith<IOException> { storage.getStorageFiles(key) }
++        }
 +        assertEquals("unchanged", canonical.readText())
 +    }
 +
-@@ -184 +220 @@ class MetadataStorageProviderTest {
+@@ -184 +222 @@ class MetadataStorageProviderTest {
 -    fun deleteStorageFilesRemovesEveryFileOfTheKeyAndNothingElse() {
 +    fun deleteStorageFilesRemovesOwnedVariantsAndPreservesUnrelatedPaths() {
-@@ -196 +232,8 @@ class MetadataStorageProviderTest {
+@@ -196 +234,8 @@ class MetadataStorageProviderTest {
 -        val unrelated = metadataFile("unrelated", contents = "other")
 +        val unrelated = listOf(
 +            metadataFile("unrelated", contents = "other"),
@@ -115807,16 +115811,16 @@ index a771c0f05..1d7c5cf1d 100644
 +        )
 +        val nested = File(metadataDir, "archive").apply { mkdirs() }
 +        val nestedFile = File(nested, canonicalName).apply { writeText("other") }
-@@ -198 +241 @@ class MetadataStorageProviderTest {
+@@ -198 +243 @@ class MetadataStorageProviderTest {
 -        provider.deleteStorageFiles(key)
 +        repeat(2) { provider.deleteStorageFiles() }
-@@ -201 +244 @@ class MetadataStorageProviderTest {
+@@ -201 +246 @@ class MetadataStorageProviderTest {
 -        assertTrue(unrelated.exists())
 +        (unrelated + nestedFile).forEach { assertEquals("other", it.readText()) }
-@@ -205 +248 @@ class MetadataStorageProviderTest {
+@@ -205 +250 @@ class MetadataStorageProviderTest {
 -    fun deleteStorageFilesStillRemovesFilesByNameWhenListingFails() {
 +    fun deleteStorageFilesFailsWhenListingFails() {
-@@ -214,6 +257,3 @@ class MetadataStorageProviderTest {
+@@ -214,6 +259,3 @@ class MetadataStorageProviderTest {
 -        try {
 -            assumeTrue(metadataDir.setReadable(false) && metadataDir.listFiles() == null)
 -
@@ -115826,7 +115830,7 @@ index a771c0f05..1d7c5cf1d 100644
 +        // Permission changes cannot reliably force listFiles to fail on Windows or as root.
 +        val unreadable = object : File(metadataDir.path) {
 +            override fun listFiles(filter: FileFilter?): Array<File>? = null
-@@ -221,2 +261,5 @@ class MetadataStorageProviderTest {
+@@ -221,2 +263,5 @@ class MetadataStorageProviderTest {
 -
 -        assertEquals(emptyList(), namedFiles.filter { it.exists() })
 +        val storage = spyk(provider)
@@ -115834,12 +115838,12 @@ index a771c0f05..1d7c5cf1d 100644
 +        val error = assertFailsWith<IOException> { storage.deleteStorageFiles() }
 +        assertEquals("Failed to list metadata files", error.message)
 +        assertTrue(namedFiles.all { it.exists() })
-@@ -241 +284 @@ class MetadataStorageProviderTest {
+@@ -241 +286 @@ class MetadataStorageProviderTest {
 -        provider.deleteStorageFiles(key)
 +        assertFailsWith<IOException> { provider.deleteStorageFiles() }
-@@ -247 +289,0 @@ class MetadataStorageProviderTest {
+@@ -247 +291,0 @@ class MetadataStorageProviderTest {
 -    /** deleteStorageFiles logs a failure and never throws, so this passes by returning normally. */
-@@ -249 +291,35 @@ class MetadataStorageProviderTest {
+@@ -249 +293,35 @@ class MetadataStorageProviderTest {
 -    fun deleteStorageFilesNeverThrowsWhenTheStorageIsUnavailable() {
 +    fun deleteStorageFilesUnlinksOwnedNameWithoutFollowingItsTarget() {
 +        val unrelated = File(filesDir, "unrelated").apply { writeText("other") }
@@ -115876,9 +115880,9 @@ index a771c0f05..1d7c5cf1d 100644
 +
 +    @Test
 +    fun deleteStorageFilesReportsUnavailableStorage() {
-@@ -251,0 +328 @@ class MetadataStorageProviderTest {
+@@ -251,0 +330 @@ class MetadataStorageProviderTest {
 +                directorySync = DirectorySync {},
-@@ -258 +335 @@ class MetadataStorageProviderTest {
+@@ -258 +337 @@ class MetadataStorageProviderTest {
 -        failingProvider.deleteStorageFiles(metadataKey(0, 1))
 +        assertFailsWith<IllegalStateException> { failingProvider.deleteStorageFiles() }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/OkHttpTlsRegressionTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/OkHttpTlsRegressionTest.kt
