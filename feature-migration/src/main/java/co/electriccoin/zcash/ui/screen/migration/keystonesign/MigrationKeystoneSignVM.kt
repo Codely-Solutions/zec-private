@@ -129,7 +129,12 @@ class MigrationKeystoneSignVM(
             ),
             onRetry = { if (failureSheet.compareAndSet(sheet, null)) buildBatch() },
             // Leave the failed screen without rejecting signatures from earlier rounds.
-            onDismiss = { if (failureSheet.compareAndSet(sheet, null)) onReject(null) },
+            onDismiss = {
+                if (failureSheet.compareAndSet(sheet, null)) {
+                    activeRound?.takeIf(::isCurrent)?.let { it.pczts?.returnedPlan = it.schedule }
+                    onReject(null)
+                }
+            },
         )
         failureSheet.value = sheet
     }

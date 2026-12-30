@@ -373,6 +373,8 @@ class MigrationKeystoneSignVMTest {
             assertNull(vm.failureSheet.value)
             assertNotNull(pendingSchedule.peek(testAccountKeyId))
             assertTrue(pendingPczts.get(testAccountKeyId) === existingPczts)
+            assertTrue(existingPczts.returnedPlan === pendingSchedule.peek(testAccountKeyId))
+            assertNull(existingPczts.copy().returnedPlan)
         }
 
     @Test

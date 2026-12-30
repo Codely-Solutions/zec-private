@@ -650,6 +650,7 @@ class MigrationReviewVMTest {
     @Test
     fun onlyTheSameKeystonePlanAndRouteCanResume() = runTest {
         verifyRecovery(storedTor = false, changeAmount = false, expectedRoutes = 1)
+        verifyRecovery(storedTor = false, changeAmount = false, expectedRoutes = 1, fresh = true)
         verifyRecovery(storedTor = false, changeAmount = false, expectedRoutes = 1, complete = true)
         verifyRecovery(storedTor = true, changeAmount = false, expectedRoutes = 0)
         verifyRecovery(storedTor = false, changeAmount = true, expectedRoutes = 0)
@@ -662,6 +663,7 @@ private suspend fun TestScope.verifyRecovery(
     changeAmount: Boolean,
     expectedRoutes: Int,
     complete: Boolean = false,
+    fresh: Boolean = false,
 ) {
     val router = FakeNavigationRouter()
     val account = spendable<KeystoneAccount>()
@@ -682,8 +684,8 @@ private suspend fun TestScope.verifyRecovery(
         proposalHandle = 42L,
     )
     val pending = PendingMigrationScheduleRepositoryImpl().apply { set("reviewed-account", schedule) }
-    val rounds = retainedRounds(complete)
-    val tor = mockk<IsMigrationTorEnabledStorageProvider> {
+    val rounds = if (fresh) PendingKeystoneMigrationPcztsRepositoryImpl() else retainedRounds(complete)
+    val tor = mockk<IsMigrationTorEnabledStorageProvider>(relaxed = true) {
         coEvery { this@mockk.get("reviewed-account") } returns storedTor
     }
     var amount = 100_000L
@@ -705,6 +707,11 @@ private suspend fun TestScope.verifyRecovery(
         coEvery { estimatedChainTip() } returns (if (complete) -1L else 101L)
         coEvery { estimatedSecondsPerBlock() } returns 75L
     }
+    if (fresh) {
+        pending.clear()
+        coEvery { sdk.getMigrationStateUnreconciled() } returns MigrationState.NotStarted
+        coEvery { sdk.proposeMigrationTransfers(any()) } returns schedule
+    }
     val vm = vm(
         router, ownerAccount = account, mode = MigrationMode.AUTOMATIC, tor = tor,
         pending = pending, rounds = rounds,
@@ -723,8 +730,10 @@ private suspend fun TestScope.verifyRecovery(
         if (changeAmount) amount++
         val review = assertNotNull(vm.state.value.content)
         assertEquals(complete, review.alreadySigned)
-        assertEquals(stringRes(DesignR.string.migrationTimeline_ready), review.transfers.single().scheduledLabel)
-        assertEquals(stringRes(formatMigrationDuration(0L)), review.estimatedDuration)
+        if (!fresh) {
+            assertEquals(stringRes(DesignR.string.migrationTimeline_ready), review.transfers.single().scheduledLabel)
+            assertEquals(stringRes(formatMigrationDuration(0L)), review.estimatedDuration)
+        }
         review.onConfirm()
         advanceUntilIdle()
     }
@@ -734,8 +743,29 @@ private suspend fun TestScope.verifyRecovery(
         if (complete) assertEquals(MigrationScheduledArgs, destination)
         else assertTrue(destination is MigrationKeystoneSignArgs)
     }
-    coVerify(exactly = 0) { tor.store(any(), any()) }
-    coVerify(exactly = 0) { sdk.proposeMigrationTransfers(any()) }
+    if (expectedRoutes == 1 && !complete) {
+        val key = "reviewed-account"
+        val returned = assertNotNull(retainedRounds(false).get(key))
+        returned.returnedPlan = schedule
+        vm.endVisit()
+        rounds.set(key, returned)
+        vm.beginVisit()
+        advanceUntilIdle()
+        assertNotNull(vm.state.value.content).onConfirm()
+        advanceUntilIdle()
+        assertEquals(2, router.forwardedRoutes.size)
+        assertTrue(rounds.get(key) === returned)
+
+        vm.endVisit()
+        rounds.set(key, returned.copy())
+        vm.beginVisit()
+        advanceUntilIdle()
+        assertNotNull(vm.state.value.content).onConfirm()
+        advanceUntilIdle()
+        assertEquals(2, router.forwardedRoutes.size)
+    }
+    coVerify(exactly = if (fresh) 1 else 0) { tor.store(any(), any()) }
+    coVerify(exactly = if (fresh) 1 else 0) { sdk.proposeMigrationTransfers(any()) }
     collection.cancel()
 }
 

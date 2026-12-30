@@ -35,6 +35,10 @@ data class PendingKeystoneMigrationPczts(
 ) {
     // Navigation carries this opaque handle only. A copied or rebuilt round needs a fresh scanner.
     internal val scanId = java.util.UUID.randomUUID().toString()
+
+    // Only Back from a failed preparation hands this exact round to the retained review.
+    // Like scanId, this association is deliberately not inherited by copy().
+    internal var returnedPlan: cash.z.ecc.android.sdk.MigrationSchedule? = null
 }
 
 internal fun PendingKeystoneMigrationPczts.hasAllSignatures(): Boolean =

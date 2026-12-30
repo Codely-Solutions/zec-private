@@ -143,7 +143,18 @@ class MigrationReviewVM(
     private val confirmLce = mutableLce<Unit>()
     @Volatile private var visit: Any? = null
 
-    fun beginVisit() { visit = Any() }
+    fun beginVisit() {
+        visit = Any()
+        val owner = ownerOfAutomaticReview ?: return
+        val schedule = (proposeLce.state.value.success as? ReviewProposal.Automatic)?.schedule ?: return
+        if (migrationWrites.currentAccount(owner) !is KeystoneAccount) return
+        val returned = pendingKeystonePczts.get(owner.accountKey) ?: return
+        if (returned.returnedPlan === schedule &&
+            pendingMigrationScheduleRepository.peek(owner.accountKey) === schedule
+        ) {
+            returnedBatch.value = returned
+        }
+    }
 
     fun endVisit() { visit = null }
 
@@ -168,6 +179,8 @@ class MigrationReviewVM(
     )
 
     private var resuming: Recovery? = null
+    private val returnedBatch = MutableStateFlow<PendingKeystoneMigrationPczts?>(null)
+    private val reviewedBatch get() = returnedBatch.value ?: resuming?.batch
 
     init {
         proposeLce.execute {
@@ -250,7 +263,7 @@ class MigrationReviewVM(
 
     val state: StateFlow<LceState<MigrationReviewState>> =
         combine(
-            proposeLce.state,
+            proposeLce.state.combine(returnedBatch) { state, _ -> state },
             exchangeRateRepository.state,
             getSelectedWalletAccount.observe(),
             failure,
@@ -343,11 +356,14 @@ class MigrationReviewVM(
                     )
                 },
             isKeystone = isKeystone,
-            alreadySigned = resuming?.batch?.hasAllSignatures() == true,
+            alreadySigned = reviewedBatch?.hasAllSignatures() == true,
             completed = finalized,
             requireTor = checkNotNull(args.useTor),
             keystoneRound =
-                proposal.keystoneRunCount?.takeIf { it > 1 }?.let { MigrationKeystoneRound(current = 1, total = it) },
+                proposal.keystoneRunCount?.takeIf { it > 1 }?.let {
+                    val current = (reviewedBatch?.roundIndex ?: 0) + 1
+                    MigrationKeystoneRound(current = current.coerceAtMost(it), total = it)
+                },
             isConfirming = isConfirming,
             onConfirm = {
                 if (finalized) navigationRouter.navigateFromVisit(entryId, { true }) { NavigationCommand.BackToRoot }
@@ -483,12 +499,17 @@ class MigrationReviewVM(
 
     private fun signingDestination(key: String, schedule: MigrationSchedule): Any {
         val batch = pendingKeystonePczts.get(key)
-        if (pendingMigrationScheduleRepository.peek(key) !== schedule || batch !== resuming?.batch) {
+        if (pendingMigrationScheduleRepository.peek(key) !== schedule || batch !== reviewedBatch) {
             throw MigrationPlanUnavailable()
         }
         return if (batch?.hasAllSignatures() == true) MigrationScheduledArgs
         else MigrationKeystoneSignArgs(mode = args.mode)
     }
+
+    private fun sameReviewedRound(key: String, schedule: MigrationSchedule): Boolean =
+        pendingMigrationScheduleRepository.peek(key) === schedule &&
+            pendingMigrationScheduleRepository.reviewedSplit(key, schedule) === reviewedSplit(schedule) &&
+            pendingKeystonePczts.get(key) === reviewedBatch
 
     private suspend fun verifyPlanRoute(
         sdk: OrchardMigrationSdk,
@@ -501,12 +522,10 @@ class MigrationReviewVM(
         if (committedSchedule == null) {
             val active = sdk.hasCommittedMigration()
             val recovery = resuming
-            if (recovery != null) {
-                val stored = pendingMigrationScheduleRepository.peek(owner.accountKey)
-                val samePlan = schedule === recovery.schedule && stored === schedule
-                val sameBatch = pendingKeystonePczts.get(owner.accountKey) === recovery.batch
-                if (!active || !samePlan || !sameBatch) throw MigrationPlanUnavailable()
-                sdk.requireReviewedMigration(schedule)
+            if (recovery != null || returnedBatch.value != null) {
+                if (recovery != null && (!active || recovery.schedule !== schedule)) throw MigrationPlanUnavailable()
+                if (!sameReviewedRound(owner.accountKey, schedule)) throw MigrationPlanUnavailable()
+                if (active) sdk.requireReviewedMigration(schedule)
             } else {
                 if (active) throw MigrationPlanUnavailable()
                 if (!permits()) return false
