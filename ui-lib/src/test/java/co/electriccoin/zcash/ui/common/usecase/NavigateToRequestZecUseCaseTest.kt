@@ -35,6 +35,29 @@ import kotlin.test.assertEquals
  */
 class NavigateToRequestZecUseCaseTest {
     @Test
+    fun showRetryOnlyIfTheUserIsStillOnTheSameAccount() = runTest {
+        val router = RequestFakeNavigationRouter()
+        router.origins.bindOrigin { NavigationOrigin("home") { true } }
+        var revision = 0L
+        var switched = false
+        val accounts = mockk<AccountDataSource> {
+            every { selectionRevision } answers { revision }
+            coEvery { requestNextShieldedAddress() } answers {
+                if (switched) revision++
+                throw kotlinx.coroutines.CancellationException("Wallet reconnecting")
+            }
+        }
+        val error = mockk<ShowErrorUseCase>(relaxed = true)
+        val receive = NavigateToReceiveUseCase(router, accounts, mockk(), error)
+        receive()
+        io.mockk.verify(exactly = 1) { error(any()) }
+        switched = true
+        receive.requestShielded()
+        io.mockk.verify(exactly = 1) { error(any()) }
+        assertEquals(null, router.queued)
+    }
+
+    @Test
     fun homeActionsRequireTheSameVisitAndAccountThroughDelivery() = runTest {
         val router = RequestFakeNavigationRouter()
         val repo = RequestFakeExchangeRateRepository(
@@ -52,7 +75,7 @@ class NavigateToRequestZecUseCaseTest {
                 "address"
             }
         }
-        val receive = NavigateToReceiveUseCase(router, accounts, NavigateToRequestZecUseCase(router, repo))
+        val receive = NavigateToReceiveUseCase(router, accounts, NavigateToRequestZecUseCase(router, repo), mockk())
         receive()
         val receiveCommand = router.queued?.invoke(entry) as NavigationCommand.FromEntry
         assertEquals(NavigationCommand.Forward(listOf(ReceiveArgs)), receiveCommand.resolve(entry))

@@ -570,6 +570,59 @@ class AccountAddressRotationTest : AccountSourceFixture() {
     }
 
     @Test
+    fun detachedWalletRejectsBothRequestsWithoutHoldingUpTheNextAddress() = runBlocking {
+        val engines = MutableStateFlow<Synchronizer?>(null)
+        val roster = MutableStateFlow(listOf(account))
+        val source = dataSource(MutableStateFlow(null), roster = roster, engines = engines)
+        withTimeout(5000L) {
+            val engine = checkNotNull(engines.value)
+            val wallet = source.getSelectedAccount()
+            engines.value = null
+            roster.subscriptionCount.first { it == 0 }
+            assertEquals(wallet.unifiedAddress, source.getSelectedAccount().unifiedAddress)
+            for (fresh in listOf(false, true)) {
+                val failure = assertFailsWith<kotlinx.coroutines.CancellationException> {
+                    source.requestNextShieldedAddress(fresh)
+                }
+                assertEquals("Wallet reconnecting", failure.message)
+            }
+            engines.value = engine
+            source.allAccounts.filterNotNull().first { it.single().unifiedAddress == "unified-address-2" }
+            assertEquals("unified-address-3", source.requestNextShieldedAddress())
+        }
+    }
+
+    @Test
+    fun resetDuringInitialAddressDerivationKeepsTheRetiringRowHidden() = runBlocking {
+        val engines = MutableStateFlow<Synchronizer?>(null)
+        val roster = MutableStateFlow(listOf(account))
+        val retiring = MutableStateFlow(false)
+        val started = CompletableDeferred<Unit>()
+        val source = dataSource(
+            MutableStateFlow(null),
+            engines = engines,
+            roster = roster,
+            retiring = retiring,
+            beforeAddress = {
+                if (it == 1) {
+                    retiring.value = true
+                    started.complete(Unit)
+                }
+            },
+        )
+        withTimeout(5000L) {
+            started.await()
+            assertNull(kotlinx.coroutines.withTimeoutOrNull(300L) { source.getSelectedAccount() })
+            val engine = checkNotNull(engines.value)
+            engines.value = null
+            roster.subscriptionCount.first { it == 0 }
+            retiring.value = false
+            engines.value = engine
+            assertEquals("unified-address-2", source.getSelectedAccount().unifiedAddress)
+        }
+    }
+
+    @Test
     fun resetDuringDerivationCannotPublishOrReturnARetiringEnginesAddress() = runBlocking {
         val retiring = MutableStateFlow(false)
         val requests = mutableListOf<UnifiedAddressRequest>()

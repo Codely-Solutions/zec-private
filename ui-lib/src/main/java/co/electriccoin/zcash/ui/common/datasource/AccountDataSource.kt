@@ -498,21 +498,27 @@ class AccountDataSourceImpl(
     override suspend fun requestNextShieldedAddress(requireFresh: Boolean): String {
         val owner = currentCoroutineContext()[PaymentDraftOwner]
         owner?.requireCurrent()
-        val account = owner?.account ?: selectedAccount.filterNotNull().first()
-        val id = account.sdkAccount.accountUuid
-        val revision = selectionRevision
         val engine = synchronizerProvider.synchronizer.value
-        fun current() = revision == selectionRevision && engine != null &&
+            ?.takeIf { synchronizerProvider.isCurrentSynchronizer(it) }
+            ?: throw CancellationException("Wallet reconnecting")
+        val revision = selectionRevision
+        val account = owner?.account ?: withTimeoutOrNull(ADDRESS_REQUEST_TIMEOUT) {
+            selectedAccount.filterNotNull().first()
+        } ?: throw CancellationException("Account unavailable")
+        val id = account.sdkAccount.accountUuid
+        fun current() = revision == selectionRevision &&
             engine === synchronizerProvider.synchronizer.value && synchronizerProvider.isCurrentSynchronizer(engine) &&
             allAccounts.value?.firstOrNull { it.isSelected }?.sdkAccount?.accountUuid == id &&
             owner?.permits() != false
 
+        if (!current()) throw CancellationException("Account changed before address request")
         // A previous SDK call can still occupy the collector. Bound delivery as well as the reply.
         val result = withTimeoutOrNull(ADDRESS_REQUEST_TIMEOUT) {
             rotationMutex.withLock {
+                if (!current()) return@withLock null
                 val reply = CompletableDeferred<String?>()
                 try {
-                    requestNextShieldedAddressChannel.emit(AddressRequest(id, reply, ::current))
+                    requestNextShieldedAddressChannel.emit(AddressRequest(id, engine, reply, ::current))
                     val rotated = reply.await()
                     // A quote consumes the reply directly. Receive and Request read the published
                     // account. Keep later rotations queued until this exact address is visible.
@@ -740,8 +746,10 @@ class AccountDataSourceImpl(
             // Publish only after the replay-free rotation channel has registered this account.
             val initial = rotateAddress()
             requestNextShieldedAddressChannel
-                .onSubscription { send(initial) }
-                .filter { it.accountUuid == sdkAccount.accountUuid }
+                .onSubscription {
+                    if (synchronizerProvider.isCurrentSynchronizer(synchronizer)) send(initial)
+                }
+                .filter { it.engine === synchronizer && it.accountUuid == sdkAccount.accountUuid }
                 .collect {
                     if (!it.reply.isActive || !it.current()) {
                         it.reply.complete(null)
@@ -756,8 +764,9 @@ class AccountDataSourceImpl(
                             it.reply.complete(null)
                             throw e
                         }
-                    if (it.reply.isActive && it.current()) send(address)
-                    it.reply.complete(address)
+                    val result = address.takeIf { _ -> it.reply.isActive && it.current() }
+                    if (result != null) send(result)
+                    it.reply.complete(result)
                 }
         }.retryWhen { _, attempt ->
             delay(attempt.coerceAtMost(RETRY_DELAY).seconds)
@@ -807,6 +816,7 @@ class AccountDataSourceImpl(
 
 private data class AddressRequest(
     val accountUuid: AccountUuid,
+    val engine: Synchronizer,
     val reply: CompletableDeferred<String?>,
     val current: () -> Boolean,
 )
