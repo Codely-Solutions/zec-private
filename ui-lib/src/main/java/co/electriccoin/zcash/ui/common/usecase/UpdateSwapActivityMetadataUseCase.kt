@@ -4,6 +4,8 @@ import cash.z.ecc.android.sdk.model.AccountUuid
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
+import co.electriccoin.zcash.ui.common.repository.TrackedSwap
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -54,16 +56,33 @@ class UpdateSwapActivityMetadataUseCase(
         val deposit = swap.depositAddress
         val current = { wallet.permits(version) && accounts.selectionRevision == revision && selectedId() == id }
         polling.start(id, revision, deposit, current) {
-            val tracked = metadata.trackedSwap(deposit) ?: return@start false
-            val sameAccount = tracked.account.sdkAccount.accountUuid == id && current()
-            if (!sameAccount || !tracked.current() || !tracked.saved.needsBackgroundRefresh) {
-                false
-            } else {
-                getSwapStatus.refresh(tracked).status?.status?.isTerminal != true && tracked.current()
-            }
+            refreshVisibleSwap(id, current, { metadata.trackedSwap(deposit) }, getSwapStatus::refresh)
         }
     }
 }
+
+// A visible row survives an engine retry. A missing engine cannot authorize a lookup,
+// but the same wallet and selection can try to confirm the deposit again on the next tick.
+internal suspend fun refreshVisibleSwap(
+    account: AccountUuid,
+    current: () -> Boolean,
+    resolve: suspend () -> TrackedSwap?,
+    refresh: suspend (TrackedSwap) -> SwapQuoteStatusData,
+): Boolean {
+    val tracked = withTimeoutOrNull(OWNER_LOOKUP_TIMEOUT) { resolve() }
+    return when {
+        !current() -> false
+        tracked == null -> true
+        tracked.account.sdkAccount.accountUuid != account || !tracked.saved.needsBackgroundRefresh -> false
+        !tracked.current() -> true
+        else -> {
+            val report = refresh(tracked)
+            current() && (!tracked.current() || report.status?.status?.isTerminal != true)
+        }
+    }
+}
+
+private val OWNER_LOOKUP_TIMEOUT = 15.seconds
 
 internal class SwapActivityPolling(private val scope: CoroutineScope) {
     private data class Key(val account: AccountUuid, val revision: Long, val deposit: String)
@@ -116,8 +135,9 @@ internal class SwapActivityPolling(private val scope: CoroutineScope) {
                 currentCoroutineContext().ensureActive()
                 try {
                     poll()
-                } catch (e: CancellationException) {
-                    throw e
+                } catch (_: CancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    true
                 } catch (_: Exception) {
                     true
                 } finally {

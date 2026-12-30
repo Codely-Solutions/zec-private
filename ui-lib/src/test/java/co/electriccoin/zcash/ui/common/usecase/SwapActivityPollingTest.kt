@@ -1,6 +1,11 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import cash.z.ecc.android.sdk.model.AccountUuid
+import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
+import co.electriccoin.zcash.ui.common.model.SwapStatus
+import co.electriccoin.zcash.ui.common.repository.TrackedSwap
+import io.mockk.every
+import io.mockk.mockk
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -13,6 +18,59 @@ import kotlin.test.assertEquals
 @OptIn(ExperimentalCoroutinesApi::class)
 class SwapActivityPollingTest {
     private val account = AccountUuid.new(ByteArray(16))
+
+    @Test
+    fun visibleSwapRecoversAfterResetWithoutReusingTheRetiredOwner() = runTest {
+        val polling = SwapActivityPolling(backgroundScope)
+        var attempts = 0
+        val requests = mutableListOf<Int>()
+        val approved = account
+        val terminal = mockk<SwapQuoteStatus> { every { status } returns SwapStatus.SUCCESS }
+        backgroundScope.launch {
+            polling.start(account, 0, "deposit") {
+                refreshVisibleSwap(account, { true }, resolve@{
+                    val attempt = ++attempts
+                    if (attempt == 1) return@resolve null
+                    if (attempt == 2) throw kotlinx.coroutines.CancellationException("SDK restarting")
+                    TrackedSwap(
+                        saved = mockk { every { needsBackgroundRefresh } returns true },
+                        account = mockk { every { sdkAccount.accountUuid } returns approved },
+                        version = 0L,
+                    ) { attempt != 3 || requests.isEmpty() }
+                }) {
+                    requests += attempts
+                    SwapQuoteStatusData(status = terminal, isLoading = false)
+                }
+            }
+        }
+        advanceTimeBy(100_000)
+        assertEquals(listOf(3, 4), requests)
+        assertEquals(4, attempts)
+    }
+
+    @Test
+    fun stalledOwnerLookupReleasesTheQueueAndCannotRetryForAChangedAccount() = runTest {
+        val polling = SwapActivityPolling(backgroundScope)
+        var selected = true
+        var attempts = 0
+        val calls = mutableListOf<Long>()
+        backgroundScope.launch {
+            polling.start(account, 0, "waiting", { selected }) {
+                refreshVisibleSwap(account, { selected }, {
+                    attempts++
+                    kotlinx.coroutines.awaitCancellation()
+                }) { error("Missing owner") }
+            }
+        }
+        backgroundScope.launch {
+            polling.start(account, 0, "ready") { calls += testScheduler.currentTime; false }
+        }
+        advanceTimeBy(17_000)
+        assertEquals(listOf(16_000L), calls)
+        selected = false
+        advanceTimeBy(60_000)
+        assertEquals(1, attempts)
+    }
 
     @Test
     fun repeatedDisplayDuringLookupKeepsOneRetryAndRetiresOnSwitch() = runTest {

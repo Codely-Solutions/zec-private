@@ -69897,7 +69897,7 @@ index 4003797c4..f237a3001 100644
 +            )
 +        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/UpdateSwapActivityMetadataUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/UpdateSwapActivityMetadataUseCase.kt
-index 3b8538391..7e8ba7aae 100644
+index 3b8538391..527952c9f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/UpdateSwapActivityMetadataUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/UpdateSwapActivityMetadataUseCase.kt
 @@ -3 +3 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -69905,26 +69905,28 @@ index 3b8538391..7e8ba7aae 100644
 +import cash.z.ecc.android.sdk.model.AccountUuid
 @@ -4,0 +5 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-@@ -5,0 +7,2 @@ import co.electriccoin.zcash.ui.common.repository.MetadataRepository
+@@ -5,0 +7,4 @@ import co.electriccoin.zcash.ui.common.repository.MetadataRepository
++import co.electriccoin.zcash.ui.common.repository.TrackedSwap
++import kotlinx.coroutines.withTimeoutOrNull
 +import kotlin.time.Duration.Companion.seconds
 +import kotlinx.coroutines.CancellationException
-@@ -6,0 +10 @@ import kotlinx.coroutines.CoroutineScope
+@@ -6,0 +12 @@ import kotlinx.coroutines.CoroutineScope
 +import kotlinx.coroutines.CoroutineStart
-@@ -8,0 +13 @@ import kotlinx.coroutines.Job
+@@ -8,0 +15 @@ import kotlinx.coroutines.Job
 +import kotlinx.coroutines.NonCancellable
-@@ -10 +15 @@ import kotlinx.coroutines.SupervisorJob
+@@ -10 +17 @@ import kotlinx.coroutines.SupervisorJob
 -import kotlinx.coroutines.channels.Channel
 +import kotlinx.coroutines.currentCoroutineContext
-@@ -11,0 +17 @@ import kotlinx.coroutines.delay
+@@ -11,0 +19 @@ import kotlinx.coroutines.delay
 +import kotlinx.coroutines.ensureActive
-@@ -19,5 +25 @@ import kotlinx.coroutines.sync.withLock
+@@ -19,5 +27 @@ import kotlinx.coroutines.sync.withLock
 -import kotlinx.coroutines.yield
 -import kotlin.time.Clock
 -import kotlin.time.Duration.Companion.milliseconds
 -import kotlin.time.Duration.Companion.seconds
 -import kotlin.time.Instant
 +import kotlinx.coroutines.withContext
-@@ -26,3 +28,4 @@ class UpdateSwapActivityMetadataUseCase(
+@@ -26,3 +30,4 @@ class UpdateSwapActivityMetadataUseCase(
 -    accountDataSource: AccountDataSource,
 -    private val metadataRepository: MetadataRepository,
 -    private val getSwapStatus: GetSwapStatusUseCase
@@ -69932,7 +69934,7 @@ index 3b8538391..7e8ba7aae 100644
 +    private val metadata: MetadataRepository,
 +    private val getSwapStatus: GetSwapStatusUseCase,
 +    private val wallet: WalletWriteAccess,
-@@ -31,10 +34 @@ class UpdateSwapActivityMetadataUseCase(
+@@ -31,10 +36 @@ class UpdateSwapActivityMetadataUseCase(
 -
 -    private val pipeline = Channel<Request>()
 -
@@ -69944,18 +69946,18 @@ index 3b8538391..7e8ba7aae 100644
 -
 -    private var pipelineJob: Job? = null
 +    private val polling = SwapActivityPolling(scope)
-@@ -43,2 +37 @@ class UpdateSwapActivityMetadataUseCase(
+@@ -43,2 +39 @@ class UpdateSwapActivityMetadataUseCase(
 -        accountDataSource.selectedAccount
 -            .map { it?.sdkAccount?.accountUuid }
 +        accounts.selectedAccount.map { it?.sdkAccount?.accountUuid }
-@@ -46,4 +39,2 @@ class UpdateSwapActivityMetadataUseCase(
+@@ -46,4 +41,2 @@ class UpdateSwapActivityMetadataUseCase(
 -            .onEach {
 -                killPipeline()
 -                if (it != null) startPipeline()
 -            }.launchIn(scope)
 +            .onEach { polling.retireOthers(::selectedId) }
 +            .launchIn(scope)
-@@ -52,8 +43 @@ class UpdateSwapActivityMetadataUseCase(
+@@ -52,15 +45 @@ class UpdateSwapActivityMetadataUseCase(
 -    operator fun invoke(activity: ActivityData) {
 -        scope.launch {
 -            val depositAddress =
@@ -69964,15 +69966,15 @@ index 3b8538391..7e8ba7aae 100644
 -                        activity.swap.depositAddress
 -                            .takeIf { !activity.swap.status.isTerminal }
 -                    }
-+    private fun selectedId() = accounts.allAccounts.value?.singleOrNull { it.isSelected }?.sdkAccount?.accountUuid
-@@ -61,18 +45,18 @@ class UpdateSwapActivityMetadataUseCase(
+-
 -                    is ActivityData.ByTransaction -> {
 -                        activity.metadata.swapMetadata
 -                            ?.depositAddress
 -                            ?.takeIf { !activity.metadata.swapMetadata.status.isTerminal }
 -                    }
 -                }
--
++    private fun selectedId() = accounts.allAccounts.value?.singleOrNull { it.isSelected }?.sdkAccount?.accountUuid
+@@ -68,12 +47,13 @@ class UpdateSwapActivityMetadataUseCase(
 -            if (depositAddress != null) {
 -                val request =
 -                    pipelineCacheSemaphore.withLock {
@@ -69984,6 +69986,7 @@ index 3b8538391..7e8ba7aae 100644
 -                    }
 -                Twig.debug { "Activities: queue $depositAddress" }
 -                pipeline.send(request)
+-            }
 +    suspend operator fun invoke(activity: ActivityData) {
 +        val swap = when (activity) {
 +            is ActivityData.BySwap -> activity.swap
@@ -69996,33 +69999,35 @@ index 3b8538391..7e8ba7aae 100644
 +        val deposit = swap.depositAddress
 +        val current = { wallet.permits(version) && accounts.selectionRevision == revision && selectedId() == id }
 +        polling.start(id, revision, deposit, current) {
-+            val tracked = metadata.trackedSwap(deposit) ?: return@start false
-+            val sameAccount = tracked.account.sdkAccount.accountUuid == id && current()
-+            if (!sameAccount || !tracked.current() || !tracked.saved.needsBackgroundRefresh) {
-+                false
-+            } else {
-+                getSwapStatus.refresh(tracked).status?.status?.isTerminal != true && tracked.current()
-@@ -81,0 +66 @@ class UpdateSwapActivityMetadataUseCase(
++            refreshVisibleSwap(id, current, { metadata.trackedSwap(deposit) }, getSwapStatus::refresh)
+@@ -81,0 +62 @@ class UpdateSwapActivityMetadataUseCase(
 +}
-@@ -83,4 +68,13 @@ class UpdateSwapActivityMetadataUseCase(
+@@ -83,4 +64,18 @@ class UpdateSwapActivityMetadataUseCase(
 -    private fun killPipeline() {
 -        pipelineJob?.cancel()
 -        pipelineJob = null
 -        pipelineCache.clear()
-+internal class SwapActivityPolling(private val scope: CoroutineScope) {
-+    private data class Key(val account: AccountUuid, val revision: Long, val deposit: String)
-+    private class Watch(val job: Job, var observers: Int = 0)
-+    private val jobs = mutableMapOf<Key, Watch>()
-+    private val requests = Mutex()
-+
-+    fun retireOthers(selected: () -> AccountUuid?) {
-+        // An earlier account emission can arrive after the new screen has already started polling.
-+        val stale = synchronized(jobs) {
-+            val current = selected()
-+            jobs.filterKeys { it.account != current }.values.map { it.job }
++// A visible row survives an engine retry. A missing engine cannot authorize a lookup,
++// but the same wallet and selection can try to confirm the deposit again on the next tick.
++internal suspend fun refreshVisibleSwap(
++    account: AccountUuid,
++    current: () -> Boolean,
++    resolve: suspend () -> TrackedSwap?,
++    refresh: suspend (TrackedSwap) -> SwapQuoteStatusData,
++): Boolean {
++    val tracked = withTimeoutOrNull(OWNER_LOOKUP_TIMEOUT) { resolve() }
++    return when {
++        !current() -> false
++        tracked == null -> true
++        tracked.account.sdkAccount.accountUuid != account || !tracked.saved.needsBackgroundRefresh -> false
++        !tracked.current() -> true
++        else -> {
++            val report = refresh(tracked)
++            current() && (!tracked.current() || report.status?.status?.isTerminal != true)
 +        }
-+        stale.forEach { it.cancel() }
-@@ -89,40 +83,13 @@ class UpdateSwapActivityMetadataUseCase(
+@@ -87,0 +83 @@ class UpdateSwapActivityMetadataUseCase(
++}
+@@ -89,14 +85 @@ class UpdateSwapActivityMetadataUseCase(
 -    @Suppress("MagicNumber")
 -    private fun startPipeline() {
 -        pipelineJob =
@@ -70037,7 +70042,8 @@ index 3b8538391..7e8ba7aae 100644
 -                                delay(15.seconds - timeSinceLastAttempt)
 -                            }
 -                        }
--
++private val OWNER_LOOKUP_TIMEOUT = 15.seconds
+@@ -104,14 +87,5 @@ class UpdateSwapActivityMetadataUseCase(
 -                        val swapMetadata = metadataRepository.getSwapMetadata(depositAddress)
 -                        if (swapMetadata != null && !swapMetadata.status.isTerminal) {
 -                            Twig.debug { "Activities: consuming $depositAddress" }
@@ -70052,7 +70058,12 @@ index 3b8538391..7e8ba7aae 100644
 -                                        Twig.debug { "Activities: delaying 5..15 seconds" }
 -                                        delay((5..15).random().seconds)
 -                                    }
--
++internal class SwapActivityPolling(private val scope: CoroutineScope) {
++    private data class Key(val account: AccountUuid, val revision: Long, val deposit: String)
++    private class Watch(val job: Job, var observers: Int = 0)
++    private val jobs = mutableMapOf<Key, Watch>()
++    private val requests = Mutex()
+@@ -119,12 +93,7 @@ class UpdateSwapActivityMetadataUseCase(
 -                                    else -> {
 -                                        requeue(depositAddress, apiRequestTimestamp)
 -                                        Twig.debug { "Activities: delaying 0.5..1.5 seconds" }
@@ -70063,6 +70074,25 @@ index 3b8538391..7e8ba7aae 100644
 -                        }
 -                    }
 -                    yield()
+-                }
+-            }
++    fun retireOthers(selected: () -> AccountUuid?) {
++        // An earlier account emission can arrive after the new screen has already started polling.
++        val stale = synchronized(jobs) {
++            val current = selected()
++            jobs.filterKeys { it.account != current }.values.map { it.job }
++        }
++        stale.forEach { it.cancel() }
+@@ -133,9 +102,13 @@ class UpdateSwapActivityMetadataUseCase(
+-    private fun requeue(depositAddress: String, timestamp: Instant) {
+-        scope.launch {
+-            Twig.debug { "Activities: requeue $depositAddress" }
+-            pipeline.send(
+-                pipelineCacheSemaphore.withLock {
+-                    Request(
+-                        depositAddress = depositAddress,
+-                        timestamp = timestamp
+-                    )
 +    suspend fun start(
 +        account: AccountUuid,
 +        revision: Long,
@@ -70076,7 +70106,8 @@ index 3b8538391..7e8ba7aae 100644
 +            val shared = running ?: Watch(
 +                scope.launch(start = CoroutineStart.LAZY) {
 +                    repeatUntilSettled { current() && poll() }
-@@ -129,0 +97,10 @@ class UpdateSwapActivityMetadataUseCase(
+@@ -143 +116,12 @@ class UpdateSwapActivityMetadataUseCase(
+-            )
 +            ).also { jobs[key] = it }
 +            shared.observers++
 +            shared
@@ -70087,39 +70118,9 @@ index 3b8538391..7e8ba7aae 100644
 +            val last = synchronized(jobs) {
 +                watch.observers--
 +                watch.observers == 0 && jobs.remove(key, watch)
-@@ -130,0 +108,2 @@ class UpdateSwapActivityMetadataUseCase(
-+            if (last) watch.job.cancel()
-+        }
-@@ -133,9 +112,14 @@ class UpdateSwapActivityMetadataUseCase(
--    private fun requeue(depositAddress: String, timestamp: Instant) {
--        scope.launch {
--            Twig.debug { "Activities: requeue $depositAddress" }
--            pipeline.send(
--                pipelineCacheSemaphore.withLock {
--                    Request(
--                        depositAddress = depositAddress,
--                        timestamp = timestamp
--                    )
-+    @Suppress("TooGenericExceptionCaught")
-+    private suspend fun repeatUntilSettled(poll: suspend () -> Boolean) {
-+        while (true) {
-+            val pending = requests.withLock {
-+                currentCoroutineContext().ensureActive()
-+                try {
-+                    poll()
-+                } catch (e: CancellationException) {
-+                    throw e
-+                } catch (_: Exception) {
-+                    true
-+                } finally {
-+                    // A disappearing row cancels its request, never the spacing shared by queued rows.
-+                    withContext(NonCancellable) { delay(1.seconds) }
-@@ -143 +127,3 @@ class UpdateSwapActivityMetadataUseCase(
--            )
 +            }
-+            if (!pending) return
-+            delay(RETRY_DELAY)
-@@ -147,13 +133,2 @@ class UpdateSwapActivityMetadataUseCase(
++            if (last) watch.job.cancel()
+@@ -147,8 +131,19 @@ class UpdateSwapActivityMetadataUseCase(
 -    private inner class Request(
 -        val depositAddress: String,
 -        val timestamp: Instant?
@@ -70128,8 +70129,28 @@ index 3b8538391..7e8ba7aae 100644
 -            val found = pipelineCache.find { it.depositAddress == depositAddress }
 -            if (found != null) pipelineCache.remove(found)
 -            pipelineCache.add(this)
--        }
--
++    @Suppress("TooGenericExceptionCaught")
++    private suspend fun repeatUntilSettled(poll: suspend () -> Boolean) {
++        while (true) {
++            val pending = requests.withLock {
++                currentCoroutineContext().ensureActive()
++                try {
++                    poll()
++                } catch (_: CancellationException) {
++                    currentCoroutineContext().ensureActive()
++                    true
++                } catch (_: Exception) {
++                    true
++                } finally {
++                    // A disappearing row cancels its request, never the spacing shared by queued rows.
++                    withContext(NonCancellable) { delay(1.seconds) }
++                }
++            }
++            if (!pending) return
++            delay(RETRY_DELAY)
+@@ -155,0 +151 @@ class UpdateSwapActivityMetadataUseCase(
++    }
+@@ -157,3 +153,2 @@ class UpdateSwapActivityMetadataUseCase(
 -        override fun close() {
 -            pipelineCache.remove(this)
 -        }
@@ -128042,13 +128063,18 @@ index 2c3089d4f..53ae7ed04 100644
 -    private inline fun <reified T : WalletAccount> spendable(): T = mockk<T> { every { isSpendable } returns true }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityPollingTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityPollingTest.kt
 new file mode 100644
-index 000000000..4eeb0af6f
+index 000000000..0d27297fb
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityPollingTest.kt
-@@ -0,0 +1,123 @@
+@@ -0,0 +1,181 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.model.AccountUuid
++import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
++import co.electriccoin.zcash.ui.common.model.SwapStatus
++import co.electriccoin.zcash.ui.common.repository.TrackedSwap
++import io.mockk.every
++import io.mockk.mockk
 +import kotlinx.coroutines.launch
 +import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -128061,6 +128087,59 @@ index 000000000..4eeb0af6f
 +@OptIn(ExperimentalCoroutinesApi::class)
 +class SwapActivityPollingTest {
 +    private val account = AccountUuid.new(ByteArray(16))
++
++    @Test
++    fun visibleSwapRecoversAfterResetWithoutReusingTheRetiredOwner() = runTest {
++        val polling = SwapActivityPolling(backgroundScope)
++        var attempts = 0
++        val requests = mutableListOf<Int>()
++        val approved = account
++        val terminal = mockk<SwapQuoteStatus> { every { status } returns SwapStatus.SUCCESS }
++        backgroundScope.launch {
++            polling.start(account, 0, "deposit") {
++                refreshVisibleSwap(account, { true }, resolve@{
++                    val attempt = ++attempts
++                    if (attempt == 1) return@resolve null
++                    if (attempt == 2) throw kotlinx.coroutines.CancellationException("SDK restarting")
++                    TrackedSwap(
++                        saved = mockk { every { needsBackgroundRefresh } returns true },
++                        account = mockk { every { sdkAccount.accountUuid } returns approved },
++                        version = 0L,
++                    ) { attempt != 3 || requests.isEmpty() }
++                }) {
++                    requests += attempts
++                    SwapQuoteStatusData(status = terminal, isLoading = false)
++                }
++            }
++        }
++        advanceTimeBy(100_000)
++        assertEquals(listOf(3, 4), requests)
++        assertEquals(4, attempts)
++    }
++
++    @Test
++    fun stalledOwnerLookupReleasesTheQueueAndCannotRetryForAChangedAccount() = runTest {
++        val polling = SwapActivityPolling(backgroundScope)
++        var selected = true
++        var attempts = 0
++        val calls = mutableListOf<Long>()
++        backgroundScope.launch {
++            polling.start(account, 0, "waiting", { selected }) {
++                refreshVisibleSwap(account, { selected }, {
++                    attempts++
++                    kotlinx.coroutines.awaitCancellation()
++                }) { error("Missing owner") }
++            }
++        }
++        backgroundScope.launch {
++            polling.start(account, 0, "ready") { calls += testScheduler.currentTime; false }
++        }
++        advanceTimeBy(17_000)
++        assertEquals(listOf(16_000L), calls)
++        selected = false
++        advanceTimeBy(60_000)
++        assertEquals(1, attempts)
++    }
 +
 +    @Test
 +    fun repeatedDisplayDuringLookupKeepsOneRetryAndRetiresOnSwitch() = runTest {
