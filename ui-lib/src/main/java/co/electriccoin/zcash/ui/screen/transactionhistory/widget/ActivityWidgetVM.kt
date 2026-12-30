@@ -52,7 +52,7 @@ class ActivityWidgetVM(
                             stringRes(R.string.activity_missing_details)
                         } else {
                             stringRes(R.string.transaction_history_widget_empty_subtitle)
-                                .takeIf { restoringState != WalletRestoringState.RESTORING },
+                                .takeIf { restoringState != WalletRestoringState.RESTORING }
                         },
                         sendTransaction =
                             ButtonState(

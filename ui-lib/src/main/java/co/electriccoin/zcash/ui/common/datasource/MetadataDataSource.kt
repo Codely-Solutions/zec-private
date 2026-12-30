@@ -437,11 +437,7 @@ class MetadataDataSourceImpl(
 
             otherReads.filter { (_, read) -> read == FileRead.Empty }.forEach { (file, _) -> deleteLogged(file) }
 
-            val access = when {
-                otherReads.any { it.second == FileRead.Unreadable } -> MetadataAccess.RETRYABLE
-                canonicalRead.incomplete || otherReads.any { it.second.incomplete } -> MetadataAccess.PARTIAL
-                else -> MetadataAccess.COMPLETE
-            }
+            val access = canonicalRead.accessWith(otherReads)
             val canonicalMetadata = canonicalRead.decoded()
             if (decodedOthers.isEmpty()) {
                 return@withContext (canonicalMetadata ?: defaultMetadata()).copy(access = access)
@@ -729,6 +725,12 @@ private sealed interface FileRead {
      * exception on the first attempt, or another [IOException] after every retry.
      */
     data object Unreadable : FileRead
+}
+
+private fun FileRead.accessWith(others: List<Pair<File, FileRead>>) = when {
+    others.any { it.second == FileRead.Unreadable } -> MetadataAccess.RETRYABLE
+    incomplete || others.any { it.second.incomplete } -> MetadataAccess.PARTIAL
+    else -> MetadataAccess.COMPLETE
 }
 
 private val FileRead.incomplete: Boolean

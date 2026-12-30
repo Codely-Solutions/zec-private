@@ -147,8 +147,10 @@ class GetFilteredActivitiesUseCaseTest {
             every { observeTransactionsByMemo(any()) } returns flowOf(emptyList())
             every { observeTransactionsByMemo("memo") } returns flowOf(listOf(id))
         }
+        var retries = 0
+        val partial = ActivityResults(listOf(row), retryHistory = { retries++ })
         val useCase = GetFilteredActivitiesUseCase(
-            mockk { every { observe() } returns flowOf(ActivityResults(listOf(row))) },
+            mockk { every { observe() } returns flowOf(partial) },
             filters, repo, mockk(), mockk { every { contacts } returns flowOf(null) },
             RuntimeEnvironment.getApplication(), preferences()
         )
@@ -157,7 +159,10 @@ class GetFilteredActivitiesUseCaseTest {
             assertEquals(listOf(row), useCase.observeRows().filterNotNull().first())
         }
         filters.apply(listOf(TransactionFilter.RECEIVED))
-        assertEquals(emptyList<ActivityData>(), useCase.observeRows().first())
+        val empty = useCase.observe().first()
+        assertEquals(emptyList<ActivityData>(), empty.rows)
+        checkNotNull(empty.retryHistory).invoke()
+        assertEquals(1, retries)
     }
 
     @Test

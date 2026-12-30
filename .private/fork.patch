@@ -51037,7 +51037,7 @@ index 6127bbaef..5a9200ee1 100644
 -    val canShowShieldMessage: Boolean,
 +    val shieldingAccounts: Set<AccountUuid>,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
-index abf14322d..5c966d8e2 100644
+index abf14322d..16533b584 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -51305,25 +51305,21 @@ index abf14322d..5c966d8e2 100644
 -                )
 +                return@withContext decodedOthers.map { it.second.metadata }.mergeOrDefault()
 +                    .copy(access = MetadataAccess.READ_ONLY)
-@@ -403,0 +440,5 @@ class MetadataDataSourceImpl(
-+            val access = when {
-+                otherReads.any { it.second == FileRead.Unreadable } -> MetadataAccess.RETRYABLE
-+                canonicalRead.incomplete || otherReads.any { it.second.incomplete } -> MetadataAccess.PARTIAL
-+                else -> MetadataAccess.COMPLETE
-+            }
-@@ -406,4 +447 @@ class MetadataDataSourceImpl(
+@@ -403,0 +440 @@ class MetadataDataSourceImpl(
++            val access = canonicalRead.accessWith(otherReads)
+@@ -406,4 +443 @@ class MetadataDataSourceImpl(
 -                return@withContext MetadataRead(
 -                    metadata = canonicalMetadata ?: defaultMetadata(),
 -                    isWritable = true
 -                )
 +                return@withContext (canonicalMetadata ?: defaultMetadata()).copy(access = access)
-@@ -417 +455 @@ class MetadataDataSourceImpl(
+@@ -417 +451 @@ class MetadataDataSourceImpl(
 -            MetadataRead(metadata = merged, isWritable = true)
 +            merged.copy(access = access)
-@@ -443 +481 @@ class MetadataDataSourceImpl(
+@@ -443 +477 @@ class MetadataDataSourceImpl(
 -    private suspend fun readOnly(files: List<File>, key: MetadataKey): MetadataRead {
 +    private suspend fun readOnly(files: List<File>, key: MetadataKey): MetadataV3 {
-@@ -447,9 +485,4 @@ class MetadataDataSourceImpl(
+@@ -447,9 +481,4 @@ class MetadataDataSourceImpl(
 -        return MetadataRead(
 -            metadata =
 -                files
@@ -51337,15 +51333,15 @@ index abf14322d..5c966d8e2 100644
 +            val fingerprint = keyFingerprint.takeIf { file.name != canonicalName }
 +            readWithRetry(file, key, fingerprint).decoded()
 +        }.mergeOrDefault().copy(access = MetadataAccess.READ_ONLY)
-@@ -541 +574 @@ class MetadataDataSourceImpl(
+@@ -541 +570 @@ class MetadataDataSourceImpl(
 -        if (read == FileRead.Unreadable || read == FileRead.Undecodable) {
 +        if (read?.incomplete == true) {
-@@ -580 +613,3 @@ class MetadataDataSourceImpl(
+@@ -580 +609,3 @@ class MetadataDataSourceImpl(
 -                metadataProvider.writeMetadataToFile(file, metadata, key)
 +                val edit = currentCoroutineContext()[AccountEdit]
 +                edit?.requireCurrent()
 +                metadataProvider.writeMetadataToFile(file, metadata, key, edit?.let { { it.requireCurrent() } })
-@@ -585,21 +619,0 @@ class MetadataDataSourceImpl(
+@@ -585,21 +615,0 @@ class MetadataDataSourceImpl(
 -    private suspend fun updateMetadataAnnotation(
 -        txId: String,
 -        key: MetadataKey,
@@ -51367,7 +51363,7 @@ index abf14322d..5c966d8e2 100644
 -        }
 -    )
 -
-@@ -627,25 +640,0 @@ class MetadataDataSourceImpl(
+@@ -627,25 +636,0 @@ class MetadataDataSourceImpl(
 -    private suspend fun prependSwapAssetToHistory(
 -        tokenTicker: String,
 -        chainTicker: String,
@@ -51393,37 +51389,37 @@ index abf14322d..5c966d8e2 100644
 -        )
 -    }
 -
-@@ -654 +643,2 @@ class MetadataDataSourceImpl(
+@@ -654 +639,2 @@ class MetadataDataSourceImpl(
 -        transform: (AccountMetadataV3) -> AccountMetadataV3
 +        editingNote: Boolean = false,
 +        transform: (AccountMetadataV3) -> AccountMetadataV3?
-@@ -657,2 +647,2 @@ class MetadataDataSourceImpl(
+@@ -657,2 +643,2 @@ class MetadataDataSourceImpl(
 -            val read = readMetadata(key)
 -            if (!read.isWritable) {
 +            val metadata = readMetadata(key)
 +            if (!metadata.isWritable) {
-@@ -662 +651,0 @@ class MetadataDataSourceImpl(
+@@ -662 +647,0 @@ class MetadataDataSourceImpl(
 -            val metadata = read.metadata
-@@ -663,0 +653,5 @@ class MetadataDataSourceImpl(
+@@ -663,0 +649,5 @@ class MetadataDataSourceImpl(
 +            // Don't timestamp a replacement while a transient failure could be hiding a newer note.
 +            if (editingNote && metadata.access == MetadataAccess.RETRYABLE) {
 +                metadataUpdatePipeline.emit(key to metadata)
 +                return@withContext false
 +            }
-@@ -669 +663,4 @@ class MetadataDataSourceImpl(
+@@ -669 +659,4 @@ class MetadataDataSourceImpl(
 -                    accountMetadata = transform(accountMetadata)
 +                    accountMetadata = transform(accountMetadata) ?: run {
 +                        if (editingNote) metadataUpdatePipeline.emit(key to metadata)
 +                        return@withContext false
 +                    }
-@@ -694,6 +690,0 @@ class MetadataDataSourceImpl(
+@@ -694,6 +686,0 @@ class MetadataDataSourceImpl(
 -    private fun Set<String>.toSimpleAssetSet() =
 -        this
 -            .map {
 -                val data = it.split(":")
 -                simpleSwapAssetProvider.get(data[0], data[1])
 -            }.toSet()
-@@ -713,10 +703,0 @@ private data class FileSignature(
+@@ -713,10 +699,0 @@ private data class FileSignature(
 -/**
 - * The metadata a read produced and whether it may be written back, which it may not when the
 - * files could not be listed, the canonical file could not be created, the canonical file does not
@@ -51434,11 +51430,17 @@ index abf14322d..5c966d8e2 100644
 -    val isWritable: Boolean
 -)
 -
-@@ -726,0 +708,2 @@ private sealed interface FileRead {
+@@ -726,0 +704,2 @@ private sealed interface FileRead {
 +    fun decoded(): MetadataV3? = (this as? Decoded)?.metadata
 +
-@@ -751 +734,2 @@ private sealed interface FileRead {
+@@ -751 +730,8 @@ private sealed interface FileRead {
 -private fun FileRead.decoded(): MetadataV3? = (this as? FileRead.Decoded)?.metadata
++private fun FileRead.accessWith(others: List<Pair<File, FileRead>>) = when {
++    others.any { it.second == FileRead.Unreadable } -> MetadataAccess.RETRYABLE
++    incomplete || others.any { it.second.incomplete } -> MetadataAccess.PARTIAL
++    else -> MetadataAccess.COMPLETE
++}
++
 +private val FileRead.incomplete: Boolean
 +    get() = this == FileRead.Unreadable || this == FileRead.Undecodable
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MultiEndpointTransactionSubmitter.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MultiEndpointTransactionSubmitter.kt
@@ -98770,7 +98772,7 @@ index 2418706f4..b778fcf2e 100644
 +        val enableShimmer: Boolean,
 +        val retryHistory: (() -> Unit)? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/widget/ActivityWidgetVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/widget/ActivityWidgetVM.kt
-index 8e7c2ff5c..425359db7 100644
+index 8e7c2ff5c..f63deaa45 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/widget/ActivityWidgetVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/widget/ActivityWidgetVM.kt
 @@ -15 +15 @@ import co.electriccoin.zcash.ui.common.usecase.GetWalletRestoringStateUseCase
@@ -98791,7 +98793,9 @@ index 8e7c2ff5c..425359db7 100644
 +                        subtitle = if (result.retryHistory != null) {
 +                            stringRes(R.string.activity_missing_details)
 +                        } else {
-@@ -52,0 +56 @@ class ActivityWidgetVM(
+@@ -52 +55,2 @@ class ActivityWidgetVM(
+-                                .takeIf { restoringState != WalletRestoringState.RESTORING },
++                                .takeIf { restoringState != WalletRestoringState.RESTORING }
 +                        },
 @@ -62,0 +67 @@ class ActivityWidgetVM(
 +                    val restored = restoreTimestampDataSource.getOrCreate()
@@ -122868,10 +122872,10 @@ index 8d1810539..10803291c 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt
 new file mode 100644
-index 000000000..a86462b22
+index 000000000..c288bcd5c
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt
-@@ -0,0 +1,382 @@
+@@ -0,0 +1,387 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.model.TransactionId
@@ -123021,8 +123025,10 @@ index 000000000..a86462b22
 +            every { observeTransactionsByMemo(any()) } returns flowOf(emptyList())
 +            every { observeTransactionsByMemo("memo") } returns flowOf(listOf(id))
 +        }
++        var retries = 0
++        val partial = ActivityResults(listOf(row), retryHistory = { retries++ })
 +        val useCase = GetFilteredActivitiesUseCase(
-+            mockk { every { observe() } returns flowOf(ActivityResults(listOf(row))) },
++            mockk { every { observe() } returns flowOf(partial) },
 +            filters, repo, mockk(), mockk { every { contacts } returns flowOf(null) },
 +            RuntimeEnvironment.getApplication(), preferences()
 +        )
@@ -123031,7 +123037,10 @@ index 000000000..a86462b22
 +            assertEquals(listOf(row), useCase.observeRows().filterNotNull().first())
 +        }
 +        filters.apply(listOf(TransactionFilter.RECEIVED))
-+        assertEquals(emptyList<ActivityData>(), useCase.observeRows().first())
++        val empty = useCase.observe().first()
++        assertEquals(emptyList<ActivityData>(), empty.rows)
++        checkNotNull(empty.retryHistory).invoke()
++        assertEquals(1, retries)
 +    }
 +
 +    @Test
@@ -149876,12 +149885,13 @@ index 000000000..c23903e4d
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivitySearchRecoveryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivitySearchRecoveryTest.kt
 new file mode 100644
-index 000000000..43c214ee5
+index 000000000..a893a67ff
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivitySearchRecoveryTest.kt
-@@ -0,0 +1,135 @@
+@@ -0,0 +1,150 @@
 +package co.electriccoin.zcash.ui.screen.transactionhistory
 +
++import androidx.compose.foundation.lazy.LazyColumn
 +import androidx.compose.runtime.collectAsState
 +import androidx.compose.runtime.getValue
 +import androidx.compose.runtime.mutableStateOf
@@ -149902,6 +149912,8 @@ index 000000000..43c214ee5
 +import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.screen.transactionfilters.TransactionFilterChip
 +import co.electriccoin.zcash.ui.screen.transactionfilters.viewmodel.filterChoices
++import co.electriccoin.zcash.ui.screen.transactionhistory.widget.ActivityWidgetState
++import co.electriccoin.zcash.ui.screen.transactionhistory.widget.createActivityWidgets
 +import kotlin.test.assertEquals
 +import kotlin.test.assertNull
 +import kotlin.test.assertTrue
@@ -149915,6 +149927,18 @@ index 000000000..43c214ee5
 +@Config(sdk = [34], qualifiers = "en-rUS-w360dp-h640dp")
 +class ActivitySearchRecoveryTest {
 +    @get:Rule val compose = createComposeRule()
++
++    @Test
++    fun incompleteHomeHistoryShowsReloadInsteadOfAnEmptyWallet() {
++        var retries = 0
++        val state = ActivityWidgetState.Empty(null, null, false, retryHistory = { retries++ })
++        compose.setContent {
++            ZcashTheme { LazyColumn { createActivityWidgets(state) } }
++        }
++        compose.onNodeWithText("Some activity couldn’t load").assertExists()
++        compose.onNodeWithText("History incomplete · Reload").performScrollTo().performClick()
++        assertEquals(1, retries)
++    }
 +
 +    @Test
 +    fun incompleteActivityOffersReloadWithoutClearingTheSearch() {

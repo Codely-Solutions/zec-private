@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.transactionhistory
 
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +21,8 @@ import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.transactionfilters.TransactionFilterChip
 import co.electriccoin.zcash.ui.screen.transactionfilters.viewmodel.filterChoices
+import co.electriccoin.zcash.ui.screen.transactionhistory.widget.ActivityWidgetState
+import co.electriccoin.zcash.ui.screen.transactionhistory.widget.createActivityWidgets
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -33,6 +36,18 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], qualifiers = "en-rUS-w360dp-h640dp")
 class ActivitySearchRecoveryTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun incompleteHomeHistoryShowsReloadInsteadOfAnEmptyWallet() {
+        var retries = 0
+        val state = ActivityWidgetState.Empty(null, null, false, retryHistory = { retries++ })
+        compose.setContent {
+            ZcashTheme { LazyColumn { createActivityWidgets(state) } }
+        }
+        compose.onNodeWithText("Some activity couldn’t load").assertExists()
+        compose.onNodeWithText("History incomplete · Reload").performScrollTo().performClick()
+        assertEquals(1, retries)
+    }
 
     @Test
     fun incompleteActivityOffersReloadWithoutClearingTheSearch() {
