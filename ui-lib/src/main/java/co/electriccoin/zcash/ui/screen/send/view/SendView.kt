@@ -29,6 +29,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -331,10 +333,9 @@ private fun SendForm(
 
         if (onReviewMax != null && recipientAddressState.type is AddressType.Valid) {
             ShieldedMaxButton(preparing, onReviewMax)
-            Spacer(Modifier.height(8.dp))
         }
         SendButton(
-            preparing = preparing && onReviewMax == null,
+            preparing = preparing && (onReviewMax == null || !LocalBalancesAvailable.current),
             amountState = amountState,
             memoState = memoState,
             onCreateZecSend = onCreateZecSend,
@@ -433,13 +434,16 @@ internal fun PaymentLinkAction(
 
 @Composable
 fun ShieldedMaxButton(preparing: Boolean = false, onReview: () -> Unit) {
+    // Even the presence of Max reveals that this wallet has spendable shielded funds.
+    val visible = rememberUpdatedState(LocalBalancesAvailable.current)
+    if (!visible.value) return
     ZashiButton(
         text = stringResource(R.string.private_max_review),
-        onClick = onReview,
+        onClick = { if (visible.value) onReview() },
         enabled = !preparing,
         isLoading = preparing,
         colors = ZashiButtonDefaults.secondaryColors(),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
     )
 }
 

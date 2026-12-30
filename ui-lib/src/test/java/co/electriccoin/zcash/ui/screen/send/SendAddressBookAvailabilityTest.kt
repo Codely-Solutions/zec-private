@@ -11,6 +11,8 @@ import co.electriccoin.zcash.ui.screen.send.model.AmountField
 import co.electriccoin.zcash.ui.screen.send.model.AmountState
 import co.electriccoin.zcash.ui.screen.send.model.MemoState
 import co.electriccoin.zcash.ui.screen.send.view.SendButton
+import co.electriccoin.zcash.ui.screen.send.view.ShieldedMaxButton
+import androidx.compose.ui.semantics.SemanticsActions
 import io.mockk.every
 import io.mockk.mockk
 import androidx.compose.runtime.getValue
@@ -60,12 +62,33 @@ class SendAddressBookAvailabilityTest {
     fun rearCameraAllowsScanAsWellAsManualEntry() = checkContactActions(true)
 
     @Test
+    fun hiddenBalancesRemoveMaxAndRejectADelayedTap() {
+        var visible by mutableStateOf(false)
+        var taps = 0
+        compose.setContent {
+            ZcashTheme(balancesAvailable = visible) { ShieldedMaxButton { taps++ } }
+        }
+        val label = RuntimeEnvironment.getApplication().getString(R.string.private_max_review)
+        val max = compose.onNodeWithText(label)
+        max.assertDoesNotExist()
+        compose.runOnIdle { visible = true }
+        val stale = checkNotNull(max.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        max.assertIsDisplayed().performClick()
+        compose.runOnIdle { visible = false }
+        max.assertDoesNotExist()
+        compose.runOnIdle {
+            stale()
+            assertEquals(1, taps)
+        }
+    }
+
+    @Test
     fun reviewKeepsExactUnitsAndMemoAndWaitsForTheActiveProposal() {
         var busy by mutableStateOf(true)
         val wallet = mockk<ZodlAccount> { every { canSpend(any()) } returns true }
         val drafts = mutableListOf<cash.z.ecc.android.sdk.model.ZecSend>()
         compose.setContent {
-            ZcashTheme {
+            ZcashTheme(balancesAvailable = false) {
                 SendButton(
                     AmountState.Valid(stringRes("1.00000001"), stringRes(""), AmountField.ZEC, Zatoshi(100000001)),
                     MemoState.new("reference"),
