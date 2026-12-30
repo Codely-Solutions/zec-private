@@ -91,7 +91,9 @@ class TransactionDetailVM(
                 if (data == null) {
                     emit(createEmptyState())
                     delay(DETAIL_WAIT_MS)
-                    emit(retryState(attempt))
+                    emit(retryState(attempt, null))
+                } else if (data.unknownDeposit) {
+                    emit(retryState(attempt, data))
                 } else {
                     emit(loadedState(data))
                 }
@@ -101,19 +103,16 @@ class TransactionDetailVM(
                 initialValue = createEmptyState()
             )
 
-    private fun retryState(attempt: Long) = createEmptyState().copy(
-        infoFooter = stringRes(R.string.transaction_details_delayed),
-        primaryButton = ButtonState(
-            text = stringRes(R.string.transaction_retry_details),
-            onClick = {
-                if (captureDetailVisit?.invoke()?.second?.invoke() == true &&
-                    viewModelScope.isActive && transaction.value == null
-                ) {
-                    reload.compareAndSet(attempt, attempt + 1)
-                }
-            },
-        ),
-    )
+    private fun retryState(attempt: Long, data: DetailedTransactionData?): TransactionDetailState {
+        val base = data?.let { loadedState(it) } ?: createEmptyState()
+        return base.withDetailRetry {
+            if (captureDetailVisit?.invoke()?.second?.invoke() == true &&
+                viewModelScope.isActive && transaction.value === data
+            ) {
+                reload.compareAndSet(attempt, attempt + 1)
+            }
+        }
+    }
 
     private fun loadedState(transaction: DetailedTransactionData): TransactionDetailState {
         val info = createTransactionInfoState(transaction)
@@ -228,7 +227,7 @@ class TransactionDetailVM(
         val id = transaction.transaction.id.txIdString()
         val idLabel = stringResByTransactionId(value = id, abbreviated = false)
         val copyId = { onCopyToClipboard(id) }
-        val address = transaction.recipient?.address?.takeIf { it.isNotBlank() }
+        val address = transaction.recipient?.address?.takeIf { it.isNotBlank() && !transaction.unknownDeposit }
         return when (transaction.transaction) {
             is SendTransaction -> {
                 val swap = transaction.swap ?: transaction.metadata.swapMetadata?.let {
@@ -314,7 +313,7 @@ class TransactionDetailVM(
                         )
                     }
 
-                    transaction.recipient is WalletAddress.Transparent -> {
+                    transaction.recipient is WalletAddress.Transparent && !transaction.unknownDeposit -> {
                         SendTransparentState(
                             recipientKind = transaction.transaction.recipientKind,
                             contact = transaction.contact?.let { stringRes(it.name) },
@@ -332,7 +331,8 @@ class TransactionDetailVM(
                     else -> {
                         SendShieldedState(
                             recipientKind = transaction.transaction.recipientKind,
-                            contact = transaction.contact?.let { stringRes(it.name) },
+                            contact = transaction.contact?.takeUnless { transaction.unknownDeposit }
+                                ?.let { stringRes(it.name) },
                             address = address,
                             transactionId = idLabel,
                             onTransactionIdClick = copyId,
@@ -528,7 +528,8 @@ class TransactionDetailVM(
     }
 
     private fun onSaveAddressClick(transaction: DetailedTransactionData) {
-        val address = transaction.recipient?.address?.takeIf { it.isNotBlank() } ?: return
+        val address = transaction.recipient?.address
+            ?.takeIf { it.isNotBlank() && !transaction.unknownDeposit } ?: return
         val (entry, current) = captureDetailVisit?.invoke() ?: return
         navigationRouter.navigateFromVisit(entry, { current() && this.transaction.value === transaction }) {
             NavigationCommand.Forward(listOf(AddZashiABContactArgs(address)))

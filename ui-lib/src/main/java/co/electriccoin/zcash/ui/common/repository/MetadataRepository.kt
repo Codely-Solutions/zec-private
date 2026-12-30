@@ -51,6 +51,7 @@ import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -362,7 +363,8 @@ class MetadataRepositoryImpl(
                 isRead = accountMetadata.read.any { it == txId },
                 note = accountMetadata.annotations.find { it.txId == txId }?.content,
                 swapMetadata = swapMetadata?.toBusinessObject(simpleSwapAssetProvider),
-                noteOwner = noteOwner,
+                noteOwner = noteOwner.takeUnless { snapshot.incompleteRead },
+                incompleteRead = snapshot.incompleteRead,
             )
         }.distinctUntilChanged()
     }
@@ -394,7 +396,16 @@ class MetadataRepositoryImpl(
      * entry; then the content as it changes, without the data source's leading null. A failure is
      * logged and keeps the last content.
      */
-    private fun observeMetadata(account: WalletAccount, initial: MetadataV3?, version: Long): Flow<MetadataV3?> =
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun observeMetadata(account: WalletAccount, initial: MetadataV3?, version: Long): Flow<MetadataV3?> {
+        val id = account.sdkAccount.accountUuid
+        return retryReads.filter { it == id && metadata.value[id]?.incompleteRead == true }
+            .onStart { emit(id) }
+            .flatMapLatest { readAccountMetadata(account, version) }
+            .onStart { emit(initial) }
+    }
+
+    private fun readAccountMetadata(account: WalletAccount, version: Long) =
         flow<MetadataV3?> {
             val key = getMetadataKey(account, version) ?: return@flow
             emitAll(metadataDataSource.observe(key, version).dropWhile { it == null })
@@ -404,7 +415,7 @@ class MetadataRepositoryImpl(
             Twig.error { "Unable to read metadata: ${failure.javaClass.simpleName}" }
             retryReads.first { it == account.sdkAccount.accountUuid }
             walletWriteAccess.permits(version)
-        }.onStart { emit(initial) }
+        }
 
     override suspend fun setAccountColor(account: WalletAccount, color: Color): Boolean {
         val edit = kotlinx.coroutines.currentCoroutineContext()[AccountEdit]
@@ -518,6 +529,7 @@ data class TransactionMetadata(
     val note: String?,
     val swapMetadata: TransactionSwapMetadata?,
     internal val noteOwner: TransactionNoteOwner? = null,
+    internal val incompleteRead: Boolean = false,
 )
 
 data class TransactionNoteOwner(val accountUuid: AccountUuid, val token: Long)

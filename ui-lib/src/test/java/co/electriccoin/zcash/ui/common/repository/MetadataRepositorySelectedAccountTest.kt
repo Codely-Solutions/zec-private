@@ -65,6 +65,7 @@ class MetadataRepositorySelectedAccountTest {
     private val assets =
         listOf(FIRST_ASSET, SECOND_ASSET, "zec:zec", "usdc:near").associateWith { mockk<SimpleSwapAsset>(name = it) }
 
+    private var firstReader = { firstMetadata }
     private var failConfirmation = false
     private var failFirstKey = false
     private var firstKeyReads = 0
@@ -83,7 +84,7 @@ class MetadataRepositorySelectedAccountTest {
                 },
             metadataDataSource =
                 mockk<MetadataDataSource>(relaxed = true) {
-                    every { observe(firstKey, 0L) } returns firstMetadata
+                    every { observe(firstKey, 0L) } answers { firstReader() }
                     every { observe(secondKey, 0L) } returns secondMetadata
                 },
             metadataKeyStorageProvider =
@@ -101,6 +102,25 @@ class MetadataRepositorySelectedAccountTest {
                     every { get(any(), any()) } answers { asset("${firstArg<String>()}:${secondArg<String>()}") }
                 }
         )
+
+    @Test
+    fun reopeningDetailsCanReplaceAPartialReadWhileActivityRemainsSubscribed() = runTest {
+        val transaction = mockk<SendTransaction.Success> {
+            every { id } returns TransactionId.new(ByteArray(32))
+            every { recipient } returns FIRST_SWAP
+            every { accountUuid } returns FIRST_UUID
+        }
+        val partial = checkNotNull(firstMetadata.value).copy(incompleteRead = true)
+        val initial = MutableStateFlow<MetadataV3?>(partial)
+        val original = firstMetadata
+        var reads = 0
+        firstReader = { if (++reads == 1) initial else original }
+        val active = repository.metadata.dropWhile { FIRST_UUID !in it }.produceIn(backgroundScope)
+        assertTrue(checkNotNull(active.receive()[FIRST_UUID]).incompleteRead)
+        val recovered = repository.observeTransactionMetadata(transaction).first { !it.incompleteRead }
+        assertEquals(FIRST_SWAP, recovered.swapMetadata?.depositAddress)
+        assertEquals(2, reads)
+    }
 
     @Test
     fun reopeningDetailsRetriesAFailedKeyWhileAnotherReaderKeepsTheRepositoryAlive() = runTest {

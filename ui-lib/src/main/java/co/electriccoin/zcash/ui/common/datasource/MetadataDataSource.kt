@@ -449,17 +449,20 @@ class MetadataDataSourceImpl(
 
             if (!setAsideIfUndecodable(canonicalRead, canonicalFile)) {
                 return@withContext MetadataRead(
-                    metadata = decodedOthers.map { it.second.metadata }.mergeOrDefault(),
+                    metadata = decodedOthers.map { it.second.metadata }.mergeOrDefault().copy(incompleteRead = true),
                     isWritable = false
                 )
             }
 
             otherReads.filter { (_, read) -> read == FileRead.Empty }.forEach { (file, _) -> deleteLogged(file) }
 
+            val incomplete = canonicalRead == FileRead.Undecodable || otherReads.any { (_, read) ->
+                read == FileRead.Unreadable || read == FileRead.Undecodable
+            }
             val canonicalMetadata = canonicalRead.decoded()
             if (decodedOthers.isEmpty()) {
                 return@withContext MetadataRead(
-                    metadata = canonicalMetadata ?: defaultMetadata(),
+                    metadata = (canonicalMetadata ?: defaultMetadata()).copy(incompleteRead = incomplete),
                     isWritable = true
                 )
             }
@@ -469,7 +472,7 @@ class MetadataDataSourceImpl(
             if (writeToLocalStorage(merged, key)) {
                 retireMergedFiles(canonicalFile, decodedOthers)
             }
-            MetadataRead(metadata = merged, isWritable = true)
+            MetadataRead(metadata = merged.copy(incompleteRead = incomplete), isWritable = true)
         }
 
     /**
@@ -505,7 +508,7 @@ class MetadataDataSourceImpl(
                     .mapNotNull { file ->
                         val fingerprint = keyFingerprint.takeIf { file.name != canonicalName }
                         readWithRetry(file, key, fingerprint).decoded()
-                    }.mergeOrDefault(),
+                    }.mergeOrDefault().copy(incompleteRead = true),
             isWritable = false
         )
     }

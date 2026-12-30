@@ -154,13 +154,16 @@ data class DetailedTransactionData(
     val contactLoaded: Boolean = true,
     val memoRetry: ReloadHandle? = null,
 ) {
+    internal val unknownDeposit: Boolean
+        get() = transaction is SendTransaction && metadata.incompleteRead && metadata.swapMetadata == null
+
     internal val repeatCandidate: Boolean
         get() {
             val sent = transaction as? SendTransaction.Success ?: return false
             val fee = sent.fee ?: return false
             return sent.canRepeatPayment && recipient != null &&
                 recipient.address == sent.recipient && sent.amount > fee &&
-                metadata.swapMetadata == null && swap == null
+                !metadata.incompleteRead && metadata.swapMetadata == null && swap == null
         }
 
     val canSendAgain: Boolean

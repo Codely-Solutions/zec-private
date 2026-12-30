@@ -94,6 +94,31 @@ class SwapDetailAmountRenderTest {
     }
 
     @Test
+    fun incompleteWalletRecordShowsReloadBesideTheWarning() {
+        var clicks = 0
+        val receipt = TransactionDetailState(
+            onBack = {},
+            bookmarkButton = null,
+            header = TransactionDetailHeaderState(
+                title = stringRes("Sent"),
+                amount = stringRes("1"),
+                icons = listOf(imageRes(R.drawable.ic_chain_placeholder)),
+            ),
+            info = SendShieldStateFixture.new(contact = null).copy(address = null, onTransactionAddressClick = null),
+            errorFooter = null,
+            infoFooter = null,
+            primaryButton = null,
+            secondaryButton = null,
+        ).withDetailRetry { clicks++ }
+        compose.setContent {
+            ZcashTheme(appearanceMode = AppearanceMode.DARK) { TransactionDetailView(receipt, null) }
+        }
+        compose.onNodeWithText("one-time swap address", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Reload details").assertIsDisplayed().performClick()
+        kotlin.test.assertEquals(1, clicks)
+    }
+
+    @Test
     fun offlineDepositExplainsHowToRefreshWithoutExpandingDetails() {
         val warning = co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper().getMessage(
             null,

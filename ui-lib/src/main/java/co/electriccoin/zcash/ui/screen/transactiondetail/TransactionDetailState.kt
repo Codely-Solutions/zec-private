@@ -1,5 +1,7 @@
 package co.electriccoin.zcash.ui.screen.transactiondetail
 
+import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.common.repository.TransactionNoteOwner
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.IconButtonState
@@ -22,4 +24,13 @@ data class TransactionDetailState(
 data class ErrorFooter(
     val title: StringResource,
     val subtitle: StringResource,
+)
+
+internal fun TransactionDetailState.withDetailRetry(retry: () -> Unit) = copy(
+    infoFooter = stringRes(
+        if (info == null) R.string.transaction_details_delayed else R.string.transaction_records_missing
+    ),
+    secondaryButton = null,
+    bookmarkButton = null,
+    primaryButton = ButtonState(text = stringRes(R.string.transaction_retry_details), onClick = retry),
 )

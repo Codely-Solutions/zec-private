@@ -314,7 +314,7 @@ class MetadataDataSourceTest {
 
             val result = observe()
 
-            assertEquals(metadata(lastUpdated = 1), result)
+            assertEquals(metadata(lastUpdated = 1).copy(incompleteRead = true), result)
             verify(exactly = 0) { metadataProvider.writeMetadataToFile(any(), any(), any()) }
             verify(exactly = 0) { legacyFile.delete() }
         }
@@ -416,6 +416,23 @@ class MetadataDataSourceTest {
         }
 
     @Test
+    fun aMissingSwapCannotBeInferredFromAnUnreadableCanonicalFile() = runTest {
+        every { metadataStorageProvider.getStorageFiles(key) } returns listOf(canonicalFile)
+        every { metadataProvider.readMetadataFromFile(canonicalFile, key) } throws IOException()
+        val source = dataSource()
+        val partial = checkNotNull(source.observe(key).first { it != null })
+        assertTrue(partial.incompleteRead)
+        assertTrue(partial.accountMetadata.swaps.swapIds.isEmpty())
+        verify(exactly = 3) { metadataProvider.readMetadataFromFile(canonicalFile, key) }
+        val original = metadata(lastUpdated = 1, swapIds = listOf(swap("deposit", "near", 1)))
+        every { metadataProvider.readMetadataFromFile(canonicalFile, key) } returns original
+        val recovered = checkNotNull(source.observe(key).first { it != null })
+        assertFalse(recovered.incompleteRead)
+        assertEquals(original, recovered)
+        verify(exactly = 0) { metadataProvider.writeMetadataToFile(any(), any(), any()) }
+    }
+
+    @Test
     fun aPersistentIOExceptionOnTheCanonicalFileIsNeitherSetAsideNorWrittenOver() =
         runTest {
             every { metadataStorageProvider.getStorageFiles(key) } returns listOf(canonicalFile, legacyFile)
@@ -428,7 +445,7 @@ class MetadataDataSourceTest {
             val result = checkNotNull(dataSource.observe(key).first { it != null })
             dataSource.markTxMemoAsRead("tx1", key)
 
-            assertEquals(metadata(lastUpdated = 2, read = listOf("r1")), result)
+            assertEquals(metadata(lastUpdated = 2, read = listOf("r1")).copy(incompleteRead = true), result)
             verify(exactly = 6) { metadataProvider.readMetadataFromFile(canonicalFile, key) }
             verify(exactly = 0) { metadataStorageProvider.setAsideUndecodable(any()) }
             verify(exactly = 0) { metadataProvider.writeMetadataToFile(any(), any(), any()) }

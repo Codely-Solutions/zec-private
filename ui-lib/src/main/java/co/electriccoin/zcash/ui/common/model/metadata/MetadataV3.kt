@@ -31,7 +31,9 @@ data class MetadataV3(
     @Serializable(InstantSerializer::class)
     val lastUpdated: Instant,
     @SerialName("accountMetadata")
-    val accountMetadata: AccountMetadataV3
+    val accountMetadata: AccountMetadataV3,
+    // Local read evidence. Never serialize a file-system failure into the wallet record.
+    @Transient val incompleteRead: Boolean = false,
 )
 
 @JsonIgnoreUnknownKeys

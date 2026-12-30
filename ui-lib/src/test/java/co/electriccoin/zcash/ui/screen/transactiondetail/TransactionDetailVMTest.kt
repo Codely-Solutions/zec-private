@@ -204,6 +204,26 @@ abstract class TransactionDetailFixture {
 @OptIn(ExperimentalCoroutinesApi::class)
 class TransactionDetailVMTest : TransactionDetailFixture() {
     @Test
+    fun partialMetadataNeverOffersAnOldDepositForSavingCopyingOrRepeat() = runTest(dispatcher) {
+        val ordinary = data(sent.copy(canRepeatPayment = true)).copy(
+            recipient = WalletAddress.Transparent.new("fixture-deposit")
+        )
+        assertTrue(ordinary.canSendAgain)
+        val partial = ordinary.copy(metadata = ordinary.metadata.copy(incompleteRead = true))
+        assertFalse(partial.canSendAgain)
+        for (record in listOf(partial, partial.copy(contact = mockk()))) {
+            val receipt = state(record)
+            val info = assertIs<SendShieldedState>(receipt.info)
+            assertNull(info.address)
+            assertNull(info.contact)
+            assertNull(info.onTransactionAddressClick)
+            assertNull(receipt.secondaryButton)
+            assertNull(receipt.bookmarkButton)
+            assertEquals(stringRes(R.string.transaction_retry_details), receipt.primaryButton?.text)
+        }
+    }
+
+    @Test
     fun missingDetailsOfferOnlyReloadUntilTheLinkedSwapIsKnown() = runTest(dispatcher) {
         val payment = data(sent, swapMetadata(SwapStatus.INCOMPLETE_DEPOSIT))
         var attempts = 0
