@@ -407,7 +407,7 @@
     <string name="smartBanner_help_shield_info1">Al proteger tus %1$s transparentes, pasan a tu saldo protegido. La actividad anterior de la dirección pública seguirá visible.</string>
     <string name="smartBanner_help_shield_info2">Se descuenta una comisión de red de los fondos que proteges. El importe depende de la transacción.</string>
     <string name="smartBanner_content_disconnected_title">Wallet Desconectada</string>
-    <string name="smartBanner_help_diconnected_info">La sincronización está en pausa. Revisa tu conexión a internet. Si otras apps funcionan, es posible que el servidor o la ruta que elegiste no estén disponibles. Vuelve a intentarlo más tarde.</string>
+    <string name="smartBanner_help_diconnected_info">La sincronización está en pausa. Tu saldo puede estar desactualizado. Comprueba tu conexión a internet. Si otras aplicaciones funcionan, revisa el servidor y la configuración de Tor.</string>
     <string name="smartBanner_help_restore_title">Restauración de Wallet en Progreso</string>
     <string name="smartBanner_help_restore_info">ZEC Private está escaneando la blockchain para recuperar tus transacciones. Restaurar wallets antiguas puede tardar horas. Sigue estos pasos para evitar interrupciones:</string>
     <string name="home_info_restoring_bullet_1">Mantén ZEC Private abierta y la pantalla encendida.</string>

@@ -428,7 +428,7 @@
     <string name="smartBanner_help_shield_title">Always Shield Transparent Funds</string>
     <string name="smartBanner_help_shield_info1">Shielding moves transparent %1$s into your shielded balance. It cannot hide past activity on a public address.</string>
     <string name="smartBanner_help_shield_info2">A network fee is deducted from the funds you shield. The fee depends on the transaction.</string>
-    <string name="smartBanner_help_diconnected_info">Sync has paused. Check your internet connection. If other apps work, the wallet server or your selected route may be unavailable. Try again later.</string>
+    <string name="smartBanner_help_diconnected_info">Sync has paused. Your balance may be out of date. Check your internet connection. If other apps work, review your server and Tor settings.</string>
     <string name="smartBanner_help_restore_title">Wallet Restore in Progress</string>
     <string name="smartBanner_help_restore_info">ZEC Private is scanning the blockchain to retrieve your transactions. Older
         wallets can take hours to restore. Follow these steps to prevent interruption:</string>

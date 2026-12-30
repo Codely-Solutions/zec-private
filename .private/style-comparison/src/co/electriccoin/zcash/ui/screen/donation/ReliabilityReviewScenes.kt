@@ -286,6 +286,7 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                     isChainTipFresh = screen != "scan-info-waiting",
                     blocksRemaining = if (screen == "scan-info-complete") 0 else 1,
                 ),
+                onSettings = {},
             ) {}
         }
         "reliability-restoring-spendable" -> BlankSurface {

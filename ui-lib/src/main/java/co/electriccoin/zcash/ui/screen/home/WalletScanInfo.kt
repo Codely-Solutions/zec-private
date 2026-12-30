@@ -16,7 +16,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cash.z.ecc.android.sdk.Synchronizer
+import androidx.navigation.NavBackStackEntry
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.navigateFromVisit
+import co.electriccoin.zcash.ui.rememberScreenVisit
+import co.electriccoin.zcash.ui.screen.advancedsettings.AdvancedSettingsArgs
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.WalletSnapshotDataSource
 import co.electriccoin.zcash.ui.common.model.WalletRestoringState
@@ -33,19 +38,36 @@ import co.electriccoin.zcash.ui.screen.common.ZodlInfoBottomSheetView
 import org.koin.compose.koinInject
 
 @Composable
-internal fun WalletScanInfo() {
+internal fun WalletScanInfo(entry: NavBackStackEntry) {
     val snapshots = koinInject<WalletSnapshotDataSource>()
     val router = koinInject<NavigationRouter>()
     val snapshot by snapshots.current.collectAsStateWithLifecycle(initialValue = null)
-    WalletScanSheet(snapshot, router::back)
+    val visit = rememberScreenVisit(entry)
+    WalletScanSheet(
+        snapshot = snapshot,
+        onSettings = {
+            router.navigateFromVisit(
+                entry.id,
+                { visit?.isCurrent() == true && scanInfo(snapshot) == ScanInfo.OFFLINE },
+            ) {
+                NavigationCommand.Replace(listOf(AdvancedSettingsArgs))
+            }
+        },
+        onBack = router::back,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun WalletScanSheet(snapshot: WalletSnapshot?, onBack: () -> Unit) {
+internal fun WalletScanSheet(snapshot: WalletSnapshot?, onSettings: () -> Unit, onBack: () -> Unit) {
     val info = scanInfo(snapshot)
     ZodlInfoBottomSheetView(
         onBack = onBack,
+        secondaryButton = if (info == ScanInfo.OFFLINE) {
+            ButtonState(text = stringRes(R.string.settings_advanced), onClick = onSettings)
+        } else {
+            null
+        },
         primaryButton =
             ButtonState(
                 text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_ok),

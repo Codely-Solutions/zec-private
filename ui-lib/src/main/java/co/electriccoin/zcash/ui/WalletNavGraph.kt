@@ -350,10 +350,10 @@ fun NavGraphBuilder.walletNavGraph(
         composable<WalletBackupDetail> { AndroidWalletBackupDetail(it.toRoute()) }
         walletBackupInfoDestination(navController)
         dialogComposable<ShieldFundsInfo> { AndroidShieldFundsInfo() }
-        dialogComposable<WalletDisconnectedInfo> { WalletScanInfo() }
-        dialogComposable<WalletRestoringInfo> { WalletScanInfo() }
-        dialogComposable<WalletSyncingInfo> { WalletScanInfo() }
-        dialogComposable<WalletResyncingInfo> { WalletScanInfo() }
+        dialogComposable<WalletDisconnectedInfo> { WalletScanInfo(it) }
+        dialogComposable<WalletRestoringInfo> { WalletScanInfo(it) }
+        dialogComposable<WalletSyncingInfo> { WalletScanInfo(it) }
+        dialogComposable<WalletResyncingInfo> { WalletScanInfo(it) }
         dialogComposable<WalletUpdatingInfo> { AndroidWalletUpdatingInfo() }
         dialogComposable<ErrorDialog> { AndroidErrorDialog(it) }
         dialogComposable<ErrorBottomSheet> { AndroidErrorBottomSheet(it) }

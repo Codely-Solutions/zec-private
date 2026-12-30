@@ -55,20 +55,28 @@ class WalletScanInfoTest {
     fun openSheetTracksLossOfConnectionAndCompletionWithoutExposingFunds() {
         val snapshot = mutableStateOf<WalletSnapshot?>(restoring)
         var closed = 0
+        var settings = 0
         compose.setContent {
             ZcashTheme(balancesAvailable = false) {
-                WalletScanSheet(snapshot.value) { closed++ }
+                WalletScanSheet(snapshot.value, onSettings = { settings++ }) { closed++ }
             }
         }
         compose.onNodeWithText("Wallet Restore in Progress").assertIsDisplayed()
         snapshot.value = restoring.copy(isChainTipFresh = false)
         compose.onNodeWithText("Waiting for sync status").assertIsDisplayed()
         compose.onNodeWithText("Funds cannot", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Advanced Settings").assertDoesNotExist()
         snapshot.value = restoring.copy(status = Synchronizer.Status.DISCONNECTED)
         compose.onNodeWithText("Wallet Disconnected").assertIsDisplayed()
         compose.onNodeWithText("Keep ZEC Private open", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Sync has paused", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Advanced Settings").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(1, settings)
+            assertEquals(0, closed)
+        }
         snapshot.value = restoring.copy(restoringState = WalletRestoringState.SYNCING)
+        compose.onNodeWithText("Advanced Settings").assertDoesNotExist()
         compose.onNodeWithText("Wallet Sync in Progress").assertIsDisplayed()
         compose.onNodeWithText("Sync has paused", substring = true).assertDoesNotExist()
         val synced = restoring.copy(status = Synchronizer.Status.SYNCED)

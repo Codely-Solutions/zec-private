@@ -44292,7 +44292,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..f6e2de2ed 100644
+index 7b9af8bf7..76d9250af 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -42 +41,0 @@
@@ -44504,7 +44504,7 @@ index 7b9af8bf7..f6e2de2ed 100644
 +    <string name="smartBanner_help_shield_info2">Se descuenta una comisión de red de los fondos que proteges. El importe depende de la transacción.</string>
 @@ -399 +410 @@
 -    <string name="smartBanner_help_diconnected_info">Parece que estás sin conexión. Restaura tu conexión a internet para usar la wallet Zodl.</string>
-+    <string name="smartBanner_help_diconnected_info">La sincronización está en pausa. Revisa tu conexión a internet. Si otras apps funcionan, es posible que el servidor o la ruta que elegiste no estén disponibles. Vuelve a intentarlo más tarde.</string>
++    <string name="smartBanner_help_diconnected_info">La sincronización está en pausa. Tu saldo puede estar desactualizado. Comprueba tu conexión a internet. Si otras aplicaciones funcionan, revisa el servidor y la configuración de Tor.</string>
 @@ -401,4 +412,4 @@
 -    <string name="smartBanner_help_restore_info">Zodl está escaneando la blockchain para recuperar tus transacciones. Restaurar wallets antiguas puede tardar horas. Sigue estos pasos para evitar interrupciones:</string>
 -    <string name="home_info_restoring_bullet_1">Mantén la app de Zodl abierta en la pantalla activa del teléfono.</string>
@@ -45124,7 +45124,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..9ec9c413c 100644
+index f41234151..bb7ba5e01 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -17 +17 @@
@@ -45351,7 +45351,7 @@ index f41234151..9ec9c413c 100644
 -        to use Zodl wallet.</string>
 +    <string name="smartBanner_help_shield_info1">Shielding moves transparent %1$s into your shielded balance. It cannot hide past activity on a public address.</string>
 +    <string name="smartBanner_help_shield_info2">A network fee is deducted from the funds you shield. The fee depends on the transaction.</string>
-+    <string name="smartBanner_help_diconnected_info">Sync has paused. Check your internet connection. If other apps work, the wallet server or your selected route may be unavailable. Try again later.</string>
++    <string name="smartBanner_help_diconnected_info">Sync has paused. Your balance may be out of date. Check your internet connection. If other apps work, review your server and Tor settings.</string>
 @@ -433 +433 @@
 -    <string name="smartBanner_help_restore_info">Zodl is scanning the blockchain to retrieve your transactions. Older
 +    <string name="smartBanner_help_restore_info">ZEC Private is scanning the blockchain to retrieve your transactions. Older
@@ -49191,7 +49191,7 @@ index 000000000..ad5b310f6
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
-index 4b540bea1..9ce057250 100644
+index 4b540bea1..c8e20db4f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui
@@ -49313,10 +49313,10 @@ index 4b540bea1..9ce057250 100644
 -        dialogComposable<WalletRestoringInfo> { AndroidWalletRestoringInfo() }
 -        dialogComposable<WalletSyncingInfo> { AndroidWalletSyncingInfo() }
 -        dialogComposable<WalletResyncingInfo> { AndroidWalletResyncingInfo() }
-+        dialogComposable<WalletDisconnectedInfo> { WalletScanInfo() }
-+        dialogComposable<WalletRestoringInfo> { WalletScanInfo() }
-+        dialogComposable<WalletSyncingInfo> { WalletScanInfo() }
-+        dialogComposable<WalletResyncingInfo> { WalletScanInfo() }
++        dialogComposable<WalletDisconnectedInfo> { WalletScanInfo(it) }
++        dialogComposable<WalletRestoringInfo> { WalletScanInfo(it) }
++        dialogComposable<WalletSyncingInfo> { WalletScanInfo(it) }
++        dialogComposable<WalletResyncingInfo> { WalletScanInfo(it) }
 @@ -344,2 +358,2 @@ fun NavGraphBuilder.walletNavGraph(
 -        dialogComposable<ErrorDialog> { AndroidErrorDialog() }
 -        dialogComposable<ErrorBottomSheet> { AndroidErrorBottomSheet() }
@@ -79313,10 +79313,10 @@ index 000000000..eda9892ff
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/WalletScanInfo.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/WalletScanInfo.kt
 new file mode 100644
-index 000000000..75aac5234
+index 000000000..f69817aad
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/WalletScanInfo.kt
-@@ -0,0 +1,108 @@
+@@ -0,0 +1,130 @@
 +package co.electriccoin.zcash.ui.screen.home
 +
 +import androidx.annotation.StringRes
@@ -79335,7 +79335,12 @@ index 000000000..75aac5234
 +import androidx.compose.ui.unit.dp
 +import androidx.lifecycle.compose.collectAsStateWithLifecycle
 +import cash.z.ecc.android.sdk.Synchronizer
++import androidx.navigation.NavBackStackEntry
++import co.electriccoin.zcash.ui.NavigationCommand
 +import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.navigateFromVisit
++import co.electriccoin.zcash.ui.rememberScreenVisit
++import co.electriccoin.zcash.ui.screen.advancedsettings.AdvancedSettingsArgs
 +import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.datasource.WalletSnapshotDataSource
 +import co.electriccoin.zcash.ui.common.model.WalletRestoringState
@@ -79352,19 +79357,36 @@ index 000000000..75aac5234
 +import org.koin.compose.koinInject
 +
 +@Composable
-+internal fun WalletScanInfo() {
++internal fun WalletScanInfo(entry: NavBackStackEntry) {
 +    val snapshots = koinInject<WalletSnapshotDataSource>()
 +    val router = koinInject<NavigationRouter>()
 +    val snapshot by snapshots.current.collectAsStateWithLifecycle(initialValue = null)
-+    WalletScanSheet(snapshot, router::back)
++    val visit = rememberScreenVisit(entry)
++    WalletScanSheet(
++        snapshot = snapshot,
++        onSettings = {
++            router.navigateFromVisit(
++                entry.id,
++                { visit?.isCurrent() == true && scanInfo(snapshot) == ScanInfo.OFFLINE },
++            ) {
++                NavigationCommand.Replace(listOf(AdvancedSettingsArgs))
++            }
++        },
++        onBack = router::back,
++    )
 +}
 +
 +@OptIn(ExperimentalMaterial3Api::class)
 +@Composable
-+internal fun WalletScanSheet(snapshot: WalletSnapshot?, onBack: () -> Unit) {
++internal fun WalletScanSheet(snapshot: WalletSnapshot?, onSettings: () -> Unit, onBack: () -> Unit) {
 +    val info = scanInfo(snapshot)
 +    ZodlInfoBottomSheetView(
 +        onBack = onBack,
++        secondaryButton = if (info == ScanInfo.OFFLINE) {
++            ButtonState(text = stringRes(R.string.settings_advanced), onClick = onSettings)
++        } else {
++            null
++        },
 +        primaryButton =
 +            ButtonState(
 +                text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_ok),
@@ -133278,10 +133300,10 @@ index 000000000..29f9ccda9
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/WalletScanInfoTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/WalletScanInfoTest.kt
 new file mode 100644
-index 000000000..df86760f6
+index 000000000..b829c617f
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/WalletScanInfoTest.kt
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,93 @@
 +package co.electriccoin.zcash.ui.screen.home
 +
 +import androidx.compose.runtime.mutableStateOf
@@ -133339,20 +133361,28 @@ index 000000000..df86760f6
 +    fun openSheetTracksLossOfConnectionAndCompletionWithoutExposingFunds() {
 +        val snapshot = mutableStateOf<WalletSnapshot?>(restoring)
 +        var closed = 0
++        var settings = 0
 +        compose.setContent {
 +            ZcashTheme(balancesAvailable = false) {
-+                WalletScanSheet(snapshot.value) { closed++ }
++                WalletScanSheet(snapshot.value, onSettings = { settings++ }) { closed++ }
 +            }
 +        }
 +        compose.onNodeWithText("Wallet Restore in Progress").assertIsDisplayed()
 +        snapshot.value = restoring.copy(isChainTipFresh = false)
 +        compose.onNodeWithText("Waiting for sync status").assertIsDisplayed()
 +        compose.onNodeWithText("Funds cannot", substring = true).assertDoesNotExist()
++        compose.onNodeWithText("Advanced Settings").assertDoesNotExist()
 +        snapshot.value = restoring.copy(status = Synchronizer.Status.DISCONNECTED)
 +        compose.onNodeWithText("Wallet Disconnected").assertIsDisplayed()
 +        compose.onNodeWithText("Keep ZEC Private open", substring = true).assertDoesNotExist()
 +        compose.onNodeWithText("Sync has paused", substring = true).assertIsDisplayed()
++        compose.onNodeWithText("Advanced Settings").performScrollTo().performClick()
++        compose.runOnIdle {
++            assertEquals(1, settings)
++            assertEquals(0, closed)
++        }
 +        snapshot.value = restoring.copy(restoringState = WalletRestoringState.SYNCING)
++        compose.onNodeWithText("Advanced Settings").assertDoesNotExist()
 +        compose.onNodeWithText("Wallet Sync in Progress").assertIsDisplayed()
 +        compose.onNodeWithText("Sync has paused", substring = true).assertDoesNotExist()
 +        val synced = restoring.copy(status = Synchronizer.Status.SYNCED)
