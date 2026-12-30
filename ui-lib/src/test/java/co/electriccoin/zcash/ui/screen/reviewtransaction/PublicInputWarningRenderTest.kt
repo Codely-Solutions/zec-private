@@ -2,6 +2,9 @@ package co.electriccoin.zcash.ui.screen.reviewtransaction
 
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.material3.Text
+import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
 import cash.z.ecc.android.sdk.model.Zatoshi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -61,6 +64,7 @@ class PublicInputWarningRenderTest {
         var approved: Boolean? = null
         compose.setContent {
             ZcashTheme(balancesAvailable = visible.value, appearanceMode = AppearanceMode.DARK) {
+                if (!LocalBalancesAvailable.current) Text("Hidden")
                 PublicInputPrompt(warning, visit)
                 LaunchedEffect(Unit) { approved = warning.confirm(visit, Zatoshi(123456789)) }
             }
@@ -69,8 +73,12 @@ class PublicInputWarningRenderTest {
         compose.onNodeWithText("1.23456789 ZEC", substring = true).assertIsDisplayed()
         compose.onNodeWithText("change", substring = true).assertIsDisplayed()
         compose.mainClock.autoAdvance = false
-        visible.value = false
+        compose.runOnUiThread {
+            visible.value = false
+            Snapshot.sendApplyNotifications()
+        }
         compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithText("Hidden").assertExists()
         compose.onNodeWithText("1.23456789", substring = true).assertDoesNotExist()
         compose.mainClock.autoAdvance = true
         compose.onNodeWithText("Anyone can see", substring = true).assertIsDisplayed()

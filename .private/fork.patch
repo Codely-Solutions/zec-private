@@ -141760,14 +141760,17 @@ index 000000000..3c64bf209
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarningRenderTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarningRenderTest.kt
 new file mode 100644
-index 000000000..aa8479eb1
+index 000000000..81c5199da
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarningRenderTest.kt
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,89 @@
 +package co.electriccoin.zcash.ui.screen.reviewtransaction
 +
 +import androidx.compose.runtime.LaunchedEffect
 +import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.snapshots.Snapshot
++import androidx.compose.material3.Text
++import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
 +import cash.z.ecc.android.sdk.model.Zatoshi
 +import androidx.compose.ui.test.assertIsDisplayed
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -141827,6 +141830,7 @@ index 000000000..aa8479eb1
 +        var approved: Boolean? = null
 +        compose.setContent {
 +            ZcashTheme(balancesAvailable = visible.value, appearanceMode = AppearanceMode.DARK) {
++                if (!LocalBalancesAvailable.current) Text("Hidden")
 +                PublicInputPrompt(warning, visit)
 +                LaunchedEffect(Unit) { approved = warning.confirm(visit, Zatoshi(123456789)) }
 +            }
@@ -141835,8 +141839,12 @@ index 000000000..aa8479eb1
 +        compose.onNodeWithText("1.23456789 ZEC", substring = true).assertIsDisplayed()
 +        compose.onNodeWithText("change", substring = true).assertIsDisplayed()
 +        compose.mainClock.autoAdvance = false
-+        visible.value = false
++        compose.runOnUiThread {
++            visible.value = false
++            Snapshot.sendApplyNotifications()
++        }
 +        compose.mainClock.advanceTimeByFrame()
++        compose.onNodeWithText("Hidden").assertExists()
 +        compose.onNodeWithText("1.23456789", substring = true).assertDoesNotExist()
 +        compose.mainClock.autoAdvance = true
 +        compose.onNodeWithText("Anyone can see", substring = true).assertIsDisplayed()
