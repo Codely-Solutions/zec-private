@@ -86,7 +86,7 @@ class TransactionNoteViewTest {
         compose.runOnIdle {
             state.value = loading.copy(
                 loadMessage = null,
-                note = TextFieldState(value = stringRes("Stored note"), isEnabled = true, onValueChange = { edited = it }),
+                note = TextFieldState(stringRes("Stored note"), isEnabled = true) { edited = it },
             )
         }
         compose.onNodeWithText("Stored note").assertIsDisplayed()

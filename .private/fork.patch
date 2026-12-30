@@ -146997,6 +146997,56 @@ index 5d715d6d1..b14bc925e 100644
 @@ -148 +345 @@ class ORSwapConfirmationVMTest {
 -private const val DEPOSIT_ADDRESS = "bc1depositaddress"
 +private const val DEPOSIT_ADDRESS = "bc1syntheticdepositaddresswithaspecificending"
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapAssetPickerViewTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapAssetPickerViewTest.kt
+new file mode 100644
+index 000000000..2f8f389c5
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapAssetPickerViewTest.kt
+@@ -0,0 +1,44 @@
++package co.electriccoin.zcash.ui.screen.swap.picker
++
++import androidx.activity.ComponentActivity
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.hasSetTextAction
++import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performTextReplacement
++import co.electriccoin.zcash.ui.design.component.TextFieldState
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.design.util.stringRes
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34])
++class SwapAssetPickerViewTest {
++    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
++
++    @Test
++    fun searchTracksTypingAndExternalChanges() {
++        val query = mutableStateOf("")
++        compose.setContent {
++            ZcashTheme {
++                SwapAssetPickerView(
++                    SwapAssetPickerState(
++                        title = stringRes("Select asset"),
++                        search = TextFieldState(stringRes(query.value)) { query.value = it },
++                        data = SwapAssetPickerDataState.Success(emptyList()),
++                        onBack = {}
++                    )
++                )
++            }
++        }
++        compose.onNode(hasSetTextAction()).performTextReplacement("BTC")
++        compose.onNodeWithText("BTC").assertIsDisplayed()
++        compose.runOnIdle { query.value = "ZEC" }
++        compose.onNodeWithText("ZEC").assertIsDisplayed()
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/FakeSwapQuote.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/FakeSwapQuote.kt
 index bac1a53ce..87f097d3d 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/FakeSwapQuote.kt
@@ -150817,7 +150867,7 @@ index 000000000..5a4b2e9a0
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionnote/TransactionNoteViewTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionnote/TransactionNoteViewTest.kt
 new file mode 100644
-index 000000000..ab69feaac
+index 000000000..37bfe425c
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionnote/TransactionNoteViewTest.kt
 @@ -0,0 +1,99 @@
@@ -150909,7 +150959,7 @@ index 000000000..ab69feaac
 +        compose.runOnIdle {
 +            state.value = loading.copy(
 +                loadMessage = null,
-+                note = TextFieldState(value = stringRes("Stored note"), isEnabled = true, onValueChange = { edited = it }),
++                note = TextFieldState(stringRes("Stored note"), isEnabled = true) { edited = it },
 +            )
 +        }
 +        compose.onNodeWithText("Stored note").assertIsDisplayed()
