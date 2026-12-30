@@ -48,6 +48,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
@@ -255,6 +256,13 @@ class ActivityHistoryVMTest {
         home.state.filterIsInstance<ActivityWidgetState.Data>().first()
         testScheduler.advanceTimeBy(cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT.inWholeMilliseconds)
         testScheduler.runCurrent()
+        // The stop timer is virtual, but flowOn must finish cancelling its real worker before replay resets.
+        // Reading value keeps the subscription count at zero throughout teardown.
+        withContext(Dispatchers.Default) {
+            withTimeout(10_000) {
+                while (history.state.value !is ActivityHistoryState.Loading) delay(1)
+            }
+        }
         assertIs<ActivityHistoryState.Loading>(history.state.value)
         assertIs<ActivityWidgetState.Loading>(home.state.value)
     }

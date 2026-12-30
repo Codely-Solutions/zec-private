@@ -149693,10 +149693,10 @@ index 000000000..089fd487f
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryVMTest.kt
 new file mode 100644
-index 000000000..c23903e4d
+index 000000000..c6157b5ec
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryVMTest.kt
-@@ -0,0 +1,295 @@
+@@ -0,0 +1,303 @@
 +package co.electriccoin.zcash.ui.screen.transactionhistory
 +
 +import androidx.lifecycle.ViewModelStore
@@ -149747,6 +149747,7 @@ index 000000000..c23903e4d
 +import kotlin.test.assertFalse
 +import kotlin.test.assertIs
 +import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.delay
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.flow.filterIsInstance
 +import kotlinx.coroutines.flow.first
@@ -149954,6 +149955,13 @@ index 000000000..c23903e4d
 +        home.state.filterIsInstance<ActivityWidgetState.Data>().first()
 +        testScheduler.advanceTimeBy(cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT.inWholeMilliseconds)
 +        testScheduler.runCurrent()
++        // The stop timer is virtual, but flowOn must finish cancelling its real worker before replay resets.
++        // Reading value keeps the subscription count at zero throughout teardown.
++        withContext(Dispatchers.Default) {
++            withTimeout(10_000) {
++                while (history.state.value !is ActivityHistoryState.Loading) delay(1)
++            }
++        }
 +        assertIs<ActivityHistoryState.Loading>(history.state.value)
 +        assertIs<ActivityWidgetState.Loading>(home.state.value)
 +    }
