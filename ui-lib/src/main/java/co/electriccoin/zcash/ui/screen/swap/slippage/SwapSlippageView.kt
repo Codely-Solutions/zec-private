@@ -37,6 +37,7 @@ import co.electriccoin.zcash.ui.design.component.rememberZashiFrostState
 import co.electriccoin.zcash.ui.design.component.zashiFrostSource
 import co.electriccoin.zcash.ui.design.component.zashiFrostedHeader
 import co.electriccoin.zcash.ui.design.newcomponent.PreviewScreens
+import co.electriccoin.zcash.ui.common.compose.PrivateSheetField
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
 import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
@@ -99,7 +100,9 @@ fun SwapSlippageView(state: SwapSlippageState?) {
                             color = ZashiColors.Text.textTertiary
                         )
                         Spacer(24.dp)
-                        SlippagePicker(state = innerState.picker)
+                        PrivateSheetField(Modifier.fillMaxWidth()) {
+                            SlippagePicker(state = innerState.picker)
+                        }
                         if (innerState.info != null) {
                             Spacer(20.dp)
                             SlippageInfoCard(innerState.info)

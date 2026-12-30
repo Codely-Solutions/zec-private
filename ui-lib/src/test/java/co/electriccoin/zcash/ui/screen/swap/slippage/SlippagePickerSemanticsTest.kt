@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import co.electriccoin.zcash.ui.common.compose.PrivateSheetField
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import org.junit.Rule
 import org.junit.Test
@@ -56,12 +57,17 @@ class SlippagePickerSemanticsTest {
         var amount by mutableStateOf<BigDecimal?>(BigDecimal.ONE)
         compose.setContent {
             ZcashTheme {
-                SlippagePicker(SlippagePickerState(amount = amount, onAmountChange = { amount = it }))
+                PrivateSheetField {
+                    SlippagePicker(SlippagePickerState(amount = amount, onAmountChange = { amount = it }))
+                }
             }
         }
 
         compose.onNodeWithText("1%").assertIsSelected()
+        compose.onNode(hasSetTextAction()).performTextReplacement("3")
+        compose.runOnIdle { assertEquals(BigDecimal("3"), amount) }
         compose.onNodeWithText("2%").assertIsNotSelected().performClick()
+        compose.runOnIdle { assertEquals(BigDecimal("2"), amount) }
 
         compose.onNodeWithText("1%").assertIsNotSelected()
         compose.onNodeWithText("2%").assertIsSelected()

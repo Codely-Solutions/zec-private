@@ -95883,6 +95883,17 @@ index e9a82f687..b00147c17 100644
 @@ -209 +214 @@ class SwapSlippageVM(
 -        viewModelScope.launch { navigateToSlippage.onSelectionCancelled(args) }
 +        navigateToSlippage.onSelectionCancelled(args)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageView.kt
+index 51961dd24..515ddcb2e 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageView.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/slippage/SwapSlippageView.kt
+@@ -39,0 +40 @@ import co.electriccoin.zcash.ui.design.newcomponent.PreviewScreens
++import co.electriccoin.zcash.ui.common.compose.PrivateSheetField
+@@ -102 +103,3 @@ fun SwapSlippageView(state: SwapSlippageState?) {
+-                        SlippagePicker(state = innerState.picker)
++                        PrivateSheetField(Modifier.fillMaxWidth()) {
++                            SlippagePicker(state = innerState.picker)
++                        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ui/SwapAmountTextField.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ui/SwapAmountTextField.kt
 index 9ab88c494..70987bda1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ui/SwapAmountTextField.kt
@@ -148054,10 +148065,10 @@ index 3027e6cda..d696ccc21 100644
 +    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SlippagePickerSemanticsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SlippagePickerSemanticsTest.kt
 new file mode 100644
-index 000000000..558ef7084
+index 000000000..8aa8068cb
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/slippage/SlippagePickerSemanticsTest.kt
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,75 @@
 +package co.electriccoin.zcash.ui.screen.swap.slippage
 +
 +import androidx.compose.runtime.CompositionLocalProvider
@@ -148076,6 +148087,7 @@ index 000000000..558ef7084
 +import androidx.compose.ui.test.performTextReplacement
 +import androidx.compose.ui.unit.Density
 +import androidx.compose.ui.unit.dp
++import co.electriccoin.zcash.ui.common.compose.PrivateSheetField
 +import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 +import org.junit.Rule
 +import org.junit.Test
@@ -148116,12 +148128,17 @@ index 000000000..558ef7084
 +        var amount by mutableStateOf<BigDecimal?>(BigDecimal.ONE)
 +        compose.setContent {
 +            ZcashTheme {
-+                SlippagePicker(SlippagePickerState(amount = amount, onAmountChange = { amount = it }))
++                PrivateSheetField {
++                    SlippagePicker(SlippagePickerState(amount = amount, onAmountChange = { amount = it }))
++                }
 +            }
 +        }
 +
 +        compose.onNodeWithText("1%").assertIsSelected()
++        compose.onNode(hasSetTextAction()).performTextReplacement("3")
++        compose.runOnIdle { assertEquals(BigDecimal("3"), amount) }
 +        compose.onNodeWithText("2%").assertIsNotSelected().performClick()
++        compose.runOnIdle { assertEquals(BigDecimal("2"), amount) }
 +
 +        compose.onNodeWithText("1%").assertIsNotSelected()
 +        compose.onNodeWithText("2%").assertIsSelected()
