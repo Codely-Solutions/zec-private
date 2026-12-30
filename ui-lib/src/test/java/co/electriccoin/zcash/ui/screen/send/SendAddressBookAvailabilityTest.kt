@@ -12,7 +12,8 @@ import co.electriccoin.zcash.ui.screen.send.model.AmountState
 import co.electriccoin.zcash.ui.screen.send.model.MemoState
 import co.electriccoin.zcash.ui.screen.send.view.SendButton
 import co.electriccoin.zcash.ui.screen.send.view.ShieldedMaxButton
-import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
 import io.mockk.every
 import io.mockk.mockk
 import androidx.compose.runtime.getValue
@@ -72,14 +73,12 @@ class SendAddressBookAvailabilityTest {
         val max = compose.onNodeWithText(label)
         max.assertDoesNotExist()
         compose.runOnIdle { visible = true }
-        val stale = checkNotNull(max.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
         max.assertIsDisplayed().performClick()
+        max.performTouchInput { down(center) }
         compose.runOnIdle { visible = false }
         max.assertDoesNotExist()
-        compose.runOnIdle {
-            stale()
-            assertEquals(1, taps)
-        }
+        compose.onRoot().performTouchInput { up() }
+        compose.runOnIdle { assertEquals(1, taps) }
     }
 
     @Test
