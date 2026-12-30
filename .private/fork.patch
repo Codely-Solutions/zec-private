@@ -51025,7 +51025,7 @@ index 6127bbaef..5a9200ee1 100644
 -    val canShowShieldMessage: Boolean,
 +    val shieldingAccounts: Set<AccountUuid>,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
-index abf14322d..9cfbf4175 100644
+index abf14322d..b97a727e2 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -51250,7 +51250,7 @@ index abf14322d..9cfbf4175 100644
 +                    }.mergeOrDefault().copy(incompleteRead = true),
 @@ -541 +597 @@ class MetadataDataSourceImpl(
 -        if (read == FileRead.Unreadable || read == FileRead.Undecodable) {
-+        if (read.incomplete) {
++        if (read?.incomplete == true) {
 @@ -580 +636,3 @@ class MetadataDataSourceImpl(
 -                metadataProvider.writeMetadataToFile(file, metadata, key)
 +                val edit = currentCoroutineContext()[AccountEdit]

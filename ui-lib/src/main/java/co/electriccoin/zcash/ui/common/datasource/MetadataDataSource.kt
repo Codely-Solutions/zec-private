@@ -594,7 +594,7 @@ class MetadataDataSourceImpl(
         if (read == FileRead.Undecodable) {
             signature?.let { undecodableFiles += it }
         }
-        if (read.incomplete) {
+        if (read?.incomplete == true) {
             Twig.warn(error) { "Failed to read metadata" }
         }
         return read
