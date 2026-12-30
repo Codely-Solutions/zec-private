@@ -59102,7 +59102,7 @@ index f9a562c53..003b0b875 100644
 -    val error: Exception? = null
 -)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
-index a4216cc0a..1fd49570c 100644
+index a4216cc0a..26f364f48 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.repository
@@ -59574,7 +59574,7 @@ index a4216cc0a..1fd49570c 100644
 +                ActivityMetadata(owner, data, simpleSwapAssetProvider, retry)
 +            }
 +        }
-@@ -316,9 +403,9 @@ class MetadataRepositoryImpl(
+@@ -316,9 +403,8 @@ class MetadataRepositoryImpl(
 -    override suspend fun getSwapMetadata(depositAddress: String): TransactionSwapMetadata? =
 -        selectedMetadata
 -            .filterNotNull()
@@ -59587,16 +59587,15 @@ index a4216cc0a..1fd49570c 100644
 +    private fun retryActivity(owner: TransactionNoteOwner): () -> Unit = {
 +        scope.launch {
 +            val id = owner.accountUuid
-+            if (walletWriteAccess.permits(owner.token) &&
-+                accountDataSource.selectedAccount.first()?.sdkAccount?.accountUuid == id &&
-+                (owner in failedReads.value || metadata.value[id]?.incompleteRead == true)
-+            ) retryReads.emit(id)
++            if (accountDataSource.selectedAccount.first()?.sdkAccount?.accountUuid != id) return@launch
++            if (!walletWriteAccess.permits(owner.token)) return@launch
++            if (owner in failedReads.value || metadata.value[id]?.incompleteRead == true) retryReads.emit(id)
 +        }
 +    }
-@@ -334 +421 @@ class MetadataRepositoryImpl(
+@@ -334 +420 @@ class MetadataRepositoryImpl(
 -            }.distinctUntilChanged()
 +            }.distinctUntilChangedBy { it?.toList() }
-@@ -345,8 +432,8 @@ class MetadataRepositoryImpl(
+@@ -345,8 +431,8 @@ class MetadataRepositoryImpl(
 -    private fun observeMetadata(account: WalletAccount, initial: MetadataV3?): Flow<MetadataV3?> =
 -        flow {
 -            emit(initial)
@@ -59613,7 +59612,7 @@ index a4216cc0a..1fd49570c 100644
 +            .flatMapLatest { readAccountMetadata(account, version) }
 +            .onStart { emit(initial) }
 +    }
-@@ -354,12 +441,15 @@ class MetadataRepositoryImpl(
+@@ -354,12 +440,15 @@ class MetadataRepositoryImpl(
 -    @Suppress("TooGenericExceptionCaught")
 -    override fun delete() {
 -        scope.launch {
@@ -59641,9 +59640,9 @@ index a4216cc0a..1fd49570c 100644
 +                walletWriteAccess.permits(version)
 +            } finally {
 +                failedReads.update { it - owner }
-@@ -368 +457,0 @@ class MetadataRepositoryImpl(
+@@ -368 +456,0 @@ class MetadataRepositoryImpl(
 -    }
-@@ -370,2 +459,13 @@ class MetadataRepositoryImpl(
+@@ -370,2 +458,13 @@ class MetadataRepositoryImpl(
 -    private fun updateMetadata(block: suspend (MetadataKey) -> Boolean) {
 -        scope.launch { updateMetadataLocked(block = block) }
 +    override suspend fun setAccountColor(account: WalletAccount, color: Color): Boolean {
@@ -59659,27 +59658,27 @@ index a4216cc0a..1fd49570c 100644
 +            account.checkAccountEdit()
 +            scope.async(edit) { updateMetadataLocked(version, account, save) }.await()
 +        }
-@@ -373,0 +474,2 @@ class MetadataRepositoryImpl(
+@@ -373,0 +473,2 @@ class MetadataRepositoryImpl(
 +    override suspend fun delete() = mutex.withLock { metadataDataSource.delete() }
 +
-@@ -375 +477,2 @@ class MetadataRepositoryImpl(
+@@ -375 +476,2 @@ class MetadataRepositoryImpl(
 -        account: WalletAccount? = null,
 +        account: WalletAccount,
 +        version: Long,
-@@ -377 +480,3 @@ class MetadataRepositoryImpl(
+@@ -377 +479,3 @@ class MetadataRepositoryImpl(
 -    ): Boolean = scope.async { updateMetadataLocked(account, block) }.await()
 +    ): Boolean {
 +        return scope.async { updateMetadataLocked(version, account, block) }.await()
 +    }
-@@ -380,2 +485 @@ class MetadataRepositoryImpl(
+@@ -380,2 +484 @@ class MetadataRepositoryImpl(
 -     * Runs [block] for [account]'s key, the selected account's without one, and returns whether the
 -     * change was saved, logging a failure at error.
 +     * All writes use the original account, even when selection changes while waiting for its key.
-@@ -385 +489,2 @@ class MetadataRepositoryImpl(
+@@ -385 +488,2 @@ class MetadataRepositoryImpl(
 -        account: WalletAccount? = null,
 +        version: Long,
 +        account: WalletAccount,
-@@ -387,4 +492,5 @@ class MetadataRepositoryImpl(
+@@ -387,4 +491,5 @@ class MetadataRepositoryImpl(
 -    ): Boolean =
 -        mutex.withLock {
 -            try {
@@ -59689,14 +59688,14 @@ index a4216cc0a..1fd49570c 100644
 +        key != null && walletWriteAccess.write(version) {
 +            mutex.withLock {
 +                if (!walletWriteAccess.permits(version)) return@withLock false
-@@ -392 +498 @@ class MetadataRepositoryImpl(
+@@ -392 +497 @@ class MetadataRepositoryImpl(
 -                    if (!isSaved) Twig.error { "Unable to update Metadata, the change was not saved" }
 +                    if (!isSaved) Twig.error { "Unable to save metadata" }
-@@ -394,3 +499,0 @@ class MetadataRepositoryImpl(
+@@ -394,3 +498,0 @@ class MetadataRepositoryImpl(
 -            } catch (e: Exception) {
 -                Twig.error(e) { "Unable to update Metadata" }
 -                false
-@@ -398 +501,7 @@ class MetadataRepositoryImpl(
+@@ -398 +500,7 @@ class MetadataRepositoryImpl(
 -        }
 +        } == true
 +    } catch (e: CancellationException) {
@@ -59705,9 +59704,9 @@ index a4216cc0a..1fd49570c 100644
 +        Twig.error { "Unable to update metadata: ${e.javaClass.simpleName}" }
 +        false
 +    }
-@@ -403,0 +513 @@ class MetadataRepositoryImpl(
+@@ -403,0 +512 @@ class MetadataRepositoryImpl(
 +     * Only storing the key needs the wallet write lock, which admits the captured generation.
-@@ -405,3 +515,6 @@ class MetadataRepositoryImpl(
+@@ -405,3 +514,6 @@ class MetadataRepositoryImpl(
 -    private suspend fun getMetadataKey(account: WalletAccount): MetadataKey =
 -        metadataKeyStorageProvider.get(account.sdkAccount.accountUuid) ?: keyMutex.withLock {
 -            val key = metadataKeyStorageProvider.get(account.sdkAccount.accountUuid)
@@ -59717,9 +59716,9 @@ index a4216cc0a..1fd49570c 100644
 +        return metadataKeyStorageProvider.get(uuid) ?: keyMutex.withLock {
 +            if (!walletWriteAccess.permits(version)) return@withLock null
 +            val key = metadataKeyStorageProvider.get(uuid)
-@@ -411,0 +525 @@ class MetadataRepositoryImpl(
+@@ -411,0 +524 @@ class MetadataRepositoryImpl(
 +                account.checkAccountEdit()
-@@ -427,2 +541,5 @@ class MetadataRepositoryImpl(
+@@ -427,2 +540,5 @@ class MetadataRepositoryImpl(
 -                metadataKeyStorageProvider.store(account.sdkAccount.accountUuid, newKey)
 -                newKey
 +                walletWriteAccess.write(version) {
@@ -59727,9 +59726,9 @@ index a4216cc0a..1fd49570c 100644
 +                    metadataKeyStorageProvider.store(uuid, newKey)
 +                    newKey
 +                }
-@@ -430,0 +548 @@ class MetadataRepositoryImpl(
+@@ -430,0 +547 @@ class MetadataRepositoryImpl(
 +    }
-@@ -439,0 +558,7 @@ class MetadataRepositoryImpl(
+@@ -439,0 +557,7 @@ class MetadataRepositoryImpl(
 +data class SwapFundingReservation(
 +    val proposal: SwapTransactionProposal,
 +    val account: WalletAccount,
@@ -59737,7 +59736,7 @@ index a4216cc0a..1fd49570c 100644
 +    val id: String,
 +)
 +
-@@ -444 +569,17 @@ data class TransactionMetadata(
+@@ -444 +568,17 @@ data class TransactionMetadata(
 -    val swapMetadata: TransactionSwapMetadata?
 +    val swapMetadata: TransactionSwapMetadata?,
 +    internal val noteOwner: TransactionNoteOwner? = null,
@@ -59756,10 +59755,10 @@ index a4216cc0a..1fd49570c 100644
 +    val ownershipChecks: Flow<Unit> = emptyFlow(),
 +    val settlements: SwapSettlements = SwapSettlements(),
 +    val current: () -> Boolean,
-@@ -456 +597 @@ data class TransactionSwapMetadata(
+@@ -456 +596 @@ data class TransactionSwapMetadata(
 -    val status: SwapStatus,
 +    val recordedStatus: SwapStatus?,
-@@ -458 +599,67 @@ data class TransactionSwapMetadata(
+@@ -458 +598,67 @@ data class TransactionSwapMetadata(
 -)
 +    val fundingNotSubmitted: Boolean = false,
 +    val hasFundingReservation: Boolean = false,

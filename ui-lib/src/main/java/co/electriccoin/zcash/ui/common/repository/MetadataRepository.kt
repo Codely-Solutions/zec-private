@@ -403,10 +403,9 @@ class MetadataRepositoryImpl(
     private fun retryActivity(owner: TransactionNoteOwner): () -> Unit = {
         scope.launch {
             val id = owner.accountUuid
-            if (walletWriteAccess.permits(owner.token) &&
-                accountDataSource.selectedAccount.first()?.sdkAccount?.accountUuid == id &&
-                (owner in failedReads.value || metadata.value[id]?.incompleteRead == true)
-            ) retryReads.emit(id)
+            if (accountDataSource.selectedAccount.first()?.sdkAccount?.accountUuid != id) return@launch
+            if (!walletWriteAccess.permits(owner.token)) return@launch
+            if (owner in failedReads.value || metadata.value[id]?.incompleteRead == true) retryReads.emit(id)
         }
     }
 
