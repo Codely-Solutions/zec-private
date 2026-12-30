@@ -25,7 +25,9 @@ class GetActivitiesUseCase(
             if (rows == null || snapshot == null || rows.any { it.accountUuid != snapshot.owner.accountUuid }) {
                 ActivityResults(null)
             } else {
-                val transactions = rows.map { ActivityData.ByTransaction(it, snapshot.lookup(it)) }
+                val transactions = rows.map {
+                    ActivityData.ByTransaction(it, snapshot.lookup(it), snapshot.hasReadHistory)
+                }
                 val swaps = snapshot.swaps
                 val linkedDeposits = transactions.mapNotNullTo(mutableSetOf()) {
                     it.metadata.swapMetadata?.depositAddress ?: it.transaction.recipient
@@ -50,11 +52,13 @@ sealed interface ActivityData {
 
     data class ByTransaction(
         val transaction: Transaction,
-        val metadata: TransactionMetadata
+        val metadata: TransactionMetadata,
+        private val hasReadHistory: Boolean = true,
     ) : ActivityData {
         override val timestamp = transaction.timestamp
 
         fun isUnread(restored: Instant): Boolean {
+            if (!hasReadHistory) return false
             val zone = ZoneId.systemDefault()
             val date = timestamp?.atZone(zone)?.toLocalDate() ?: LocalDate.now(zone)
             return transaction.memoCount > 0 && !metadata.isRead && date >= restored.atZone(zone).toLocalDate()

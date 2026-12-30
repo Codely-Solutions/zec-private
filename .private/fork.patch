@@ -57541,10 +57541,10 @@ index 000000000..a71fe67f8
 +private fun File.sidecars(): List<File> = listOf("-journal", "-wal", "-shm").map { File(path + it) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ActivityMetadata.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ActivityMetadata.kt
 new file mode 100644
-index 000000000..297c2a499
+index 000000000..74b865b1c
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ActivityMetadata.kt
-@@ -0,0 +1,33 @@
+@@ -0,0 +1,34 @@
 +package co.electriccoin.zcash.ui.common.repository
 +
 +import co.electriccoin.zcash.ui.common.model.metadata.MetadataV3
@@ -57559,6 +57559,7 @@ index 000000000..297c2a499
 +) {
 +    private val writable = snapshot?.isWritable == true
 +    private val data = snapshot?.accountMetadata
++    internal val hasReadHistory = data != null
 +    val swaps = data?.swaps?.swapIds.orEmpty().map { it.toBusinessObject(assets) }
 +    private val deposits = swaps.asReversed().associateBy { it.depositAddress }
 +    private val bookmarks = data?.bookmarked.orEmpty().asReversed().associateBy { it.txId }
@@ -63489,7 +63490,7 @@ index 7a62827d2..81974a692 100644
 +            it.contact.navigationIdentity == identity
 +        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetActivitiesUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetActivitiesUseCase.kt
-index 025c2a85b..327848ebc 100644
+index 025c2a85b..c23ea414f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetActivitiesUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetActivitiesUseCase.kt
 @@ -9 +9 @@ import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
@@ -63520,7 +63521,7 @@ index 025c2a85b..327848ebc 100644
 +        combine(transactionRepository.transactions, metadataRepository.observeActivityMetadata()) { rows, snapshot ->
 +            if (rows == null || snapshot == null || rows.any { it.accountUuid != snapshot.owner.accountUuid }) {
 +                ActivityResults(null)
-@@ -36,16 +28,4 @@ class GetActivitiesUseCase(
+@@ -36,16 +28,2 @@ class GetActivitiesUseCase(
 -                transactions
 -                    .sortedWith(
 -                        compareByDescending<ActivityData.ByTransaction> { it.timestamp }
@@ -63537,18 +63538,20 @@ index 025c2a85b..327848ebc 100644
 -                when (activity) {
 -                    is ActivityData.ByTransaction -> activity.transaction.timestamp ?: endOfDay
 -                    is ActivityData.BySwap -> activity.swap.lastUpdated
-+                val transactions = rows.map { ActivityData.ByTransaction(it, snapshot.lookup(it)) }
++                val transactions = rows.map {
++                    ActivityData.ByTransaction(it, snapshot.lookup(it), snapshot.hasReadHistory)
+@@ -52,0 +31,10 @@ class GetActivitiesUseCase(
 +                val swaps = snapshot.swaps
 +                val linkedDeposits = transactions.mapNotNullTo(mutableSetOf()) {
 +                    it.metadata.swapMetadata?.depositAddress ?: it.transaction.recipient
-@@ -52,0 +33,6 @@ class GetActivitiesUseCase(
++                }
 +                val standalone = swaps.filter { swap ->
 +                    swap.destination is ZecSimpleSwapAsset ||
 +                        swap.hasFundingReservation && swap.depositAddress !in linkedDeposits
 +                }
 +                val all = (transactions + standalone.map { ActivityData.BySwap(it) }).sortedWith(ACTIVITY_ORDER)
 +                ActivityResults(all, retryHistory = snapshot.retryHistory)
-@@ -54,24 +40 @@ class GetActivitiesUseCase(
+@@ -54,24 +42 @@ class GetActivitiesUseCase(
 -        }.flowOn(Dispatchers.Default)
 -
 -    @OptIn(ExperimentalCoroutinesApi::class)
@@ -63574,15 +63577,20 @@ index 025c2a85b..327848ebc 100644
 -                it?.map { metadata -> ActivityData.BySwap(swap = metadata) }
 -            }
 +        }.distinctUntilChanged().flowOn(Dispatchers.Default)
-@@ -79,0 +43,5 @@ class GetActivitiesUseCase(
+@@ -79,0 +45,5 @@ class GetActivitiesUseCase(
 +// Unmined payments have no block time. Keep them visible on Home regardless of the device time zone.
 +private val ACTIVITY_ORDER = compareByDescending<ActivityData> { it.timestamp ?: Instant.MAX }
 +    .thenByDescending { it.timestamp == null && it is ActivityData.ByTransaction && it.transaction.isPending }
 +    .thenByDescending { (it as? ActivityData.ByTransaction)?.transaction?.id?.txIdString() }
 +
-@@ -87,0 +56,6 @@ sealed interface ActivityData {
+@@ -85 +55,2 @@ sealed interface ActivityData {
+-        val metadata: TransactionMetadata
++        val metadata: TransactionMetadata,
++        private val hasReadHistory: Boolean = true,
+@@ -87,0 +59,7 @@ sealed interface ActivityData {
 +
 +        fun isUnread(restored: Instant): Boolean {
++            if (!hasReadHistory) return false
 +            val zone = ZoneId.systemDefault()
 +            val date = timestamp?.atZone(zone)?.toLocalDate() ?: LocalDate.now(zone)
 +            return transaction.memoCount > 0 && !metadata.isRead && date >= restored.atZone(zone).toLocalDate()
@@ -118037,7 +118045,7 @@ index b236d1833..f961322e1 100644
 +            simpleSwapAssetProvider = mockk(relaxed = true),
 +            walletWriteAccess = walletWriteAccess
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositorySelectedAccountTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositorySelectedAccountTest.kt
-index 37317f918..4460e98a8 100644
+index 37317f918..655d6321d 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositorySelectedAccountTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositorySelectedAccountTest.kt
 @@ -3,0 +4,6 @@ import androidx.compose.ui.graphics.Color
@@ -118097,7 +118105,7 @@ index 37317f918..4460e98a8 100644
 +                        check(!failFirstKey) { "Local storage unavailable" }
 +                        firstKey
 +                    }
-@@ -81,0 +107,176 @@ class MetadataRepositorySelectedAccountTest {
+@@ -81,0 +107,195 @@ class MetadataRepositorySelectedAccountTest {
 +    @Test
 +    fun incompleteRecordsKeepTheNoteOwnerOnlyWhenTheCanonicalFileIsWritable() = runTest {
 +        val transaction = mockk<SendTransaction.Success> {
@@ -118149,17 +118157,36 @@ index 37317f918..4460e98a8 100644
 +
 +    @Test
 +    fun activityCanRecoverTheFirstFailedKeyWithoutOpeningDetails() = runTest {
++        fun memo(seed: Byte) = mockk<SendTransaction.Success> {
++            every { id } returns TransactionId.new(ByteArray(32) { seed })
++            every { recipient } returns FIRST_SWAP
++            every { accountUuid } returns FIRST_UUID
++            every { timestamp } returns Instant.EPOCH
++            every { memoCount } returns 1
++        }
++        val read = memo(1)
++        val unread = memo(2)
++        val initial = checkNotNull(firstMetadata.value)
++        firstMetadata.value = initial.copy(
++            accountMetadata = initial.accountMetadata.copy(read = listOf(read.id.txIdString()))
++        )
 +        failFirstKey = true
-+        val rows = MutableStateFlow<List<Transaction>?>(emptyList())
++        val rows = MutableStateFlow<List<Transaction>?>(listOf(read, unread))
 +        val transactions = mockk<TransactionRepository> { every { this@mockk.transactions } returns rows }
 +        repository.metadata.produceIn(backgroundScope)
 +        val results = GetActivitiesUseCase(transactions, repository).observe()
 +        val failed = results.first { it.retryHistory != null }
-+        assertTrue(failed.rows != null)
++        val before = checkNotNull(failed.rows).filterIsInstance<ActivityData.ByTransaction>()
++        assertEquals(2, before.size)
++        assertTrue(before.none { it.isUnread(Instant.EPOCH) })
 +        failFirstKey = false
 +        checkNotNull(failed.retryHistory).invoke()
 +        val loaded = repository.metadata.first { FIRST_UUID in it }
 +        assertEquals(firstMetadata.value, loaded[FIRST_UUID])
++        val recovered = results.first { it.rows != null && it.retryHistory == null }
++        val after = checkNotNull(recovered.rows).filterIsInstance<ActivityData.ByTransaction>()
++        assertEquals(2, after.size)
++        assertEquals(unread, after.single { it.isUnread(Instant.EPOCH) }.transaction)
 +        assertEquals(2, firstKeyReads)
 +    }
 +
@@ -118274,25 +118301,25 @@ index 37317f918..4460e98a8 100644
 +        assertEquals(listOf(asset(SECOND_ASSET), asset(FIRST_ASSET)), seen.receive()?.toList())
 +    }
 +
-@@ -85,2 +286,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -85,2 +305,2 @@ class MetadataRepositorySelectedAccountTest {
 -            val seen = record(repository.observeLastUsedAssetHistory())
 -            assertEquals(setOf(asset(FIRST_ASSET)), repository.observeLastUsedAssetHistory().first { it != null })
 +            val seen = repository.observeLastUsedAssetHistory().dropWhile { it == null }.produceIn(backgroundScope)
 +            assertEquals(setOf(asset(FIRST_ASSET)), seen.receive())
-@@ -92 +293 @@ class MetadataRepositorySelectedAccountTest {
+@@ -92 +312 @@ class MetadataRepositorySelectedAccountTest {
 -            assertEquals(setOf(asset(SECOND_ASSET)), seen.last())
 +            assertEquals(setOf(asset(SECOND_ASSET)), seen.receive())
-@@ -98,2 +299,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -98,2 +318,2 @@ class MetadataRepositorySelectedAccountTest {
 -            val seen = record(repository.observeSwapMetadata())
 -            assertEquals(listOf(FIRST_SWAP), repository.observeSwapMetadata().first { it != null }?.depositAddresses())
 +            val seen = repository.observeActivityMetadata().dropWhile { it == null }.produceIn(backgroundScope)
 +            assertEquals(listOf(FIRST_SWAP), seen.receive()?.swaps?.depositAddresses())
-@@ -104,2 +305,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -104,2 +324,2 @@ class MetadataRepositorySelectedAccountTest {
 -            assertEquals(listOf(SECOND_SWAP), repository.observeSwapMetadata().first()?.depositAddresses())
 -            assertEquals(listOf(SECOND_SWAP), seen.last()?.depositAddresses())
 +            assertEquals(listOf(SECOND_SWAP), repository.observeActivityMetadata().first()?.swaps?.depositAddresses())
 +            assertEquals(listOf(SECOND_SWAP), seen.receive()?.swaps?.depositAddresses())
-@@ -107,0 +309,48 @@ class MetadataRepositorySelectedAccountTest {
+@@ -107,0 +328,48 @@ class MetadataRepositorySelectedAccountTest {
 +    @Test
 +    fun unavailableEngineRetriesOnlyForTheOriginalSelection() = runTest {
 +        every { first.isSelected } answers { selection.value === first }
@@ -118341,19 +118368,19 @@ index 37317f918..4460e98a8 100644
 +        assertEquals(null, repository.trackedSwap(FIRST_SWAP))
 +    }
 +
-@@ -111,2 +360,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -111,2 +379,2 @@ class MetadataRepositorySelectedAccountTest {
 -            val seen = record(repository.observeColor(SECOND_UUID))
 -            repository.observeColor(SECOND_UUID).first { it != null }
 +            val seen = repository.observeColor(SECOND_UUID).dropWhile { it == null }.produceIn(backgroundScope)
 +            assertEquals(Color(SECOND_COLOR), seen.receive())
-@@ -119 +368,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -119 +387,2 @@ class MetadataRepositorySelectedAccountTest {
 -            assertEquals(listOf(Color(SECOND_COLOR)), seen.filterNotNull())
 +            runCurrent()
 +            assertTrue(seen.tryReceive().isFailure)
-@@ -122 +372 @@ class MetadataRepositorySelectedAccountTest {
+@@ -122 +391 @@ class MetadataRepositorySelectedAccountTest {
 -            repository.observeColor(SECOND_UUID).first { it == Color(OTHER_COLOR) }
 +            assertEquals(Color(OTHER_COLOR), seen.receive())
-@@ -126,7 +376 @@ class MetadataRepositorySelectedAccountTest {
+@@ -126,7 +395 @@ class MetadataRepositorySelectedAccountTest {
 -    private fun <T> TestScope.record(flow: Flow<T>): List<T> {
 -        val seen = Collections.synchronizedList(mutableListOf<T>())
 -        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { flow.collect { seen += it } }

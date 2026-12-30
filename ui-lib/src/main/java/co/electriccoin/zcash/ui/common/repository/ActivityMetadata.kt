@@ -12,6 +12,7 @@ class ActivityMetadata internal constructor(
 ) {
     private val writable = snapshot?.isWritable == true
     private val data = snapshot?.accountMetadata
+    internal val hasReadHistory = data != null
     val swaps = data?.swaps?.swapIds.orEmpty().map { it.toBusinessObject(assets) }
     private val deposits = swaps.asReversed().associateBy { it.depositAddress }
     private val bookmarks = data?.bookmarked.orEmpty().asReversed().associateBy { it.txId }

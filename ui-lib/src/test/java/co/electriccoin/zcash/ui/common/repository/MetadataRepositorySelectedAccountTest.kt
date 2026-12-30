@@ -155,17 +155,36 @@ class MetadataRepositorySelectedAccountTest {
 
     @Test
     fun activityCanRecoverTheFirstFailedKeyWithoutOpeningDetails() = runTest {
+        fun memo(seed: Byte) = mockk<SendTransaction.Success> {
+            every { id } returns TransactionId.new(ByteArray(32) { seed })
+            every { recipient } returns FIRST_SWAP
+            every { accountUuid } returns FIRST_UUID
+            every { timestamp } returns Instant.EPOCH
+            every { memoCount } returns 1
+        }
+        val read = memo(1)
+        val unread = memo(2)
+        val initial = checkNotNull(firstMetadata.value)
+        firstMetadata.value = initial.copy(
+            accountMetadata = initial.accountMetadata.copy(read = listOf(read.id.txIdString()))
+        )
         failFirstKey = true
-        val rows = MutableStateFlow<List<Transaction>?>(emptyList())
+        val rows = MutableStateFlow<List<Transaction>?>(listOf(read, unread))
         val transactions = mockk<TransactionRepository> { every { this@mockk.transactions } returns rows }
         repository.metadata.produceIn(backgroundScope)
         val results = GetActivitiesUseCase(transactions, repository).observe()
         val failed = results.first { it.retryHistory != null }
-        assertTrue(failed.rows != null)
+        val before = checkNotNull(failed.rows).filterIsInstance<ActivityData.ByTransaction>()
+        assertEquals(2, before.size)
+        assertTrue(before.none { it.isUnread(Instant.EPOCH) })
         failFirstKey = false
         checkNotNull(failed.retryHistory).invoke()
         val loaded = repository.metadata.first { FIRST_UUID in it }
         assertEquals(firstMetadata.value, loaded[FIRST_UUID])
+        val recovered = results.first { it.rows != null && it.retryHistory == null }
+        val after = checkNotNull(recovered.rows).filterIsInstance<ActivityData.ByTransaction>()
+        assertEquals(2, after.size)
+        assertEquals(unread, after.single { it.isUnread(Instant.EPOCH) }.transaction)
         assertEquals(2, firstKeyReads)
     }
 
