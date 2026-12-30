@@ -950,6 +950,8 @@
     <string name="taxExport_failed">Could not export history. Check the selected account and wait for sync to finish, then try again.</string>
     <string name="taxExport_year">Year · %s</string>
     <string name="taxExport_ytd">%s (year to date)</string>
+    <string name="taxExport_incomplete">Some payments are missing details. Amounts or fees may be wrong. Try Share CSV again later, or share the incomplete file now.</string>
+    <string name="taxExport_partial">Share incomplete CSV</string>
     <string name="taxExport_download">Share CSV</string>
 
     <!-- ===== tex_unsupported ===== -->

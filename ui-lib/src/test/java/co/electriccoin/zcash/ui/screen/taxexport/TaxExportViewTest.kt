@@ -121,5 +121,15 @@ class TaxExportViewTest {
         compose.onNodeWithText(app.getString(R.string.taxExport_missingDate)).assertIsDisplayed()
         compose.runOnIdle { current.value = state.copy(error = stringRes(R.string.taxExport_emptyYear)) }
         compose.onNodeWithText(app.getString(R.string.taxExport_emptyYear)).performScrollTo().assertIsDisplayed()
+        var accepted = false
+        compose.runOnIdle {
+            current.value = state.copy(
+                error = stringRes(R.string.taxExport_incomplete),
+                partialButton = ButtonState(stringRes(R.string.taxExport_partial), onClick = { accepted = true }),
+            )
+        }
+        compose.onNodeWithText(app.getString(R.string.taxExport_incomplete)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.taxExport_partial)).performScrollTo().performClick()
+        assertEquals(true, accepted)
     }
 }

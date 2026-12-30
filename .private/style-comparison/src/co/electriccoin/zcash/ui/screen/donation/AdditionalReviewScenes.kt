@@ -165,10 +165,16 @@ internal fun AdditionalReviewScene(screen: String, onBack: () -> Unit, appBar: Z
                 }, isLoading = false, onBack = onBack,
             ), appBarState = appBar,
         )
-        "csv-history" -> co.electriccoin.zcash.ui.screen.taxexport.TaxExportView(
+        "csv-history", "csv-incomplete" -> co.electriccoin.zcash.ui.screen.taxexport.TaxExportView(
             co.electriccoin.zcash.ui.screen.taxexport.TaxExportState(
                 text = stringRes(R.string.taxExport_desc, stringRes(R.string.accounts_zashi)),
                 exportButton = ButtonState(stringRes(R.string.taxExport_download), onClick = {}),
+                error = if (screen == "csv-incomplete") stringRes(R.string.taxExport_incomplete) else null,
+                partialButton = if (screen == "csv-incomplete") ButtonState(
+                    text = stringRes(R.string.taxExport_partial),
+                    style = co.electriccoin.zcash.ui.design.component.ButtonStyle.SECONDARY,
+                    onClick = {},
+                ) else null,
                 onBack = onBack,
             )
         )

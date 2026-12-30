@@ -120,8 +120,12 @@ private fun Content(
                 color = ZashiColors.Text.textPrimary
             )
         }
+        Spacer(Modifier.height(16.dp))
         Spacer(Modifier.weight(1f))
-
+        state.partialButton?.let {
+            ZashiButton(state = it, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+        }
         ZashiButton(
             state = state.exportButton,
             modifier = Modifier.fillMaxWidth()

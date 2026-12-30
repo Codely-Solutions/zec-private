@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.common.usecase
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
+import cash.z.ecc.android.sdk.model.FirstClassByteArray
 import cash.z.ecc.android.sdk.model.BlockHeight
 import cash.z.ecc.android.sdk.model.TransactionId
 import cash.z.ecc.android.sdk.model.TransactionOverview
@@ -109,10 +110,15 @@ class ExportTaxUseCaseTest {
             assertFalse(export(selected) { false })
             val external = transactions(year).filterIsInstance<SendTransaction.Success>()
                 .first { it.overview.poolCrossingValue == null && it.fee != null }
+            every { external.overview.raw } returns null
+            coEvery { history.getTaxTransactions(uuid) } returns listOf(external)
+            assertFailsWith<IncompleteHistory> { export(selected) { true } }
+            assertFailsWith<EmptyExportYear> { export(selected, year = year - 1) { true } }
+            assertEquals(3, paths.size)
             coEvery { history.getTaxTransactions(uuid) } returns listOf(external.copy(fee = null))
-            assertFailsWith<MissingExportFee> { export(selected) { true } }
+            assertFailsWith<MissingExportFee> { export(selected, allowIncomplete = true) { true } }
             coEvery { history.getTaxTransactions(uuid) } returns listOf(external.copy(timestamp = null))
-            assertFailsWith<MissingExportDate> { export(selected) { true } }
+            assertFailsWith<MissingExportDate> { export(selected, allowIncomplete = true) { true } }
             assertEquals(3, paths.size)
             coEvery { history.getTaxTransactions(uuid) } coAnswers {
                 current = false
@@ -136,16 +142,20 @@ class ExportTaxUseCaseTest {
             assertFalse(revoked.parentFile!!.exists())
             assertEquals(3, paths.size)
             current = true
+            every { DeleteDiagnosticExportWorker.scheduleTax(any(), any()) } returns Unit
+            coEvery { history.getTaxTransactions(uuid) } returns listOf(external)
+            assertTrue(export(selected, allowIncomplete = true) { true })
+            assertEquals(4, paths.size)
             coEvery { accounts.confirmSelection(selected) } returns null
             assertFalse(export(selected) { true })
-            coVerify(exactly = 9) { history.getTaxTransactions(uuid) }
+            coVerify(exactly = 12) { history.getTaxTransactions(uuid) }
         } finally {
             unmockkObject(DeleteDiagnosticExportWorker.Companion)
             unmockkStatic(FileProvider::class)
             Dispatchers.resetMain()
         }
         val file = paths.first()
-        repeat(3) {
+        repeat(4) {
             val chooser = shadowOf(context).nextStartedActivity
             assertEquals(Intent.ACTION_CHOOSER, chooser.action)
             val intent = checkNotNull(chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java))
@@ -195,6 +205,7 @@ class ExportTaxUseCaseTest {
         val date = Instant.parse("$year-01-01T00:00:00Z")
         fun receive(at: Instant) = mockk<ReceiveTransaction.Success> {
             every { timestamp } returns at
+            every { overview.minedHeight } returns null
             every { amount } returns Zatoshi(100_000_000_001L)
         }
         fun send(overview: TransactionOverview, fee: Zatoshi?) = SendTransaction.Success(
@@ -212,7 +223,7 @@ class ExportTaxUseCaseTest {
                 every { netValue } returns Zatoshi(200_000_000_003L)
                 every { poolCrossingValue } returns null
                 every { sentNoteCount } returns 1
-                every { raw } returns null
+                every { raw } returns FirstClassByteArray(byteArrayOf(1))
                 every { minedHeight } returns BlockHeight.new(100L)
                 every { zip318Kind } returns Zip318Kind.TRANSFER
             },
@@ -242,12 +253,14 @@ class ExportTaxUseCaseTest {
         )
         val shielding = mockk<ShieldTransaction.Success> {
             every { timestamp } returns date
+            every { overview.minedHeight } returns null
             every { fee } returns Zatoshi(3_000)
         }
         val boundary = Instant.parse("${year + 1}-01-01T00:00:00Z")
         fun pending(at: Instant, height: BlockHeight?) = mockk<ShieldTransaction.Pending> {
             every { timestamp } returns at
             every { overview.minedHeight } returns height
+            every { overview.raw } returns FirstClassByteArray(byteArrayOf(1))
             every { fee } returns Zatoshi(4_000)
         }
         val failedShielding = mockk<ShieldTransaction.Failed> {

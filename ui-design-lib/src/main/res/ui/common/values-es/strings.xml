@@ -905,6 +905,8 @@
     <string name="taxExport_desc">Exporta la actividad de <xliff:g example="ZEC Private" id="account_name">%s</xliff:g> en formato CSV. Las fechas usan UTC. El archivo contiene importes sin cifrar. Compártelo solo con una aplicación de confianza.</string>
     <string name="taxExport_year">Año · %s</string>
     <string name="taxExport_ytd">%s (hasta hoy)</string>
+    <string name="taxExport_incomplete">Faltan detalles de algunos pagos. Los importes o las comisiones podrían ser incorrectos. Vuelve a pulsar Compartir CSV más tarde o comparte el archivo incompleto ahora.</string>
+    <string name="taxExport_partial">Compartir CSV incompleto</string>
     <string name="taxExport_download">Compartir CSV</string>
 
     <!-- ===== tex_unsupported ===== -->

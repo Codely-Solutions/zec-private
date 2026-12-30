@@ -9,6 +9,7 @@ data class TaxExportState(
     val exportButton: ButtonState,
     val onBack: () -> Unit,
     val error: StringResource? = null,
+    val partialButton: ButtonState? = null,
     val years: () -> IntRange = { exportYears },
     val year: Int = (years().last - 1).coerceAtLeast(years().first),
     val onYear: (Int) -> Unit = {},

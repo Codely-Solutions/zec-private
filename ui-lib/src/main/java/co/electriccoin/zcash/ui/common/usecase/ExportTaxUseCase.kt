@@ -19,6 +19,7 @@ import co.electriccoin.zcash.ui.common.repository.SendTransaction
 import co.electriccoin.zcash.ui.common.repository.ShieldTransaction
 import co.electriccoin.zcash.ui.common.repository.Transaction
 import co.electriccoin.zcash.ui.common.repository.isPending
+import co.electriccoin.zcash.ui.common.repository.awaitingDetails
 import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 import co.electriccoin.zcash.ui.util.FileShareUtil
@@ -29,6 +30,8 @@ import java.io.File
 import java.time.Year
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+
+internal class IncompleteHistory : IllegalStateException("Transaction details are still missing")
 
 internal class EmptyExportYear : IllegalStateException("No mined transactions for this year")
 
@@ -63,6 +66,7 @@ class ExportTaxUseCase(
         account: WalletAccount,
         onShared: () -> Unit = {},
         year: Int = exportYears.last - 1,
+        allowIncomplete: Boolean = false,
         ownsVisit: () -> Boolean,
     ): Boolean {
         require(year in exportYears)
@@ -71,7 +75,7 @@ class ExportTaxUseCase(
         val selection = accountDataSource.confirmSelection(account)
         val allowed = { selection?.canOperate() == true && walletAccess.permits(token) && ownsVisit() }
         return allowed() && withContext(Dispatchers.IO) {
-            val rows = getCsvEntries(account.sdkAccount.accountUuid, year)
+            val rows = getCsvEntries(account.sdkAccount.accountUuid, year, allowIncomplete)
             ensureActive()
             if (!allowed()) return@withContext false
             if (rows.isEmpty()) throw EmptyExportYear()
@@ -160,11 +164,13 @@ class ExportTaxUseCase(
         }
     }
 
-    private suspend fun getCsvEntries(accountUuid: AccountUuid, year: Int) =
-        transactionRepository
+    private suspend fun getCsvEntries(accountUuid: AccountUuid, year: Int, allowIncomplete: Boolean): List<CsvEntry> {
+        var missing = false
+        val rows = transactionRepository
             .getTaxTransactions(accountUuid)
             .mapNotNull { transaction ->
                 val dateString = transaction.exportDate(year) ?: return@mapNotNull null
+                if (transaction.overview.awaitingDetails) missing = true
                 when (transaction) {
                     is SendTransaction.Success,
                     is SendTransaction.Pending -> {
@@ -229,6 +235,10 @@ class ExportTaxUseCase(
                     }
                 }
             }
+        // Check every row for missing dates and fees even when the user accepts incomplete details.
+        if (missing && !allowIncomplete) throw IncompleteHistory()
+        return rows
+    }
 }
 
 private data class CsvEntry(

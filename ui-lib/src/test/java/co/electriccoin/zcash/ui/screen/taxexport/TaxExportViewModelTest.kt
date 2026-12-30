@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.taxexport
 
+import co.electriccoin.zcash.ui.common.usecase.IncompleteHistory
 import co.electriccoin.zcash.ui.common.usecase.EmptyExportYear
 import co.electriccoin.zcash.ui.common.usecase.MissingExportFee
 import co.electriccoin.zcash.ui.common.usecase.MissingExportDate
@@ -49,17 +50,19 @@ class TaxExportViewModelTest {
             before.onYear(current)
             before.exportButton.onClick()
             runCurrent()
-            coVerify(exactly = 0) { export(selected, any(), any(), any()) }
+            coVerify(exactly = 0) { export(selected, any(), any(), false, any()) }
             val restored = create()
             try {
                 val now = restored.createState(selected, restored.progress.value, "tax") { { true } }
                 assertEquals(current, now.year)
-                coEvery { export(selected, any(), current, any()) } coAnswers { kotlinx.coroutines.awaitCancellation() }
+                coEvery { export(selected, any(), current, false, any()) } coAnswers {
+                    kotlinx.coroutines.awaitCancellation()
+                }
                 now.exportButton.onClick()
                 now.onYear(before.year)
                 runCurrent()
                 assertEquals(current, restored.selectedYear.value)
-                coVerify(exactly = 1) { export(selected, any(), current, any()) }
+                coVerify(exactly = 1) { export(selected, any(), current, false, any()) }
             } finally {
                 restored.viewModelScope.cancel()
             }
@@ -76,7 +79,7 @@ class TaxExportViewModelTest {
         val export = mockk<ExportTaxUseCase>()
         val ready = CompletableDeferred<Unit>()
         val saved = SavedStateHandle()
-        coEvery { export(selected, any(), any(), any()) } coAnswers {
+        coEvery { export(selected, any(), any(), false, any()) } coAnswers {
             ready.await()
             secondArg<() -> Unit>().invoke()
             true
@@ -100,7 +103,7 @@ class TaxExportViewModelTest {
                 assertFalse(state.exportButton.isEnabled)
                 state.exportButton.onClick()
                 runCurrent()
-                coVerify(exactly = 1) { export(selected, any(), any(), any()) }
+                coVerify(exactly = 1) { export(selected, any(), any(), false, any()) }
             } finally {
                 restored.viewModelScope.cancel()
             }
@@ -123,21 +126,38 @@ class TaxExportViewModelTest {
         )
         try {
             fun state(wallet: ZodlAccount) = vm.createState(wallet, vm.progress.value, "tax") { { true } }
-            coEvery { export(selected, any(), any(), any()) } throws kotlinx.coroutines.CancellationException()
+            coEvery { export(selected, any(), any(), false, any()) } throws kotlinx.coroutines.CancellationException()
             state(selected).exportButton.onClick()
             runCurrent()
             assertEquals(stringRes(R.string.taxExport_failed), state(selected).error)
-            coEvery { export(selected, any(), any(), any()) } throws MissingExportFee()
+            coEvery { export(selected, any(), any(), false, any()) } throws MissingExportFee()
             state(selected).exportButton.onClick()
             runCurrent()
             assertEquals(stringRes(R.string.taxExport_missingFee), state(selected).error)
             assertEquals(null, state(account(2)).error)
-            coEvery { export(selected, any(), any(), any()) } throws MissingExportDate()
+            coEvery { export(selected, any(), any(), false, any()) } throws MissingExportDate()
             state(selected).exportButton.onClick()
             runCurrent()
             assertEquals(stringRes(R.string.taxExport_missingDate), state(selected).error)
             assertEquals(null, state(account(2)).error)
-            coEvery { export(selected, any(), any(), any()) } throws EmptyExportYear()
+            coEvery { export(selected, any(), any(), false, any()) } throws IncompleteHistory()
+            coEvery { export(selected, any(), any(), true, any()) } throws MissingExportFee()
+            state(selected).exportButton.onClick()
+            runCurrent()
+            val warning = state(selected)
+            assertEquals(stringRes(R.string.taxExport_incomplete), warning.error)
+            assertEquals(null, state(account(2)).partialButton)
+            val stale = requireNotNull(warning.partialButton)
+            warning.exportButton.onClick()
+            runCurrent()
+            stale.onClick()
+            runCurrent()
+            coVerify(exactly = 0) { export(selected, any(), any(), true, any()) }
+            requireNotNull(state(selected).partialButton).onClick()
+            runCurrent()
+            assertEquals(stringRes(R.string.taxExport_missingFee), state(selected).error)
+            coVerify(exactly = 1) { export(selected, any(), any(), true, any()) }
+            coEvery { export(selected, any(), any(), false, any()) } throws EmptyExportYear()
             state(selected).exportButton.onClick()
             runCurrent()
             assertEquals(stringRes(R.string.taxExport_emptyYear), state(selected).error)
@@ -155,7 +175,7 @@ class TaxExportViewModelTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val selected = mockk<ZodlAccount>()
         val export = mockk<ExportTaxUseCase>()
-        coEvery { export(selected, any(), any(), any()) } coAnswers { kotlinx.coroutines.awaitCancellation() }
+        coEvery { export(selected, any(), any(), false, any()) } coAnswers { kotlinx.coroutines.awaitCancellation() }
         val vm = TaxExportViewModel(
             mockk { every { observe() } returns flowOf(selected) },
             SavedStateHandle(), export, mockk(relaxed = true)
@@ -171,7 +191,7 @@ class TaxExportViewModelTest {
             current = false
             state.exportButton.onClick()
             runCurrent()
-            coVerify(exactly = 1) { export(selected, any(), any(), any()) }
+            coVerify(exactly = 1) { export(selected, any(), any(), false, any()) }
         } finally {
             vm.viewModelScope.cancel()
             Dispatchers.resetMain()
