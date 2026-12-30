@@ -261,9 +261,10 @@ class ActivityMapper {
 
     @Suppress("CyclomaticComplexMethod")
     private fun isTransactionShielded(data: ActivityData.ByTransaction) =
-        data.transaction
-            .transactionOutputs
-            .none { output -> output.pool == TransactionPool.TRANSPARENT } &&
+        data.transaction.transactionOutputs.isNotEmpty() &&
+            data.transaction.transactionOutputs.all {
+                it.pool == TransactionPool.ORCHARD || it.pool == TransactionPool.SAPLING
+            } &&
             data.transaction !is ShieldTransaction &&
             !(data.transaction is SendTransaction && data.transaction.overview.awaitingDetails)
 

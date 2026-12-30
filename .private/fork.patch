@@ -51650,7 +51650,7 @@ index 996645a58..0bd478ead 100644
 -    fun forwardToSign()
 +    fun approvedSignRoute(approvalId: String): Any
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/ActivityMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/ActivityMapper.kt
-index b7227e48f..a10033410 100644
+index b7227e48f..ac7d145e5 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/ActivityMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/ActivityMapper.kt
 @@ -8,0 +9,2 @@ import co.electriccoin.zcash.ui.common.model.SwapMode.FLEX_INPUT
@@ -51804,11 +51804,18 @@ index b7227e48f..a10033410 100644
 -                    }
 +                    val status = data.metadata.swapMetadata.outgoingStatus(transaction)
 +                    data.metadata.swapMetadata.activityTitle(status)
-@@ -321 +267,2 @@ class ActivityMapper {
+@@ -318,4 +264,6 @@ class ActivityMapper {
+-        data.transaction
+-            .transactionOutputs
+-            .none { output -> output.pool == TransactionPool.TRANSPARENT } &&
 -            data.transaction !is ShieldTransaction
++        data.transaction.transactionOutputs.isNotEmpty() &&
++            data.transaction.transactionOutputs.all {
++                it.pool == TransactionPool.ORCHARD || it.pool == TransactionPool.SAPLING
++            } &&
 +            data.transaction !is ShieldTransaction &&
 +            !(data.transaction is SendTransaction && data.transaction.overview.awaitingDetails)
-@@ -325,24 +271,0 @@ class ActivityMapper {
+@@ -325,24 +272,0 @@ class ActivityMapper {
 -        val stringRes =
 -            when (data.transaction) {
 -                is SendTransaction.Success,
@@ -51833,18 +51840,18 @@ index b7227e48f..a10033410 100644
 -                }
 -            }
 -
-@@ -386,4 +308,0 @@ class ActivityMapper {
+@@ -386,4 +309,0 @@ class ActivityMapper {
 -                        data.transaction is SendTransaction.Failed -> {
 -                            StringResourceColor.NEGATIVE
 -                        }
 -
-@@ -391 +310 @@ class ActivityMapper {
+@@ -391 +311 @@ class ActivityMapper {
 -                            when (data.metadata.swapMetadata.status) {
 +                            when (data.metadata.swapMetadata.outgoingStatus(data.transaction)) {
-@@ -406 +325 @@ class ActivityMapper {
+@@ -406 +326 @@ class ActivityMapper {
 -        return stringRes.withStyle(StyledStringStyle(color = color))
 +        return data.activityAmount().withStyle(StyledStringStyle(color = color))
-@@ -410,0 +330,50 @@ private const val MONTH_THRESHOLD = 30
+@@ -410,0 +331,50 @@ private const val MONTH_THRESHOLD = 30
 +
 +internal fun ActivityData.activityTicker(): String = when (this) {
 +    is ActivityData.ByTransaction -> "ZEC" // ByZatoshi labels the displayed amount in ZEC.
@@ -126110,14 +126117,17 @@ index 000000000..4eeb0af6f
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt
 new file mode 100644
-index 000000000..a4a09d880
+index 000000000..9b38a3f5a
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt
-@@ -0,0 +1,400 @@
+@@ -0,0 +1,412 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.model.AccountUuid
 +import cash.z.ecc.android.sdk.model.TransactionId
++import cash.z.ecc.android.sdk.model.TransactionOutput
++import cash.z.ecc.android.sdk.model.TransactionPool
++import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
 +import cash.z.ecc.android.sdk.model.TransactionOverview
 +import cash.z.ecc.android.sdk.model.Zatoshi
 +import cash.z.ecc.android.sdk.model.Zip318Kind
@@ -126494,10 +126504,19 @@ index 000000000..a4a09d880
 +    @Test
 +    fun shieldedBadgeWaitsForOutgoingDetails() {
 +        every { overview.minedHeight } returns cash.z.ecc.android.sdk.model.BlockHeight.new(100L)
++        val privateOutput = mockk<TransactionOutput> { every { pool } returns TransactionPool.ORCHARD }
++        val publicOutput = mockk<TransactionOutput> { every { pool } returns TransactionPool.TRANSPARENT }
++        val received = ReceiveTransaction.Success(id, confirmed.amount, Instant.EPOCH, 0, emptyList(), overview, null)
++        val shielded = confirmed.copy(transactionOutputs = listOf(privateOutput))
 +        every { overview.raw } returns null
-+        assertEquals(false, activity(confirmed, null).isShielded)
++        assertEquals(false, activity(shielded, null).isShielded)
 +        every { overview.raw } returns cash.z.ecc.android.sdk.model.FirstClassByteArray(byteArrayOf(1))
-+        assertEquals(true, activity(confirmed, null).isShielded)
++        assertEquals(false, activity(confirmed, null).isShielded)
++        assertEquals(false, activity(received, null).isShielded)
++        assertEquals(true, activity(shielded, null).isShielded)
++        for (outputs in listOf(listOf(publicOutput), listOf(publicOutput, privateOutput))) {
++            assertEquals(false, activity(confirmed.copy(transactionOutputs = outputs), null).isShielded)
++        }
 +    }
 +
 +    private fun activity(transaction: Transaction, swap: TransactionSwapMetadata?) =

@@ -2,6 +2,9 @@ package co.electriccoin.zcash.ui.common.usecase
 
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.TransactionId
+import cash.z.ecc.android.sdk.model.TransactionOutput
+import cash.z.ecc.android.sdk.model.TransactionPool
+import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
 import cash.z.ecc.android.sdk.model.TransactionOverview
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.Zip318Kind
@@ -378,10 +381,19 @@ class SwapActivityStatusTest {
     @Test
     fun shieldedBadgeWaitsForOutgoingDetails() {
         every { overview.minedHeight } returns cash.z.ecc.android.sdk.model.BlockHeight.new(100L)
+        val privateOutput = mockk<TransactionOutput> { every { pool } returns TransactionPool.ORCHARD }
+        val publicOutput = mockk<TransactionOutput> { every { pool } returns TransactionPool.TRANSPARENT }
+        val received = ReceiveTransaction.Success(id, confirmed.amount, Instant.EPOCH, 0, emptyList(), overview, null)
+        val shielded = confirmed.copy(transactionOutputs = listOf(privateOutput))
         every { overview.raw } returns null
-        assertEquals(false, activity(confirmed, null).isShielded)
+        assertEquals(false, activity(shielded, null).isShielded)
         every { overview.raw } returns cash.z.ecc.android.sdk.model.FirstClassByteArray(byteArrayOf(1))
-        assertEquals(true, activity(confirmed, null).isShielded)
+        assertEquals(false, activity(confirmed, null).isShielded)
+        assertEquals(false, activity(received, null).isShielded)
+        assertEquals(true, activity(shielded, null).isShielded)
+        for (outputs in listOf(listOf(publicOutput), listOf(publicOutput, privateOutput))) {
+            assertEquals(false, activity(confirmed.copy(transactionOutputs = outputs), null).isShielded)
+        }
     }
 
     private fun activity(transaction: Transaction, swap: TransactionSwapMetadata?) =
