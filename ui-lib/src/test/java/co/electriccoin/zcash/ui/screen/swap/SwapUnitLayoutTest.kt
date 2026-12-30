@@ -16,6 +16,12 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.ZashiAssetCard
 import co.electriccoin.zcash.ui.design.util.stringRes
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import co.electriccoin.zcash.ui.fixture.ZashiMainTopAppBarStateFixture
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.screen.swap.ui.SwapAmountTextField
@@ -31,6 +37,23 @@ import kotlin.test.assertEquals
 @Config(sdk = [34], qualifiers = "es-w320dp-h640dp")
 class SwapUnitLayoutTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun changedQuoteExplainsTheRetryAboveTheButton() {
+        var taps = 0
+        val form = SwapState.previewViewOnly.copy(
+            infoFooter = stringRes(R.string.private_quote_changed),
+            primaryButton = ButtonState(text = stringRes("Retry quote"), onClick = { taps++ }),
+        )
+        compose.setContent {
+            ZcashTheme { SwapView(form, ZashiMainTopAppBarStateFixture.new()) }
+        }
+        val notice = RuntimeEnvironment.getApplication().getString(R.string.private_quote_changed)
+        compose.onNodeWithText(notice).performScrollTo().assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        compose.onNodeWithText("Retry quote").performScrollTo().assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, taps) }
+    }
 
     @Test
     fun assetPickerHonorsDisabledStateForCachedAndLoadingCards() {

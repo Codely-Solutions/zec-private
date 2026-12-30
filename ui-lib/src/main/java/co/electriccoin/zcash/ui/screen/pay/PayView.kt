@@ -57,7 +57,6 @@ import co.electriccoin.zcash.ui.design.component.ZashiButton
 import co.electriccoin.zcash.ui.design.component.ZashiChipButton
 import co.electriccoin.zcash.ui.design.component.ZashiIconButton
 import co.electriccoin.zcash.ui.design.component.ZashiImageButton
-import co.electriccoin.zcash.ui.design.component.ZashiInfoText
 import co.electriccoin.zcash.ui.design.component.ZashiNumberTextField
 import co.electriccoin.zcash.ui.design.component.ZashiNumberTextFieldDefaults
 import co.electriccoin.zcash.ui.design.component.ZashiSmallTopAppBar
@@ -79,7 +78,7 @@ import co.electriccoin.zcash.ui.fixture.ZashiMainTopAppBarStateFixture
 import co.electriccoin.zcash.ui.screen.balances.BalanceWidget
 import co.electriccoin.zcash.ui.screen.balances.BalanceWidgetState
 import co.electriccoin.zcash.ui.screen.swap.SlippageButton
-import co.electriccoin.zcash.ui.screen.swap.SwapErrorFooter
+import co.electriccoin.zcash.ui.screen.swap.QuoteFooter
 import co.electriccoin.zcash.ui.screen.swap.SwapErrorFooterState
 
 @Composable
@@ -155,15 +154,7 @@ internal fun PayView(
                 SlippageButton(state.slippage)
                 Spacer(1f)
                 Spacer(12.dp)
-                if (state.errorFooter != null) {
-                    SwapErrorFooter(state.errorFooter)
-                    Spacer(36.dp)
-                } else if (state.infoFooter != null) {
-                    ZashiInfoText(text = state.infoFooter.getValue())
-                    Spacer(28.dp)
-                } else {
-                    Spacer(4.dp)
-                }
+                QuoteFooter(state.errorFooter, state.infoFooter)
                 if (state.primaryButton != null) {
                     ZashiButton(
                         modifier =

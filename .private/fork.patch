@@ -82657,7 +82657,7 @@ index 5cf20b207..e2d94ccef 100644
 +    val requestAmount: RequestAmount = RequestAmount.PENDING,
 +    val enteredFiat: Boolean = false,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayView.kt
-index 1ea05937b..7ec91fb63 100644
+index 1ea05937b..4accf8a9d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayView.kt
 @@ -3 +2,0 @@ package co.electriccoin.zcash.ui.screen.pay
@@ -82666,16 +82666,32 @@ index 1ea05937b..7ec91fb63 100644
 -import androidx.compose.foundation.layout.offset
 @@ -29 +26,0 @@ import androidx.compose.ui.Alignment
 -import androidx.compose.ui.Alignment.Companion.BottomEnd
-@@ -84 +80,0 @@ import co.electriccoin.zcash.ui.screen.balances.BalanceWidgetState
+@@ -63 +59,0 @@ import co.electriccoin.zcash.ui.design.component.ZashiImageButton
+-import co.electriccoin.zcash.ui.design.component.ZashiInfoText
+@@ -84 +79,0 @@ import co.electriccoin.zcash.ui.screen.balances.BalanceWidgetState
 -import co.electriccoin.zcash.ui.screen.send.view.SendAddressBookHint
-@@ -139,6 +134,0 @@ internal fun PayView(
+@@ -86 +81 @@ import co.electriccoin.zcash.ui.screen.swap.SlippageButton
+-import co.electriccoin.zcash.ui.screen.swap.SwapErrorFooter
++import co.electriccoin.zcash.ui.screen.swap.QuoteFooter
+@@ -139,6 +133,0 @@ internal fun PayView(
 -                AnimatedVisibility(visible = state.isABHintVisible) {
 -                    Column {
 -                        Spacer(8.dp)
 -                        SendAddressBookHint(Modifier.fillMaxWidth())
 -                    }
 -                }
-@@ -196,16 +186,5 @@ private fun ZecAmountText(state: PayState) {
+@@ -168,9 +157 @@ internal fun PayView(
+-                if (state.errorFooter != null) {
+-                    SwapErrorFooter(state.errorFooter)
+-                    Spacer(36.dp)
+-                } else if (state.infoFooter != null) {
+-                    ZashiInfoText(text = state.infoFooter.getValue())
+-                    Spacer(28.dp)
+-                } else {
+-                    Spacer(4.dp)
+-                }
++                QuoteFooter(state.errorFooter, state.infoFooter)
+@@ -196,16 +177,5 @@ private fun ZecAmountText(state: PayState) {
 -        Box {
 -            Image(
 -                modifier = Modifier.size(24.dp),
@@ -82697,9 +82713,9 @@ index 1ea05937b..7ec91fb63 100644
 +            painter = painterResource(R.drawable.ic_zec_round_full),
 +            contentDescription = null
 +        )
-@@ -485 +463,0 @@ private fun Preview() {
+@@ -485 +454,0 @@ private fun Preview() {
 -                    isABHintVisible = true,
-@@ -543 +520,0 @@ private fun ErrorPreview() {
+@@ -543 +511,0 @@ private fun ErrorPreview() {
 -                    isABHintVisible = true,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/info/PayInfoScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/info/PayInfoScreen.kt
 index 330d59e33..2de22f527 100644
@@ -92977,6 +92993,45 @@ index d7080a80c..19c65d85e 100644
 +    val price = usdPrice?.takeIf { it.signum() > 0 } ?: return null
 +    return amount?.divide(price, decimals, RoundingMode.DOWN)
 +}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapView.kt
+index ca1160908..6eca8b352 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapView.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapView.kt
+@@ -29,0 +30,4 @@ import androidx.compose.ui.Modifier
++import androidx.compose.ui.semantics.LiveRegionMode
++import androidx.compose.ui.semantics.liveRegion
++import androidx.compose.ui.semantics.semantics
++import co.electriccoin.zcash.ui.design.util.StringResource
+@@ -159,11 +163 @@ internal fun SwapView(
+-                if (state.errorFooter != null) {
+-                    SwapErrorFooter(state.errorFooter)
+-                    Spacer(36.dp)
+-                } else if (state.infoFooter != null) {
+-                    ZashiInfoText(
+-                        text = state.infoFooter.getValue()
+-                    )
+-                    Spacer(28.dp)
+-                } else {
+-                    Spacer(4.dp)
+-                }
++                QuoteFooter(state.errorFooter, state.infoFooter)
+@@ -187,0 +182,16 @@ internal fun SwapView(
++@Composable
++internal fun QuoteFooter(error: SwapErrorFooterState?, info: StringResource?) {
++    if (error != null) {
++        SwapErrorFooter(error)
++        Spacer(36.dp)
++    } else if (info != null) {
++        ZashiInfoText(
++            text = info.getValue(),
++            textModifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
++        )
++        Spacer(28.dp)
++    } else {
++        Spacer(4.dp)
++    }
++}
++
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactScreen.kt
 index b3aed2335..19ad5712e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactScreen.kt
@@ -144990,10 +145045,10 @@ index 000000000..d9d89fcba
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapUnitLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapUnitLayoutTest.kt
 new file mode 100644
-index 000000000..35feb698a
+index 000000000..bd9e4ef7b
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapUnitLayoutTest.kt
-@@ -0,0 +1,82 @@
+@@ -0,0 +1,105 @@
 +package co.electriccoin.zcash.ui.screen.swap
 +
 +import androidx.compose.runtime.mutableStateOf
@@ -145012,6 +145067,12 @@ index 000000000..35feb698a
 +import co.electriccoin.zcash.ui.design.component.ZashiAssetCard
 +import co.electriccoin.zcash.ui.design.util.stringRes
 +import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import androidx.compose.ui.test.SemanticsMatcher
++import androidx.compose.ui.test.assert
++import androidx.compose.ui.semantics.LiveRegionMode
++import androidx.compose.ui.semantics.SemanticsProperties
++import co.electriccoin.zcash.ui.fixture.ZashiMainTopAppBarStateFixture
 +import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 +import co.electriccoin.zcash.ui.screen.swap.ui.SwapAmountTextField
@@ -145027,6 +145088,23 @@ index 000000000..35feb698a
 +@Config(sdk = [34], qualifiers = "es-w320dp-h640dp")
 +class SwapUnitLayoutTest {
 +    @get:Rule val compose = createComposeRule()
++
++    @Test
++    fun changedQuoteExplainsTheRetryAboveTheButton() {
++        var taps = 0
++        val form = SwapState.previewViewOnly.copy(
++            infoFooter = stringRes(R.string.private_quote_changed),
++            primaryButton = ButtonState(text = stringRes("Retry quote"), onClick = { taps++ }),
++        )
++        compose.setContent {
++            ZcashTheme { SwapView(form, ZashiMainTopAppBarStateFixture.new()) }
++        }
++        val notice = RuntimeEnvironment.getApplication().getString(R.string.private_quote_changed)
++        compose.onNodeWithText(notice).performScrollTo().assertIsDisplayed()
++            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
++        compose.onNodeWithText("Retry quote").performScrollTo().assertIsDisplayed().performClick()
++        compose.runOnIdle { assertEquals(1, taps) }
++    }
 +
 +    @Test
 +    fun assetPickerHonorsDisabledStateForCachedAndLoadingCards() {
