@@ -740,14 +740,16 @@ private suspend fun TestScope.verifyRecovery(
     assertEquals(expectedRoutes, router.forwardedRoutes.size)
     if (expectedRoutes == 1) {
         val destination = router.forwardedRoutes.single()
-        if (complete) assertEquals(MigrationScheduledArgs, destination)
-        else assertTrue(destination is MigrationKeystoneSignArgs)
+        if (complete) {
+            assertEquals(MigrationScheduledArgs, destination)
+        } else {
+            assertTrue(destination is MigrationKeystoneSignArgs)
+            verifyReturningRound(vm, schedule, rounds, router)
+        }
     }
-    if (expectedRoutes == 1 && !complete) {
-        verifyReturningRound(vm, schedule, rounds, router)
-    }
-    coVerify(exactly = if (fresh) 1 else 0) { tor.store(any(), any()) }
-    coVerify(exactly = if (fresh) 1 else 0) { sdk.proposeMigrationTransfers(any()) }
+    val proposals = if (fresh) 1 else 0
+    coVerify(exactly = proposals) { tor.store(any(), any()) }
+    coVerify(exactly = proposals) { sdk.proposeMigrationTransfers(any()) }
     collection.cancel()
 }
 

@@ -148,11 +148,12 @@ class MigrationReviewVM(
         val owner = ownerOfAutomaticReview ?: return
         val schedule = (proposeLce.state.value.success as? ReviewProposal.Automatic)?.schedule ?: return
         val returned = pendingKeystonePczts.get(owner.accountKey)
-        if (returned != null && returned.returnedPlan === schedule &&
+        val matches = returned?.returnedPlan === schedule
+        if (matches &&
             pendingMigrationScheduleRepository.peek(owner.accountKey) === schedule &&
             migrationWrites.currentAccount(owner) is KeystoneAccount
         ) {
-            returnedBatch.value = ReturnedRound(returned)
+            returnedBatch.value = ReturnedRound(checkNotNull(returned))
         }
     }
 
