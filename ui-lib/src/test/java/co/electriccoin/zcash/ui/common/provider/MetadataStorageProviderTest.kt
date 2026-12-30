@@ -130,6 +130,20 @@ class MetadataStorageProviderTest {
     }
 
     @Test
+    fun nonRegularAccountFilesCannotDisappearFromTheMerge() {
+        val key = metadataKey(0, 1)
+        val (name, legacy) = key.fileIdentifiers()
+        val canonical = metadataFile(name, "unchanged")
+        val sibling = File(metadataDir, legacy)
+        assertTrue(sibling.mkdir())
+        assertFailsWith<IOException> { provider.getStorageFiles(key) }
+        assertTrue(sibling.delete())
+        assertTrue(File(metadataDir, "$legacy.undecodable-1").mkdir())
+        assertFailsWith<IOException> { provider.getStorageFiles(key) }
+        assertEquals("unchanged", canonical.readText())
+    }
+
+    @Test
     fun getStorageFilesThrowsWhenTheDirectoryCannotBeListed() {
         filesDir.mkdirs()
         metadataDir.writeText("not a directory")

@@ -42,6 +42,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.onSubscription
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.combine
@@ -144,6 +147,7 @@ class MetadataRepositoryImpl(
 
     private val keyMutex = Mutex()
     private val retryReads = MutableSharedFlow<AccountUuid>()
+    private val failedReads = MutableStateFlow(emptySet<TransactionNoteOwner>())
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override val metadata: StateFlow<Map<AccountUuid, MetadataV3>> =
@@ -172,7 +176,7 @@ class MetadataRepositoryImpl(
             accountDataSource.selectedAccount.map { it?.sdkAccount?.accountUuid }.distinctUntilChanged(),
             metadata
         ) { uuid, all ->
-            uuid?.let { id -> all[id]?.let { id to it } }
+            uuid?.let { id -> id to all[id] }
         }.distinctUntilChanged()
 
     private val selectedMetadata = selectedSnapshot.map { it?.second }
@@ -384,24 +388,27 @@ class MetadataRepositoryImpl(
     }
 
     override fun observeActivityMetadata(): Flow<ActivityMetadata?> =
-        selectedSnapshot.map { entry ->
-            entry?.let { (id, data) ->
-                val owner = TransactionNoteOwner(id, walletWriteAccess.token())
-                val retry: (() -> Unit)? = if (data.incompleteRead) {
-                    {
-                        scope.launch {
-                            if (walletWriteAccess.permits(owner.token) &&
-                                accountDataSource.selectedAccount.first()?.sdkAccount?.accountUuid == id &&
-                                metadata.value[id]?.incompleteRead == true
-                            ) retryReads.emit(id)
-                        }
-                    }
-                } else {
-                    null
-                }
-                ActivityMetadata(owner, data.accountMetadata, simpleSwapAssetProvider, retry)
+        combine(selectedSnapshot, failedReads) { entry, failures ->
+            val (id, data) = entry ?: return@combine null
+            val owner = TransactionNoteOwner(id, walletWriteAccess.token())
+            if (data == null && owner !in failures) return@combine null
+            Triple(owner, data, owner in failures || data?.incompleteRead != false)
+        }.distinctUntilChanged().map { state ->
+            state?.let { (owner, data, failed) ->
+                val retry = if (failed) retryActivity(owner) else null
+                ActivityMetadata(owner, data, simpleSwapAssetProvider, retry)
             }
         }
+
+    private fun retryActivity(owner: TransactionNoteOwner): () -> Unit = {
+        scope.launch {
+            val id = owner.accountUuid
+            if (walletWriteAccess.permits(owner.token) &&
+                accountDataSource.selectedAccount.first()?.sdkAccount?.accountUuid == id &&
+                (owner in failedReads.value || metadata.value[id]?.incompleteRead == true)
+            ) retryReads.emit(id)
+        }
+    }
 
     override fun observeLastUsedAssetHistory(): Flow<Set<SimpleSwapAsset>?> =
         selectedMetadata
@@ -439,8 +446,14 @@ class MetadataRepositoryImpl(
             currentCoroutineContext().ensureActive()
             if (failure !is Exception) throw failure
             Twig.error { "Unable to read metadata: ${failure.javaClass.simpleName}" }
-            retryReads.first { it == account.sdkAccount.accountUuid }
-            walletWriteAccess.permits(version)
+            val owner = TransactionNoteOwner(account.sdkAccount.accountUuid, version)
+            try {
+                // Advertise Reload only after the reader can receive it.
+                retryReads.onSubscription { failedReads.update { it + owner } }.first { it == owner.accountUuid }
+                walletWriteAccess.permits(version)
+            } finally {
+                failedReads.update { it - owner }
+            }
         }
 
     override suspend fun setAccountColor(account: WalletAccount, color: Color): Boolean {

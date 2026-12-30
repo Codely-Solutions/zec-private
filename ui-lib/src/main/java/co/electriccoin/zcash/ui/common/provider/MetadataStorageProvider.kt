@@ -9,6 +9,7 @@ import java.io.IOException
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import java.nio.file.attribute.BasicFileAttributes
 
 interface MetadataStorageProvider {
     /**
@@ -64,11 +65,10 @@ class MetadataStorageProviderImpl(
         return key
             .fileIdentifiers()
             .flatMap { identifier ->
-                val setAside =
-                    dirFiles
-                        .filter { it.isFile && it.name.startsWith(identifier + UNDECODABLE_INFIX) }
-                        .sortedBy { it.name }
-                listOf(File(dir, identifier)).filter { it.isFile } + setAside
+                // A failed stat must not look like an absent file. An exact name sorts before its suffixes.
+                dirFiles.filter { it.name == identifier || it.name.startsWith(identifier + UNDECODABLE_INFIX) }
+                    .onEach { it.requireRegularFile() }
+                    .sortedBy { it.name }
             }
     }
 
@@ -77,7 +77,13 @@ class MetadataStorageProviderImpl(
         if (!file.exists()) {
             file.createNewFile()
         }
+        file.requireRegularFile()
         return file
+    }
+
+    private fun File.requireRegularFile() {
+        val attributes = Files.readAttributes(toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+        if (!attributes.isRegularFile) throw IOException("Unexpected wallet storage entry")
     }
 
     override fun sizeOf(file: File): Long = Files.size(file.toPath())
@@ -103,9 +109,6 @@ class MetadataStorageProviderImpl(
 
     override fun deleteStorageFiles() {
         val dir = getOrCreateMetadataDir()
-        if (!Files.isDirectory(dir.toPath(), LinkOption.NOFOLLOW_LINKS)) {
-            throw IOException("Metadata directory is unavailable")
-        }
         val targets = dir.listFiles { file -> ownedFileName.matches(file.name) }
             ?: throw IOException("Failed to list metadata files")
         var failed = false
@@ -126,6 +129,9 @@ class MetadataStorageProviderImpl(
         val metadataDir = File(filesDir, "metadata")
         if (!metadataDir.exists()) {
             Files.createDirectory(metadataDir.toPath())
+        }
+        if (!Files.isDirectory(metadataDir.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+            throw IOException("Metadata directory is unavailable")
         }
         if (!parentSynced) {
             directorySync.sync(filesDir)

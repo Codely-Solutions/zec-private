@@ -154,6 +154,22 @@ class MetadataRepositorySelectedAccountTest {
     }
 
     @Test
+    fun activityCanRecoverTheFirstFailedKeyWithoutOpeningDetails() = runTest {
+        failFirstKey = true
+        val rows = MutableStateFlow<List<Transaction>?>(emptyList())
+        val transactions = mockk<TransactionRepository> { every { this@mockk.transactions } returns rows }
+        repository.metadata.produceIn(backgroundScope)
+        val results = GetActivitiesUseCase(transactions, repository).observe()
+        val failed = results.first { it.retryHistory != null }
+        assertTrue(failed.rows != null)
+        failFirstKey = false
+        checkNotNull(failed.retryHistory).invoke()
+        val loaded = repository.metadata.first { FIRST_UUID in it }
+        assertEquals(firstMetadata.value, loaded[FIRST_UUID])
+        assertEquals(2, firstKeyReads)
+    }
+
+    @Test
     fun reopeningDetailsRetriesAFailedKeyWhileAnotherReaderKeepsTheRepositoryAlive() = runTest {
         val transaction = mockk<SendTransaction.Success> {
             every { id } returns TransactionId.new(ByteArray(32))
