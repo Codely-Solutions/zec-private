@@ -320,18 +320,7 @@ private fun SendForm(
             ChangedMemoRecipient(memoState.text, recipientAddressState.address, setMemoState)
             return@Column
         }
-        if (recipientAddressState.paymentType.isPublicRecipient && memoState.hasDraft) {
-            PublicMemoConflict { setMemoState(MemoState.new("")) }
-        } else {
-            SendFormMemoTextField(
-                memoState = memoState,
-                setMemoState = { edited ->
-                    val owner = recipientAddressState.address.takeIf { recipientAddressState.type is AddressType.Valid }
-                    setMemoState(MemoState.new(edited.text, owner ?: (memoState as? MemoState.Correct)?.recipient))
-                },
-                isMemoFieldAvailable = isMemoFieldAvailable,
-            )
-        }
+        SendMemoEditor(recipientAddressState, memoState, isMemoFieldAvailable, setMemoState)
 
         Spacer(
             modifier =
@@ -351,6 +340,32 @@ private fun SendForm(
             onCreateZecSend = onCreateZecSend,
             recipientAddressState = recipientAddressState,
             selectedAccount = selectedAccount,
+        )
+    }
+}
+
+@Composable
+private fun SendMemoEditor(
+    recipient: RecipientAddressState,
+    memo: MemoState,
+    available: Boolean,
+    setMemo: (MemoState) -> Unit,
+) {
+    if (recipient.paymentType.isPublicRecipient && memo.hasDraft) {
+        PublicMemoConflict { setMemo(MemoState.new("")) }
+    } else {
+        SendFormMemoTextField(
+            memoState = memo,
+            setMemoState = { edited ->
+                val owner = recipient.address.takeIf { recipient.type is AddressType.Valid }
+                    ?: (memo as? MemoState.Correct)?.recipient
+                if (edited is MemoState.Correct && edited.text.isNotEmpty()) {
+                    setMemo(edited.copy(recipient = owner))
+                } else {
+                    setMemo(edited)
+                }
+            },
+            isMemoFieldAvailable = available,
         )
     }
 }

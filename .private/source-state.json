@@ -2217,7 +2217,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/SendAddressBookState.kt": "348304b563febb9c8fec282462572ce1d4ee605f061272a70ab8b80163db534c",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/model/SendStage.kt": "5e60f37288aca4666c6b95947f11c9a8a871acad51df299f359c0fe0056eca19",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendAddressBookHint.kt": "fa57a61ac4beac9210c2f0357b250d11f2385994f0d41aead186138b9677529f",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt": "764315c1060eb47b36ccdcc340cf6bf37ba44bc3324da65503f62e31886f65f1",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt": "b1984da58128ed8b5f60624c819fc4b612c857edd48d912da610bb7236a89046",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SignKeystoneTransactionBottomSheet.kt": "2cd83668f4619e98c5de1914cdb3f37435d8e875d0682e32c80e6e74d46b99fb",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SignKeystoneTransactionScreen.kt": "5de28dd4e6ae88e8b6d3006056adae148630d69131a253bbc44b922ba805b5bf",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SignKeystoneTransactionState.kt": "11713c9d8da804d493fe6fc007b741a952397da57c52f294b76fcdaa0101c503",
