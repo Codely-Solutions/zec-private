@@ -52485,36 +52485,46 @@ index aa0c955b7..755c40549 100644
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/extension/ComponentActivityExt.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/extension/ComponentActivityExt.kt
-index 7dcfb0a20..d02cef8ad 100644
+index 7dcfb0a20..fcf83a594 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/extension/ComponentActivityExt.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/extension/ComponentActivityExt.kt
-@@ -3,0 +4,2 @@ import android.view.ViewGroup
-+import android.view.ViewStructure
-+import android.widget.FrameLayout
-@@ -25,4 +27,2 @@ internal fun ComponentActivity.setContentCompat(
+@@ -8 +7,0 @@ import androidx.compose.runtime.CompositionContext
+-import androidx.compose.ui.platform.ComposeView
+@@ -25,4 +24,2 @@ internal fun ComponentActivity.setContentCompat(
 -    val existingComposeView =
 -        window.decorView
 -            .findViewById<ViewGroup>(android.R.id.content)
 -            .getChildAt(0) as? ComposeView
 +    val container = window.decorView.findViewById<ViewGroup>(android.R.id.content)
 +    val existingComposeView = (container.getChildAt(0) as? WalletContent)?.contentView
-@@ -36 +36,2 @@ internal fun ComponentActivity.setContentCompat(
+@@ -36 +33,2 @@ internal fun ComponentActivity.setContentCompat(
 -        ComposeView(this).apply {
 +        val root = WalletContent(this)
 +        root.contentView.apply {
-@@ -46 +47 @@ internal fun ComponentActivity.setContentCompat(
+@@ -46 +44 @@ internal fun ComponentActivity.setContentCompat(
 -                this,
 +                root,
-@@ -55,0 +57,9 @@ internal fun ComponentActivity.setContentCompat(
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/extension/WalletContent.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/extension/WalletContent.kt
+new file mode 100644
+index 000000000..eacd14c0a
+--- /dev/null
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/extension/WalletContent.kt
+@@ -0,0 +1,15 @@
++package co.electriccoin.zcash.ui.common.extension
++
++import android.view.ViewStructure
++import android.widget.FrameLayout
++import androidx.activity.ComponentActivity
++import androidx.compose.ui.platform.ComposeView
++
 +// A manual autofill request can ignore importantForAutofill. Never export the wallet view tree.
-+private class WalletContent(activity: ComponentActivity) : FrameLayout(activity) {
++internal class WalletContent(activity: ComponentActivity) : FrameLayout(activity) {
 +    val contentView = ComposeView(activity).also { addView(it) }
 +
 +    override fun dispatchProvideAutofillStructure(structure: ViewStructure, flags: Int) {
 +        structure.setChildCount(0)
 +    }
 +}
-+
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/ledger/LedgerContracts.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/ledger/LedgerContracts.kt
 index 996645a58..0bd478ead 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/ledger/LedgerContracts.kt

@@ -1,13 +1,10 @@
 package co.electriccoin.zcash.ui.common.extension
 
 import android.view.ViewGroup
-import android.view.ViewStructure
-import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionContext
-import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.lifecycle.findViewTreeViewModelStoreOwner
@@ -51,15 +48,6 @@ internal fun ComponentActivity.setContentCompat(
                 )
             )
         }
-    }
-}
-
-// A manual autofill request can ignore importantForAutofill. Never export the wallet view tree.
-private class WalletContent(activity: ComponentActivity) : FrameLayout(activity) {
-    val contentView = ComposeView(activity).also { addView(it) }
-
-    override fun dispatchProvideAutofillStructure(structure: ViewStructure, flags: Int) {
-        structure.setChildCount(0)
     }
 }
 
