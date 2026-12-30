@@ -708,7 +708,7 @@
   "feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupVMViewOnlyTest.kt": "749bcc28a10881611cc3bb8bf5aefa06a3aa4c287da445f9188d0d5465e75871",
   "feature-migration/src/test/java/co/electriccoin/zcash/work/IsPreparationTransferTest.kt": "1492f824e88e441a4413a234e2b44a4dd410601437f38c067dee85d9cca969df",
   "feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationAlertCleanupTest.kt": "755d93e56e628b249e9a3c7a416ddbfa60fb26f8151d37195a06e881c8c35418",
-  "feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationBroadcastRoutingTest.kt": "23a7e545e9cce1cb35c47b9789a4b9c57dc3bf6d6037128c5922701e2e1fbdfd",
+  "feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationBroadcastRoutingTest.kt": "608fb78badd6278e01efcc7b1f63d43aae64657d9609eb64d43bad1f84080af5",
   "feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationCompletionNotificationTest.kt": "05063993c1be7c6ffe1ee2e417ffa615ecf4eae1dfc4c8f3b660e88761a012b1",
   "feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationDriveOnceTest.kt": "d630e44e6839a083e07eb65a005f0569cf5d67a4ed20cbb40c4b4de758bb5f01",
   "feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationLiveDriverTest.kt": "9d49c6095bc5a496f350b5f653ae19cd450be0dd8af9f8faf2ea53883b99bab7",

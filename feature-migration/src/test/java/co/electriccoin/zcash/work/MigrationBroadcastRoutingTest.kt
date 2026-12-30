@@ -53,6 +53,7 @@ class MigrationBroadcastRoutingTest {
         }
         val provider = mockk<SynchronizerProvider> {
             every { synchronizer } returns MutableStateFlow(walletSync)
+            every { matchesSynchronizerSnapshot(walletSync) } returns true
             coEvery { getSynchronizerOrNull() } returns walletSync
         }
         val activity = object : LastNetworkActivityStorageProvider {

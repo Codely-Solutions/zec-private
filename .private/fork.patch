@@ -21330,10 +21330,10 @@ index 000000000..c2edcb0b3
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationBroadcastRoutingTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationBroadcastRoutingTest.kt
 new file mode 100644
-index 000000000..e240eadb5
+index 000000000..c520854c5
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationBroadcastRoutingTest.kt
-@@ -0,0 +1,102 @@
+@@ -0,0 +1,103 @@
 +package co.electriccoin.zcash.work
 +
 +import android.content.Context
@@ -21389,6 +21389,7 @@ index 000000000..e240eadb5
 +        }
 +        val provider = mockk<SynchronizerProvider> {
 +            every { synchronizer } returns MutableStateFlow(walletSync)
++            every { matchesSynchronizerSnapshot(walletSync) } returns true
 +            coEvery { getSynchronizerOrNull() } returns walletSync
 +        }
 +        val activity = object : LastNetworkActivityStorageProvider {
