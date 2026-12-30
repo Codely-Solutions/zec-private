@@ -859,6 +859,8 @@ class MetadataDataSourceTest {
             every { metadataProvider.readMetadataFromFile(legacyFile, key) } throws IOException("offline")
             val source = dataSource()
             assertEquals(null, source.readTxNote("tx1", key))
+            assertFalse(source.replaceTxNote("tx1", key, null, "draft"))
+            assertFalse(written.isCaptured)
             val recovered = metadata(
                 lastUpdated = 2,
                 annotations = listOf(annotation("tx1", "recovered", 2)),

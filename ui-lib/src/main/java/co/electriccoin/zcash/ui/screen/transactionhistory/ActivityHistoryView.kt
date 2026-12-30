@@ -140,6 +140,11 @@ fun ActivityHistoryView(
                     )
                 }
 
+                state.retryHistory?.let { retry ->
+                    ZashiTextButton(onClick = retry, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.activity_reload_history))
+                    }
+                }
                 state.retryMemoSearch?.let { retry ->
                     ZashiTextButton(onClick = retry, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.activity_retry_memos))
@@ -198,6 +203,7 @@ private fun EmptyActivity(state: ActivityHistoryState.Empty, query: String, modi
         modifier = modifier,
         title = stringResource(
             when {
+                state.retryHistory != null -> R.string.activity_missing_history
                 state.retryMemoSearch != null || state.searchPending -> R.string.activity_incomplete_search
                 filtered -> DesignR.string.common_empty_screen_title
                 else -> R.string.activity_empty
@@ -205,6 +211,7 @@ private fun EmptyActivity(state: ActivityHistoryState.Empty, query: String, modi
         ),
         subtitle = stringResource(
             when {
+                state.retryHistory != null -> R.string.activity_missing_details
                 state.searchPending -> R.string.activity_search_pending
                 state.retryMemoSearch != null -> R.string.activity_memos_unavailable
                 filtered -> R.string.activity_no_matches

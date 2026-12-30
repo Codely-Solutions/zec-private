@@ -100,6 +100,7 @@ class ActivityHistoryVM(
                         onClear = resetTransactionFilters::invoke,
                         searchPending = result.searchPending,
                         retryMemoSearch = result.retryMemoSearch,
+                        retryHistory = result.retryHistory,
                     )
                 }
 
@@ -110,6 +111,7 @@ class ActivityHistoryVM(
                         filters = filters,
                         searchHash = searchHash,
                         retryMemoSearch = result.retryMemoSearch,
+                        retryHistory = result.retryHistory,
                     )
                 }
             }
@@ -131,6 +133,7 @@ class ActivityHistoryVM(
         filters: List<TransactionFilter>,
         searchHash: String,
         retryMemoSearch: (() -> Unit)?,
+        retryHistory: (() -> Unit)?,
     ): ActivityHistoryState.Data {
         val now = ZonedDateTime.now().toLocalDate()
         val items =
@@ -190,6 +193,7 @@ class ActivityHistoryVM(
             filterButton = filterButton(filters.size),
             filtersId = searchHash,
             retryMemoSearch = retryMemoSearch,
+            retryHistory = retryHistory,
         )
     }
 

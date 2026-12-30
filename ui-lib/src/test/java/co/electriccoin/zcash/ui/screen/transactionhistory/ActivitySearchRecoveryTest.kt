@@ -35,6 +35,26 @@ class ActivitySearchRecoveryTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
+    fun incompleteActivityOffersReloadWithoutClearingTheSearch() {
+        val partial = mutableStateOf(true)
+        compose.setContent {
+            val button = IconButtonState(icon = R.drawable.ic_transaction_filters, onClick = {})
+            val reload: (() -> Unit)? = if (partial.value) ({ partial.value = false }) else null
+            ZcashTheme {
+                ActivityHistoryView(
+                    state = ActivityHistoryState.Empty({}, button, {}, retryHistory = reload),
+                    search = TextFieldState(stringRes("BTC"), onValueChange = {}),
+                    mainAppBarState = null,
+                )
+            }
+        }
+        compose.onNodeWithText("Some activity couldn’t load").assertExists()
+        compose.onNodeWithText("History incomplete · Reload").performClick()
+        compose.onNodeWithText("History incomplete · Reload").assertDoesNotExist()
+        compose.onNodeWithText("BTC").assertExists()
+    }
+
+    @Test
     fun pendingChipExposesSelectionOnTheControlThatTogglesIt() {
         val selection = mutableStateOf(emptyList<TransactionFilter>())
         compose.setContent {

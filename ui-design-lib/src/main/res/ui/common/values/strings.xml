@@ -1539,6 +1539,9 @@
     <string name="activity_empty">No activity yet</string>
     <string name="activity_empty_hint">Payments and swaps will appear here as your wallet syncs.</string>
     <string name="activity_no_matches">Try a different search or change your filters.</string>
+    <string name="activity_reload_history">History incomplete · Reload</string>
+    <string name="activity_missing_history">Some activity couldn’t load</string>
+    <string name="activity_missing_details">Swaps, notes and bookmarks may be missing.</string>
     <string name="activity_retry_memos">Try searching memos again</string>
     <string name="activity_memos_unavailable">Couldn’t check memos. You can retry without changing your search.</string>
     <string name="activity_search_pending">Some contacts or memos are still loading. Matches will appear here. You can also change or clear your search.</string>

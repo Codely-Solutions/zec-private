@@ -188,7 +188,7 @@ class MetadataDataSourceImpl(
 
     override suspend fun replaceTxNote(txId: String, key: MetadataKey, expected: String?, note: String?) =
         mutex.withLock {
-            updateMetadata(key, refreshOnConflict = true) { metadata ->
+            updateMetadata(key, editingNote = true) { metadata ->
                 // A file missing when the editor opened can rejoin the merge before this write.
                 if (metadata.annotations.find { it.txId == txId }?.content != expected) return@updateMetadata null
                 metadata.copy(
@@ -437,10 +437,14 @@ class MetadataDataSourceImpl(
 
             otherReads.filter { (_, read) -> read == FileRead.Empty }.forEach { (file, _) -> deleteLogged(file) }
 
-            val incomplete = canonicalRead.incomplete || otherReads.any { (_, read) -> read.incomplete }
+            val access = when {
+                otherReads.any { it.second == FileRead.Unreadable } -> MetadataAccess.RETRYABLE
+                canonicalRead.incomplete || otherReads.any { it.second.incomplete } -> MetadataAccess.PARTIAL
+                else -> MetadataAccess.COMPLETE
+            }
             val canonicalMetadata = canonicalRead.decoded()
             if (decodedOthers.isEmpty()) {
-                return@withContext (canonicalMetadata ?: defaultMetadata()).withReadStatus(incomplete)
+                return@withContext (canonicalMetadata ?: defaultMetadata()).copy(access = access)
             }
 
             val merged =
@@ -448,7 +452,7 @@ class MetadataDataSourceImpl(
             if (writeToLocalStorage(merged, key)) {
                 retireMergedFiles(canonicalFile, decodedOthers)
             }
-            merged.withReadStatus(incomplete)
+            merged.copy(access = access)
         }
 
     /**
@@ -636,7 +640,7 @@ class MetadataDataSourceImpl(
 
     private suspend fun updateMetadata(
         key: MetadataKey,
-        refreshOnConflict: Boolean = false,
+        editingNote: Boolean = false,
         transform: (AccountMetadataV3) -> AccountMetadataV3?
     ): Boolean =
         withContext(ioDispatcher) {
@@ -646,13 +650,18 @@ class MetadataDataSourceImpl(
                 return@withContext false
             }
 
+            // Don't timestamp a replacement while a transient failure could be hiding a newer note.
+            if (editingNote && metadata.access == MetadataAccess.RETRYABLE) {
+                metadataUpdatePipeline.emit(key to metadata)
+                return@withContext false
+            }
             val accountMetadata = metadata.accountMetadata
 
             val updatedMetadata =
                 metadata.copy(
                     lastUpdated = Instant.now(),
                     accountMetadata = transform(accountMetadata) ?: run {
-                        if (refreshOnConflict) metadataUpdatePipeline.emit(key to metadata)
+                        if (editingNote) metadataUpdatePipeline.emit(key to metadata)
                         return@withContext false
                     }
                 )
@@ -691,9 +700,6 @@ private data class FileSignature(
     val lastModified: Long,
     val keyFingerprint: String
 )
-
-private fun MetadataV3.withReadStatus(incomplete: Boolean): MetadataV3 =
-    if (incomplete) copy(access = MetadataAccess.PARTIAL) else this
 
 /**
  * The outcome of reading one metadata file.

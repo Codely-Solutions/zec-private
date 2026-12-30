@@ -122,6 +122,19 @@ class MetadataRepositorySelectedAccountTest {
     }
 
     @Test
+    fun retryHistoryRecoversWhileTheActivityListStaysOpen() = runTest {
+        val partial = checkNotNull(firstMetadata.value).copy(access = MetadataAccess.PARTIAL)
+        val initial = MutableStateFlow<MetadataV3?>(partial)
+        var reads = 0
+        firstReader = { if (++reads == 1) initial else firstMetadata }
+        val snapshots = repository.observeActivityMetadata().dropWhile { it == null }.produceIn(backgroundScope)
+        val retry = checkNotNull(snapshots.receive()?.retryHistory)
+        retry()
+        assertTrue(checkNotNull(snapshots.receive()).retryHistory == null)
+        assertEquals(2, reads)
+    }
+
+    @Test
     fun reopeningDetailsCanReplaceAPartialReadWhileActivityRemainsSubscribed() = runTest {
         val transaction = mockk<SendTransaction.Success> {
             every { id } returns TransactionId.new(ByteArray(32))
@@ -187,7 +200,7 @@ class MetadataRepositorySelectedAccountTest {
         val failed = (5..9).map { row(it, null, mockk<SendTransaction.Failed>()) }
         val rows = MutableStateFlow<List<Transaction>?>(failed + listOf(earlier, pending, mined, other))
         val transactions = mockk<TransactionRepository> { every { this@mockk.transactions } returns rows }
-        val history = GetActivitiesUseCase(transactions, repository).observe().first { it != null }
+        val history = GetActivitiesUseCase(transactions, repository).observe().first { it.rows != null }.rows
         assertEquals(
             listOf(other, pending) + failed.reversed() + listOf(mined, earlier),
             history?.map { (it as ActivityData.ByTransaction).transaction }
@@ -205,15 +218,15 @@ class MetadataRepositorySelectedAccountTest {
         }
         val rows = MutableStateFlow<List<Transaction>?>(listOf(row(FIRST_UUID, FIRST_SWAP)))
         val transactions = mockk<TransactionRepository> { every { this@mockk.transactions } returns rows }
-        val activity = GetActivitiesUseCase(transactions, repository).observe().dropWhile { it == null }
+        val activity = GetActivitiesUseCase(transactions, repository).observe().dropWhile { it.rows == null }
             .produceIn(backgroundScope)
         fun owner(list: List<ActivityData>?) =
             (list?.single() as ActivityData.ByTransaction).metadata.noteOwner?.accountUuid
-        assertEquals(FIRST_UUID, owner(activity.receive()))
+        assertEquals(FIRST_UUID, owner(activity.receive().rows))
         selection.value = second
-        assertEquals(null, activity.receive())
+        assertEquals(null, activity.receive().rows)
         rows.value = listOf(row(SECOND_UUID, SECOND_SWAP))
-        assertEquals(SECOND_UUID, owner(activity.receive()))
+        assertEquals(SECOND_UUID, owner(activity.receive().rows))
     }
 
     @Test

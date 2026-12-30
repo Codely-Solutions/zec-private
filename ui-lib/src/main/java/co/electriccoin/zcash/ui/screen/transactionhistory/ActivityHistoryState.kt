@@ -9,6 +9,7 @@ sealed interface ActivityHistoryState {
     val onBack: () -> Unit
     val filterButton: IconButtonState
     val retryMemoSearch: (() -> Unit)? get() = null
+    val retryHistory: (() -> Unit)? get() = null
 
     data class Loading(
         override val onBack: () -> Unit,
@@ -21,6 +22,7 @@ sealed interface ActivityHistoryState {
         val onClear: () -> Unit,
         val searchPending: Boolean = false,
         override val retryMemoSearch: (() -> Unit)? = null,
+        override val retryHistory: (() -> Unit)? = null,
     ) : ActivityHistoryState
 
     data class Data(
@@ -29,6 +31,7 @@ sealed interface ActivityHistoryState {
         val items: List<ActivityHistoryItem>,
         val filtersId: String = UUID.randomUUID().toString(),
         override val retryMemoSearch: (() -> Unit)? = null,
+        override val retryHistory: (() -> Unit)? = null,
     ) : ActivityHistoryState
 }
 

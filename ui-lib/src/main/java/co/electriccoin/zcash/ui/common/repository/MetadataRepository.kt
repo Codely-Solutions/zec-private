@@ -59,6 +59,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.math.BigDecimal
@@ -386,7 +387,19 @@ class MetadataRepositoryImpl(
         selectedSnapshot.map { entry ->
             entry?.let { (id, data) ->
                 val owner = TransactionNoteOwner(id, walletWriteAccess.token())
-                ActivityMetadata(owner, data.accountMetadata, simpleSwapAssetProvider)
+                val retry: (() -> Unit)? = if (data.incompleteRead) {
+                    {
+                        scope.launch {
+                            if (walletWriteAccess.permits(owner.token) &&
+                                accountDataSource.selectedAccount.first()?.sdkAccount?.accountUuid == id &&
+                                metadata.value[id]?.incompleteRead == true
+                            ) retryReads.emit(id)
+                        }
+                    }
+                } else {
+                    null
+                }
+                ActivityMetadata(owner, data.accountMetadata, simpleSwapAssetProvider, retry)
             }
         }
 

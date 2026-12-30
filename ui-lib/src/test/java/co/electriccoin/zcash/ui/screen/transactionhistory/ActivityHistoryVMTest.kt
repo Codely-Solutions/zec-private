@@ -241,7 +241,7 @@ class ActivityHistoryVMTest {
         val history = history(activity)
         displayed(history)
         val home = ActivityWidgetVM(
-            getActivities = mockk { every { observe() } returns flowOf(listOf(activity)) },
+            getActivities = mockk { every { observe() } returns flowOf(ActivityResults(listOf(activity))) },
             getWalletRestoringState = mockk {
                 every { observe() } returns kotlinx.coroutines.flow.MutableStateFlow(WalletRestoringState.NONE)
             },

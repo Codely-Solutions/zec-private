@@ -40,7 +40,7 @@ data class MetadataV3(
 }
 
 // A damaged sibling file leaves the canonical file writable but may hide a past deposit.
-enum class MetadataAccess { COMPLETE, PARTIAL, READ_ONLY }
+enum class MetadataAccess { COMPLETE, PARTIAL, RETRYABLE, READ_ONLY }
 
 @JsonIgnoreUnknownKeys
 @Serializable

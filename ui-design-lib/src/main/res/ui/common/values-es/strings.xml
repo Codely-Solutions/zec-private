@@ -1414,6 +1414,9 @@
     <string name="activity_empty">Aún no hay actividad</string>
     <string name="activity_empty_hint">Los pagos e intercambios aparecerán aquí al sincronizar tu billetera.</string>
     <string name="activity_no_matches">Prueba otra búsqueda o cambia los filtros.</string>
+    <string name="activity_reload_history">Historial incompleto · Recargar</string>
+    <string name="activity_missing_history">Falta parte de la actividad</string>
+    <string name="activity_missing_details">Pueden faltar intercambios, notas y marcadores.</string>
     <string name="activity_retry_memos">Volver a buscar en mensajes</string>
     <string name="activity_memos_unavailable">No se pudieron consultar los mensajes. Puedes reintentar sin cambiar la búsqueda.</string>
     <string name="activity_search_pending">Todavía se están cargando contactos o mensajes. Los resultados aparecerán aquí. También puedes cambiar o borrar la búsqueda.</string>

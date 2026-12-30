@@ -44331,7 +44331,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..6c85473f5 100644
+index 7b9af8bf7..c98831d43 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -42 +41,0 @@
@@ -45115,7 +45115,7 @@ index 7b9af8bf7..6c85473f5 100644
 -    <string name="migrationTipUnavailable_message">Zodl debe terminar de sincronizar antes de planificar una migración. Inténtalo de nuevo en un momento.</string>
 +    <string name="migrationTipUnavailable_title">ZEC Private sigue sincronizando</string>
 +    <string name="migrationTipUnavailable_message">ZEC Private debe terminar de sincronizar antes de planificar una migración. Inténtalo de nuevo en un momento.</string>
-@@ -1337,0 +1405,25 @@
+@@ -1337,0 +1405,28 @@
 +    <string name="rejected_expired">Transacción rechazada: caducada</string>
 +    <string name="rejected_too_large">Transacción rechazada: demasiado grande</string>
 +    <string name="rejected_invalid">Transacción rechazada: no válida</string>
@@ -45128,6 +45128,9 @@ index 7b9af8bf7..6c85473f5 100644
 +    <string name="activity_empty">Aún no hay actividad</string>
 +    <string name="activity_empty_hint">Los pagos e intercambios aparecerán aquí al sincronizar tu billetera.</string>
 +    <string name="activity_no_matches">Prueba otra búsqueda o cambia los filtros.</string>
++    <string name="activity_reload_history">Historial incompleto · Recargar</string>
++    <string name="activity_missing_history">Falta parte de la actividad</string>
++    <string name="activity_missing_details">Pueden faltar intercambios, notas y marcadores.</string>
 +    <string name="activity_retry_memos">Volver a buscar en mensajes</string>
 +    <string name="activity_memos_unavailable">No se pudieron consultar los mensajes. Puedes reintentar sin cambiar la búsqueda.</string>
 +    <string name="activity_search_pending">Todavía se están cargando contactos o mensajes. Los resultados aparecerán aquí. También puedes cambiar o borrar la búsqueda.</string>
@@ -45181,7 +45184,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..111d5d7cb 100644
+index f41234151..c3965dbf0 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -17 +17 @@
@@ -46170,7 +46173,7 @@ index f41234151..111d5d7cb 100644
 +    <string name="migrationHome_expiredRange">Transfer %1$s expired</string>
 +    <string name="migrationHome_expired">A migration plan needs review</string>
 +    <string name="migrationHome_ready">Transfer %1$d is ready to send</string>
-@@ -1629,0 +1521,26 @@ Your vote can no longer be submitted.</string>
+@@ -1629,0 +1521,29 @@ Your vote can no longer be submitted.</string>
 +    <string name="private_refresh_swap">Refresh status</string>
 +    <string name="private_past_deposit">Deposit · Do not reuse</string>
 +    <string name="private_swap_saved_status">Saved status</string>
@@ -46192,6 +46195,9 @@ index f41234151..111d5d7cb 100644
 +    <string name="activity_empty">No activity yet</string>
 +    <string name="activity_empty_hint">Payments and swaps will appear here as your wallet syncs.</string>
 +    <string name="activity_no_matches">Try a different search or change your filters.</string>
++    <string name="activity_reload_history">History incomplete · Reload</string>
++    <string name="activity_missing_history">Some activity couldn’t load</string>
++    <string name="activity_missing_details">Swaps, notes and bookmarks may be missing.</string>
 +    <string name="activity_retry_memos">Try searching memos again</string>
 +    <string name="activity_memos_unavailable">Couldn’t check memos. You can retry without changing your search.</string>
 +    <string name="activity_search_pending">Some contacts or memos are still loading. Matches will appear here. You can also change or clear your search.</string>
@@ -51031,7 +51037,7 @@ index 6127bbaef..5a9200ee1 100644
 -    val canShowShieldMessage: Boolean,
 +    val shieldingAccounts: Set<AccountUuid>,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
-index abf14322d..336518f3a 100644
+index abf14322d..5c966d8e2 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -51049,17 +51055,17 @@ index abf14322d..336518f3a 100644
 @@ -54 +59 @@ interface MetadataDataSource {
 -    suspend fun flipTxAsBookmarked(txId: String, key: MetadataKey): Boolean
 +    fun observe(key: MetadataKey, version: Long): Flow<MetadataV3?> = observe(key)
-@@ -56,5 +61,3 @@ interface MetadataDataSource {
+@@ -56,5 +61 @@ interface MetadataDataSource {
 -    suspend fun createOrUpdateTxNote(
 -        txId: String,
 -        note: String,
 -        key: MetadataKey
 -    ): Boolean
 +    suspend fun setTxBookmarked(txId: String, key: MetadataKey, bookmarked: Boolean): Boolean
-+
-+    suspend fun readTxNote(txId: String, key: MetadataKey): String?
-@@ -62 +65 @@ interface MetadataDataSource {
+@@ -62 +63,3 @@ interface MetadataDataSource {
 -    suspend fun deleteTxNote(txId: String, key: MetadataKey): Boolean
++    suspend fun readTxNote(txId: String, key: MetadataKey): String?
++
 +    suspend fun replaceTxNote(txId: String, key: MetadataKey, expected: String?, note: String?): Boolean
 @@ -76 +79,4 @@ interface MetadataDataSource {
 -        key: MetadataKey
@@ -51153,7 +51159,7 @@ index abf14322d..336518f3a 100644
 -                it.copy(
 -                    content = null,
 -                    lastUpdated = Instant.now(),
-+            updateMetadata(key, refreshOnConflict = true) { metadata ->
++            updateMetadata(key, editingNote = true) { metadata ->
 +                // A file missing when the editor opened can rejoin the merge before this write.
 +                if (metadata.annotations.find { it.txId == txId }?.content != expected) return@updateMetadata null
 +                metadata.copy(
@@ -51299,21 +51305,25 @@ index abf14322d..336518f3a 100644
 -                )
 +                return@withContext decodedOthers.map { it.second.metadata }.mergeOrDefault()
 +                    .copy(access = MetadataAccess.READ_ONLY)
-@@ -403,0 +440 @@ class MetadataDataSourceImpl(
-+            val incomplete = canonicalRead.incomplete || otherReads.any { (_, read) -> read.incomplete }
-@@ -406,4 +443 @@ class MetadataDataSourceImpl(
+@@ -403,0 +440,5 @@ class MetadataDataSourceImpl(
++            val access = when {
++                otherReads.any { it.second == FileRead.Unreadable } -> MetadataAccess.RETRYABLE
++                canonicalRead.incomplete || otherReads.any { it.second.incomplete } -> MetadataAccess.PARTIAL
++                else -> MetadataAccess.COMPLETE
++            }
+@@ -406,4 +447 @@ class MetadataDataSourceImpl(
 -                return@withContext MetadataRead(
 -                    metadata = canonicalMetadata ?: defaultMetadata(),
 -                    isWritable = true
 -                )
-+                return@withContext (canonicalMetadata ?: defaultMetadata()).withReadStatus(incomplete)
-@@ -417 +451 @@ class MetadataDataSourceImpl(
++                return@withContext (canonicalMetadata ?: defaultMetadata()).copy(access = access)
+@@ -417 +455 @@ class MetadataDataSourceImpl(
 -            MetadataRead(metadata = merged, isWritable = true)
-+            merged.withReadStatus(incomplete)
-@@ -443 +477 @@ class MetadataDataSourceImpl(
++            merged.copy(access = access)
+@@ -443 +481 @@ class MetadataDataSourceImpl(
 -    private suspend fun readOnly(files: List<File>, key: MetadataKey): MetadataRead {
 +    private suspend fun readOnly(files: List<File>, key: MetadataKey): MetadataV3 {
-@@ -447,9 +481,4 @@ class MetadataDataSourceImpl(
+@@ -447,9 +485,4 @@ class MetadataDataSourceImpl(
 -        return MetadataRead(
 -            metadata =
 -                files
@@ -51327,15 +51337,15 @@ index abf14322d..336518f3a 100644
 +            val fingerprint = keyFingerprint.takeIf { file.name != canonicalName }
 +            readWithRetry(file, key, fingerprint).decoded()
 +        }.mergeOrDefault().copy(access = MetadataAccess.READ_ONLY)
-@@ -541 +570 @@ class MetadataDataSourceImpl(
+@@ -541 +574 @@ class MetadataDataSourceImpl(
 -        if (read == FileRead.Unreadable || read == FileRead.Undecodable) {
 +        if (read?.incomplete == true) {
-@@ -580 +609,3 @@ class MetadataDataSourceImpl(
+@@ -580 +613,3 @@ class MetadataDataSourceImpl(
 -                metadataProvider.writeMetadataToFile(file, metadata, key)
 +                val edit = currentCoroutineContext()[AccountEdit]
 +                edit?.requireCurrent()
 +                metadataProvider.writeMetadataToFile(file, metadata, key, edit?.let { { it.requireCurrent() } })
-@@ -585,21 +615,0 @@ class MetadataDataSourceImpl(
+@@ -585,21 +619,0 @@ class MetadataDataSourceImpl(
 -    private suspend fun updateMetadataAnnotation(
 -        txId: String,
 -        key: MetadataKey,
@@ -51357,7 +51367,7 @@ index abf14322d..336518f3a 100644
 -        }
 -    )
 -
-@@ -627,25 +636,0 @@ class MetadataDataSourceImpl(
+@@ -627,25 +640,0 @@ class MetadataDataSourceImpl(
 -    private suspend fun prependSwapAssetToHistory(
 -        tokenTicker: String,
 -        chainTicker: String,
@@ -51383,31 +51393,37 @@ index abf14322d..336518f3a 100644
 -        )
 -    }
 -
-@@ -654 +639,2 @@ class MetadataDataSourceImpl(
+@@ -654 +643,2 @@ class MetadataDataSourceImpl(
 -        transform: (AccountMetadataV3) -> AccountMetadataV3
-+        refreshOnConflict: Boolean = false,
++        editingNote: Boolean = false,
 +        transform: (AccountMetadataV3) -> AccountMetadataV3?
-@@ -657,2 +643,2 @@ class MetadataDataSourceImpl(
+@@ -657,2 +647,2 @@ class MetadataDataSourceImpl(
 -            val read = readMetadata(key)
 -            if (!read.isWritable) {
 +            val metadata = readMetadata(key)
 +            if (!metadata.isWritable) {
-@@ -662 +647,0 @@ class MetadataDataSourceImpl(
+@@ -662 +651,0 @@ class MetadataDataSourceImpl(
 -            val metadata = read.metadata
-@@ -669 +654,4 @@ class MetadataDataSourceImpl(
+@@ -663,0 +653,5 @@ class MetadataDataSourceImpl(
++            // Don't timestamp a replacement while a transient failure could be hiding a newer note.
++            if (editingNote && metadata.access == MetadataAccess.RETRYABLE) {
++                metadataUpdatePipeline.emit(key to metadata)
++                return@withContext false
++            }
+@@ -669 +663,4 @@ class MetadataDataSourceImpl(
 -                    accountMetadata = transform(accountMetadata)
 +                    accountMetadata = transform(accountMetadata) ?: run {
-+                        if (refreshOnConflict) metadataUpdatePipeline.emit(key to metadata)
++                        if (editingNote) metadataUpdatePipeline.emit(key to metadata)
 +                        return@withContext false
 +                    }
-@@ -694,6 +681,0 @@ class MetadataDataSourceImpl(
+@@ -694,6 +690,0 @@ class MetadataDataSourceImpl(
 -    private fun Set<String>.toSimpleAssetSet() =
 -        this
 -            .map {
 -                val data = it.split(":")
 -                simpleSwapAssetProvider.get(data[0], data[1])
 -            }.toSet()
-@@ -713,9 +695,2 @@ private data class FileSignature(
+@@ -713,10 +703,0 @@ private data class FileSignature(
 -/**
 - * The metadata a read produced and whether it may be written back, which it may not when the
 - * files could not be listed, the canonical file could not be created, the canonical file does not
@@ -51417,12 +51433,11 @@ index abf14322d..336518f3a 100644
 -    val metadata: MetadataV3,
 -    val isWritable: Boolean
 -)
-+private fun MetadataV3.withReadStatus(incomplete: Boolean): MetadataV3 =
-+    if (incomplete) copy(access = MetadataAccess.PARTIAL) else this
-@@ -726,0 +702,2 @@ private sealed interface FileRead {
+-
+@@ -726,0 +708,2 @@ private sealed interface FileRead {
 +    fun decoded(): MetadataV3? = (this as? Decoded)?.metadata
 +
-@@ -751 +728,2 @@ private sealed interface FileRead {
+@@ -751 +734,2 @@ private sealed interface FileRead {
 -private fun FileRead.decoded(): MetadataV3? = (this as? FileRead.Decoded)?.metadata
 +private val FileRead.incomplete: Boolean
 +    get() = this == FileRead.Unreadable || this == FileRead.Undecodable
@@ -54438,7 +54453,7 @@ index 000000000..3f33ebd02
 +    private fun SwapAsset.foundationId() = AssetId("mainnet:${blockchain.chainTicker}", assetId)
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/metadata/MetadataV3.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/metadata/MetadataV3.kt
-index 6e2aa5e3f..0ac04aebc 100644
+index 6e2aa5e3f..7ba84f80a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/metadata/MetadataV3.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/metadata/MetadataV3.kt
 @@ -6,0 +7 @@ import cash.z.ecc.android.sdk.model.Zatoshi
@@ -54455,7 +54470,7 @@ index 6e2aa5e3f..0ac04aebc 100644
 +}
 +
 +// A damaged sibling file leaves the canonical file writable but may hide a past deposit.
-+enum class MetadataAccess { COMPLETE, PARTIAL, READ_ONLY }
++enum class MetadataAccess { COMPLETE, PARTIAL, RETRYABLE, READ_ONLY }
 @@ -132,0 +142,10 @@ data class SwapMetadataV3(
 +    @Serializable(BigDecimalSerializer::class)
 +    val refund: BigDecimal? = null,
@@ -57503,10 +57518,10 @@ index 000000000..a71fe67f8
 +private fun File.sidecars(): List<File> = listOf("-journal", "-wal", "-shm").map { File(path + it) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ActivityMetadata.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ActivityMetadata.kt
 new file mode 100644
-index 000000000..596c3938c
+index 000000000..661ff2858
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ActivityMetadata.kt
-@@ -0,0 +1,29 @@
+@@ -0,0 +1,30 @@
 +package co.electriccoin.zcash.ui.common.repository
 +
 +import co.electriccoin.zcash.ui.common.model.metadata.AccountMetadataV3
@@ -57517,6 +57532,7 @@ index 000000000..596c3938c
 +    val owner: TransactionNoteOwner,
 +    data: AccountMetadataV3,
 +    assets: SimpleSwapAssetProvider,
++    val retryHistory: (() -> Unit)?,
 +) {
 +    val swaps = data.swaps.swapIds.map { it.toBusinessObject(assets) }
 +    private val deposits = swaps.asReversed().associateBy { it.depositAddress }
@@ -59062,7 +59078,7 @@ index f9a562c53..003b0b875 100644
 -    val error: Exception? = null
 -)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
-index a4216cc0a..752e58dde 100644
+index a4216cc0a..29aeaacae 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.repository
@@ -59095,15 +59111,13 @@ index a4216cc0a..752e58dde 100644
 +import kotlinx.coroutines.flow.filter
 @@ -43,0 +59 @@ import kotlinx.coroutines.flow.flow
 +import kotlinx.coroutines.flow.flowOf
-@@ -46 +61,0 @@ import kotlinx.coroutines.flow.stateIn
--import kotlinx.coroutines.launch
-@@ -65 +80 @@ interface MetadataRepository {
+@@ -65 +81 @@ interface MetadataRepository {
 -    suspend fun flipTxBookmark(txId: String): Boolean
 +    suspend fun setTxBookmark(txId: String, owner: TransactionNoteOwner, bookmarked: Boolean): Boolean
-@@ -68 +83 @@ interface MetadataRepository {
+@@ -68 +84 @@ interface MetadataRepository {
 -     * Returns whether the note was saved; see [flipTxBookmark].
 +     * Returns whether the note was saved; see [setTxBookmark].
-@@ -70 +85,7 @@ interface MetadataRepository {
+@@ -70 +86,7 @@ interface MetadataRepository {
 -    suspend fun createOrUpdateTxNote(txId: String, note: String): Boolean
 +    suspend fun createOrUpdateTxNote(
 +        txId: String,
@@ -59112,18 +59126,18 @@ index a4216cc0a..752e58dde 100644
 +        token: Long,
 +        expected: String?,
 +    ): Boolean
-@@ -73 +94 @@ interface MetadataRepository {
+@@ -73 +95 @@ interface MetadataRepository {
 -     * Returns whether the note was deleted; see [flipTxBookmark].
 +     * Returns whether the note was deleted; see [setTxBookmark].
-@@ -75 +96,3 @@ interface MetadataRepository {
+@@ -75 +97,3 @@ interface MetadataRepository {
 -    suspend fun deleteTxNote(txId: String): Boolean
 +    suspend fun deleteTxNote(txId: String, accountUuid: AccountUuid, token: Long, expected: String?): Boolean
 +
 +    suspend fun readTxNote(txId: String, accountUuid: AccountUuid, token: Long): String?
-@@ -80 +103 @@ interface MetadataRepository {
+@@ -80 +104 @@ interface MetadataRepository {
 -    fun markTxMemoAsRead(txId: String)
 +    suspend fun markTxMemoAsRead(txId: String, owner: TransactionNoteOwner): Boolean
-@@ -82,14 +105 @@ interface MetadataRepository {
+@@ -82,14 +106 @@ interface MetadataRepository {
 -    /**
 -     * Returns whether the swap was saved; see [flipTxBookmark].
 -     */
@@ -59139,7 +59153,7 @@ index a4216cc0a..752e58dde 100644
 -        status: SwapStatus,
 -    ): Boolean
 +    suspend fun trackIncoming(result: SwapQuoteData.Success): Boolean
-@@ -97,11 +107 @@ interface MetadataRepository {
+@@ -97,11 +108 @@ interface MetadataRepository {
 -    /**
 -     * A background write from swap status polling: a failure is only logged.
 -     */
@@ -59152,64 +59166,64 @@ index a4216cc0a..752e58dde 100644
 -        destination: SwapAsset,
 -    )
 +    suspend fun reserveSwapFunding(approval: SwapFundingReservation): Boolean
-@@ -109 +109 @@ interface MetadataRepository {
+@@ -109 +110 @@ interface MetadataRepository {
 -    // fun deleteSwap(depositAddress: String)
 +    suspend fun markSwapFundingNotSubmitted(approval: SwapFundingReservation): Boolean
-@@ -111,4 +111 @@ interface MetadataRepository {
+@@ -111,4 +112 @@ interface MetadataRepository {
 -    /**
 -     * A background write: a failure is only logged.
 -     */
 -    fun addSwapAssetToHistory(tokenTicker: String, chainTicker: String)
 +    suspend fun trackedSwap(depositAddress: String): TrackedSwap?
-@@ -116 +113 @@ interface MetadataRepository {
+@@ -116 +114 @@ interface MetadataRepository {
 -    fun observeTransactionMetadata(transaction: Transaction): Flow<TransactionMetadata>
 +    suspend fun updateSwap(tracked: TrackedSwap, result: SwapQuoteStatus)
-@@ -118 +115 @@ interface MetadataRepository {
+@@ -118 +116 @@ interface MetadataRepository {
 -    fun observeSwapMetadata(): Flow<List<TransactionSwapMetadata>?>
 +    fun observeTransactionMetadata(transaction: Transaction): Flow<TransactionMetadata>
-@@ -120 +117 @@ interface MetadataRepository {
+@@ -120 +118 @@ interface MetadataRepository {
 -    suspend fun getSwapMetadata(depositAddress: String): TransactionSwapMetadata?
 +    fun observeActivityMetadata(): Flow<ActivityMetadata?>
-@@ -127 +124 @@ interface MetadataRepository {
+@@ -127 +125 @@ interface MetadataRepository {
 -    /** Stores [color] as [account]'s icon colour and returns whether it was saved; see [flipTxBookmark]. */
 +    /** Stores [color] as [account]'s icon colour and returns whether it was saved; see [setTxBookmark]. */
-@@ -130 +127 @@ interface MetadataRepository {
+@@ -130 +128 @@ interface MetadataRepository {
 -    fun delete()
 +    suspend fun delete()
-@@ -139 +136,2 @@ class MetadataRepositoryImpl(
+@@ -139 +137,2 @@ class MetadataRepositoryImpl(
 -    private val simpleSwapAssetProvider: SimpleSwapAssetProvider
 +    private val simpleSwapAssetProvider: SimpleSwapAssetProvider,
 +    private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
-@@ -143,0 +142 @@ class MetadataRepositoryImpl(
+@@ -143,0 +143 @@ class MetadataRepositoryImpl(
 +    private val settlements = SwapSettlements()
-@@ -145,0 +145 @@ class MetadataRepositoryImpl(
+@@ -145,0 +146 @@ class MetadataRepositoryImpl(
 +    private val retryReads = MutableSharedFlow<AccountUuid>()
-@@ -152 +152,3 @@ class MetadataRepositoryImpl(
+@@ -152 +153,3 @@ class MetadataRepositoryImpl(
 -            .flatMapLatest { accounts ->
 +            .combine(walletWriteAccess.version) { accounts, version -> accounts to version }
 +            .flatMapLatest { (accounts, version) ->
 +                if (!walletWriteAccess.permits(version)) return@flatMapLatest flowOf(emptyMap())
-@@ -157 +159 @@ class MetadataRepositoryImpl(
+@@ -157 +160 @@ class MetadataRepositoryImpl(
 -                        observeMetadata(account, initial = previous[uuid]).map { uuid to it }
 +                        observeMetadata(account, initial = previous[uuid], version = version).map { uuid to it }
-@@ -167 +169 @@ class MetadataRepositoryImpl(
+@@ -167 +170 @@ class MetadataRepositoryImpl(
 -    private val selectedMetadata: Flow<MetadataV3?> =
 +    private val selectedSnapshot =
-@@ -171 +173,5 @@ class MetadataRepositoryImpl(
+@@ -171 +174,5 @@ class MetadataRepositoryImpl(
 -        ) { uuid, all -> uuid?.let { all[it] } }.distinctUntilChanged()
 +        ) { uuid, all ->
 +            uuid?.let { id -> all[id]?.let { id to it } }
 +        }.distinctUntilChanged()
 +
 +    private val selectedMetadata = selectedSnapshot.map { it?.second }
-@@ -173,3 +179,3 @@ class MetadataRepositoryImpl(
+@@ -173,3 +180,3 @@ class MetadataRepositoryImpl(
 -    override suspend fun flipTxBookmark(txId: String) =
 -        updateMetadataAndAwait {
 -            metadataDataSource.flipTxAsBookmarked(txId = txId, key = it)
 +    override suspend fun setTxBookmark(txId: String, owner: TransactionNoteOwner, bookmarked: Boolean) =
 +        writeTransactionMetadata(owner.accountUuid, owner.token) {
 +            metadataDataSource.setTxBookmarked(txId, it, bookmarked)
-@@ -178,3 +184,23 @@ class MetadataRepositoryImpl(
+@@ -178,3 +185,23 @@ class MetadataRepositoryImpl(
 -    override suspend fun createOrUpdateTxNote(txId: String, note: String) =
 -        updateMetadataAndAwait {
 -            metadataDataSource.createOrUpdateTxNote(txId = txId, key = it, note = note)
@@ -59236,18 +59250,18 @@ index a4216cc0a..752e58dde 100644
 +                check(noteAccount(accountUuid) != null && walletWriteAccess.permits(token))
 +                NoteRead(metadataDataSource.readTxNote(txId, key))
 +            }
-@@ -181,0 +208,7 @@ class MetadataRepositoryImpl(
+@@ -181,0 +209,3 @@ class MetadataRepositoryImpl(
 +        requireCurrentNoteSession(token)
 +        return checkNotNull(read) { "Transaction metadata is unavailable" }.note
 +    }
-+
-+    private fun requireCurrentNoteSession(token: Long) {
-+        if (token != walletWriteAccess.token()) throw TransactionNoteSessionExpiredException()
-+    }
-@@ -183,3 +216,8 @@ class MetadataRepositoryImpl(
+@@ -183,3 +213,12 @@ class MetadataRepositoryImpl(
 -    override suspend fun deleteTxNote(txId: String) =
 -        updateMetadataAndAwait {
 -            metadataDataSource.deleteTxNote(txId = txId, key = it)
++    private fun requireCurrentNoteSession(token: Long) {
++        if (token != walletWriteAccess.token()) throw TransactionNoteSessionExpiredException()
++    }
++
 +    private suspend fun writeTransactionMetadata(
 +        accountUuid: AccountUuid,
 +        token: Long,
@@ -59256,19 +59270,19 @@ index a4216cc0a..752e58dde 100644
 +        val account = noteAccount(accountUuid) ?: return false
 +        return updateMetadataAndAwait(account, token) { key ->
 +            noteAccount(accountUuid) != null && operation(key)
-@@ -186,0 +225,4 @@ class MetadataRepositoryImpl(
+@@ -186,0 +226,6 @@ class MetadataRepositoryImpl(
 +    }
 +
 +    private fun noteAccount(accountUuid: AccountUuid) =
 +        accountDataSource.allAccounts.value?.firstOrNull { it.sdkAccount.accountUuid == accountUuid }
-@@ -188,2 +230,4 @@ class MetadataRepositoryImpl(
++
++    private data class NoteRead(val note: String?)
+@@ -188,2 +233,2 @@ class MetadataRepositoryImpl(
 -    override fun markTxMemoAsRead(txId: String) =
 -        updateMetadata {
-+    private data class NoteRead(val note: String?)
-+
 +    override suspend fun markTxMemoAsRead(txId: String, owner: TransactionNoteOwner) =
 +        writeTransactionMetadata(owner.accountUuid, owner.token) {
-@@ -193,27 +237,22 @@ class MetadataRepositoryImpl(
+@@ -193,27 +238,22 @@ class MetadataRepositoryImpl(
 -    override suspend fun markTxAsSwap(
 -        depositAddress: String,
 -        provider: String,
@@ -59318,7 +59332,7 @@ index a4216cc0a..752e58dde 100644
 +                status = SwapStatus.PENDING,
 +            )
 +        }
-@@ -222,22 +261,22 @@ class MetadataRepositoryImpl(
+@@ -222,22 +262,22 @@ class MetadataRepositoryImpl(
 -    override fun updateSwap(
 -        depositAddress: String,
 -        amountOutFormatted: BigDecimal,
@@ -59363,7 +59377,7 @@ index a4216cc0a..752e58dde 100644
 +                minimumOutput = if (quote.mode == SwapMode.EXACT_INPUT) checkNotNull(quote.minimumAmountOut) else null,
 +            )
 +        }
-@@ -245,4 +284,35 @@ class MetadataRepositoryImpl(
+@@ -245,4 +285,4 @@ class MetadataRepositoryImpl(
 -    // override fun deleteSwap(depositAddress: String) =
 -    //     updateMetadata {
 -    //         metadataDataSource.deleteSwap(depositAddress = depositAddress, key = it)
@@ -59372,7 +59386,10 @@ index a4216cc0a..752e58dde 100644
 +        updateMetadataLocked(approval.version, approval.account) { key ->
 +            metadataDataSource.markSwapFundingNotSubmitted(approval.proposal.destination.address, approval.id, key)
 +        }
-+
+@@ -250,3 +290,61 @@ class MetadataRepositoryImpl(
+-    override fun addSwapAssetToHistory(tokenTicker: String, chainTicker: String) =
+-        updateMetadata {
+-            metadataDataSource.addSwapAssetToHistory(tokenTicker = tokenTicker, chainTicker = chainTicker, key = it)
 +    override suspend fun trackedSwap(depositAddress: String): TrackedSwap? {
 +        val account = accountDataSource.selectedAccount.filterNotNull().first()
 +        val id = account.sdkAccount.accountUuid
@@ -59403,10 +59420,7 @@ index a4216cc0a..752e58dde 100644
 +                )
 +            }
 +    }
-@@ -250,3 +320,27 @@ class MetadataRepositoryImpl(
--    override fun addSwapAssetToHistory(tokenTicker: String, chainTicker: String) =
--        updateMetadata {
--            metadataDataSource.addSwapAssetToHistory(tokenTicker = tokenTicker, chainTicker = chainTicker, key = it)
++
 +    override suspend fun updateSwap(tracked: TrackedSwap, result: SwapQuoteStatus) {
 +        if (!tracked.current()) return
 +        val saved = updateMetadataLocked(tracked.version, tracked.account) { key ->
@@ -59434,12 +59448,12 @@ index a4216cc0a..752e58dde 100644
 +                    }
 +                }
 +            }
-@@ -253,0 +348,4 @@ class MetadataRepositoryImpl(
++        }
 +        if (result.status != SwapStatus.REFUNDED) {
 +            check(saved || !tracked.current()) { "Could not confirm the latest settlement" }
-+        }
+@@ -253,0 +352 @@ class MetadataRepositoryImpl(
 +    }
-@@ -259,36 +357,14 @@ class MetadataRepositoryImpl(
+@@ -259,17 +358,26 @@ class MetadataRepositoryImpl(
 -        return selectedMetadata
 -            .filterNotNull()
 -            .map { metadata ->
@@ -59457,8 +59471,33 @@ index a4216cc0a..752e58dde 100644
 -                    swapMetadata = swapMetadata?.toBusinessObject()
 -                )
 -            }.distinctUntilChanged()
--    }
--
++        val owner = transaction.accountUuid
++        val noteOwner = owner?.let { TransactionNoteOwner(it, walletWriteAccess.token()) }
++        val snapshots = if (owner == null) selectedMetadata else metadata.map { it[owner] }
++
++        return snapshots.onStart {
++            // A failed shared reader can outlive this screen while Activity is still observing it.
++            val id = owner ?: accountDataSource.allAccounts.value
++                ?.singleOrNull { it.isSelected }?.sdkAccount?.accountUuid
++            if (id != null) retryReads.emit(id)
++        }.filterNotNull().map { snapshot ->
++            val accountMetadata = snapshot.accountMetadata
++            val swapMetadata =
++                if (depositAddress != null) {
++                    accountMetadata.swaps.swapIds.find { it.depositAddress == depositAddress }
++                } else {
++                    null
++                }
++            TransactionMetadata(
++                isBookmarked = accountMetadata.bookmarked.find { it.txId == txId }?.isBookmarked == true,
++                isRead = accountMetadata.read.any { it == txId },
++                note = accountMetadata.annotations.find { it.txId == txId }?.content,
++                swapMetadata = swapMetadata?.toBusinessObject(simpleSwapAssetProvider),
++                noteOwner = noteOwner.takeIf { snapshot.isWritable },
++                incompleteRead = snapshot.incompleteRead,
++            )
++        }.distinctUntilChanged()
+@@ -278,16 +386,12 @@ class MetadataRepositoryImpl(
 -    private fun SwapMetadataV3.toBusinessObject(): TransactionSwapMetadata {
 -        val origin = simpleSwapAssetProvider.get(tokenTicker = fromAsset.token, chainTicker = fromAsset.chain)
 -        return TransactionSwapMetadata(
@@ -59475,22 +59514,19 @@ index a4216cc0a..752e58dde 100644
 -                        true -> SwapMode.EXACT_INPUT
 -                        false -> SwapMode.EXACT_OUTPUT
 -                        null -> SwapMode.EXACT_INPUT
--                    }
-+        val owner = transaction.accountUuid
-+        val noteOwner = owner?.let { TransactionNoteOwner(it, walletWriteAccess.token()) }
-+        val snapshots = if (owner == null) selectedMetadata else metadata.map { it[owner] }
-+
-+        return snapshots.onStart {
-+            // A failed shared reader can outlive this screen while Activity is still observing it.
-+            val id = owner ?: accountDataSource.allAccounts.value
-+                ?.singleOrNull { it.isSelected }?.sdkAccount?.accountUuid
-+            if (id != null) retryReads.emit(id)
-+        }.filterNotNull().map { snapshot ->
-+            val accountMetadata = snapshot.accountMetadata
-+            val swapMetadata =
-+                if (depositAddress != null) {
-+                    accountMetadata.swaps.swapIds.find { it.depositAddress == depositAddress }
-@@ -296,8 +372,11 @@ class MetadataRepositoryImpl(
++    override fun observeActivityMetadata(): Flow<ActivityMetadata?> =
++        selectedSnapshot.map { entry ->
++            entry?.let { (id, data) ->
++                val owner = TransactionNoteOwner(id, walletWriteAccess.token())
++                val retry: (() -> Unit)? = if (data.incompleteRead) {
++                    {
++                        scope.launch {
++                            if (walletWriteAccess.permits(owner.token) &&
++                                accountDataSource.selectedAccount.first()?.sdkAccount?.accountUuid == id &&
++                                metadata.value[id]?.incompleteRead == true
++                            ) retryReads.emit(id)
++                        }
+@@ -296,29 +400,5 @@ class MetadataRepositoryImpl(
 -                    SwapMode.FLEX_INPUT
 -                },
 -            status = status ?: SwapStatus.SUCCESS,
@@ -59499,18 +59535,8 @@ index a4216cc0a..752e58dde 100644
 -            totalFees = totalFees,
 -            totalFeesUsd = totalFeesUsd,
 -        )
-+                    null
-+                }
-+            TransactionMetadata(
-+                isBookmarked = accountMetadata.bookmarked.find { it.txId == txId }?.isBookmarked == true,
-+                isRead = accountMetadata.read.any { it == txId },
-+                note = accountMetadata.annotations.find { it.txId == txId }?.content,
-+                swapMetadata = swapMetadata?.toBusinessObject(simpleSwapAssetProvider),
-+                noteOwner = noteOwner.takeIf { snapshot.isWritable },
-+                incompleteRead = snapshot.incompleteRead,
-+            )
-+        }.distinctUntilChanged()
-@@ -306,19 +385,7 @@ class MetadataRepositoryImpl(
+-    }
+-
 -    override fun observeSwapMetadata(): Flow<List<TransactionSwapMetadata>?> =
 -        selectedMetadata
 -            .map { metadata ->
@@ -59530,17 +59556,15 @@ index a4216cc0a..752e58dde 100644
 -            .swapIds
 -            .firstOrNull { it.depositAddress == depositAddress }
 -            ?.toBusinessObject()
-+    override fun observeActivityMetadata(): Flow<ActivityMetadata?> =
-+        selectedSnapshot.map { entry ->
-+            entry?.let { (id, data) ->
-+                val owner = TransactionNoteOwner(id, walletWriteAccess.token())
-+                ActivityMetadata(owner, data.accountMetadata, simpleSwapAssetProvider)
++                    null
++                }
++                ActivityMetadata(owner, data.accountMetadata, simpleSwapAssetProvider, retry)
 +            }
 +        }
-@@ -334 +401 @@ class MetadataRepositoryImpl(
+@@ -334 +414 @@ class MetadataRepositoryImpl(
 -            }.distinctUntilChanged()
 +            }.distinctUntilChangedBy { it?.toList() }
-@@ -345,5 +412,8 @@ class MetadataRepositoryImpl(
+@@ -345,5 +425,8 @@ class MetadataRepositoryImpl(
 -    private fun observeMetadata(account: WalletAccount, initial: MetadataV3?): Flow<MetadataV3?> =
 -        flow {
 -            emit(initial)
@@ -59554,7 +59578,7 @@ index a4216cc0a..752e58dde 100644
 +            .flatMapLatest { readAccountMetadata(account, version) }
 +            .onStart { emit(initial) }
 +    }
-@@ -351,2 +421,11 @@ class MetadataRepositoryImpl(
+@@ -351,2 +434,11 @@ class MetadataRepositoryImpl(
 -    override suspend fun setAccountColor(account: WalletAccount, color: Color): Boolean =
 -        updateMetadataAndAwait(account) { metadataDataSource.setAccountColor(color = color, key = it) }
 +    private fun readAccountMetadata(account: WalletAccount, version: Long) =
@@ -59568,7 +59592,7 @@ index a4216cc0a..752e58dde 100644
 +            retryReads.first { it == account.sdkAccount.accountUuid }
 +            walletWriteAccess.permits(version)
 +        }
-@@ -354,13 +433,12 @@ class MetadataRepositoryImpl(
+@@ -354,13 +446,12 @@ class MetadataRepositoryImpl(
 -    @Suppress("TooGenericExceptionCaught")
 -    override fun delete() {
 -        scope.launch {
@@ -59594,29 +59618,29 @@ index a4216cc0a..752e58dde 100644
 +        } else {
 +            account.checkAccountEdit()
 +            scope.async(edit) { updateMetadataLocked(version, account, save) }.await()
-@@ -370,3 +448 @@ class MetadataRepositoryImpl(
+@@ -370,3 +461 @@ class MetadataRepositoryImpl(
 -    private fun updateMetadata(block: suspend (MetadataKey) -> Boolean) {
 -        scope.launch { updateMetadataLocked(block = block) }
 -    }
 +    override suspend fun delete() = mutex.withLock { metadataDataSource.delete() }
-@@ -375 +451,2 @@ class MetadataRepositoryImpl(
+@@ -375 +464,2 @@ class MetadataRepositoryImpl(
 -        account: WalletAccount? = null,
 +        account: WalletAccount,
 +        version: Long,
-@@ -377 +454,3 @@ class MetadataRepositoryImpl(
+@@ -377 +467,3 @@ class MetadataRepositoryImpl(
 -    ): Boolean = scope.async { updateMetadataLocked(account, block) }.await()
 +    ): Boolean {
 +        return scope.async { updateMetadataLocked(version, account, block) }.await()
 +    }
-@@ -380,2 +459 @@ class MetadataRepositoryImpl(
+@@ -380,2 +472 @@ class MetadataRepositoryImpl(
 -     * Runs [block] for [account]'s key, the selected account's without one, and returns whether the
 -     * change was saved, logging a failure at error.
 +     * All writes use the original account, even when selection changes while waiting for its key.
-@@ -385 +463,2 @@ class MetadataRepositoryImpl(
+@@ -385 +476,2 @@ class MetadataRepositoryImpl(
 -        account: WalletAccount? = null,
 +        version: Long,
 +        account: WalletAccount,
-@@ -387,4 +466,5 @@ class MetadataRepositoryImpl(
+@@ -387,4 +479,5 @@ class MetadataRepositoryImpl(
 -    ): Boolean =
 -        mutex.withLock {
 -            try {
@@ -59626,14 +59650,14 @@ index a4216cc0a..752e58dde 100644
 +        key != null && walletWriteAccess.write(version) {
 +            mutex.withLock {
 +                if (!walletWriteAccess.permits(version)) return@withLock false
-@@ -392 +472 @@ class MetadataRepositoryImpl(
+@@ -392 +485 @@ class MetadataRepositoryImpl(
 -                    if (!isSaved) Twig.error { "Unable to update Metadata, the change was not saved" }
 +                    if (!isSaved) Twig.error { "Unable to save metadata" }
-@@ -394,3 +473,0 @@ class MetadataRepositoryImpl(
+@@ -394,3 +486,0 @@ class MetadataRepositoryImpl(
 -            } catch (e: Exception) {
 -                Twig.error(e) { "Unable to update Metadata" }
 -                false
-@@ -398 +475,7 @@ class MetadataRepositoryImpl(
+@@ -398 +488,7 @@ class MetadataRepositoryImpl(
 -        }
 +        } == true
 +    } catch (e: CancellationException) {
@@ -59642,9 +59666,9 @@ index a4216cc0a..752e58dde 100644
 +        Twig.error { "Unable to update metadata: ${e.javaClass.simpleName}" }
 +        false
 +    }
-@@ -403,0 +487 @@ class MetadataRepositoryImpl(
+@@ -403,0 +500 @@ class MetadataRepositoryImpl(
 +     * Only storing the key needs the wallet write lock, which admits the captured generation.
-@@ -405,3 +489,6 @@ class MetadataRepositoryImpl(
+@@ -405,3 +502,6 @@ class MetadataRepositoryImpl(
 -    private suspend fun getMetadataKey(account: WalletAccount): MetadataKey =
 -        metadataKeyStorageProvider.get(account.sdkAccount.accountUuid) ?: keyMutex.withLock {
 -            val key = metadataKeyStorageProvider.get(account.sdkAccount.accountUuid)
@@ -59654,9 +59678,9 @@ index a4216cc0a..752e58dde 100644
 +        return metadataKeyStorageProvider.get(uuid) ?: keyMutex.withLock {
 +            if (!walletWriteAccess.permits(version)) return@withLock null
 +            val key = metadataKeyStorageProvider.get(uuid)
-@@ -411,0 +499 @@ class MetadataRepositoryImpl(
+@@ -411,0 +512 @@ class MetadataRepositoryImpl(
 +                account.checkAccountEdit()
-@@ -427,2 +515,5 @@ class MetadataRepositoryImpl(
+@@ -427,2 +528,5 @@ class MetadataRepositoryImpl(
 -                metadataKeyStorageProvider.store(account.sdkAccount.accountUuid, newKey)
 -                newKey
 +                walletWriteAccess.write(version) {
@@ -59664,9 +59688,9 @@ index a4216cc0a..752e58dde 100644
 +                    metadataKeyStorageProvider.store(uuid, newKey)
 +                    newKey
 +                }
-@@ -430,0 +522 @@ class MetadataRepositoryImpl(
+@@ -430,0 +535 @@ class MetadataRepositoryImpl(
 +    }
-@@ -439,0 +532,7 @@ class MetadataRepositoryImpl(
+@@ -439,0 +545,7 @@ class MetadataRepositoryImpl(
 +data class SwapFundingReservation(
 +    val proposal: SwapTransactionProposal,
 +    val account: WalletAccount,
@@ -59674,7 +59698,7 @@ index a4216cc0a..752e58dde 100644
 +    val id: String,
 +)
 +
-@@ -444 +543,17 @@ data class TransactionMetadata(
+@@ -444 +556,17 @@ data class TransactionMetadata(
 -    val swapMetadata: TransactionSwapMetadata?
 +    val swapMetadata: TransactionSwapMetadata?,
 +    internal val noteOwner: TransactionNoteOwner? = null,
@@ -59693,10 +59717,10 @@ index a4216cc0a..752e58dde 100644
 +    val ownershipChecks: Flow<Unit> = emptyFlow(),
 +    val settlements: SwapSettlements = SwapSettlements(),
 +    val current: () -> Boolean,
-@@ -456 +571 @@ data class TransactionSwapMetadata(
+@@ -456 +584 @@ data class TransactionSwapMetadata(
 -    val status: SwapStatus,
 +    val recordedStatus: SwapStatus?,
-@@ -458 +573,67 @@ data class TransactionSwapMetadata(
+@@ -458 +586,67 @@ data class TransactionSwapMetadata(
 -)
 +    val fundingNotSubmitted: Boolean = false,
 +    val hasFundingReservation: Boolean = false,
@@ -63425,7 +63449,7 @@ index 7a62827d2..81974a692 100644
 +            it.contact.navigationIdentity == identity
 +        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetActivitiesUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetActivitiesUseCase.kt
-index 025c2a85b..7edeff4c1 100644
+index 025c2a85b..327848ebc 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetActivitiesUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetActivitiesUseCase.kt
 @@ -9 +9 @@ import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
@@ -63446,14 +63470,16 @@ index 025c2a85b..7edeff4c1 100644
 -import java.time.ZoneOffset
 -import kotlin.collections.filter
 +import java.time.ZoneId
-@@ -30,4 +23,3 @@ class GetActivitiesUseCase(
+@@ -30,5 +23,4 @@ class GetActivitiesUseCase(
 -    @OptIn(ExperimentalCoroutinesApi::class)
 -    fun observe() =
 -        combine(observeTransactions(), observeIntoZecSwaps()) { transactions, swaps ->
 -            if (transactions == null || swaps == null) {
-+    fun observe(): Flow<List<ActivityData>?> =
+-                null
++    fun observe(): Flow<ActivityResults> =
 +        combine(transactionRepository.transactions, metadataRepository.observeActivityMetadata()) { rows, snapshot ->
 +            if (rows == null || snapshot == null || rows.any { it.accountUuid != snapshot.owner.accountUuid }) {
++                ActivityResults(null)
 @@ -36,16 +28,4 @@ class GetActivitiesUseCase(
 -                transactions
 -                    .sortedWith(
@@ -63475,13 +63501,14 @@ index 025c2a85b..7edeff4c1 100644
 +                val swaps = snapshot.swaps
 +                val linkedDeposits = transactions.mapNotNullTo(mutableSetOf()) {
 +                    it.metadata.swapMetadata?.depositAddress ?: it.transaction.recipient
-@@ -52,0 +33,5 @@ class GetActivitiesUseCase(
+@@ -52,0 +33,6 @@ class GetActivitiesUseCase(
 +                val standalone = swaps.filter { swap ->
 +                    swap.destination is ZecSimpleSwapAsset ||
 +                        swap.hasFundingReservation && swap.depositAddress !in linkedDeposits
 +                }
-+                (transactions + standalone.map { ActivityData.BySwap(it) }).sortedWith(ACTIVITY_ORDER)
-@@ -54,24 +39 @@ class GetActivitiesUseCase(
++                val all = (transactions + standalone.map { ActivityData.BySwap(it) }).sortedWith(ACTIVITY_ORDER)
++                ActivityResults(all, retryHistory = snapshot.retryHistory)
+@@ -54,24 +40 @@ class GetActivitiesUseCase(
 -        }.flowOn(Dispatchers.Default)
 -
 -    @OptIn(ExperimentalCoroutinesApi::class)
@@ -63507,13 +63534,13 @@ index 025c2a85b..7edeff4c1 100644
 -                it?.map { metadata -> ActivityData.BySwap(swap = metadata) }
 -            }
 +        }.distinctUntilChanged().flowOn(Dispatchers.Default)
-@@ -79,0 +42,5 @@ class GetActivitiesUseCase(
+@@ -79,0 +43,5 @@ class GetActivitiesUseCase(
 +// Unmined payments have no block time. Keep them visible on Home regardless of the device time zone.
 +private val ACTIVITY_ORDER = compareByDescending<ActivityData> { it.timestamp ?: Instant.MAX }
 +    .thenByDescending { it.timestamp == null && it is ActivityData.ByTransaction && it.transaction.isPending }
 +    .thenByDescending { (it as? ActivityData.ByTransaction)?.transaction?.id?.txIdString() }
 +
-@@ -87,0 +55,6 @@ sealed interface ActivityData {
+@@ -87,0 +56,6 @@ sealed interface ActivityData {
 +
 +        fun isUnread(restored: Instant): Boolean {
 +            val zone = ZoneId.systemDefault()
@@ -63667,7 +63694,7 @@ index adf8626c5..000000000
 -    suspend operator fun invoke() = exchangeRateRepository.state.first()
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
-index 48c238fb1..15a6ccd1e 100644
+index 48c238fb1..37e35b803 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
 @@ -4,0 +5 @@ import cash.z.ecc.android.sdk.model.TransactionId
@@ -63773,7 +63800,7 @@ index 48c238fb1..15a6ccd1e 100644
 +        retry.await()
 +        true
 +    }
-@@ -86,32 +78,5 @@ class GetFilteredActivitiesUseCase(
+@@ -86,32 +78,6 @@ class GetFilteredActivitiesUseCase(
 -            launch {
 -                transactionFilterRepository
 -                    .fulltextFilter
@@ -63806,12 +63833,13 @@ index 48c238fb1..15a6ccd1e 100644
 -                    }.distinctUntilChanged()
 -                    .collect { send(it) }
 -            }
-+    private val filtered = combine(getActivities.observe(), transactionFilterRepository.filters) { rows, filters ->
-+        if (rows.isNullOrEmpty() || filters.isEmpty()) return@combine rows
++    private val filtered = combine(getActivities.observe(), transactionFilterRepository.filters) { result, filters ->
++        val rows = result.rows
++        if (rows.isNullOrEmpty() || filters.isEmpty()) return@combine result
 +        val restored = if (TransactionFilter.UNREAD in filters) restoreTimestampDataSource.getOrCreate() else null
-+        rows.filter { matchesFilters(it, filters, restored) }
++        result.copy(rows = rows.filter { matchesFilters(it, filters, restored) })
 +    }
-@@ -119,4 +84,3 @@ class GetFilteredActivitiesUseCase(
+@@ -119,4 +85,3 @@ class GetFilteredActivitiesUseCase(
 -            awaitClose {
 -                // do nothing
 -            }
@@ -63819,7 +63847,7 @@ index 48c238fb1..15a6ccd1e 100644
 +    private val hiddenBalances = flow {
 +        emitAll(StandardPreferenceKeys.IS_HIDE_BALANCES.observe(preferences()))
 +    }
-@@ -125,55 +89,20 @@ class GetFilteredActivitiesUseCase(
+@@ -125,55 +90,21 @@ class GetFilteredActivitiesUseCase(
 -    private val result: Flow<List<ActivityData>?> =
 -        channelFlow {
 -            val transactionsFilteredByFulltext = transactionsFilteredByFulltext.stateIn(this)
@@ -63875,27 +63903,28 @@ index 48c238fb1..15a6ccd1e 100644
 -        val bookmarkPass = if (filters.contains(TransactionFilter.BOOKMARKED)) isBookmark(activity) else true
 -        val notesPass = if (filters.contains(TransactionFilter.NOTES)) hasNotes(activity) else true
 -        return memoPass && unreadPass && bookmarkPass && notesPass
-+    private val result = combine(filtered, search, hiddenBalances) { rows, criteria, hidden ->
-+        if (rows.isNullOrEmpty() || criteria == null) return@combine ActivityResults(rows)
++    private val result = combine(filtered, search, hiddenBalances) { result, criteria, hidden ->
++        val rows = result.rows
++        if (rows.isNullOrEmpty() || criteria == null) return@combine result
 +        val matches = rows.filter { matchesSearch(it, criteria, hidden) }
 +        val retry = criteria.retry?.takeIf {
 +            rows.any { it is ActivityData.ByTransaction && it.transaction.memoCount > 0 }
 +        }
-+        if (matches.isNotEmpty() || retry != null) return@combine ActivityResults(matches, retry)
++        if (matches.isNotEmpty() || retry != null) return@combine result.copy(rows = matches, retryMemoSearch = retry)
 +        // Delay an empty result only when a pending lookup could still add a match.
 +        val pending = rows.any { row ->
 +            row is ActivityData.ByTransaction &&
 +                ((criteria.names == null && row.transaction.recipient != null) ||
 +                    (criteria.memos == null && row.transaction.memoCount > 0))
 +        }
-+        ActivityResults(matches, searchPending = pending)
++        result.copy(rows = matches, searchPending = pending)
 +    }.distinctUntilChanged().flowOn(Dispatchers.Default).transformLatest { result ->
 +        if (result.searchPending) {
 +            emit(ActivityResults(null))
 +            delay(SEARCH_PROGRESS_DELAY_MS)
 +        }
 +        emit(result)
-@@ -182,29 +111,12 @@ class GetFilteredActivitiesUseCase(
+@@ -182,29 +113,12 @@ class GetFilteredActivitiesUseCase(
 -    @Suppress("CyclomaticComplexMethod")
 -    private fun filterBySentReceivedSwap(
 -        filters: List<TransactionFilter>,
@@ -63937,7 +63966,7 @@ index 48c238fb1..15a6ccd1e 100644
 +                TransactionFilter.BOOKMARKED -> tx?.metadata?.isBookmarked == true
 +                TransactionFilter.NOTES -> tx?.metadata?.note != null
 +                else -> true
-@@ -212,22 +123,0 @@ class GetFilteredActivitiesUseCase(
+@@ -212,22 +125,0 @@ class GetFilteredActivitiesUseCase(
 -        } else {
 -            true
 -        }
@@ -63960,7 +63989,7 @@ index 48c238fb1..15a6ccd1e 100644
 -            val transactionMetadata = activity.activity.metadata
 -
 -            hasMemo && transactionMetadata.isRead.not()
-@@ -237,18 +127,10 @@ class GetFilteredActivitiesUseCase(
+@@ -237,18 +129,10 @@ class GetFilteredActivitiesUseCase(
 -    private fun isBookmark(activity: InternalState): Boolean =
 -        activity is InternalState.ByTransaction && activity.activity.metadata.isBookmarked
 -
@@ -63989,7 +64018,7 @@ index 48c238fb1..15a6ccd1e 100644
 +                transaction.isPending
 +            }
 +        }
-@@ -257,8 +139,2 @@ class GetFilteredActivitiesUseCase(
+@@ -257,8 +141,2 @@ class GetFilteredActivitiesUseCase(
 -    private fun hasAmountWithFulltext(activity: InternalState, fulltextFilter: String): Boolean =
 -        when (activity) {
 -            is InternalState.BySwap -> {
@@ -64000,7 +64029,7 @@ index 48c238fb1..15a6ccd1e 100644
 -            }
 +    private fun TransactionSwapMetadata.isOpen(displayed: SwapStatus) =
 +        !displayed.isTerminal && !(displayed == SwapStatus.PENDING && fundingNotSubmitted)
-@@ -266,18 +142,7 @@ class GetFilteredActivitiesUseCase(
+@@ -266,18 +144,7 @@ class GetFilteredActivitiesUseCase(
 -            is InternalState.ByTransaction -> {
 -                val text =
 -                    if (activity.activity.transaction is SendTransaction &&
@@ -64026,7 +64055,7 @@ index 48c238fb1..15a6ccd1e 100644
 +                TransactionFilter.RECEIVED -> tx?.transaction is ReceiveTransaction
 +                TransactionFilter.SWAP -> tx == null || tx.metadata.swapMetadata != null
 +                else -> false
-@@ -287,6 +152,6 @@ class GetFilteredActivitiesUseCase(
+@@ -287,6 +154,6 @@ class GetFilteredActivitiesUseCase(
 -    private fun hasAddressWithFulltext(transaction: InternalState, fulltextFilter: String): Boolean =
 -        when (transaction) {
 -            is InternalState.BySwap -> {
@@ -64039,7 +64068,7 @@ index 48c238fb1..15a6ccd1e 100644
 +        return origin.tokenTicker.equals(query, true) ||
 +            activityTitle(displayed).getString(context).contains(query, true)
 +    }
-@@ -294,3 +159,12 @@ class GetFilteredActivitiesUseCase(
+@@ -294,3 +161,12 @@ class GetFilteredActivitiesUseCase(
 -            is InternalState.ByTransaction -> {
 -                transaction.activity.transaction.recipient
 -                    ?.contains(fulltextFilter, ignoreCase = true) ?: false
@@ -64055,13 +64084,13 @@ index 48c238fb1..15a6ccd1e 100644
 +                    address?.let { search.names?.get(it) }?.contains(text, true) == true ||
 +                    row.metadata.note?.contains(text, true) == true ||
 +                    row.metadata.swapMetadata?.matchesSwap(text, row.transaction as? SendTransaction) == true
-@@ -299,4 +173 @@ class GetFilteredActivitiesUseCase(
+@@ -299,4 +175 @@ class GetFilteredActivitiesUseCase(
 -
 -    private fun hasContactInAddressBookWithFulltext(activity: InternalState, fulltextFilter: String): Boolean {
 -        if (activity !is InternalState.ByTransaction) return false
 -        return activity.contact?.name?.contains(fulltextFilter, ignoreCase = true) ?: false
 +        return matches || row.matchesDisplayedAmount(text, hidden)
-@@ -305,3 +176,4 @@ class GetFilteredActivitiesUseCase(
+@@ -305,3 +178,4 @@ class GetFilteredActivitiesUseCase(
 -    private fun hasMemoInFilteredIds(memoTxIds: List<TransactionId>?, activity: InternalState): Boolean {
 -        if (activity !is InternalState.ByTransaction) return false
 -        return memoTxIds?.contains(activity.activity.transaction.id) ?: false
@@ -64069,11 +64098,11 @@ index 48c238fb1..15a6ccd1e 100644
 +        if (hidden) return activityTicker().contains(text, true)
 +        val amount = activityAmount().getString(context)
 +        return amount.contains(text, true) || (',' in amount && amount.replace(",", "").contains(text, true))
-@@ -311,2 +183 @@ class GetFilteredActivitiesUseCase(
+@@ -311,2 +185 @@ class GetFilteredActivitiesUseCase(
 -private sealed interface InternalState {
 -    val activity: ActivityData
 +private val TRANSACTION_TYPES = setOf(TransactionFilter.SENT, TransactionFilter.RECEIVED, TransactionFilter.SWAP)
-@@ -314,4 +185,5 @@ private sealed interface InternalState {
+@@ -314,4 +187,6 @@ private sealed interface InternalState {
 -    data class ByTransaction(
 -        override val activity: ActivityData.ByTransaction,
 -        val contact: EnhancedABContact?,
@@ -64082,8 +64111,9 @@ index 48c238fb1..15a6ccd1e 100644
 +    val rows: List<ActivityData>?,
 +    val retryMemoSearch: (() -> Unit)? = null,
 +    val searchPending: Boolean = false,
++    val retryHistory: (() -> Unit)? = null,
 +)
-@@ -319,3 +191,9 @@ private sealed interface InternalState {
+@@ -319,3 +194,9 @@ private sealed interface InternalState {
 -    data class BySwap(
 -        override val activity: ActivityData.BySwap
 -    ) : InternalState
@@ -64096,7 +64126,7 @@ index 48c238fb1..15a6ccd1e 100644
 +    val retry: (() -> Unit)?,
 +) {
 +    val possibleId = query.length >= MIN_ID_PREFIX && query.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
-@@ -323,0 +202,2 @@ private sealed interface InternalState {
+@@ -323,0 +205,2 @@ private sealed interface InternalState {
 +private const val SEARCH_PROGRESS_DELAY_MS = 2_000L
 +private const val MIN_ID_PREFIX = 8
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFlexaStatusUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFlexaStatusUseCase.kt
@@ -98495,23 +98525,26 @@ index b2b1c6708..f53ba05e5 100644
 +    val refreshDeposit: String? = null,
 +    val onDisplayed: suspend () -> Unit
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryState.kt
-index 5e542e4a1..a86bbef2b 100644
+index 5e542e4a1..df49f1cf4 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryState.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryState.kt
-@@ -10,0 +11 @@ sealed interface ActivityHistoryState {
+@@ -10,0 +11,2 @@ sealed interface ActivityHistoryState {
 +    val retryMemoSearch: (() -> Unit)? get() = null
-@@ -19 +20,4 @@ sealed interface ActivityHistoryState {
++    val retryHistory: (() -> Unit)? get() = null
+@@ -19 +21,5 @@ sealed interface ActivityHistoryState {
 -        override val filterButton: IconButtonState
 +        override val filterButton: IconButtonState,
 +        val onClear: () -> Unit,
 +        val searchPending: Boolean = false,
 +        override val retryMemoSearch: (() -> Unit)? = null,
-@@ -26 +30,2 @@ sealed interface ActivityHistoryState {
++        override val retryHistory: (() -> Unit)? = null,
+@@ -26 +32,3 @@ sealed interface ActivityHistoryState {
 -        val filtersId: String = UUID.randomUUID().toString()
 +        val filtersId: String = UUID.randomUUID().toString(),
 +        override val retryMemoSearch: (() -> Unit)? = null,
++        override val retryHistory: (() -> Unit)? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryVM.kt
-index bda79395f..c48c18c0e 100644
+index bda79395f..44f840f93 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryVM.kt
 @@ -85 +84,0 @@ class ActivityHistoryVM(
@@ -98523,7 +98556,7 @@ index bda79395f..c48c18c0e 100644
 @@ -93 +93 @@ class ActivityHistoryVM(
 -                    createLoadingState(filtersSize = filters.size)
 +                    ActivityHistoryState.Loading(::onBack, filterButton(filters.size))
-@@ -97 +97,7 @@ class ActivityHistoryVM(
+@@ -97 +97,8 @@ class ActivityHistoryVM(
 -                    createEmptyState(filtersSize = filters.size)
 +                    ActivityHistoryState.Empty(
 +                        onBack = ::onBack,
@@ -98531,21 +98564,24 @@ index bda79395f..c48c18c0e 100644
 +                        onClear = resetTransactionFilters::invoke,
 +                        searchPending = result.searchPending,
 +                        retryMemoSearch = result.retryMemoSearch,
++                        retryHistory = result.retryHistory,
 +                    )
-@@ -105 +111,2 @@ class ActivityHistoryVM(
+@@ -105 +112,3 @@ class ActivityHistoryVM(
 -                        searchHash = searchHash
 +                        searchHash = searchHash,
 +                        retryMemoSearch = result.retryMemoSearch,
-@@ -112,2 +119,2 @@ class ActivityHistoryVM(
++                        retryHistory = result.retryHistory,
+@@ -112,2 +121,2 @@ class ActivityHistoryVM(
 -                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 -                initialValue = createLoadingState(filtersSize = 0)
 +                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, kotlin.time.Duration.ZERO),
 +                initialValue = ActivityHistoryState.Loading(::onBack, filterButton(0))
-@@ -125 +132,2 @@ class ActivityHistoryVM(
+@@ -125 +134,3 @@ class ActivityHistoryVM(
 -        searchHash: String
 +        searchHash: String,
 +        retryMemoSearch: (() -> Unit)?,
-@@ -182,12 +190,3 @@ class ActivityHistoryVM(
++        retryHistory: (() -> Unit)?,
+@@ -182,12 +193,4 @@ class ActivityHistoryVM(
 -            filterButton =
 -                IconButtonState(
 -                    icon =
@@ -98561,10 +98597,11 @@ index bda79395f..c48c18c0e 100644
 +            filterButton = filterButton(filters.size),
 +            filtersId = searchHash,
 +            retryMemoSearch = retryMemoSearch,
-@@ -197 +196 @@ class ActivityHistoryVM(
++            retryHistory = retryHistory,
+@@ -197 +200 @@ class ActivityHistoryVM(
 -    private fun onActivityDisplayed(activity: ActivityData) = updateSwapActivityMetadata(activity)
 +    private suspend fun onActivityDisplayed(activity: ActivityData) = updateSwapActivityMetadata(activity)
-@@ -203,32 +202,6 @@ class ActivityHistoryVM(
+@@ -203,32 +206,6 @@ class ActivityHistoryVM(
 -    private fun createLoadingState(filtersSize: Int) =
 -        ActivityHistoryState.Loading(
 -            onBack = ::onBack,
@@ -98604,7 +98641,7 @@ index bda79395f..c48c18c0e 100644
 +            contentDescription = stringRes(R.string.filter_title),
 +            onClick = ::onTransactionFiltersClicked,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryView.kt
-index 28cc9adce..d9b100696 100644
+index 28cc9adce..048d32734 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryView.kt
 @@ -42,0 +43 @@ import androidx.compose.ui.graphics.graphicsLayer
@@ -98617,14 +98654,19 @@ index 28cc9adce..d9b100696 100644
 +import co.electriccoin.zcash.ui.design.component.ZashiButtonDefaults
 @@ -59,0 +65 @@ import co.electriccoin.zcash.ui.design.component.ZashiSmallTopAppBar
 +import co.electriccoin.zcash.ui.design.component.ZashiTextButton
-@@ -136,0 +143,6 @@ fun ActivityHistoryView(
+@@ -136,0 +143,11 @@ fun ActivityHistoryView(
++                state.retryHistory?.let { retry ->
++                    ZashiTextButton(onClick = retry, modifier = Modifier.fillMaxWidth()) {
++                        Text(stringResource(R.string.activity_reload_history))
++                    }
++                }
 +                state.retryMemoSearch?.let { retry ->
 +                    ZashiTextButton(onClick = retry, modifier = Modifier.fillMaxWidth()) {
 +                        Text(stringResource(R.string.activity_retry_memos))
 +                    }
 +                }
 +
-@@ -165,6 +177 @@ fun ActivityHistoryView(
+@@ -165,6 +182 @@ fun ActivityHistoryView(
 -                    CommonEmptyScreen(
 -                        modifier =
 -                            Modifier
@@ -98632,7 +98674,7 @@ index 28cc9adce..d9b100696 100644
 -                                .padding(top = paddingValues.calculateTopPadding())
 -                    )
 +                    EmptyActivity(state, search.value.getValue(), Modifier.fillMaxSize().padding(paddingValues))
-@@ -185,0 +193,36 @@ fun ActivityHistoryView(
+@@ -185,0 +198,38 @@ fun ActivityHistoryView(
 +@Composable
 +private fun EmptyActivity(state: ActivityHistoryState.Empty, query: String, modifier: Modifier) {
 +    val filtered = state.filterButton.badge != null || query.trim().length >= MIN_TEXT_FILTER_LENGTH
@@ -98641,6 +98683,7 @@ index 28cc9adce..d9b100696 100644
 +        modifier = modifier,
 +        title = stringResource(
 +            when {
++                state.retryHistory != null -> R.string.activity_missing_history
 +                state.retryMemoSearch != null || state.searchPending -> R.string.activity_incomplete_search
 +                filtered -> DesignR.string.common_empty_screen_title
 +                else -> R.string.activity_empty
@@ -98648,6 +98691,7 @@ index 28cc9adce..d9b100696 100644
 +        ),
 +        subtitle = stringResource(
 +            when {
++                state.retryHistory != null -> R.string.activity_missing_details
 +                state.searchPending -> R.string.activity_search_pending
 +                state.retryMemoSearch != null -> R.string.activity_memos_unavailable
 +                filtered -> R.string.activity_no_matches
@@ -98669,7 +98713,7 @@ index 28cc9adce..d9b100696 100644
 +    }
 +}
 +
-@@ -477,0 +521 @@ private fun EmptyPreview() =
+@@ -477,0 +528 @@ private fun EmptyPreview() =
 +                    onClear = {},
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityStateFixture.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityStateFixture.kt
 index b1f6403cd..30ee1cd5d 100644
@@ -98682,8 +98726,51 @@ index b1f6403cd..30ee1cd5d 100644
 +                    stringRes(Zatoshi(10000000), HIDDEN),
 +                    stringRes("ZEC"),
 +                )
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/widget/ActivityWidget.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/widget/ActivityWidget.kt
+index 050841269..7cb143586 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/widget/ActivityWidget.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/widget/ActivityWidget.kt
+@@ -28,0 +29 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
++import co.electriccoin.zcash.ui.design.component.ZashiTextButton
+@@ -52,0 +54 @@ private fun LazyListScope.activityWidgets(state: ActivityWidgetState.Data) {
++        state.retryHistory?.let { ReloadHistory(it) }
+@@ -78,0 +81,7 @@ private fun LazyListScope.activityWidgets(state: ActivityWidgetState.Data) {
++@Composable
++private fun ReloadHistory(retry: () -> Unit) {
++    ZashiTextButton(onClick = retry, modifier = Modifier.fillMaxWidth()) {
++        Text(stringResource(R.string.activity_reload_history))
++    }
++}
++
+@@ -110 +119,4 @@ private fun LazyListScope.emptyWidget(state: ActivityWidgetState.Empty) {
+-                    text = stringResource(R.string.transactionHistory_nothingHere),
++                    text = stringResource(
++                        if (state.retryHistory != null) R.string.activity_missing_history
++                        else R.string.transactionHistory_nothingHere
++                    ),
+@@ -123,7 +135 @@ private fun LazyListScope.emptyWidget(state: ActivityWidgetState.Empty) {
+-                // state.sendTransaction?.let {
+-                //     Spacer(Modifier.height(20.dp))
+-                //     ZashiButton(
+-                //         state = it,
+-                //         defaultPrimaryColors = ZashiButtonDefaults.tertiaryColors(),
+-                //     )
+-                // }
++                state.retryHistory?.let { ReloadHistory(it) }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/widget/ActivityWidgetState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/widget/ActivityWidgetState.kt
+index 2418706f4..b778fcf2e 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/widget/ActivityWidgetState.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/widget/ActivityWidgetState.kt
+@@ -10 +10,2 @@ sealed interface ActivityWidgetState {
+-        val transactions: List<ActivityState>
++        val transactions: List<ActivityState>,
++        val retryHistory: (() -> Unit)? = null,
+@@ -16 +17,2 @@ sealed interface ActivityWidgetState {
+-        val enableShimmer: Boolean
++        val enableShimmer: Boolean,
++        val retryHistory: (() -> Unit)? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/widget/ActivityWidgetVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/widget/ActivityWidgetVM.kt
-index 8e7c2ff5c..1b18c1476 100644
+index 8e7c2ff5c..425359db7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/widget/ActivityWidgetVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/widget/ActivityWidgetVM.kt
 @@ -15 +15 @@ import co.electriccoin.zcash.ui.common.usecase.GetWalletRestoringStateUseCase
@@ -98694,18 +98781,32 @@ index 8e7c2ff5c..1b18c1476 100644
 +    private val navigateToReceive: NavigateToReceiveUseCase,
 @@ -39 +38,0 @@ class ActivityWidgetVM(
 -            // updateSwapActivityMetadata.uiPipeline.onStart { emit(Unit) },
-@@ -62,0 +62 @@ class ActivityWidgetVM(
+@@ -42 +41,2 @@ class ActivityWidgetVM(
+-        ) { activities, restoringState ->
++        ) { result, restoringState ->
++            val activities = result.rows
+@@ -50 +50,4 @@ class ActivityWidgetVM(
+-                        subtitle =
++                        retryHistory = result.retryHistory,
++                        subtitle = if (result.retryHistory != null) {
++                            stringRes(R.string.activity_missing_details)
++                        } else {
+@@ -52,0 +56 @@ class ActivityWidgetVM(
++                        },
+@@ -62,0 +67 @@ class ActivityWidgetVM(
 +                    val restored = restoreTimestampDataSource.getOrCreate()
-@@ -81 +81 @@ class ActivityWidgetVM(
+@@ -63,0 +69 @@ class ActivityWidgetVM(
++                        retryHistory = result.retryHistory,
+@@ -81 +87 @@ class ActivityWidgetVM(
 -                                        restoreTimestamp = restoreTimestampDataSource.getOrCreate(),
 +                                        restoreTimestamp = restored,
-@@ -92 +92 @@ class ActivityWidgetVM(
+@@ -92 +98 @@ class ActivityWidgetVM(
 -            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 +            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, kotlin.time.Duration.ZERO),
-@@ -96 +96 @@ class ActivityWidgetVM(
+@@ -96 +102 @@ class ActivityWidgetVM(
 -    private fun onActivityDisplayed(activity: ActivityData) = updateSwapActivityMetadata(activity)
 +    private suspend fun onActivityDisplayed(activity: ActivityData) = updateSwapActivityMetadata(activity)
-@@ -108 +108 @@ class ActivityWidgetVM(
+@@ -108 +114 @@ class ActivityWidgetVM(
 -    private fun onRequestZecClick() = viewModelScope.launch { navigateToRequestShielded() }
 +    private fun onRequestZecClick() = viewModelScope.launch { navigateToReceive.requestShielded() }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/AndroidTransactionNote.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/AndroidTransactionNote.kt
@@ -111104,7 +111205,7 @@ index aa5a81f8c..18215a5d6 100644
 +            approvedRecipientHash = reservation?.let { "recipient-hash" },
 +            minimumOutput = minimum,
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceTest.kt
-index 555126883..fee400e67 100644
+index 555126883..4ae5b18bc 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceTest.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -111155,7 +111256,7 @@ index 555126883..fee400e67 100644
 +            assertFalse(dataSource.setTxBookmarked("tx1", key, true))
 +            assertFalse(dataSource.replaceTxNote("tx1", key, null, "note"))
 +            assertFalse(dataSource.replaceTxNote("tx1", key, null, null))
-@@ -833 +855,23 @@ class MetadataDataSourceTest {
+@@ -833 +855,25 @@ class MetadataDataSourceTest {
 -    fun aBookmarkFlipKeepsTheStoredAppearance() =
 +    fun recoveringHistoryPreservesUnseenNotesAndTheRequestedBookmark() =
 +        runTest {
@@ -111164,6 +111265,8 @@ index 555126883..fee400e67 100644
 +            every { metadataProvider.readMetadataFromFile(legacyFile, key) } throws IOException("offline")
 +            val source = dataSource()
 +            assertEquals(null, source.readTxNote("tx1", key))
++            assertFalse(source.replaceTxNote("tx1", key, null, "draft"))
++            assertFalse(written.isCaptured)
 +            val recovered = metadata(
 +                lastUpdated = 2,
 +                annotations = listOf(annotation("tx1", "recovered", 2)),
@@ -111180,13 +111283,13 @@ index 555126883..fee400e67 100644
 +
 +    @Test
 +    fun settingABookmarkKeepsTheStoredAppearance() =
-@@ -837 +881 @@ class MetadataDataSourceTest {
+@@ -837 +883 @@ class MetadataDataSourceTest {
 -            assertTrue(dataSource().flipTxAsBookmarked("tx1", key))
 +            assertTrue(dataSource().setTxBookmarked("tx1", key, true))
-@@ -853 +897 @@ class MetadataDataSourceTest {
+@@ -853 +899 @@ class MetadataDataSourceTest {
 -            assertTrue(dataSource().createOrUpdateTxNote("tx1", "rent", key))
 +            assertTrue(dataSource().replaceTxNote("tx1", key, null, "rent"))
-@@ -862,0 +907,21 @@ class MetadataDataSourceTest {
+@@ -862,0 +909,21 @@ class MetadataDataSourceTest {
 +    @Test
 +    fun revokedEditCannotWriteAfterFileAcquisition() =
 +        runTest {
@@ -111208,21 +111311,21 @@ index 555126883..fee400e67 100644
 +            verify(exactly = 0) { metadataProvider.writeMetadataToFile(any(), any(), any()) }
 +        }
 +
-@@ -911 +975,0 @@ class MetadataDataSourceTest {
+@@ -911 +977,0 @@ class MetadataDataSourceTest {
 -                    simpleSwapAssetProvider = mockk<SimpleSwapAssetProvider>(),
-@@ -933 +997 @@ class MetadataDataSourceTest {
+@@ -933 +999 @@ class MetadataDataSourceTest {
 -            assertFalse(dataSource().createOrUpdateTxNote("tx1", "note", key))
 +            assertFalse(dataSource().replaceTxNote("tx1", key, null, "note"))
-@@ -1016 +1080 @@ class MetadataDataSourceTest {
+@@ -1016 +1082 @@ class MetadataDataSourceTest {
 -            every { metadataStorageProvider.deleteStorageFiles(key) } just Runs
 +            every { metadataStorageProvider.deleteStorageFiles() } just Runs
-@@ -1019 +1083 @@ class MetadataDataSourceTest {
+@@ -1019 +1085 @@ class MetadataDataSourceTest {
 -            dataSource().delete(key)
 +            dataSource().delete()
-@@ -1021 +1085 @@ class MetadataDataSourceTest {
+@@ -1021 +1087 @@ class MetadataDataSourceTest {
 -            verify(exactly = 1) { metadataStorageProvider.deleteStorageFiles(key) }
 +            verify(exactly = 1) { metadataStorageProvider.deleteStorageFiles() }
-@@ -1207 +1270,0 @@ class MetadataDataSourceTest {
+@@ -1207 +1272,0 @@ class MetadataDataSourceTest {
 -            simpleSwapAssetProvider = mockk<SimpleSwapAssetProvider>(),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MultiEndpointTransactionSubmitterTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MultiEndpointTransactionSubmitterTest.kt
 index 6cb0997ff..a3357ffbe 100644
@@ -117875,7 +117978,7 @@ index b236d1833..f961322e1 100644
 +            simpleSwapAssetProvider = mockk(relaxed = true),
 +            walletWriteAccess = walletWriteAccess
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositorySelectedAccountTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositorySelectedAccountTest.kt
-index 37317f918..e3da6baf9 100644
+index 37317f918..ab7503cd7 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositorySelectedAccountTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositorySelectedAccountTest.kt
 @@ -3,0 +4,6 @@ import androidx.compose.ui.graphics.Color
@@ -117935,7 +118038,7 @@ index 37317f918..e3da6baf9 100644
 +                        check(!failFirstKey) { "Local storage unavailable" }
 +                        firstKey
 +                    }
-@@ -81,0 +107,147 @@ class MetadataRepositorySelectedAccountTest {
+@@ -81,0 +107,160 @@ class MetadataRepositorySelectedAccountTest {
 +    @Test
 +    fun incompleteRecordsKeepTheNoteOwnerOnlyWhenTheCanonicalFileIsWritable() = runTest {
 +        val transaction = mockk<SendTransaction.Success> {
@@ -117951,6 +118054,19 @@ index 37317f918..e3da6baf9 100644
 +        assertEquals(FIRST_UUID, partial.noteOwner?.accountUuid)
 +        firstMetadata.value = original.copy(access = MetadataAccess.READ_ONLY)
 +        assertEquals(null, stream.receive().noteOwner)
++    }
++
++    @Test
++    fun retryHistoryRecoversWhileTheActivityListStaysOpen() = runTest {
++        val partial = checkNotNull(firstMetadata.value).copy(access = MetadataAccess.PARTIAL)
++        val initial = MutableStateFlow<MetadataV3?>(partial)
++        var reads = 0
++        firstReader = { if (++reads == 1) initial else firstMetadata }
++        val snapshots = repository.observeActivityMetadata().dropWhile { it == null }.produceIn(backgroundScope)
++        val retry = checkNotNull(snapshots.receive()?.retryHistory)
++        retry()
++        assertTrue(checkNotNull(snapshots.receive()).retryHistory == null)
++        assertEquals(2, reads)
 +    }
 +
 +    @Test
@@ -118019,7 +118135,7 @@ index 37317f918..e3da6baf9 100644
 +        val failed = (5..9).map { row(it, null, mockk<SendTransaction.Failed>()) }
 +        val rows = MutableStateFlow<List<Transaction>?>(failed + listOf(earlier, pending, mined, other))
 +        val transactions = mockk<TransactionRepository> { every { this@mockk.transactions } returns rows }
-+        val history = GetActivitiesUseCase(transactions, repository).observe().first { it != null }
++        val history = GetActivitiesUseCase(transactions, repository).observe().first { it.rows != null }.rows
 +        assertEquals(
 +            listOf(other, pending) + failed.reversed() + listOf(mined, earlier),
 +            history?.map { (it as ActivityData.ByTransaction).transaction }
@@ -118037,15 +118153,15 @@ index 37317f918..e3da6baf9 100644
 +        }
 +        val rows = MutableStateFlow<List<Transaction>?>(listOf(row(FIRST_UUID, FIRST_SWAP)))
 +        val transactions = mockk<TransactionRepository> { every { this@mockk.transactions } returns rows }
-+        val activity = GetActivitiesUseCase(transactions, repository).observe().dropWhile { it == null }
++        val activity = GetActivitiesUseCase(transactions, repository).observe().dropWhile { it.rows == null }
 +            .produceIn(backgroundScope)
 +        fun owner(list: List<ActivityData>?) =
 +            (list?.single() as ActivityData.ByTransaction).metadata.noteOwner?.accountUuid
-+        assertEquals(FIRST_UUID, owner(activity.receive()))
++        assertEquals(FIRST_UUID, owner(activity.receive().rows))
 +        selection.value = second
-+        assertEquals(null, activity.receive())
++        assertEquals(null, activity.receive().rows)
 +        rows.value = listOf(row(SECOND_UUID, SECOND_SWAP))
-+        assertEquals(SECOND_UUID, owner(activity.receive()))
++        assertEquals(SECOND_UUID, owner(activity.receive().rows))
 +    }
 +
 +    @Test
@@ -118083,20 +118199,20 @@ index 37317f918..e3da6baf9 100644
 +        assertEquals(listOf(asset(SECOND_ASSET), asset(FIRST_ASSET)), seen.receive()?.toList())
 +    }
 +
-@@ -85,2 +257,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -85,2 +270,2 @@ class MetadataRepositorySelectedAccountTest {
 -            val seen = record(repository.observeLastUsedAssetHistory())
 -            assertEquals(setOf(asset(FIRST_ASSET)), repository.observeLastUsedAssetHistory().first { it != null })
 +            val seen = repository.observeLastUsedAssetHistory().dropWhile { it == null }.produceIn(backgroundScope)
 +            assertEquals(setOf(asset(FIRST_ASSET)), seen.receive())
-@@ -92 +264 @@ class MetadataRepositorySelectedAccountTest {
+@@ -92 +277 @@ class MetadataRepositorySelectedAccountTest {
 -            assertEquals(setOf(asset(SECOND_ASSET)), seen.last())
 +            assertEquals(setOf(asset(SECOND_ASSET)), seen.receive())
-@@ -98,2 +270,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -98,2 +283,2 @@ class MetadataRepositorySelectedAccountTest {
 -            val seen = record(repository.observeSwapMetadata())
 -            assertEquals(listOf(FIRST_SWAP), repository.observeSwapMetadata().first { it != null }?.depositAddresses())
 +            val seen = repository.observeActivityMetadata().dropWhile { it == null }.produceIn(backgroundScope)
 +            assertEquals(listOf(FIRST_SWAP), seen.receive()?.swaps?.depositAddresses())
-@@ -104,2 +276,20 @@ class MetadataRepositorySelectedAccountTest {
+@@ -104,2 +289,20 @@ class MetadataRepositorySelectedAccountTest {
 -            assertEquals(listOf(SECOND_SWAP), repository.observeSwapMetadata().first()?.depositAddresses())
 -            assertEquals(listOf(SECOND_SWAP), seen.last()?.depositAddresses())
 +            assertEquals(listOf(SECOND_SWAP), repository.observeActivityMetadata().first()?.swaps?.depositAddresses())
@@ -118119,7 +118235,7 @@ index 37317f918..e3da6baf9 100644
 +                if (tracked.current()) resolved++
 +                false
 +            }
-@@ -106,0 +297,30 @@ class MetadataRepositorySelectedAccountTest {
+@@ -106,0 +310,30 @@ class MetadataRepositorySelectedAccountTest {
 +        failConfirmation = true
 +        show()
 +        runCurrent()
@@ -118150,19 +118266,19 @@ index 37317f918..e3da6baf9 100644
 +        assertEquals(false, tracked.current())
 +        assertEquals(null, repository.trackedSwap(FIRST_SWAP))
 +    }
-@@ -111,2 +331,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -111,2 +344,2 @@ class MetadataRepositorySelectedAccountTest {
 -            val seen = record(repository.observeColor(SECOND_UUID))
 -            repository.observeColor(SECOND_UUID).first { it != null }
 +            val seen = repository.observeColor(SECOND_UUID).dropWhile { it == null }.produceIn(backgroundScope)
 +            assertEquals(Color(SECOND_COLOR), seen.receive())
-@@ -119 +339,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -119 +352,2 @@ class MetadataRepositorySelectedAccountTest {
 -            assertEquals(listOf(Color(SECOND_COLOR)), seen.filterNotNull())
 +            runCurrent()
 +            assertTrue(seen.tryReceive().isFailure)
-@@ -122 +343 @@ class MetadataRepositorySelectedAccountTest {
+@@ -122 +356 @@ class MetadataRepositorySelectedAccountTest {
 -            repository.observeColor(SECOND_UUID).first { it == Color(OTHER_COLOR) }
 +            assertEquals(Color(OTHER_COLOR), seen.receive())
-@@ -126,7 +347 @@ class MetadataRepositorySelectedAccountTest {
+@@ -126,7 +360 @@ class MetadataRepositorySelectedAccountTest {
 -    private fun <T> TestScope.record(flow: Flow<T>): List<T> {
 -        val seen = Collections.synchronizedList(mutableListOf<T>())
 -        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { flow.collect { seen += it } }
@@ -122752,7 +122868,7 @@ index 8d1810539..10803291c 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt
 new file mode 100644
-index 000000000..7d4449f75
+index 000000000..a86462b22
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt
 @@ -0,0 +1,382 @@
@@ -122826,7 +122942,7 @@ index 000000000..7d4449f75
 +        val linked = ActivityData.ByTransaction(payment, TransactionMetadata(false, true, null, activity.swap))
 +        val filters = TransactionFilterRepositoryImpl()
 +        val result = GetFilteredActivitiesUseCase(
-+            mockk { every { observe() } returns flowOf(listOf(plain, linked, activity)) },
++            mockk { every { observe() } returns flowOf(ActivityResults(listOf(plain, linked, activity))) },
 +            filters, mockk(), mockk(), mockk(), RuntimeEnvironment.getApplication(), preferences(),
 +        )
 +        filters.apply(listOf(TransactionFilter.PENDING))
@@ -122906,7 +123022,7 @@ index 000000000..7d4449f75
 +            every { observeTransactionsByMemo("memo") } returns flowOf(listOf(id))
 +        }
 +        val useCase = GetFilteredActivitiesUseCase(
-+            mockk { every { observe() } returns flowOf(listOf(row)) },
++            mockk { every { observe() } returns flowOf(ActivityResults(listOf(row))) },
 +            filters, repo, mockk(), mockk { every { contacts } returns flowOf(null) },
 +            RuntimeEnvironment.getApplication(), preferences()
 +        )
@@ -122940,7 +123056,7 @@ index 000000000..7d4449f75
 +            }
 +        }
 +        val results = GetFilteredActivitiesUseCase(
-+            mockk { every { observe() } returns flowOf(listOf(row, activity)) },
++            mockk { every { observe() } returns flowOf(ActivityResults(listOf(row, activity))) },
 +            filters, repo, mockk(), mockk { every { contacts } returns flowOf(emptyList()) },
 +            RuntimeEnvironment.getApplication(), preferences()
 +        ).observe().produceIn(backgroundScope)
@@ -122970,7 +123086,7 @@ index 000000000..7d4449f75
 +        val filters = TransactionFilterRepositoryImpl().apply { applyFulltext("BTC") }
 +        val memos = kotlinx.coroutines.flow.MutableSharedFlow<List<TransactionId>>(replay = 1)
 +        val useCase = GetFilteredActivitiesUseCase(
-+            mockk { every { observe() } returns flowOf(listOf(row, activity)) },
++            mockk { every { observe() } returns flowOf(ActivityResults(listOf(row, activity))) },
 +            filters, mockk { every { observeTransactionsByMemo(any()) } returns memos },
 +            mockk(), mockk { every { contacts } returns flowOf(emptyList()) },
 +            RuntimeEnvironment.getApplication(), preferences()
@@ -123008,7 +123124,7 @@ index 000000000..7d4449f75
 +            every { observeTransactionsByMemo("ali") } returns flowOf(emptyList())
 +        }
 +        val useCase = GetFilteredActivitiesUseCase(
-+            mockk { every { observe() } returns flowOf(rows + activity) },
++            mockk { every { observe() } returns flowOf(ActivityResults(rows + activity)) },
 +            filters, transactions, restored, contacts, RuntimeEnvironment.getApplication(), preferences()
 +        )
 +        filters.applyFulltext("al")
@@ -123061,7 +123177,7 @@ index 000000000..7d4449f75
 +        val hidden = MutableStateFlow(true)
 +        val filters = TransactionFilterRepositoryImpl().apply { applyFulltext("1.23456789") }
 +        val results = GetFilteredActivitiesUseCase(
-+            mockk { every { observe() } returns flowOf(listOf(activity)) },
++            mockk { every { observe() } returns flowOf(ActivityResults(listOf(activity))) },
 +            filters, mockk { every { observeTransactionsByMemo(any()) } returns flowOf(emptyList()) },
 +            mockk(), mockk { every { contacts } returns flowOf(emptyList()) },
 +            RuntimeEnvironment.getApplication(), preferences(hidden),
@@ -123116,7 +123232,7 @@ index 000000000..7d4449f75
 +    ): List<ActivityData> {
 +        val getActivities =
 +            mockk<GetActivitiesUseCase> {
-+                every { observe() } returns flowOf(listOf(row))
++                every { observe() } returns flowOf(ActivityResults(listOf(row)))
 +            }
 +        val transactionRepository =
 +            mockk<TransactionRepository> {
@@ -149459,7 +149575,7 @@ index 000000000..089fd487f
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryVMTest.kt
 new file mode 100644
-index 000000000..d1ba524af
+index 000000000..c23903e4d
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryVMTest.kt
 @@ -0,0 +1,295 @@
@@ -149706,7 +149822,7 @@ index 000000000..d1ba524af
 +        val history = history(activity)
 +        displayed(history)
 +        val home = ActivityWidgetVM(
-+            getActivities = mockk { every { observe() } returns flowOf(listOf(activity)) },
++            getActivities = mockk { every { observe() } returns flowOf(ActivityResults(listOf(activity))) },
 +            getWalletRestoringState = mockk {
 +                every { observe() } returns kotlinx.coroutines.flow.MutableStateFlow(WalletRestoringState.NONE)
 +            },
@@ -149760,10 +149876,10 @@ index 000000000..d1ba524af
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivitySearchRecoveryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivitySearchRecoveryTest.kt
 new file mode 100644
-index 000000000..17815023b
+index 000000000..43c214ee5
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivitySearchRecoveryTest.kt
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,135 @@
 +package co.electriccoin.zcash.ui.screen.transactionhistory
 +
 +import androidx.compose.runtime.collectAsState
@@ -149799,6 +149915,26 @@ index 000000000..17815023b
 +@Config(sdk = [34], qualifiers = "en-rUS-w360dp-h640dp")
 +class ActivitySearchRecoveryTest {
 +    @get:Rule val compose = createComposeRule()
++
++    @Test
++    fun incompleteActivityOffersReloadWithoutClearingTheSearch() {
++        val partial = mutableStateOf(true)
++        compose.setContent {
++            val button = IconButtonState(icon = R.drawable.ic_transaction_filters, onClick = {})
++            val reload: (() -> Unit)? = if (partial.value) ({ partial.value = false }) else null
++            ZcashTheme {
++                ActivityHistoryView(
++                    state = ActivityHistoryState.Empty({}, button, {}, retryHistory = reload),
++                    search = TextFieldState(stringRes("BTC"), onValueChange = {}),
++                    mainAppBarState = null,
++                )
++            }
++        }
++        compose.onNodeWithText("Some activity couldn’t load").assertExists()
++        compose.onNodeWithText("History incomplete · Reload").performClick()
++        compose.onNodeWithText("History incomplete · Reload").assertDoesNotExist()
++        compose.onNodeWithText("BTC").assertExists()
++    }
 +
 +    @Test
 +    fun pendingChipExposesSelectionOnTheControlThatTogglesIt() {

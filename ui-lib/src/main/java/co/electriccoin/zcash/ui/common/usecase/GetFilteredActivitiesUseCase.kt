@@ -75,10 +75,11 @@ class GetFilteredActivitiesUseCase(
         true
     }
 
-    private val filtered = combine(getActivities.observe(), transactionFilterRepository.filters) { rows, filters ->
-        if (rows.isNullOrEmpty() || filters.isEmpty()) return@combine rows
+    private val filtered = combine(getActivities.observe(), transactionFilterRepository.filters) { result, filters ->
+        val rows = result.rows
+        if (rows.isNullOrEmpty() || filters.isEmpty()) return@combine result
         val restored = if (TransactionFilter.UNREAD in filters) restoreTimestampDataSource.getOrCreate() else null
-        rows.filter { matchesFilters(it, filters, restored) }
+        result.copy(rows = rows.filter { matchesFilters(it, filters, restored) })
     }
 
     private val hiddenBalances = flow {
@@ -86,20 +87,21 @@ class GetFilteredActivitiesUseCase(
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val result = combine(filtered, search, hiddenBalances) { rows, criteria, hidden ->
-        if (rows.isNullOrEmpty() || criteria == null) return@combine ActivityResults(rows)
+    private val result = combine(filtered, search, hiddenBalances) { result, criteria, hidden ->
+        val rows = result.rows
+        if (rows.isNullOrEmpty() || criteria == null) return@combine result
         val matches = rows.filter { matchesSearch(it, criteria, hidden) }
         val retry = criteria.retry?.takeIf {
             rows.any { it is ActivityData.ByTransaction && it.transaction.memoCount > 0 }
         }
-        if (matches.isNotEmpty() || retry != null) return@combine ActivityResults(matches, retry)
+        if (matches.isNotEmpty() || retry != null) return@combine result.copy(rows = matches, retryMemoSearch = retry)
         // Delay an empty result only when a pending lookup could still add a match.
         val pending = rows.any { row ->
             row is ActivityData.ByTransaction &&
                 ((criteria.names == null && row.transaction.recipient != null) ||
                     (criteria.memos == null && row.transaction.memoCount > 0))
         }
-        ActivityResults(matches, searchPending = pending)
+        result.copy(rows = matches, searchPending = pending)
     }.distinctUntilChanged().flowOn(Dispatchers.Default).transformLatest { result ->
         if (result.searchPending) {
             emit(ActivityResults(null))
@@ -186,6 +188,7 @@ data class ActivityResults(
     val rows: List<ActivityData>?,
     val retryMemoSearch: (() -> Unit)? = null,
     val searchPending: Boolean = false,
+    val retryHistory: (() -> Unit)? = null,
 )
 
 private data class MemoMatches(val ids: Set<TransactionId>? = null, val retry: (() -> Unit)? = null)

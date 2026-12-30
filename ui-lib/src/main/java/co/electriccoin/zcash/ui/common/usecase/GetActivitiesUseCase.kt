@@ -20,10 +20,10 @@ class GetActivitiesUseCase(
     private val transactionRepository: TransactionRepository,
     private val metadataRepository: MetadataRepository,
 ) {
-    fun observe(): Flow<List<ActivityData>?> =
+    fun observe(): Flow<ActivityResults> =
         combine(transactionRepository.transactions, metadataRepository.observeActivityMetadata()) { rows, snapshot ->
             if (rows == null || snapshot == null || rows.any { it.accountUuid != snapshot.owner.accountUuid }) {
-                null
+                ActivityResults(null)
             } else {
                 val transactions = rows.map { ActivityData.ByTransaction(it, snapshot.lookup(it)) }
                 val swaps = snapshot.swaps
@@ -34,7 +34,8 @@ class GetActivitiesUseCase(
                     swap.destination is ZecSimpleSwapAsset ||
                         swap.hasFundingReservation && swap.depositAddress !in linkedDeposits
                 }
-                (transactions + standalone.map { ActivityData.BySwap(it) }).sortedWith(ACTIVITY_ORDER)
+                val all = (transactions + standalone.map { ActivityData.BySwap(it) }).sortedWith(ACTIVITY_ORDER)
+                ActivityResults(all, retryHistory = snapshot.retryHistory)
             }
         }.distinctUntilChanged().flowOn(Dispatchers.Default)
 }

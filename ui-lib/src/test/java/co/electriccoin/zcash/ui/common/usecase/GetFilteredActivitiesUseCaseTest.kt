@@ -68,7 +68,7 @@ class GetFilteredActivitiesUseCaseTest {
         val linked = ActivityData.ByTransaction(payment, TransactionMetadata(false, true, null, activity.swap))
         val filters = TransactionFilterRepositoryImpl()
         val result = GetFilteredActivitiesUseCase(
-            mockk { every { observe() } returns flowOf(listOf(plain, linked, activity)) },
+            mockk { every { observe() } returns flowOf(ActivityResults(listOf(plain, linked, activity))) },
             filters, mockk(), mockk(), mockk(), RuntimeEnvironment.getApplication(), preferences(),
         )
         filters.apply(listOf(TransactionFilter.PENDING))
@@ -148,7 +148,7 @@ class GetFilteredActivitiesUseCaseTest {
             every { observeTransactionsByMemo("memo") } returns flowOf(listOf(id))
         }
         val useCase = GetFilteredActivitiesUseCase(
-            mockk { every { observe() } returns flowOf(listOf(row)) },
+            mockk { every { observe() } returns flowOf(ActivityResults(listOf(row))) },
             filters, repo, mockk(), mockk { every { contacts } returns flowOf(null) },
             RuntimeEnvironment.getApplication(), preferences()
         )
@@ -182,7 +182,7 @@ class GetFilteredActivitiesUseCaseTest {
             }
         }
         val results = GetFilteredActivitiesUseCase(
-            mockk { every { observe() } returns flowOf(listOf(row, activity)) },
+            mockk { every { observe() } returns flowOf(ActivityResults(listOf(row, activity))) },
             filters, repo, mockk(), mockk { every { contacts } returns flowOf(emptyList()) },
             RuntimeEnvironment.getApplication(), preferences()
         ).observe().produceIn(backgroundScope)
@@ -212,7 +212,7 @@ class GetFilteredActivitiesUseCaseTest {
         val filters = TransactionFilterRepositoryImpl().apply { applyFulltext("BTC") }
         val memos = kotlinx.coroutines.flow.MutableSharedFlow<List<TransactionId>>(replay = 1)
         val useCase = GetFilteredActivitiesUseCase(
-            mockk { every { observe() } returns flowOf(listOf(row, activity)) },
+            mockk { every { observe() } returns flowOf(ActivityResults(listOf(row, activity))) },
             filters, mockk { every { observeTransactionsByMemo(any()) } returns memos },
             mockk(), mockk { every { contacts } returns flowOf(emptyList()) },
             RuntimeEnvironment.getApplication(), preferences()
@@ -250,7 +250,7 @@ class GetFilteredActivitiesUseCaseTest {
             every { observeTransactionsByMemo("ali") } returns flowOf(emptyList())
         }
         val useCase = GetFilteredActivitiesUseCase(
-            mockk { every { observe() } returns flowOf(rows + activity) },
+            mockk { every { observe() } returns flowOf(ActivityResults(rows + activity)) },
             filters, transactions, restored, contacts, RuntimeEnvironment.getApplication(), preferences()
         )
         filters.applyFulltext("al")
@@ -303,7 +303,7 @@ class GetFilteredActivitiesUseCaseTest {
         val hidden = MutableStateFlow(true)
         val filters = TransactionFilterRepositoryImpl().apply { applyFulltext("1.23456789") }
         val results = GetFilteredActivitiesUseCase(
-            mockk { every { observe() } returns flowOf(listOf(activity)) },
+            mockk { every { observe() } returns flowOf(ActivityResults(listOf(activity))) },
             filters, mockk { every { observeTransactionsByMemo(any()) } returns flowOf(emptyList()) },
             mockk(), mockk { every { contacts } returns flowOf(emptyList()) },
             RuntimeEnvironment.getApplication(), preferences(hidden),
@@ -358,7 +358,7 @@ class GetFilteredActivitiesUseCaseTest {
     ): List<ActivityData> {
         val getActivities =
             mockk<GetActivitiesUseCase> {
-                every { observe() } returns flowOf(listOf(row))
+                every { observe() } returns flowOf(ActivityResults(listOf(row)))
             }
         val transactionRepository =
             mockk<TransactionRepository> {

@@ -7,13 +7,15 @@ import co.electriccoin.zcash.ui.screen.transactionhistory.ActivityState
 sealed interface ActivityWidgetState {
     data class Data(
         val header: TransactionHistoryWidgetHeaderState,
-        val transactions: List<ActivityState>
+        val transactions: List<ActivityState>,
+        val retryHistory: (() -> Unit)? = null,
     ) : ActivityWidgetState
 
     data class Empty(
         val subtitle: StringResource?,
         val sendTransaction: ButtonState?,
-        val enableShimmer: Boolean
+        val enableShimmer: Boolean,
+        val retryHistory: (() -> Unit)? = null,
     ) : ActivityWidgetState
 
     data object Loading : ActivityWidgetState

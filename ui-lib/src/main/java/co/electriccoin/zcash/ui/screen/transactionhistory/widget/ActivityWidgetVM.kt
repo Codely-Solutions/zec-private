@@ -38,7 +38,8 @@ class ActivityWidgetVM(
         combine(
             getActivities.observe(),
             getWalletRestoringState.observe(),
-        ) { activities, restoringState ->
+        ) { result, restoringState ->
+            val activities = result.rows
             when {
                 activities == null -> {
                     ActivityWidgetState.Loading
@@ -46,9 +47,13 @@ class ActivityWidgetVM(
 
                 activities.isEmpty() -> {
                     ActivityWidgetState.Empty(
-                        subtitle =
+                        retryHistory = result.retryHistory,
+                        subtitle = if (result.retryHistory != null) {
+                            stringRes(R.string.activity_missing_details)
+                        } else {
                             stringRes(R.string.transaction_history_widget_empty_subtitle)
                                 .takeIf { restoringState != WalletRestoringState.RESTORING },
+                        },
                         sendTransaction =
                             ButtonState(
                                 text = stringRes(R.string.transaction_history_send_transaction),
@@ -61,6 +66,7 @@ class ActivityWidgetVM(
                 else -> {
                     val restored = restoreTimestampDataSource.getOrCreate()
                     ActivityWidgetState.Data(
+                        retryHistory = result.retryHistory,
                         header =
                             TransactionHistoryWidgetHeaderState(
                                 title = stringRes(R.string.general_activity),

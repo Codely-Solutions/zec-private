@@ -8,6 +8,7 @@ class ActivityMetadata internal constructor(
     val owner: TransactionNoteOwner,
     data: AccountMetadataV3,
     assets: SimpleSwapAssetProvider,
+    val retryHistory: (() -> Unit)?,
 ) {
     val swaps = data.swaps.swapIds.map { it.toBusinessObject(assets) }
     private val deposits = swaps.asReversed().associateBy { it.depositAddress }
