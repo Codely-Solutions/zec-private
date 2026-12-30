@@ -364,7 +364,7 @@ class MetadataRepositoryImpl(
                 isRead = accountMetadata.read.any { it == txId },
                 note = accountMetadata.annotations.find { it.txId == txId }?.content,
                 swapMetadata = swapMetadata?.toBusinessObject(simpleSwapAssetProvider),
-                noteOwner = noteOwner.takeUnless { snapshot.incompleteRead },
+                noteOwner = noteOwner.takeIf { snapshot.isWritable },
                 incompleteRead = snapshot.incompleteRead,
             )
         }.distinctUntilChanged()

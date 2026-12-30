@@ -209,7 +209,7 @@ class TransactionDetailVMTest : TransactionDetailFixture() {
             recipient = WalletAddress.Transparent.new("fixture-deposit")
         )
         assertTrue(ordinary.canSendAgain)
-        val partial = ordinary.copy(metadata = ordinary.metadata.copy(incompleteRead = true))
+        val partial = ordinary.copy(metadata = ordinary.metadata.copy(incompleteRead = true, noteOwner = null))
         assertFalse(partial.canSendAgain)
         for (record in listOf(partial, partial.copy(contact = mockk()))) {
             val receipt = state(record)
@@ -348,6 +348,10 @@ class TransactionDetailVMTest : TransactionDetailFixture() {
         }
         val seen = data(received.copy(transactionOutputs = listOf(output))).copy(memos = listOf("memo"))
         val unread = seen.metadata.copy(isRead = false)
+        val writable = state(seen.copy(metadata = unread.copy(incompleteRead = true)))
+        assertEquals(unread.noteOwner, writable.unreadMemoOwner)
+        assertNotNull(writable.bookmarkButton)
+        assertNotNull(writable.secondaryButton)
         val other = TransactionNoteOwner(AccountUuid.new(ByteArray(16) { 4 }), 0L)
         val noMemo = received.copy(transactionOutputs = listOf(output), memoCount = 0)
         assertNull(state(seen.copy(metadata = unread, transaction = noMemo)).unreadMemoOwner)

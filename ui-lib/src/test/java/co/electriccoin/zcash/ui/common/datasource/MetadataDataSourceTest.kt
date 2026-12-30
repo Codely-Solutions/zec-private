@@ -13,6 +13,7 @@ import co.electriccoin.zcash.ui.common.model.metadata.AccountMetadataV3
 import co.electriccoin.zcash.ui.common.model.metadata.AnnotationMetadataV3
 import co.electriccoin.zcash.ui.common.model.metadata.BookmarkMetadataV3
 import co.electriccoin.zcash.ui.common.model.metadata.MetadataSimpleSwapAssetV3
+import co.electriccoin.zcash.ui.common.model.metadata.MetadataAccess
 import co.electriccoin.zcash.ui.common.model.metadata.MetadataV3
 import co.electriccoin.zcash.ui.common.model.metadata.SwapMetadataV3
 import co.electriccoin.zcash.ui.common.model.metadata.SwapsMetadataV3
@@ -314,7 +315,8 @@ class MetadataDataSourceTest {
 
             val result = observe()
 
-            assertEquals(metadata(lastUpdated = 1).copy(incompleteRead = true), result)
+            assertEquals(metadata(lastUpdated = 1).copy(access = MetadataAccess.PARTIAL), result)
+            assertTrue(result.isWritable)
             verify(exactly = 0) { metadataProvider.writeMetadataToFile(any(), any(), any()) }
             verify(exactly = 0) { legacyFile.delete() }
         }
@@ -445,7 +447,8 @@ class MetadataDataSourceTest {
             val result = checkNotNull(dataSource.observe(key).first { it != null })
             dataSource.markTxMemoAsRead("tx1", key)
 
-            assertEquals(metadata(lastUpdated = 2, read = listOf("r1")).copy(incompleteRead = true), result)
+            assertEquals(metadata(lastUpdated = 2, read = listOf("r1")).copy(access = MetadataAccess.READ_ONLY), result)
+            assertFalse(result.isWritable)
             verify(exactly = 6) { metadataProvider.readMetadataFromFile(canonicalFile, key) }
             verify(exactly = 0) { metadataStorageProvider.setAsideUndecodable(any()) }
             verify(exactly = 0) { metadataProvider.writeMetadataToFile(any(), any(), any()) }

@@ -33,8 +33,14 @@ data class MetadataV3(
     @SerialName("accountMetadata")
     val accountMetadata: AccountMetadataV3,
     // Local read evidence. Never serialize a file-system failure into the wallet record.
-    @Transient val incompleteRead: Boolean = false,
-)
+    @Transient val access: MetadataAccess = MetadataAccess.COMPLETE,
+) {
+    val incompleteRead get() = access != MetadataAccess.COMPLETE
+    val isWritable get() = access != MetadataAccess.READ_ONLY
+}
+
+// A damaged sibling file leaves the canonical file writable but may hide a past deposit.
+enum class MetadataAccess { COMPLETE, PARTIAL, READ_ONLY }
 
 @JsonIgnoreUnknownKeys
 @Serializable

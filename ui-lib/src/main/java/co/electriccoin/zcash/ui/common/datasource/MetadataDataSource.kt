@@ -15,6 +15,7 @@ import co.electriccoin.zcash.ui.common.model.metadata.AccountMetadataV3
 import co.electriccoin.zcash.ui.common.model.metadata.AnnotationMetadataV3
 import co.electriccoin.zcash.ui.common.model.metadata.BookmarkMetadataV3
 import co.electriccoin.zcash.ui.common.model.metadata.MetadataSimpleSwapAssetV3
+import co.electriccoin.zcash.ui.common.model.metadata.MetadataAccess
 import co.electriccoin.zcash.ui.common.model.metadata.MetadataV3
 import co.electriccoin.zcash.ui.common.model.metadata.SwapMetadataV3
 import co.electriccoin.zcash.ui.common.model.metadata.SwapsMetadataV3
@@ -165,7 +166,7 @@ class MetadataDataSourceImpl(
                                 if (k == null || k.isSameAs(key)) updates.send(m)
                             }
                         }
-                        getMetadataInternal(key)
+                        readMetadata(key)
                     }
                 } ?: return@channelFlow
             send(initial)
@@ -188,7 +189,7 @@ class MetadataDataSourceImpl(
         mutex.withLock {
             val content = readMetadata(key)
             if (!content.isWritable) throw IOException("Transaction metadata is unavailable")
-            content.metadata.accountMetadata.annotations.find { it.txId == txId }?.content
+            content.accountMetadata.annotations.find { it.txId == txId }?.content
         }
 
     override suspend fun createOrUpdateTxNote(txId: String, note: String, key: MetadataKey) =
@@ -396,8 +397,6 @@ class MetadataDataSourceImpl(
             }
         }
 
-    private suspend fun getMetadataInternal(key: MetadataKey): MetadataV3 = readMetadata(key).metadata
-
     /**
      * A hardware-wallet account's metadata key can have more than one file on disk: the SDK
      * derives one key per viewing-key item, and a key read back in a different order than it was
@@ -422,7 +421,7 @@ class MetadataDataSourceImpl(
      * missing canonical file may still be created empty first, since creating it does not depend on
      * the listing.
      */
-    private suspend fun readMetadata(key: MetadataKey): MetadataRead =
+    private suspend fun readMetadata(key: MetadataKey): MetadataV3 =
         withContext(ioDispatcher) {
             val existingFiles =
                 runCatchingRecoverable { metadataStorageProvider.getStorageFiles(key) }
@@ -448,10 +447,8 @@ class MetadataDataSourceImpl(
                 otherReads.mapNotNull { (file, read) -> (read as? FileRead.Decoded)?.let { file to it } }
 
             if (!setAsideIfUndecodable(canonicalRead, canonicalFile)) {
-                return@withContext MetadataRead(
-                    metadata = decodedOthers.map { it.second.metadata }.mergeOrDefault().copy(incompleteRead = true),
-                    isWritable = false
-                )
+                return@withContext decodedOthers.map { it.second.metadata }.mergeOrDefault()
+                    .copy(access = MetadataAccess.READ_ONLY)
             }
 
             otherReads.filter { (_, read) -> read == FileRead.Empty }.forEach { (file, _) -> deleteLogged(file) }
@@ -459,10 +456,7 @@ class MetadataDataSourceImpl(
             val incomplete = canonicalRead.incomplete || otherReads.any { (_, read) -> read.incomplete }
             val canonicalMetadata = canonicalRead.decoded()
             if (decodedOthers.isEmpty()) {
-                return@withContext MetadataRead(
-                    metadata = (canonicalMetadata ?: defaultMetadata()).copy(incompleteRead = incomplete),
-                    isWritable = true
-                )
+                return@withContext (canonicalMetadata ?: defaultMetadata()).withReadStatus(incomplete)
             }
 
             val merged =
@@ -470,7 +464,7 @@ class MetadataDataSourceImpl(
             if (writeToLocalStorage(merged, key)) {
                 retireMergedFiles(canonicalFile, decodedOthers)
             }
-            MetadataRead(metadata = merged.copy(incompleteRead = incomplete), isWritable = true)
+            merged.withReadStatus(incomplete)
         }
 
     /**
@@ -496,19 +490,14 @@ class MetadataDataSourceImpl(
         mergedFiles.removeIf { it.keyFingerprint == keyFingerprint }
     }
 
-    private suspend fun readOnly(files: List<File>, key: MetadataKey): MetadataRead {
+    private suspend fun readOnly(files: List<File>, key: MetadataKey): MetadataV3 {
         val identifiers = key.fileIdentifiers()
         val canonicalName = identifiers.first()
         val keyFingerprint = if (files.all { it.name == canonicalName }) null else fingerprintOf(identifiers)
-        return MetadataRead(
-            metadata =
-                files
-                    .mapNotNull { file ->
-                        val fingerprint = keyFingerprint.takeIf { file.name != canonicalName }
-                        readWithRetry(file, key, fingerprint).decoded()
-                    }.mergeOrDefault().copy(incompleteRead = true),
-            isWritable = false
-        )
+        return files.mapNotNull { file ->
+            val fingerprint = keyFingerprint.takeIf { file.name != canonicalName }
+            readWithRetry(file, key, fingerprint).decoded()
+        }.mergeOrDefault().copy(access = MetadataAccess.READ_ONLY)
     }
 
     /**
@@ -687,12 +676,11 @@ class MetadataDataSourceImpl(
         transform: (AccountMetadataV3) -> AccountMetadataV3?
     ): Boolean =
         withContext(ioDispatcher) {
-            val read = readMetadata(key)
-            if (!read.isWritable) {
+            val metadata = readMetadata(key)
+            if (!metadata.isWritable) {
                 Twig.error { "Skipping the metadata update, the metadata storage is unavailable" }
                 return@withContext false
             }
-            val metadata = read.metadata
 
             val accountMetadata = metadata.accountMetadata
 
@@ -737,15 +725,8 @@ private data class FileSignature(
     val keyFingerprint: String
 )
 
-/**
- * The metadata a read produced and whether it may be written back, which it may not when the
- * files could not be listed, the canonical file could not be created, the canonical file does not
- * decode and could not be set aside, or the canonical file stayed unreadable.
- */
-private data class MetadataRead(
-    val metadata: MetadataV3,
-    val isWritable: Boolean
-)
+private fun MetadataV3.withReadStatus(incomplete: Boolean): MetadataV3 =
+    if (incomplete) copy(access = MetadataAccess.PARTIAL) else this
 
 /**
  * The outcome of reading one metadata file.

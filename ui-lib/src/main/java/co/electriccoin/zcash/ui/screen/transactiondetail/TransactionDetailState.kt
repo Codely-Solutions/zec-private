@@ -30,7 +30,5 @@ internal fun TransactionDetailState.withDetailRetry(retry: () -> Unit) = copy(
     infoFooter = stringRes(
         if (info == null) R.string.transaction_details_delayed else R.string.transaction_records_missing
     ),
-    secondaryButton = null,
-    bookmarkButton = null,
     primaryButton = ButtonState(text = stringRes(R.string.transaction_retry_details), onClick = retry),
 )

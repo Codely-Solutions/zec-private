@@ -21,6 +21,7 @@ import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.model.metadata.AccountAppearanceMetadataV3
 import co.electriccoin.zcash.ui.common.model.metadata.AccountMetadataV3
 import co.electriccoin.zcash.ui.common.model.metadata.MetadataSimpleSwapAssetV3
+import co.electriccoin.zcash.ui.common.model.metadata.MetadataAccess
 import co.electriccoin.zcash.ui.common.model.metadata.MetadataV3
 import co.electriccoin.zcash.ui.common.model.metadata.SwapMetadataV3
 import co.electriccoin.zcash.ui.common.model.metadata.SwapsMetadataV3
@@ -104,13 +105,30 @@ class MetadataRepositorySelectedAccountTest {
         )
 
     @Test
+    fun incompleteRecordsKeepTheNoteOwnerOnlyWhenTheCanonicalFileIsWritable() = runTest {
+        val transaction = mockk<SendTransaction.Success> {
+            every { id } returns TransactionId.new(ByteArray(32))
+            every { recipient } returns FIRST_SWAP
+            every { accountUuid } returns FIRST_UUID
+        }
+        val original = checkNotNull(firstMetadata.value)
+        firstMetadata.value = original.copy(access = MetadataAccess.PARTIAL)
+        val stream = repository.observeTransactionMetadata(transaction).produceIn(backgroundScope)
+        val partial = stream.receive()
+        assertTrue(partial.incompleteRead)
+        assertEquals(FIRST_UUID, partial.noteOwner?.accountUuid)
+        firstMetadata.value = original.copy(access = MetadataAccess.READ_ONLY)
+        assertEquals(null, stream.receive().noteOwner)
+    }
+
+    @Test
     fun reopeningDetailsCanReplaceAPartialReadWhileActivityRemainsSubscribed() = runTest {
         val transaction = mockk<SendTransaction.Success> {
             every { id } returns TransactionId.new(ByteArray(32))
             every { recipient } returns FIRST_SWAP
             every { accountUuid } returns FIRST_UUID
         }
-        val partial = checkNotNull(firstMetadata.value).copy(incompleteRead = true)
+        val partial = checkNotNull(firstMetadata.value).copy(access = MetadataAccess.PARTIAL)
         val initial = MutableStateFlow<MetadataV3?>(partial)
         val original = firstMetadata
         var reads = 0
