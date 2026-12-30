@@ -524,6 +524,27 @@ internal class RedeemGiftVMTest : GiftVmFixture() {
     }
 
     @Test
+    fun sameAmountAfterUnconfirmedSubmissionRequiresTheNewRedeemButton() = runTest(dispatcher) {
+        val env = Env(this)
+        env.dataSource.redeemError = GiftCardException.SubmitFailed()
+        val vm = env.startedVm()
+        val first = assertIs<RedeemGiftState.Ready>(vm.state.value).redeemButton
+        first.onClick()
+        runCurrent()
+        assertEquals(stringRes(R.string.redeemGift_failure_title), statusOf(vm).title)
+        env.dataSource.redeemError = null
+        assertNotNull(statusOf(vm).primaryButton).onClick()
+        runCurrent()
+        val current = assertIs<RedeemGiftState.Ready>(vm.state.value).redeemButton
+        first.onClick()
+        runCurrent()
+        assertEquals(1, env.dataSource.redeemedTo.size)
+        current.onClick()
+        runCurrent()
+        assertEquals(2, env.dataSource.redeemedTo.size)
+    }
+
+    @Test
     fun cardInUseDuringRedeemShowsARetryableFailure() =
         runTest(dispatcher) {
             val env = Env(this)

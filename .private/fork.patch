@@ -52321,12 +52321,17 @@ index 556528102..f3dab5fa7 100644
 +    val canRefresh get() = isAvailable && !isLoading
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/GiftCard.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/GiftCard.kt
-index 1c4960ba2..d2d105d8d 100644
+index 1c4960ba2..6f481bbeb 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/GiftCard.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/GiftCard.kt
 @@ -80,0 +81,2 @@ sealed class GiftCardException(
 +    class DestinationUnavailable : GiftCardException("Gift destination unavailable")
 +
+@@ -165,2 +167,2 @@ sealed interface GiftCardPhase {
+-    /** The card can be redeemed now. */
+-    data class Ready(
++    /** Each check has its own identity, even when the amount matches the previous offer. */
++    class Ready(
 @@ -178 +180,2 @@ sealed interface GiftCardPhase {
 -        val isRechecking: Boolean = false
 +        val isRechecking: Boolean = false,
@@ -57444,7 +57449,7 @@ index 283e05d16..4e3b9b221 100644
 +        links.compareAndSet(null, emptyMap())
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepository.kt
-index f1a3fd737..9ea4dcba5 100644
+index f1a3fd737..d6a0e637c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepository.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.repository
@@ -57457,37 +57462,49 @@ index f1a3fd737..9ea4dcba5 100644
 +import kotlinx.coroutines.async
 @@ -30,0 +34 @@ import kotlinx.coroutines.flow.update
 +import kotlinx.coroutines.joinAll
-@@ -86 +90 @@ interface GiftCardRepository {
+@@ -81,2 +85,2 @@ interface GiftCardRepository {
+-     * Redeems a [GiftCardPhase.Ready] card to the address [toAddress] returns. Ignored in any other phase, so a
+-     * second tap cannot redeem twice. Once started, the redemption is never cancelled.
++     * Only the exact ready result the user reviewed can start redemption. A new check needs a new approval.
++     * Once started, the redemption is never cancelled.
+@@ -86 +90,2 @@ interface GiftCardRepository {
 -        toAddress: suspend () -> String
++        reviewed: GiftCardPhase,
 +        toAddress: suspend () -> GiftDestination
-@@ -100,0 +105,4 @@ interface GiftCardRepository {
+@@ -100,0 +106,4 @@ interface GiftCardRepository {
 +    suspend fun quiesceForWalletReset()
 +
 +    fun resumeSessions()
 +
-@@ -179,0 +188,5 @@ class GiftCardRepositoryImpl(
+@@ -179,0 +189,5 @@ class GiftCardRepositoryImpl(
 +    private val sessionJobs = mutableSetOf<Job>()
 +    private var shutdownJob: Deferred<Unit>? = null
 +    private var isResetting = false
 +
 +    private val sessionsBlocked get() = isResetting || shutdownJob?.isCompleted == false
-@@ -201,2 +214,2 @@ class GiftCardRepositoryImpl(
+@@ -201,2 +215,2 @@ class GiftCardRepositoryImpl(
 -                    session.update { it.copy(phase = phase.withRechecking(true)) }
 -                    session.workJob = scope.launch { check(session, isQuiet = true) }
 +                    session.update { it.copy(phase = phase.startRecheck()) }
 +                    session.workJob = launchSessionJobLocked { check(session, isQuiet = true) }
-@@ -206 +219 @@ class GiftCardRepositoryImpl(
+@@ -206 +220 @@ class GiftCardRepositoryImpl(
 -                    session.workJob = scope.launch { start(session) }
 +                    session.workJob = launchSessionJobLocked { start(session) }
-@@ -214 +227 @@ class GiftCardRepositoryImpl(
+@@ -214 +228,2 @@ class GiftCardRepositoryImpl(
 -        toAddress: suspend () -> String
++        reviewed: GiftCardPhase,
 +        toAddress: suspend () -> GiftDestination
-@@ -221 +234 @@ class GiftCardRepositoryImpl(
+@@ -217,2 +232,2 @@ class GiftCardRepositoryImpl(
+-            val session =
+-                idleSessionLocked(linkId)?.takeIf { it.state.value.phase is GiftCardPhase.Ready } ?: return
++            val session = idleSessionLocked(linkId) ?: return
++            if (reviewed !is GiftCardPhase.Ready || session.state.value.phase !== reviewed) return
+@@ -221 +236 @@ class GiftCardRepositoryImpl(
 -            session.redeemJob = scope.launch { redeem(session, toAddress) }
 +            session.redeemJob = launchSessionJobLocked { redeem(session, toAddress) }
-@@ -244,0 +258 @@ class GiftCardRepositoryImpl(
+@@ -244,0 +260 @@ class GiftCardRepositoryImpl(
 +                if (sessionsBlocked) return
-@@ -249,0 +264,35 @@ class GiftCardRepositoryImpl(
+@@ -249,0 +266,35 @@ class GiftCardRepositoryImpl(
 +    override suspend fun quiesceForWalletReset() {
 +        val shutdown = synchronized(lock) {
 +            isResetting = true
@@ -57523,20 +57540,20 @@ index f1a3fd737..9ea4dcba5 100644
 +        }
 +    }
 +
-@@ -254 +303 @@ class GiftCardRepositoryImpl(
+@@ -254 +305 @@ class GiftCardRepositoryImpl(
 -        links[linkId]?.value?.takeIf { !it.isClosed && !it.isBusyLocked() }
 +        links[linkId]?.value?.takeIf { !sessionsBlocked && !it.isClosed && !it.isBusyLocked() }
-@@ -257,0 +307,4 @@ class GiftCardRepositoryImpl(
+@@ -257,0 +309,4 @@ class GiftCardRepositoryImpl(
 +            if (sessionsBlocked) {
 +                giftCardLinkStore.take(linkId)
 +                return MutableStateFlow(Session(emptySet()).apply { update { it.copy(phase = LINK_UNAVAILABLE) } })
 +            }
-@@ -261,2 +314,2 @@ class GiftCardRepositoryImpl(
+@@ -261,2 +316,2 @@ class GiftCardRepositoryImpl(
 -                session.workJob = scope.launch { start(session) }
 -                session.idleJob = scope.launch { closeWhenIdle(session) }
 +                session.workJob = launchSessionJobLocked { start(session) }
 +                session.idleJob = launchSessionJobLocked { closeWhenIdle(session) }
-@@ -266,0 +320,7 @@ class GiftCardRepositoryImpl(
+@@ -266,0 +322,7 @@ class GiftCardRepositoryImpl(
 +    private fun launchSessionJobLocked(block: suspend () -> Unit): Job =
 +        scope.launch(start = CoroutineStart.LAZY) { block() }.also { job ->
 +            sessionJobs += job
@@ -57544,21 +57561,21 @@ index f1a3fd737..9ea4dcba5 100644
 +            job.start()
 +        }
 +
-@@ -380 +440 @@ class GiftCardRepositoryImpl(
+@@ -380 +442 @@ class GiftCardRepositoryImpl(
 -                session.pollJob = scope.launch { pollWhilePending(session) }
 +                session.pollJob = launchSessionJobLocked { pollWhilePending(session) }
-@@ -404 +464,2 @@ class GiftCardRepositoryImpl(
+@@ -404 +466,2 @@ class GiftCardRepositoryImpl(
 -        val phase = checkCard(handle).getOrNull() ?: return
 +        val result = checkCard(handle)
 +        val context = currentCoroutineContext()
-@@ -406 +467,5 @@ class GiftCardRepositoryImpl(
+@@ -406 +469,5 @@ class GiftCardRepositoryImpl(
 -            if (!session.isClosed && !session.isBusyLocked()) session.update { it.copy(phase = phase) }
 +            context.ensureActive()
-+            if (session.isClosed || session.isBusyLocked()) return
-+            if (session.state.value.phase !is GiftCardPhase.Pending) return
++            val pending = session.state.value.phase is GiftCardPhase.Pending
++            if (!pending || session.isClosed || session.isBusyLocked()) return
 +            val phase = result.getOrElse { session.phaseAfterFailedCheck(it, isQuiet = true) }
 +            session.update { it.copy(phase = phase) }
-@@ -436,3 +501,6 @@ class GiftCardRepositoryImpl(
+@@ -436,3 +503,6 @@ class GiftCardRepositoryImpl(
 -        val current = state.value.phase
 -        val isRechecked = current is GiftCardPhase.Pending || current is GiftCardPhase.Empty
 -        return if (isQuiet && isRechecked) current.withRechecking(false) else e.toPhase()
@@ -57568,16 +57585,16 @@ index f1a3fd737..9ea4dcba5 100644
 +            is GiftCardPhase.Empty -> current.copy(isRechecking = false, refreshFailed = true)
 +            else -> e.toPhase()
 +        }
-@@ -441,2 +509 @@ class GiftCardRepositoryImpl(
+@@ -441,2 +511 @@ class GiftCardRepositoryImpl(
 -    /** This phase with its check-again progress set to [isRechecking], for the phases that show one. */
 -    private fun GiftCardPhase.withRechecking(isRechecking: Boolean): GiftCardPhase =
 +    private fun GiftCardPhase.startRecheck(): GiftCardPhase =
-@@ -444,2 +511,2 @@ class GiftCardRepositoryImpl(
+@@ -444,2 +513,2 @@ class GiftCardRepositoryImpl(
 -            is GiftCardPhase.Pending -> copy(isRechecking = isRechecking)
 -            is GiftCardPhase.Empty -> copy(isRechecking = isRechecking)
 +            is GiftCardPhase.Pending -> copy(isRechecking = true)
 +            is GiftCardPhase.Empty -> copy(isRechecking = true)
-@@ -448,0 +516,9 @@ class GiftCardRepositoryImpl(
+@@ -448,0 +518,9 @@ class GiftCardRepositoryImpl(
 +    @Suppress("TooGenericExceptionCaught")
 +    private suspend fun resolveDestination(resolve: suspend () -> GiftDestination): GiftDestination =
 +        try {
@@ -57587,10 +57604,10 @@ index f1a3fd737..9ea4dcba5 100644
 +            throw GiftCardException.DestinationUnavailable()
 +        }
 +
-@@ -457 +533 @@ class GiftCardRepositoryImpl(
+@@ -457 +535 @@ class GiftCardRepositoryImpl(
 -        toAddress: suspend () -> String
 +        toAddress: suspend () -> GiftDestination
-@@ -462,6 +538,2 @@ class GiftCardRepositoryImpl(
+@@ -462,6 +540,2 @@ class GiftCardRepositoryImpl(
 -                withTimeout(TO_ADDRESS_TIMEOUT) { toAddress() }.let { address ->
 -                    GiftCardPhase.Redeemed(giftCardDataSource.redeem(handle, address))
 -                }
@@ -57599,7 +57616,7 @@ index f1a3fd737..9ea4dcba5 100644
 -                GiftCardPhase.Failed(GiftCardFailure.REDEEM_FAILED)
 +                val destination = resolveDestination(toAddress)
 +                GiftCardPhase.Redeemed(giftCardDataSource.redeem(handle, destination))
-@@ -624,0 +697 @@ class GiftCardRepositoryImpl(
+@@ -624,0 +699 @@ class GiftCardRepositoryImpl(
 +            is GiftCardException.DestinationUnavailable -> GiftCardPhase.Failed(GiftCardFailure.DESTINATION_UNAVAILABLE)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/GiftCardSecretDetector.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/GiftCardSecretDetector.kt
 index 018be10d8..94743d1a1 100644
@@ -82630,7 +82647,7 @@ index 3a2e4768c..2172661d2 100644
 +                walletName = stringRes("ZEC Private"),
 +                viewOnlyDisclaimer = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftVM.kt
-index 9a4ecd6d8..ec0866f07 100644
+index 9a4ecd6d8..c141613f9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftVM.kt
 @@ -5,0 +6 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -82657,10 +82674,10 @@ index 9a4ecd6d8..ec0866f07 100644
 @@ -69 +80,7 @@ class RedeemGiftVM(
 -    private fun onRedeemClick() = giftCardRepository.redeem(args.linkId) { getDestinationAddress() }
 +    private inner class Actions(private val origin: GiftScreenOrigin?) {
-+        fun redeem(account: WalletAccount?) {
++        fun redeem(account: WalletAccount?, reviewed: GiftCardPhase.Ready) {
 +            if (origin?.permits?.invoke() == true) {
 +                val destination = getDestinationAddress.prepare(account ?: return) ?: return
-+                giftCardRepository.redeem(args.linkId, destination)
++                giftCardRepository.redeem(args.linkId, reviewed, destination)
 +            }
 +        }
 @@ -71 +88,3 @@ class RedeemGiftVM(
@@ -82702,7 +82719,7 @@ index 9a4ecd6d8..ec0866f07 100644
 -                    onBack = ::onBack
 +                    viewOnlyDisclaimer =
 +                        account?.takeUnless { it.isSpendable }?.let { viewOnlyContent.giftDestination(it.name) },
-+                    onRedeem = { actions.redeem(account) },
++                    onRedeem = { actions.redeem(account, phase) },
 +                    onBack = actions::back
 @@ -107,2 +135,3 @@ class RedeemGiftVM(
 -                    onCheckAgain = ::onRetryClick,
@@ -115276,60 +115293,71 @@ index 64a93296c..ceaa9c349 100644
 +    }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositoryIdlePolicyTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositoryIdlePolicyTest.kt
-index 5333e1415..8b6afd566 100644
+index 5333e1415..470b1e9cd 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositoryIdlePolicyTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositoryIdlePolicyTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.repository
 +import co.electriccoin.zcash.ui.common.model.GiftDestination
 @@ -51 +52 @@ class GiftCardRepositoryIdlePolicyTest {
 -            repository.redeem(linkId) { ADDRESS }
-+            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
++            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
 @@ -78 +79 @@ class GiftCardRepositoryIdlePolicyTest {
 -            repository.redeem(linkId) { ADDRESS }
-+            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
++            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
 @@ -259 +260 @@ class GiftCardRepositoryIdlePolicyTest {
 -            repository.redeem(linkId) { ADDRESS }
-+            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
++            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
 @@ -281 +282 @@ class GiftCardRepositoryIdlePolicyTest {
 -            repository.redeem(redeemingId) { ADDRESS }
-+            repository.redeem(redeemingId) { GiftDestination(ADDRESS) { true } }
++            repository.redeem(redeemingId, redeeming.latest().phase) { GiftDestination(ADDRESS) { true } }
 @@ -312 +313 @@ class GiftCardRepositoryIdlePolicyTest {
 -                    repository.redeem(linkId) { ADDRESS }
-+                    repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
++                    repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
 @@ -334 +335 @@ class GiftCardRepositoryIdlePolicyTest {
 -            assertEquals(GiftCardPhase.Pending(pendingStatus().pending), observer.latest().phase)
 +            assertEquals(GiftCardPhase.Pending(pendingStatus().pending, refreshFailed = true), observer.latest().phase)
 @@ -391 +392 @@ class GiftCardRepositoryIdlePolicyTest {
 -            repository.redeem(liveId) { ADDRESS }
-+            repository.redeem(liveId) { GiftDestination(ADDRESS) { true } }
++            repository.redeem(liveId, live.latest().phase) { GiftDestination(ADDRESS) { true } }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositoryImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositoryImplTest.kt
-index 5eaa9d009..7711bf93c 100644
+index 5eaa9d009..50fd9fd3f 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositoryImplTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositoryImplTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.repository
 +import co.electriccoin.zcash.ui.common.model.GiftDestination
-@@ -254 +255 @@ class GiftCardRepositoryImplTest {
+@@ -53,7 +54,3 @@ class GiftCardRepositoryImplTest {
+-            assertEquals(
+-                GiftCardPhase.Ready(
+-                    spendable = Zatoshi(GiftCardSummaryFixture.AMOUNT),
+-                    redeemable = Zatoshi(GiftCardSummaryFixture.RECEIVED)
+-                ),
+-                session.phase
+-            )
++            val ready = assertIs<GiftCardPhase.Ready>(session.phase)
++            assertEquals(Zatoshi(GiftCardSummaryFixture.AMOUNT), ready.spendable)
++            assertEquals(Zatoshi(GiftCardSummaryFixture.RECEIVED), ready.redeemable)
+@@ -254 +251 @@ class GiftCardRepositoryImplTest {
 -            repository.redeem(linkId) { ADDRESS }
-+            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
-@@ -282,2 +283,2 @@ class GiftCardRepositoryImplTest {
++            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
+@@ -282,2 +279,2 @@ class GiftCardRepositoryImplTest {
 -            repository.redeem(linkId) { ADDRESS }
 -            repository.redeem(linkId) { ADDRESS }
-+            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
-+            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
-@@ -301 +302 @@ class GiftCardRepositoryImplTest {
++            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
++            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
+@@ -301 +298 @@ class GiftCardRepositoryImplTest {
 -            repository.redeem(linkId) { ADDRESS }
-+            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
-@@ -320 +321 @@ class GiftCardRepositoryImplTest {
++            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
+@@ -320 +317 @@ class GiftCardRepositoryImplTest {
 -            repository.redeem(linkId) { ADDRESS }
-+            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
-@@ -343 +344 @@ class GiftCardRepositoryImplTest {
++            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
+@@ -343 +340 @@ class GiftCardRepositoryImplTest {
 -            repository.redeem(linkId) { ADDRESS }
-+            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
-@@ -360 +361 @@ class GiftCardRepositoryImplTest {
++            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
+@@ -360 +357 @@ class GiftCardRepositoryImplTest {
 -            repository.redeem(linkId) { ADDRESS }
-+            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
++            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositorySessionLifecycleTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositorySessionLifecycleTest.kt
-index a03e6bda5..c50b5a6fd 100644
+index a03e6bda5..c9869a030 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositorySessionLifecycleTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositorySessionLifecycleTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.repository
@@ -115351,7 +115379,10 @@ index a03e6bda5..c50b5a6fd 100644
 +
 @@ -153 +168 @@ class GiftCardRepositorySessionLifecycleTest {
 -            repository.redeem(linkId) { ADDRESS }
-+            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
++            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
+@@ -175 +190 @@ class GiftCardRepositorySessionLifecycleTest {
+-            repository.redeem(linkId) { awaitCancellation() }
++            repository.redeem(linkId, observer.latest().phase) { awaitCancellation() }
 @@ -184 +199 @@ class GiftCardRepositorySessionLifecycleTest {
 -            assertEquals(GiftCardPhase.Failed(GiftCardFailure.REDEEM_FAILED), observer.latest().phase)
 +            assertEquals(GiftCardPhase.Failed(GiftCardFailure.DESTINATION_UNAVAILABLE), observer.latest().phase)
@@ -115364,8 +115395,8 @@ index a03e6bda5..c50b5a6fd 100644
 @@ -198,2 +218,2 @@ class GiftCardRepositorySessionLifecycleTest {
 -            repository.redeem(linkId) { ADDRESS }
 -            repository.redeem("missing") { ADDRESS }
-+            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
-+            repository.redeem("missing") { GiftDestination(ADDRESS) { true } }
++            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
++            repository.redeem("missing", observer.latest().phase) { GiftDestination(ADDRESS) { true } }
 @@ -249 +269 @@ class GiftCardRepositorySessionLifecycleTest {
 -                    GiftCardPhase.Pending(pendingStatus().pending, isRechecking = false),
 +                    GiftCardPhase.Pending(pendingStatus().pending, refreshFailed = true),
@@ -115376,7 +115407,7 @@ index a03e6bda5..c50b5a6fd 100644
 +                    )
 @@ -468 +490 @@ class GiftCardRepositorySessionLifecycleTest {
 -            repository.redeem(linkId) { ADDRESS }
-+            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
++            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
 @@ -532 +554 @@ class GiftCardRepositorySessionLifecycleTest {
 -            assertEquals(GiftCardPhase.Pending(pendingStatus().pending), observer.latest().phase)
 +            assertEquals(GiftCardPhase.Pending(pendingStatus().pending, refreshFailed = true), observer.latest().phase)
@@ -135127,7 +135158,7 @@ index 76392f8c2..d95bbf360 100644
 +        if (deferDelivery) queued += block else consume(block)
 +    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftVMTest.kt
-index 1dec990ab..df8ed0c5a 100644
+index 1dec990ab..65b27301f 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftVMTest.kt
 @@ -5,0 +6 @@ import androidx.lifecycle.ViewModelStore
@@ -135315,7 +135346,7 @@ index 1dec990ab..df8ed0c5a 100644
 +        assertEquals(listOf(ORCHARD_ADDRESS), env.dataSource.redeemedTo)
 +    }
 +
-@@ -284,0 +438,132 @@ class RedeemGiftVMTest {
+@@ -284,0 +438,153 @@ class RedeemGiftVMTest {
 +    @Test
 +    fun wrongNetworkCardShowsWrongNetwork() =
 +        runTest(dispatcher) {
@@ -135405,6 +135436,27 @@ index 1dec990ab..df8ed0c5a 100644
 +    }
 +
 +    @Test
++    fun sameAmountAfterUnconfirmedSubmissionRequiresTheNewRedeemButton() = runTest(dispatcher) {
++        val env = Env(this)
++        env.dataSource.redeemError = GiftCardException.SubmitFailed()
++        val vm = env.startedVm()
++        val first = assertIs<RedeemGiftState.Ready>(vm.state.value).redeemButton
++        first.onClick()
++        runCurrent()
++        assertEquals(stringRes(R.string.redeemGift_failure_title), statusOf(vm).title)
++        env.dataSource.redeemError = null
++        assertNotNull(statusOf(vm).primaryButton).onClick()
++        runCurrent()
++        val current = assertIs<RedeemGiftState.Ready>(vm.state.value).redeemButton
++        first.onClick()
++        runCurrent()
++        assertEquals(1, env.dataSource.redeemedTo.size)
++        current.onClick()
++        runCurrent()
++        assertEquals(2, env.dataSource.redeemedTo.size)
++    }
++
++    @Test
 +    fun cardInUseDuringRedeemShowsARetryableFailure() =
 +        runTest(dispatcher) {
 +            val env = Env(this)
@@ -135448,7 +135500,7 @@ index 1dec990ab..df8ed0c5a 100644
 +
 +@OptIn(ExperimentalCoroutinesApi::class)
 +internal class RedeemGiftSessionLifecycleTest : GiftVmFixture() {
-@@ -297,0 +583,18 @@ class RedeemGiftVMTest {
+@@ -297,0 +604,18 @@ class RedeemGiftVMTest {
 +    @Test
 +    fun failedPollLabelsTheLastPendingAmountUntilTheNextSuccessfulCheck() =
 +        runTest(dispatcher) {
@@ -135467,19 +135519,19 @@ index 1dec990ab..df8ed0c5a 100644
 +            assertTrue(env.dataSource.redeemedTo.isEmpty())
 +        }
 +
-@@ -444,2 +747,2 @@ class RedeemGiftVMTest {
+@@ -444,2 +768,2 @@ class RedeemGiftVMTest {
 -            assertEquals(stringRes(R.string.redeemGift_empty_title), empty.title)
 -            assertEquals(stringRes(R.string.redeemGift_empty_subtitle).withStyle(), empty.subtitle)
 +            assertEquals(stringRes(R.string.gift_refresh_failed), empty.title)
 +            assertEquals(stringRes(R.string.gift_empty_stale).withStyle(), empty.subtitle)
-@@ -449,0 +753,6 @@ class RedeemGiftVMTest {
+@@ -449,0 +774,6 @@ class RedeemGiftVMTest {
 +            env.dataSource.checkError = null
 +            env.dataSource.statuses = listOf(GiftCardSummaryFixture.readyStatus())
 +            checkAgain.onClick()
 +            runCurrent()
 +            assertIs<RedeemGiftState.Ready>(vm.state.value)
 +            assertTrue(env.dataSource.redeemedTo.isEmpty())
-@@ -617,186 +925,0 @@ class RedeemGiftVMTest {
+@@ -617,186 +946,0 @@ class RedeemGiftVMTest {
 -
 -    @Test
 -    fun wrongNetworkCardShowsWrongNetwork() =

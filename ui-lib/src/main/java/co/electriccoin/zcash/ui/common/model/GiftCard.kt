@@ -164,8 +164,8 @@ sealed interface GiftCardPhase {
     /** The link is being parsed, or the card is being checked on chain. */
     data object Checking : GiftCardPhase
 
-    /** The card can be redeemed now. */
-    data class Ready(
+    /** Each check has its own identity, even when the amount matches the previous offer. */
+    class Ready(
         val spendable: Zatoshi,
         val redeemable: Zatoshi
     ) : GiftCardPhase

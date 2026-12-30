@@ -51,13 +51,9 @@ class GiftCardRepositoryImplTest {
             assertNull(store.take(linkId))
             val session = observer.latest()
             assertEquals(GiftCardSummaryFixture.MESSAGE, session.summary?.message)
-            assertEquals(
-                GiftCardPhase.Ready(
-                    spendable = Zatoshi(GiftCardSummaryFixture.AMOUNT),
-                    redeemable = Zatoshi(GiftCardSummaryFixture.RECEIVED)
-                ),
-                session.phase
-            )
+            val ready = assertIs<GiftCardPhase.Ready>(session.phase)
+            assertEquals(Zatoshi(GiftCardSummaryFixture.AMOUNT), ready.spendable)
+            assertEquals(Zatoshi(GiftCardSummaryFixture.RECEIVED), ready.redeemable)
             observer.job.cancel()
         }
 
@@ -252,7 +248,7 @@ class GiftCardRepositoryImplTest {
             val observer = observe(repository.observeSession(linkId))
             runCurrent()
 
-            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
+            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
             runCurrent()
             assertEquals(GiftCardPhase.Redeeming, observer.latest().phase)
             observer.job.cancel()
@@ -280,8 +276,8 @@ class GiftCardRepositoryImplTest {
             val observer = observe(repository.observeSession(linkId))
             runCurrent()
 
-            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
-            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
+            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
+            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
             runCurrent()
             dataSource.redeemGate?.complete(Unit)
             runCurrent()
@@ -299,7 +295,7 @@ class GiftCardRepositoryImplTest {
             val observer = observe(repository.observeSession(linkId))
             runCurrent()
 
-            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
+            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
             runCurrent()
 
             val redeemed = assertIs<GiftCardPhase.Redeemed>(observer.latest().phase)
@@ -318,7 +314,7 @@ class GiftCardRepositoryImplTest {
             val observer = observe(repository.observeSession(linkId))
             runCurrent()
 
-            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
+            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
             runCurrent()
             assertEquals(GiftCardPhase.Failed(GiftCardFailure.REDEEM_FAILED), observer.latest().phase)
 
@@ -341,7 +337,7 @@ class GiftCardRepositoryImplTest {
             val observer = observe(repository.observeSession(linkId))
             runCurrent()
 
-            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
+            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
             runCurrent()
 
             assertEquals(2, dataSource.checkCount)
@@ -358,7 +354,7 @@ class GiftCardRepositoryImplTest {
             val observer = observe(repository.observeSession(linkId))
             runCurrent()
 
-            repository.redeem(linkId) { GiftDestination(ADDRESS) { true } }
+            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
             runCurrent()
 
             assertEquals(GiftCardPhase.Failed(GiftCardFailure.REDEEM_FAILED), observer.latest().phase)

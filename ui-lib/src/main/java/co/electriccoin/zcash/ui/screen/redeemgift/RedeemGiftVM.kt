@@ -78,10 +78,10 @@ class RedeemGiftVM(
         )
 
     private inner class Actions(private val origin: GiftScreenOrigin?) {
-        fun redeem(account: WalletAccount?) {
+        fun redeem(account: WalletAccount?, reviewed: GiftCardPhase.Ready) {
             if (origin?.permits?.invoke() == true) {
                 val destination = getDestinationAddress.prepare(account ?: return) ?: return
-                giftCardRepository.redeem(args.linkId, destination)
+                giftCardRepository.redeem(args.linkId, reviewed, destination)
             }
         }
 
@@ -123,7 +123,7 @@ class RedeemGiftVM(
                     walletName = account?.name,
                     viewOnlyDisclaimer =
                         account?.takeUnless { it.isSpendable }?.let { viewOnlyContent.giftDestination(it.name) },
-                    onRedeem = { actions.redeem(account) },
+                    onRedeem = { actions.redeem(account, phase) },
                     onBack = actions::back
                 )
             }

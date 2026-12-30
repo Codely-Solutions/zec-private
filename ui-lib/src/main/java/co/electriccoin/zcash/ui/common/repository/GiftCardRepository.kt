@@ -82,11 +82,12 @@ interface GiftCardRepository {
     fun checkAgain(linkId: String)
 
     /**
-     * Redeems a [GiftCardPhase.Ready] card to the address [toAddress] returns. Ignored in any other phase, so a
-     * second tap cannot redeem twice. Once started, the redemption is never cancelled.
+     * Only the exact ready result the user reviewed can start redemption. A new check needs a new approval.
+     * Once started, the redemption is never cancelled.
      */
     fun redeem(
         linkId: String,
+        reviewed: GiftCardPhase,
         toAddress: suspend () -> GiftDestination
     )
 
@@ -224,11 +225,12 @@ class GiftCardRepositoryImpl(
 
     override fun redeem(
         linkId: String,
+        reviewed: GiftCardPhase,
         toAddress: suspend () -> GiftDestination
     ) {
         synchronized(lock) {
-            val session =
-                idleSessionLocked(linkId)?.takeIf { it.state.value.phase is GiftCardPhase.Ready } ?: return
+            val session = idleSessionLocked(linkId) ?: return
+            if (reviewed !is GiftCardPhase.Ready || session.state.value.phase !== reviewed) return
             session.pollJob?.cancel()
             session.update { it.copy(phase = GiftCardPhase.Redeeming) }
             session.redeemJob = launchSessionJobLocked { redeem(session, toAddress) }
@@ -465,8 +467,8 @@ class GiftCardRepositoryImpl(
         val context = currentCoroutineContext()
         synchronized(lock) {
             context.ensureActive()
-            if (session.isClosed || session.isBusyLocked()) return
-            if (session.state.value.phase !is GiftCardPhase.Pending) return
+            val pending = session.state.value.phase is GiftCardPhase.Pending
+            if (!pending || session.isClosed || session.isBusyLocked()) return
             val phase = result.getOrElse { session.phaseAfterFailedCheck(it, isQuiet = true) }
             session.update { it.copy(phase = phase) }
         }
