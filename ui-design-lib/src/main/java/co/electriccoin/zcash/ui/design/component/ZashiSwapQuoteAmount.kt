@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -181,24 +182,30 @@ private fun ShimmerableIcon(state: SwapTokenAmountState?) {
 @Composable
 private fun Icon(state: SwapTokenAmountState) {
     if (state.bigIcon is ImageResource.ByDrawable) {
+        val badge = state.smallIcon as? ImageResource.ByDrawable
+        val privacyBadge = badge?.resource == R.drawable.ic_zec_shielded ||
+            badge?.resource == R.drawable.ic_zec_unshielded
         Box {
             Image(
                 modifier = Modifier.size(28.dp),
                 painter = painterResource(state.bigIcon.resource),
+                colorFilter = if (privacyBadge || state.smallIcon == null) {
+                    ColorFilter.tint(ZashiColors.Text.textPrimary)
+                } else {
+                    null
+                },
                 contentDescription = null
             )
 
-            if (state.smallIcon is ImageResource.ByDrawable) {
-                if (state.smallIcon.resource in
-                    listOf(R.drawable.ic_zec_shielded, R.drawable.ic_zec_unshielded)
-                ) {
+            if (badge != null) {
+                if (privacyBadge) {
                     Image(
                         modifier =
                             Modifier
                                 .size(12.dp)
                                 .align(Alignment.BottomEnd)
                                 .offset(4.dp, 4.dp),
-                        painter = painterResource(state.smallIcon.resource),
+                        painter = painterResource(badge.resource),
                         contentDescription = null,
                     )
                 } else {
@@ -213,7 +220,7 @@ private fun Icon(state: SwapTokenAmountState) {
                     ) {
                         Image(
                             modifier = Modifier.size(14.dp),
-                            painter = painterResource(state.smallIcon.resource),
+                            painter = painterResource(badge.resource),
                             contentDescription = null,
                         )
                     }
@@ -229,7 +236,7 @@ data class SwapTokenAmountState(
     val token: StringResource,
     val chain: StringResource,
     val bigIcon: ImageResource,
-    val smallIcon: ImageResource,
+    val smallIcon: ImageResource?,
     val valueDifference: QuoteValueDifferenceState? = null,
 )
 

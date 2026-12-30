@@ -7,6 +7,9 @@ import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
 import co.electriccoin.zcash.ui.common.model.SwapAddress
 import co.electriccoin.zcash.ui.common.model.ZcashShieldedSwapAddress
 import co.electriccoin.zcash.ui.common.model.isZCashAsset
+import co.electriccoin.zcash.ui.common.model.isShieldedPool
+import co.electriccoin.zcash.ui.common.model.ZcashTransparentSwapAddress
+import co.electriccoin.zcash.ui.common.repository.awaitingDetails
 import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
 import co.electriccoin.zcash.ui.common.repository.SendTransaction
 import co.electriccoin.zcash.ui.common.repository.ShieldTransaction
@@ -87,7 +90,8 @@ class CommonTransactionDetailMapper {
     fun createTransactionDetailQuoteHeaderState(
         swap: SwapQuoteStatus?,
         originAsset: SwapAsset?,
-        destinationAsset: SwapAsset?
+        destinationAsset: SwapAsset?,
+        funding: SendTransaction? = null,
     ): SwapQuoteHeaderState {
         if (swap == null || originAsset == null || destinationAsset == null) {
             return SwapQuoteHeaderState(null, null)
@@ -97,7 +101,7 @@ class CommonTransactionDetailMapper {
             from =
                 SwapTokenAmountState(
                     bigIcon = originAsset.swapQuoteTokenIcon(),
-                    smallIcon = originAsset.swapQuoteChainIcon(swap.depositAddress),
+                    smallIcon = originAsset.fundingIcon(swap.depositAddress, funding),
                     amount = stringResByNumber(swap.amountInFormatted),
                     fiatAmount = swap.amountInUsd?.let {
                         stringResByDynamicCurrencyNumber(it, FiatCurrency.USD.symbol)
@@ -151,3 +155,15 @@ internal fun SwapAsset.swapQuoteChainIcon(address: SwapAddress): ImageResource =
     } else {
         chainIcon
     }
+
+// Receipt outputs include change. Mixed pools cannot establish which receiver got the deposit.
+internal fun SwapAsset.fundingIcon(address: SwapAddress, funding: SendTransaction?): ImageResource? {
+    if (!isZCashAsset || address is ZcashTransparentSwapAddress) return swapQuoteChainIcon(address)
+    val outputs = funding?.takeUnless { it.overview.awaitingDetails }?.transactionOutputs.orEmpty()
+    return when {
+        outputs.isEmpty() -> null
+        outputs.all { it.pool.isShieldedPool } -> swapQuoteChainIcon(ZcashShieldedSwapAddress(address.address))
+        outputs.none { it.pool.isShieldedPool } -> swapQuoteChainIcon(ZcashTransparentSwapAddress(address.address))
+        else -> null
+    }
+}

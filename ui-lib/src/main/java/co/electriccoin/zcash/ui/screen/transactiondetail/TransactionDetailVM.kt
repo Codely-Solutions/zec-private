@@ -246,7 +246,8 @@ class TransactionDetailVM(
                                 mapper.createTransactionDetailQuoteHeaderState(
                                     swap = swap.status,
                                     originAsset = swap.originAsset,
-                                    destinationAsset = swap.destinationAsset
+                                    destinationAsset = swap.destinationAsset,
+                                    funding = funding,
                                 ),
                             depositAddress = address?.let { stringResByAddress(it, Ellipsize.NONE) },
                             totalFees = createFeeStringRes(transaction),

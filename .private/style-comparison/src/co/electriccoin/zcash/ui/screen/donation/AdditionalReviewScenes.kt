@@ -220,14 +220,14 @@ internal fun AdditionalReviewScene(screen: String, onBack: () -> Unit, appBar: Z
                 )),
             ), mainAppBarState = appBar,
         )
-        "swap-review", "crosspay-review", "price-warning", "price-unavailable", "price-checking" -> SwapQuoteView(
+        "swap-review", "swap-unverified", "crosspay-review", "price-warning", "price-unavailable", "price-checking" -> SwapQuoteView(
             SwapQuoteState.Success(
                 title = stringRes(if (screen == "crosspay-review") "Pay now" else "Swap"), rotateIcon = screen == "swap-review",
                 publicDeposit = screen == "crosspay-review",
                 from = SwapTokenAmountState(
                     amount = stringRes("0.01"), fiatAmount = stringRes("$0.40"),
                     chain = stringRes("Zcash"), token = stringRes("ZEC"),
-                    bigIcon = imageRes(R.drawable.ic_zec_round_full), smallIcon = imageRes(
+                    bigIcon = imageRes(R.drawable.ic_zec_round_full), smallIcon = if (screen == "swap-unverified") null else imageRes(
                     if (screen == "crosspay-review") co.electriccoin.zcash.ui.design.R.drawable.ic_zec_unshielded
                     else co.electriccoin.zcash.ui.design.R.drawable.ic_zec_shielded
                 )),

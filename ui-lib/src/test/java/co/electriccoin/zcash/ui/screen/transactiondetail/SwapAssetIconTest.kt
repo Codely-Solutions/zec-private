@@ -1,5 +1,10 @@
 package co.electriccoin.zcash.ui.screen.transactiondetail
 
+import cash.z.ecc.android.sdk.model.TransactionOutput
+import cash.z.ecc.android.sdk.model.TransactionPool
+import co.electriccoin.zcash.ui.common.repository.SendTransaction
+import io.mockk.every
+import io.mockk.mockk
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.model.ZcashShieldedSwapAddress
@@ -16,6 +21,32 @@ import kotlin.test.assertEquals
 class SwapAssetIconTest {
     private val zec = SwapAssetTestFixture.zecAsset()
     private val generic = SwapAssetTestFixture.asset(tokenTicker = "btc", chainTicker = "btc")
+
+    @Test
+    fun receiptDoesNotInferShieldingFromAMemoCapableAddress() {
+        val mixed = ZcashShieldedSwapAddress("mixed")
+        val public = ZcashTransparentSwapAddress("transparent")
+        val transparent = TransactionOutput(TransactionPool.TRANSPARENT)
+        val shielded = TransactionOutput(TransactionPool.IRONWOOD)
+        val details = mockk<cash.z.ecc.android.sdk.model.TransactionOverview> { every { minedHeight } returns null }
+        val funding = mockk<SendTransaction.Success> {
+            every { overview } returns details
+            every { transactionOutputs } returns emptyList()
+        }
+        assertEquals(null, zec.fundingIcon(mixed, null))
+        assertEquals(null, zec.fundingIcon(mixed, funding))
+        every { funding.transactionOutputs } returns listOf(transparent)
+        assertEquals(zec.swapQuoteChainIcon(public), zec.fundingIcon(mixed, funding))
+        every { funding.transactionOutputs } returns listOf(transparent, shielded)
+        assertEquals(null, zec.fundingIcon(mixed, funding))
+        every { funding.transactionOutputs } returns listOf(shielded)
+        assertEquals(zec.swapQuoteChainIcon(mixed), zec.fundingIcon(mixed, funding))
+        every { details.minedHeight } returns cash.z.ecc.android.sdk.model.BlockHeight.new(100L)
+        every { details.raw } returns null
+        assertEquals(null, zec.fundingIcon(mixed, funding))
+        assertEquals(zec.swapQuoteChainIcon(public), zec.fundingIcon(public, null))
+        assertEquals(generic.chainIcon, generic.fundingIcon(mixed, null))
+    }
 
     @Test
     fun `zec asset uses the dedicated round ZEC token icon`() {
