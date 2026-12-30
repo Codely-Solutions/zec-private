@@ -116,8 +116,16 @@ class SendViewModel(
     private val recipient = MutableStateFlow(RecipientAddressState.new("", null))
     val recipientAddressState = recipient.asStateFlow()
 
+    private var preparingMax = false
     private var preparation by mutableStateOf<Job?>(null)
     internal val preparingReview get() = preparation != null
+
+    internal fun onBalancesHidden() {
+        if (preparingReview && preparingMax) {
+            formRevision = Any()
+            cancelReview()
+        }
+    }
 
     internal fun cancelReview() {
         val previous = preparation
@@ -231,6 +239,7 @@ class SendViewModel(
         origin: PaymentReviewOrigin,
         renderedForm: Any,
         setSendStage: (SendStage) -> Unit,
+        max: Boolean = false,
         prepare: suspend CreateProposalUseCase.(PaymentReviewOrigin) -> Unit,
     ) {
         val request = PaymentReviewOrigin(origin.entryId, origin.account) {
@@ -242,6 +251,7 @@ class SendViewModel(
             val attempt = coroutineContext.job
             try {
                 ensureActive()
+                preparingMax = max
                 preparation = attempt
                 createProposal.prepare(request)
             } catch (_: Exception) {
@@ -313,7 +323,7 @@ private fun SendViewModel.startReview(
     prepare: suspend CreateProposalUseCase.(PaymentReviewOrigin) -> Unit,
 ) {
     if (renderedRecipient.type !is AddressType.Valid) return
-    launchReview(renderedRecipient, origin, renderedForm, setSendStage, prepare)
+    launchReview(renderedRecipient, origin, renderedForm, setSendStage, prepare = prepare)
 }
 
 internal fun SendViewModel.reviewShieldedMax(
@@ -324,9 +334,9 @@ internal fun SendViewModel.reviewShieldedMax(
     bound: () -> TransactionSizeBound,
     setSendStage: (SendStage) -> Unit,
 ) {
-    if (origin.account !is ZodlAccount) return
+    if (origin.account !is ZodlAccount || recipient.type !is AddressType.Valid) return
     val text = recipient.maxMemo(memo) ?: return
-    startReview(recipient, origin, renderedForm, setSendStage) { request ->
+    launchReview(recipient, origin, renderedForm, setSendStage, max = true) { request ->
         open(PaymentDraft.ShieldedMax(recipient.address, text, bound()), request)
     }
 }

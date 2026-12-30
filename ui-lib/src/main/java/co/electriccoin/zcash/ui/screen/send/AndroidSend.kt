@@ -18,6 +18,7 @@ import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
@@ -136,6 +137,7 @@ internal fun WrapSend(
     capturePaymentOrigin: (WalletAccount) -> PaymentReviewOrigin? = { null },
 ) {
     val viewModel = koinViewModel<SendViewModel>()
+    if (!LocalBalancesAvailable.current) SideEffect { viewModel.onBalancesHidden() }
 
     LifecycleResumeEffect(viewModel) {
         onPauseOrDispose { viewModel.cancelReview() }

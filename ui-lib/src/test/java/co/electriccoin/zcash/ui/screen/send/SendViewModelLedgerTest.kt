@@ -109,6 +109,7 @@ class SendViewModelLedgerTest {
         val rendered = vm.formRevision
         vm.onCreateZecSendClick(draft, amountState(), recipient, origin, rendered) {}
         runCurrent()
+        vm.onBalancesHidden()
         kotlin.test.assertTrue(captured.captured.isCurrent())
         kotlin.test.assertTrue(vm.preparingReview)
         vm.onAmountOrMemoEdited()
@@ -118,6 +119,32 @@ class SendViewModelLedgerTest {
         vm.onCreateZecSendClick(draft, amountState(), recipient, origin, rendered) {}
         runCurrent()
         coVerify(exactly = 1) { proposal(any(), any(), any()) }
+    }
+
+    @Test
+    fun hidingBalancesWithdrawsPendingMaxAndRequiresAFreshTap() = runTest {
+        val proposal = mockk<CreateProposalUseCase>()
+        val requests = mutableListOf<PaymentReviewOrigin>()
+        coEvery { proposal.open(any(), capture(requests)) } coAnswers { kotlinx.coroutines.awaitCancellation() }
+        val vm = vm(proposal)
+        val recipient = RecipientAddressState.new("recipient", AddressType.Transparent)
+        val origin = PaymentReviewOrigin("send", mockk<ZodlAccount>()) { true }
+        vm.onRecipientAddressChanged(recipient)
+        fun tap(form: Any) = vm.reviewShieldedMax(recipient, MemoState.new(""), origin, form, { mockk() }) {}
+        val initial = vm.formRevision
+        tap(initial)
+        runCurrent()
+        kotlin.test.assertTrue(requests.single().isCurrent())
+        vm.onBalancesHidden()
+        tap(initial)
+        runCurrent()
+        kotlin.test.assertFalse(requests.single().isCurrent())
+        kotlin.test.assertFalse(vm.preparingReview)
+        tap(vm.formRevision)
+        runCurrent()
+        assertEquals(2, requests.size)
+        kotlin.test.assertTrue(requests.last().isCurrent())
+        vm.cancelReview()
     }
 
     @Test
