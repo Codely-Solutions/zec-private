@@ -130,6 +130,8 @@ class PayVMQuoteOwnershipTest : PayVMFixture() {
         val live = SwapAssetTestFixture.asset(usdPrice = BigDecimal("50000"))
         harness.repositoryAssets.value = SwapAssetTestFixture.assetsData(listOf(live))
         warning.complete(true)
+        val message = stringRes(co.electriccoin.zcash.ui.R.string.private_quote_changed)
+        assertEquals(message, harness.vm.state.value?.infoFooter)
         coVerify(exactly = 0) {
             harness.requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any(), any())
         }
@@ -137,6 +139,7 @@ class PayVMQuoteOwnershipTest : PayVMFixture() {
         coVerify(exactly = 1) {
             harness.requestSwapQuote.requestExactOutput(BigDecimal("0.002"), BTC_ADDRESS, live, any(), any(), null)
         }
+        assertNull(harness.vm.state.value?.infoFooter)
     }
 
     @Test

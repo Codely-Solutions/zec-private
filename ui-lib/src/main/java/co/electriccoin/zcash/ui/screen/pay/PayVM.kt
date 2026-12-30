@@ -139,7 +139,7 @@ internal class PayVM(
             getCuratedSwapAssetsUseCase.observe(),
             getSelectedWalletAccount.observe(),
         ) { state, swapAssets, account ->
-            exactOutputVMMapper.createState(
+            val form = exactOutputVMMapper.createState(
                 internalState =
                     state.copy(
                         swapAssets = swapAssets,
@@ -158,6 +158,11 @@ internal class PayVM(
                     }
                 )
             )
+            if (state.quoteChanged && form.infoFooter == null) {
+                form.copy(infoFooter = stringRes(R.string.private_quote_changed))
+            } else {
+                form
+            }
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
@@ -324,9 +329,10 @@ internal class PayVM(
                 confirm = { navigateToSwapRefundWarning(fiatAmount, SwapMode.EXACT_OUTPUT) }
             ) {
                 if (snapshot.enteredFiat && internalState.value.amount.amount != snapshot.amount.amount) {
+                    internalState.update { it.copy(quoteChanged = true) }
                     return@afterRefundWarning
                 }
-                internalState.update { it.copy(isRequestingQuote = true) }
+                internalState.update { it.copy(isRequestingQuote = true, quoteChanged = false) }
                 requestSwapQuote.requestExactOutput(
                     amount = amount,
                     address = address,
@@ -464,6 +470,7 @@ internal data class InternalStateImpl(
     override val account: WalletAccount?,
     override val swapAssets: SwapAssetsData,
     override val isEphemeralAddressLocked: Boolean,
+    val quoteChanged: Boolean = false,
     // A pending URI amount may prefill after asset selection until the user edits either amount field.
     val requestAmount: RequestAmount = RequestAmount.PENDING,
     val enteredFiat: Boolean = false,

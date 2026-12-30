@@ -15,6 +15,7 @@
   <string name="private_submission_incomplete">Envío incompleto</string>
   <string name="private_progress_open_activity">Ver actividad</string>
   <string name="private_swap_funding_not_sent">No se enviaron los fondos</string>
+  <string name="private_quote_changed">Los datos cambiaron y no se solicitó la cotización. Revisa los importes y vuelve a intentarlo.</string>
   <string name="private_swap_slippage_precision">Introduce un porcentaje de 0 a 30 con un máximo de dos decimales.</string>
   <string name="private_included_input_allowance">Margen incluido (%1$s)</string>
   <string name="private_value_difference_known">Compara lo que recibes con el gasto total, incluida la comisión de red, a los precios cotizados en dólares.</string>

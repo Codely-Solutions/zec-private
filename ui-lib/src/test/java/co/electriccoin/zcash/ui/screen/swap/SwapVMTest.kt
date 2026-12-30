@@ -512,6 +512,8 @@ class SwapVMTest {
         val zec = SwapAssetTestFixture.asset("zec", "zec", BigDecimal("60"))
         harness.repositoryAssets.value = SwapAssetTestFixture.assetsData(zecAsset = zec)
         warning.complete(true)
+        val message = stringRes(co.electriccoin.zcash.ui.R.string.private_quote_changed)
+        assertEquals(message, harness.vm.state.value?.infoFooter)
         coVerify(exactly = 0) { harness.requestSwapQuote.requestExactInput(any(), any(), any(), any(), any(), any()) }
         assertEquals(false, harness.capturedState.isRequestingQuote)
 
@@ -521,6 +523,7 @@ class SwapVMTest {
                 match { it.compareTo(BigDecimal("0.5")) == 0 }, BTC_ADDRESS, any(), any(), any(), null
             )
         }
+        assertNull(harness.vm.state.value?.infoFooter)
     }
 
     @Test

@@ -218,7 +218,7 @@ internal class SwapVM(
                 swapRepository.assets.value.matchesDraft(rendered.swapAssets, rendered.swapAsset) &&
                 current == rendered.copy(account = current.account, swapAssets = current.swapAssets)
         }
-        return swapVMMapper.createState(
+        val form = swapVMMapper.createState(
             internalState = rendered,
             callbacks = callbacks.copy(
                 onSwapCurrencyTypeClick = { amount ->
@@ -229,6 +229,11 @@ internal class SwapVM(
                 }
             )
         )
+        return if (rendered.quoteChanged && form.infoFooter == null) {
+            form.copy(infoFooter = stringRes(R.string.private_quote_changed))
+        } else {
+            form
+        }
     }
 
     private fun onBalanceButtonClick() {
@@ -404,8 +409,11 @@ internal class SwapVM(
                 router = navigationRouter,
                 confirm = { navigateToSwapRefundWarning(fiatAmount, direction.toSwapMode()) }
             ) {
-                if (!snapshot.stillMatchesQuote(amount, asset, direction)) return@afterRefundWarning
-                internalState.update { it.copy(isRequestingQuote = true) }
+                if (!snapshot.stillMatchesQuote(amount, asset, direction)) {
+                    internalState.update { it.copy(quoteChanged = true) }
+                    return@afterRefundWarning
+                }
+                internalState.update { it.copy(isRequestingQuote = true, quoteChanged = false) }
                 when (direction) {
                     SWAP_FROM_ZEC -> {
                         requestSwapQuote.requestExactInput(
@@ -515,4 +523,5 @@ internal data class InternalStateImpl(
     override val selectedContact: EnhancedABContact?,
     override val swapDirection: SwapDirection,
     override val isEphemeralAddressLocked: Boolean,
+    val quoteChanged: Boolean = false,
 ) : InternalState
