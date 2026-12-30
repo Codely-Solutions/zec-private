@@ -254,11 +254,11 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                 ), mainAppBarState = appBar,
             )
         }
-        "tor-choice" -> co.electriccoin.zcash.ui.screen.tor.settings.TorSettingsView(
-            co.electriccoin.zcash.ui.screen.tor.settings.TorSettingsState(false, {}, onBack)
+        "tor-choice", "tor-saving" -> co.electriccoin.zcash.ui.screen.tor.settings.TorSettingsView(
+            co.electriccoin.zcash.ui.screen.tor.settings.TorSettingsState(false, {}, onBack, true.takeIf { screen == "tor-saving" })
         )
-        "tor-intro" -> co.electriccoin.zcash.ui.screen.tor.optin.TorOptInView(
-            co.electriccoin.zcash.ui.screen.tor.optin.TorOptInState({}, onBack, {})
+        "tor-intro", "tor-skipping" -> co.electriccoin.zcash.ui.screen.tor.optin.TorOptInView(
+            co.electriccoin.zcash.ui.screen.tor.optin.TorOptInState({}, onBack, {}, false.takeIf { screen == "tor-skipping" })
         )
         "tor-restore" -> co.electriccoin.zcash.ui.screen.restore.tor.RestoreTorView(
             co.electriccoin.zcash.ui.screen.restore.tor.RestoreTorState(

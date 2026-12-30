@@ -83,6 +83,23 @@ class TorChoiceSemanticsTest {
     }
 
     @Test
+    fun pendingSelectionSurvivesRecreationAndBlocksCompetingTaps() {
+        val context = RuntimeEnvironment.getApplication()
+        val busy = mutableStateOf<Boolean?>(true)
+        compose.setContent {
+            ZcashTheme { TorSettingsView(TorSettingsState(false, {}, {}, saving = busy.value)) }
+        }
+        val enable = compose.onNodeWithText(context.getString(R.string.torSetup_ccSheet_enable))
+        val disable = compose.onNodeWithText(context.getString(R.string.currencyConversion_learnMoreOptionDisable))
+        enable.assertIsSelected().assertIsNotEnabled()
+        disable.assertIsNotSelected().assertIsNotEnabled()
+        compose.onNodeWithText(context.getString(R.string.choose_server_saving)).assertIsNotEnabled()
+        busy.value = null
+        disable.assertIsEnabled().assertIsSelected()
+        enable.assertIsEnabled().assertIsNotSelected()
+    }
+
+    @Test
     fun selectionFollowsBothChoicesBeforeSaving() {
         val context = RuntimeEnvironment.getApplication()
         val saved = mutableListOf<Boolean>()

@@ -66144,7 +66144,7 @@ index eab9cf9da..86a0418eb 100644
 -        navigationRouter.back()
 -    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OptInExchangeRateAndTorUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OptInExchangeRateAndTorUseCase.kt
-index 35702138a..cec5ed2bc 100644
+index 35702138a..62948c464 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OptInExchangeRateAndTorUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OptInExchangeRateAndTorUseCase.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -66170,7 +66170,7 @@ index 35702138a..cec5ed2bc 100644
 +    private val gate: WalletSdkTransportGate,
 +    private val gifts: GiftCardDataSource,
 +    private val context: Context,
-@@ -11,2 +28,29 @@ class OptInExchangeRateAndTorUseCase(
+@@ -11,2 +28,30 @@ class OptInExchangeRateAndTorUseCase(
 -        isTorEnabledStorageProvider.store(optIn)
 -        navigationRouter.back()
 +        val saved = try {
@@ -66197,6 +66197,7 @@ index 35702138a..cec5ed2bc 100644
 +            Toast.makeText(context, R.string.tor_protection_save_failed, Toast.LENGTH_LONG).show()
 +            return
 +        }
++        currentCoroutineContext().ensureActive()
 +        if (!saved) {
 +            Toast.makeText(context, R.string.tor_protection_wallet_busy, Toast.LENGTH_LONG).show()
 +        } else if (!gate.restartRequired.value) {
@@ -77448,7 +77449,7 @@ index 5448c8223..4bc521134 100644
 +            contentDescription = null,
 +            colorFilter = ColorFilter.tint(ZashiColors.Text.textTertiary)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/settings/ExchangeRateSettingsView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/settings/ExchangeRateSettingsView.kt
-index 1ff687453..60eb0c737 100644
+index 1ff687453..f9a75da19 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/settings/ExchangeRateSettingsView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/settings/ExchangeRateSettingsView.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.exchangerate.settings
@@ -77492,12 +77493,15 @@ index 1ff687453..60eb0c737 100644
 +                    onClick = state.isOptedOut.onClick
 +                )
 +            }
-@@ -125 +132,3 @@ fun Option(
+@@ -96,0 +104 @@ fun Option(
++    enabled: Boolean = true,
+@@ -125 +133,4 @@ fun Option(
 -                ).clickable(
 +                ).selectable(
 +                    selected = isChecked,
++                    enabled = enabled,
 +                    role = Role.RadioButton,
-@@ -132,11 +141 @@ fun Option(
+@@ -132,11 +143 @@ fun Option(
 -        Image(
 -            painter =
 -                painterResource(
@@ -77510,7 +77514,7 @@ index 1ff687453..60eb0c737 100644
 -            contentDescription = null
 -        )
 +        ZashiSelectionIndicator(isChecked = isChecked, circular = true, useDot = true)
-@@ -205 +204,2 @@ internal fun CurrencyField(
+@@ -205 +206,2 @@ internal fun CurrencyField(
 -                contentDescription = null
 +                contentDescription = null,
 +                colorFilter = ColorFilter.tint(ZashiColors.Text.textTertiary)
@@ -95264,8 +95268,137 @@ index 378d19dd4..2bb6022de 100644
 +                resolved = true
 @@ -127,0 +131 @@ internal val THEME_READ_TIMEOUT = 2.seconds
 +internal val THEME_RECONNECT_INTERVAL = 30.seconds
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/TorChoiceSave.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/TorChoiceSave.kt
+new file mode 100644
+index 000000000..98829ad55
+--- /dev/null
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/TorChoiceSave.kt
+@@ -0,0 +1,28 @@
++package co.electriccoin.zcash.ui.screen.tor
++
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.asStateFlow
++import kotlinx.coroutines.launch
++
++/** Own the tap until the transport gate commits or declines it, including before recomposition. */
++internal class TorChoiceSave(
++    private val scope: CoroutineScope,
++    private val store: suspend (Boolean) -> Unit,
++) {
++    private val choice = MutableStateFlow<Boolean?>(null)
++    val pending = choice.asStateFlow()
++    private var job: Job? = null
++
++    fun save(enabled: Boolean) {
++        if (!choice.compareAndSet(null, enabled)) return
++        job = scope.launch { store(enabled) }.also { saving ->
++            saving.invokeOnCompletion { choice.value = null }
++        }
++    }
++
++    fun cancel() {
++        job?.cancel()
++    }
++}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/optin/TorOptInState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/optin/TorOptInState.kt
+index 27b7fef77..526ba32ae 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/optin/TorOptInState.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/optin/TorOptInState.kt
+@@ -6,0 +7 @@ data class TorOptInState(
++    val saving: Boolean? = null,
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/optin/TorOptInVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/optin/TorOptInVM.kt
+index 0eeed8fb2..c9d56cdbe 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/optin/TorOptInVM.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/optin/TorOptInVM.kt
+@@ -7,3 +7,4 @@ import co.electriccoin.zcash.ui.common.usecase.OptInExchangeRateAndTorUseCase
+-import kotlinx.coroutines.flow.MutableStateFlow
+-import kotlinx.coroutines.flow.StateFlow
+-import kotlinx.coroutines.launch
++import co.electriccoin.zcash.ui.screen.tor.TorChoiceSave
++import kotlinx.coroutines.flow.SharingStarted
++import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.flow.stateIn
+@@ -15,14 +16,11 @@ class TorOptInVM(
+-    val state: StateFlow<TorOptInState> =
+-        MutableStateFlow(
+-            TorOptInState(
+-                onBack = ::onBack,
+-                onEnableClick = ::onOptInClick,
+-                onSkipClick = ::onSkipClick
+-            )
+-        )
+-
+-    private fun onSkipClick() = viewModelScope.launch { optInExchangeRateAndTor(false) }
+-
+-    private fun onOptInClick() = viewModelScope.launch { optInExchangeRateAndTor(true) }
+-
+-    private fun onBack() = navigationRouter.back()
++    private val choice = TorChoiceSave(viewModelScope, optInExchangeRateAndTor::invoke)
++    private val ready = TorOptInState(
++        onBack = {
++            choice.cancel()
++            navigationRouter.back()
++        },
++        onEnableClick = { choice.save(true) },
++        onSkipClick = { choice.save(false) },
++    )
++    val state = choice.pending.map { ready.copy(saving = it) }
++        .stateIn(viewModelScope, SharingStarted.Eagerly, ready)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/optin/TorOptInView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/optin/TorOptInView.kt
+index a4bff6448..8d4025a6b 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/optin/TorOptInView.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/optin/TorOptInView.kt
+@@ -60,0 +61 @@ fun TorOptInView(state: TorOptInState) {
++                enabled = state.saving == null,
+@@ -63 +64,3 @@ fun TorOptInView(state: TorOptInState) {
+-                    text = stringResource(R.string.torSetup_learn_btnOut),
++                    text = stringResource(
++                        if (state.saving == false) R.string.choose_server_saving else R.string.torSetup_learn_btnOut
++                    ),
+@@ -71 +74,4 @@ fun TorOptInView(state: TorOptInState) {
+-                text = stringResource(R.string.torSetup_learn_btnIn),
++                enabled = state.saving == null,
++                text = stringResource(
++                    if (state.saving == true) R.string.choose_server_saving else R.string.torSetup_learn_btnIn
++                ),
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsState.kt
+index 70ea7f5cb..1ca856818 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsState.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsState.kt
+@@ -6,0 +7 @@ data class TorSettingsState(
++    val saving: Boolean? = null,
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsVM.kt
+index 52b18ce92..4236c9d87 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsVM.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsVM.kt
+@@ -11 +11 @@ import kotlinx.coroutines.flow.WhileSubscribed
+-import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.flow.combine
+@@ -13 +13 @@ import kotlinx.coroutines.flow.stateIn
+-import kotlinx.coroutines.launch
++import co.electriccoin.zcash.ui.screen.tor.TorChoiceSave
+@@ -19,0 +20,2 @@ class TorSettingsVM(
++    private val choice = TorChoiceSave(viewModelScope, optInExchangeRateAndTor::invoke)
++
+@@ -23 +25 @@ class TorSettingsVM(
+-            .map { isEnabled ->
++            .combine(choice.pending) { isEnabled, saving ->
+@@ -26 +28,2 @@ class TorSettingsVM(
+-                    onSaveClick = ::onOptInClick,
++                    onSaveClick = choice::save,
++                    saving = saving,
+@@ -35,3 +38,4 @@ class TorSettingsVM(
+-    private fun onBack() = navigationRouter.back()
+-
+-    private fun onOptInClick(optInt: Boolean) = viewModelScope.launch { optInExchangeRateAndTor(optInt) }
++    private fun onBack() {
++        choice.cancel()
++        navigationRouter.back()
++    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsView.kt
-index 079d6db54..f28380d62 100644
+index 079d6db54..7688e7fd1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsView.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.tor.settings
@@ -95320,7 +95453,9 @@ index 079d6db54..f28380d62 100644
 +@Composable
 +fun TorSettingsView(state: TorSettingsState) {
 +    var isOptInSelected by remember(state.isOptedIn) { mutableStateOf(state.isOptedIn) }
-@@ -51,15 +84,17 @@ fun TorSettingsView(state: TorSettingsState) {
+@@ -37,0 +71 @@ fun TorSettingsView(state: TorSettingsState) {
++    val selected = state.saving ?: isOptInSelected
+@@ -51,15 +85,19 @@ fun TorSettingsView(state: TorSettingsState) {
 -            Option(
 -                modifier = Modifier.fillMaxWidth(),
 -                isChecked = isOptInSelected,
@@ -95339,7 +95474,8 @@ index 079d6db54..f28380d62 100644
 +            Column(Modifier.selectableGroup()) {
 +                Option(
 +                    modifier = Modifier.fillMaxWidth(),
-+                    isChecked = isOptInSelected,
++                    isChecked = selected,
++                    enabled = state.saving == null,
 +                    title = stringResource(R.string.torSetup_ccSheet_enable),
 +                    subtitle = stringResource(R.string.torSetup_enableDesc),
 +                    onClick = { isOptInSelected = true }
@@ -95347,15 +95483,21 @@ index 079d6db54..f28380d62 100644
 +                Spacer(modifier = Modifier.height(12.dp))
 +                Option(
 +                    modifier = Modifier.fillMaxWidth(),
-+                    isChecked = !isOptInSelected,
++                    isChecked = !selected,
++                    enabled = state.saving == null,
 +                    title = stringResource(R.string.currencyConversion_learnMoreOptionDisable),
 +                    subtitle = stringResource(R.string.torSetup_disableDesc),
 +                    onClick = { isOptInSelected = false }
 +                )
 +            }
-@@ -72 +107 @@ fun TorSettingsView(state: TorSettingsState) {
+@@ -69 +107,3 @@ fun TorSettingsView(state: TorSettingsState) {
+-                text = stringResource(R.string.currencyConversion_saveBtn),
++                text = stringResource(
++                    if (state.saving != null) R.string.choose_server_saving else R.string.currencyConversion_saveBtn
++                ),
+@@ -72 +112 @@ fun TorSettingsView(state: TorSettingsState) {
 -                enabled = !isButtonDisabled,
-+                enabled = isOptInSelected != state.isOptedIn,
++                enabled = state.saving == null && isOptInSelected != state.isOptedIn,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/CommonTransactionDetailMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/CommonTransactionDetailMapper.kt
 index c9e6612fa..63d8d9ce0 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/CommonTransactionDetailMapper.kt
@@ -145622,12 +145764,69 @@ index e415d74b4..3d5f71cd5 100644
 +                observationFailures--
 +                error("Preference temporarily unavailable")
 +            }
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/tor/TorChoiceSaveTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/tor/TorChoiceSaveTest.kt
+new file mode 100644
+index 000000000..a0dfe5855
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/tor/TorChoiceSaveTest.kt
+@@ -0,0 +1,51 @@
++package co.electriccoin.zcash.ui.screen.tor
++
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.test.runCurrent
++import kotlinx.coroutines.test.runTest
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertNull
++
++@OptIn(ExperimentalCoroutinesApi::class)
++class TorChoiceSaveTest {
++    @Test
++    fun oneChoiceUntilStorageReturnsOrTheScreenCloses() = runTest {
++        val requested = mutableListOf<Boolean>()
++        val written = mutableListOf<Boolean>()
++        val ready = CompletableDeferred<Unit>()
++        val choice = TorChoiceSave(this) {
++            requested += it
++            ready.await()
++            written += it
++        }
++
++        choice.save(false)
++        choice.save(true)
++        runCurrent()
++        assertEquals(false, choice.pending.value)
++        assertEquals(listOf(false), requested)
++        choice.cancel()
++        runCurrent()
++        assertNull(choice.pending.value)
++
++        choice.save(true)
++        runCurrent()
++        choice.save(false)
++        ready.complete(Unit)
++        runCurrent()
++        assertEquals(listOf(false, true), requested)
++        assertEquals(listOf(true), written)
++        assertNull(choice.pending.value)
++    }
++
++    @Test
++    fun leavingBeforeTheWriteStartsReleasesTheChoice() = runTest {
++        val choice = TorChoiceSave(this) { error("Unexpected save") }
++        choice.save(true)
++        choice.cancel()
++        runCurrent()
++        assertNull(choice.pending.value)
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/tor/settings/TorChoiceSemanticsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/tor/settings/TorChoiceSemanticsTest.kt
 new file mode 100644
-index 000000000..7f056c041
+index 000000000..11959f3d0
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/tor/settings/TorChoiceSemanticsTest.kt
-@@ -0,0 +1,106 @@
+@@ -0,0 +1,123 @@
 +package co.electriccoin.zcash.ui.screen.tor.settings
 +
 +import android.content.ActivityNotFoundException
@@ -145710,6 +145909,23 @@ index 000000000..7f056c041
 +        open.performClick()
 +        manual.assertDoesNotExist()
 +        compose.runOnIdle { assertEquals(3, attempts) }
++    }
++
++    @Test
++    fun pendingSelectionSurvivesRecreationAndBlocksCompetingTaps() {
++        val context = RuntimeEnvironment.getApplication()
++        val busy = mutableStateOf<Boolean?>(true)
++        compose.setContent {
++            ZcashTheme { TorSettingsView(TorSettingsState(false, {}, {}, saving = busy.value)) }
++        }
++        val enable = compose.onNodeWithText(context.getString(R.string.torSetup_ccSheet_enable))
++        val disable = compose.onNodeWithText(context.getString(R.string.currencyConversion_learnMoreOptionDisable))
++        enable.assertIsSelected().assertIsNotEnabled()
++        disable.assertIsNotSelected().assertIsNotEnabled()
++        compose.onNodeWithText(context.getString(R.string.choose_server_saving)).assertIsNotEnabled()
++        busy.value = null
++        disable.assertIsEnabled().assertIsSelected()
++        enable.assertIsEnabled().assertIsNotSelected()
 +    }
 +
 +    @Test

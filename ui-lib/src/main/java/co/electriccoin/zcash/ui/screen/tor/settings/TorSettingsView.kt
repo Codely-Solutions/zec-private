@@ -68,6 +68,7 @@ internal fun TorRestartRequiredView(onOpenSettings: () -> Boolean) {
 fun TorSettingsView(state: TorSettingsState) {
     var isOptInSelected by remember(state.isOptedIn) { mutableStateOf(state.isOptedIn) }
 
+    val selected = state.saving ?: isOptInSelected
     ZashiBaseSettingsOptIn(
         header = stringResource(R.string.torSetup_title),
         image = R.drawable.ic_tor_settings,
@@ -84,7 +85,8 @@ fun TorSettingsView(state: TorSettingsState) {
             Column(Modifier.selectableGroup()) {
                 Option(
                     modifier = Modifier.fillMaxWidth(),
-                    isChecked = isOptInSelected,
+                    isChecked = selected,
+                    enabled = state.saving == null,
                     title = stringResource(R.string.torSetup_ccSheet_enable),
                     subtitle = stringResource(R.string.torSetup_enableDesc),
                     onClick = { isOptInSelected = true }
@@ -92,7 +94,8 @@ fun TorSettingsView(state: TorSettingsState) {
                 Spacer(modifier = Modifier.height(12.dp))
                 Option(
                     modifier = Modifier.fillMaxWidth(),
-                    isChecked = !isOptInSelected,
+                    isChecked = !selected,
+                    enabled = state.saving == null,
                     title = stringResource(R.string.currencyConversion_learnMoreOptionDisable),
                     subtitle = stringResource(R.string.torSetup_disableDesc),
                     onClick = { isOptInSelected = false }
@@ -101,10 +104,12 @@ fun TorSettingsView(state: TorSettingsState) {
         },
         footer = {
             ZashiButton(
-                text = stringResource(R.string.currencyConversion_saveBtn),
+                text = stringResource(
+                    if (state.saving != null) R.string.choose_server_saving else R.string.currencyConversion_saveBtn
+                ),
                 modifier = Modifier.fillMaxWidth(),
                 onClick = { state.onSaveClick(isOptInSelected) },
-                enabled = isOptInSelected != state.isOptedIn,
+                enabled = state.saving == null && isOptInSelected != state.isOptedIn,
                 colors = ZashiButtonDefaults.primaryColors(),
                 hapticFeedbackType = HapticFeedbackType.Confirm
             )

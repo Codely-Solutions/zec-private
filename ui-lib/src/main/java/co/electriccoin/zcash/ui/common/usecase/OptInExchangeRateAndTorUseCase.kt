@@ -49,6 +49,7 @@ class OptInExchangeRateAndTorUseCase(
             Toast.makeText(context, R.string.tor_protection_save_failed, Toast.LENGTH_LONG).show()
             return
         }
+        currentCoroutineContext().ensureActive()
         if (!saved) {
             Toast.makeText(context, R.string.tor_protection_wallet_busy, Toast.LENGTH_LONG).show()
         } else if (!gate.restartRequired.value) {

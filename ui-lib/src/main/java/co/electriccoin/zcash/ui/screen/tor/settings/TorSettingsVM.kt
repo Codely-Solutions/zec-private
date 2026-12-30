@@ -8,22 +8,25 @@ import co.electriccoin.zcash.ui.common.usecase.IsTorEnabledUseCase
 import co.electriccoin.zcash.ui.common.usecase.OptInExchangeRateAndTorUseCase
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.WhileSubscribed
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
+import co.electriccoin.zcash.ui.screen.tor.TorChoiceSave
 
 class TorSettingsVM(
     isTorEnabledUseCase: IsTorEnabledUseCase,
     private val navigationRouter: NavigationRouter,
     private val optInExchangeRateAndTor: OptInExchangeRateAndTorUseCase
 ) : ViewModel() {
+    private val choice = TorChoiceSave(viewModelScope, optInExchangeRateAndTor::invoke)
+
     val state =
         isTorEnabledUseCase
             .observe()
-            .map { isEnabled ->
+            .combine(choice.pending) { isEnabled, saving ->
                 TorSettingsState(
                     isOptedIn = isEnabled,
-                    onSaveClick = ::onOptInClick,
+                    onSaveClick = choice::save,
+                    saving = saving,
                     onDismiss = ::onBack
                 )
             }.stateIn(
@@ -32,7 +35,8 @@ class TorSettingsVM(
                 initialValue = null
             )
 
-    private fun onBack() = navigationRouter.back()
-
-    private fun onOptInClick(optInt: Boolean) = viewModelScope.launch { optInExchangeRateAndTor(optInt) }
+    private fun onBack() {
+        choice.cancel()
+        navigationRouter.back()
+    }
 }

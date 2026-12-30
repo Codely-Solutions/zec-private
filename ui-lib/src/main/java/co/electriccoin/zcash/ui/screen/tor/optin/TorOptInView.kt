@@ -58,9 +58,12 @@ fun TorOptInView(state: TorOptInState) {
             ZashiTextButton(
                 modifier = Modifier.fillMaxWidth(),
                 onClick = state.onSkipClick,
+                enabled = state.saving == null,
             ) {
                 Text(
-                    text = stringResource(R.string.torSetup_learn_btnOut),
+                    text = stringResource(
+                        if (state.saving == false) R.string.choose_server_saving else R.string.torSetup_learn_btnOut
+                    ),
                     style = ZashiTypography.textMd,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -68,7 +71,10 @@ fun TorOptInView(state: TorOptInState) {
             Spacer(4.dp)
             ZashiButton(
                 modifier = Modifier.fillMaxWidth(),
-                text = stringResource(R.string.torSetup_learn_btnIn),
+                enabled = state.saving == null,
+                text = stringResource(
+                    if (state.saving == true) R.string.choose_server_saving else R.string.torSetup_learn_btnIn
+                ),
                 onClick = state.onEnableClick,
                 colors = ZashiButtonDefaults.primaryColors()
             )

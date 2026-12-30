@@ -4,4 +4,5 @@ data class TorOptInState(
     val onEnableClick: () -> Unit,
     val onBack: () -> Unit,
     val onSkipClick: () -> Unit,
+    val saving: Boolean? = null,
 )

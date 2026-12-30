@@ -101,6 +101,7 @@ fun Option(
     subtitle: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val haptic = LocalHapticFeedback.current
     val clickAction =
@@ -131,6 +132,7 @@ fun Option(
                     }
                 ).selectable(
                     selected = isChecked,
+                    enabled = enabled,
                     role = Role.RadioButton,
                     onClick = clickAction,
                     indication = null,
