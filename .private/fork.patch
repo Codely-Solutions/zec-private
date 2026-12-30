@@ -108418,7 +108418,7 @@ index 000000000..f4b12c791
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt
-index 5c72d78d5..02e5cf1a6 100644
+index 5c72d78d5..3e7b8a6a3 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt
 @@ -4 +3,0 @@ import cash.z.ecc.android.sdk.Synchronizer
@@ -108461,56 +108461,45 @@ index 5c72d78d5..02e5cf1a6 100644
 +import kotlinx.coroutines.launch
 +import kotlinx.coroutines.runBlocking
 +import kotlinx.coroutines.withTimeout
-@@ -61,0 +67 @@ class AccountDataSourceImplTest {
+@@ -47,6 +52 @@ import kotlin.test.assertTrue
+-class AccountDataSourceImplTest {
+-    private val accountUuid = AccountUuid.new(ByteArray(16) { it.toByte() })
+-    private val account = Account.new(accountUuid)
+-
+-    private val viewOnlyContent = mockk<ViewOnlyContent>(relaxed = true)
+-
++class AccountDataSourceImplTest : AccountSourceFixture() {
+@@ -61,0 +62 @@ class AccountDataSourceImplTest {
 +                    unshieldedLocked = Zatoshi(0),
-@@ -71,0 +78,2 @@ class AccountDataSourceImplTest {
-+        sdkRows: List<Account> = listOf(sdkAccount),
-+        selected: MutableStateFlow<AccountUuid?> = MutableStateFlow(null),
-@@ -72,0 +81,8 @@ class AccountDataSourceImplTest {
-+        addressRequests: MutableList<UnifiedAddressRequest> = mutableListOf(),
-+        beforeAddress: suspend (Int) -> Unit = {},
-+        beforeReceiver: suspend (Account) -> Unit = {},
-+        engines: MutableStateFlow<Synchronizer?> = MutableStateFlow(null),
-+        versions: MutableStateFlow<Long> = MutableStateFlow(0L),
-+        committed: MutableStateFlow<AccountUuid?> = selected,
-+        roster: MutableStateFlow<List<Account>> = MutableStateFlow(sdkRows),
-+        retiring: MutableStateFlow<Boolean> = MutableStateFlow(false),
-@@ -76 +92,2 @@ class AccountDataSourceImplTest {
+@@ -69,28 +70,22 @@ class AccountDataSourceImplTest {
+-    private fun dataSource(
+-        walletBalances: MutableStateFlow<Map<AccountUuid, AccountBalance>?>,
+-        sdkAccount: Account = account,
+-        ledgerBinding: LedgerAccountBindingData? = null,
+-    ): AccountDataSourceImpl {
+-        val synchronizer =
+-            mockk<Synchronizer> {
 -                every { accountsFlow } returns MutableStateFlow(listOf(sdkAccount))
-+                every { accountsFlow } returns roster
-+                coEvery { getAccounts() } answers { roster.value }
-@@ -78 +95,6 @@ class AccountDataSourceImplTest {
+-                every { this@mockk.walletBalances } returns walletBalances
 -                coEvery { getCustomUnifiedAddress(any(), any()) } returns "unified-address"
-+                every { supportsTPQSpending } returns true
-+                coEvery { getCustomUnifiedAddress(any(), capture(addressRequests)) } coAnswers {
-+                    beforeReceiver(firstArg())
-+                    beforeAddress(addressRequests.size)
-+                    "unified-address-${addressRequests.size}"
-+                }
-@@ -81,0 +104 @@ class AccountDataSourceImplTest {
-+        engines.value = synchronizer
-@@ -84 +107,4 @@ class AccountDataSourceImplTest {
+-                coEvery { getTransparentAddress(any()) } returns "transparent-address"
+-                coEvery { getSaplingAddress(any()) } returns "sapling-address"
+-            }
+-        val synchronizerProvider =
+-            mockk<SynchronizerProvider> {
 -                every { this@mockk.synchronizer } returns MutableStateFlow(synchronizer)
-+                every { this@mockk.synchronizer } returns engines
-+                every { isCurrentSynchronizer(any()) } answers {
-+                    !retiring.value && firstArg<Synchronizer>() === engines.value
-+                }
-@@ -88 +114,13 @@ class AccountDataSourceImplTest {
+-            }
+-        val selectedAccountUUIDProvider =
+-            mockk<SelectedAccountUUIDProvider> {
 -                every { uuid } returns MutableStateFlow(null)
-+                every { uuid } returns selected
-+                coEvery { getUUID() } answers { committed.value }
-+                every { selectionWritePending } answers { versions.value % 2L != 0L }
-+                coEvery { setUUIDIfAllowed(any(), any()) } answers {
-+                    if (secondArg<() -> Boolean>().invoke()) {
-+                        selected.value = firstArg()
-+                        versions.value
-+                    } else {
-+                        null
-+                    }
-+                }
-+                every { revisions } returns versions
-+                every { revision } answers { versions.value }
-@@ -107,0 +146,188 @@ class AccountDataSourceImplTest {
+-            }
+-        val persistableWalletProvider =
+-            mockk<PersistableWalletProvider> {
+-                every { persistableWallet } returns MutableStateFlow(mockk(relaxed = true))
+-            }
+-        val ledgerAccountBindingProvider =
+-            mockk<LedgerAccountBindingProvider> {
+-                every { observe(any()) } returns MutableStateFlow(ledgerBinding)
 +    @Test
 +    fun hardwareSelectionRechecksOwnershipEvenBeforeTheNewAccountIsListed() = runBlocking {
 +        val selected = MutableStateFlow<AccountUuid?>(null)
@@ -108533,7 +108522,14 @@ index 5c72d78d5..02e5cf1a6 100644
 +                    1 -> engines.value = null
 +                    2 -> versions.value++
 +                }
-+            }
+@@ -98,7 +93,28 @@ class AccountDataSourceImplTest {
+-        return AccountDataSourceImpl(
+-            synchronizerProvider = synchronizerProvider,
+-            selectedAccountUUIDProvider = selectedAccountUUIDProvider,
+-            persistableWalletProvider = persistableWalletProvider,
+-            ledgerAccountBindingProvider = ledgerAccountBindingProvider,
+-            viewOnlyContent = viewOnlyContent,
+-            context = mockk(relaxed = true),
 +        }
 +        assertEquals(3, received)
 +    }
@@ -108552,132 +108548,6 @@ index 5c72d78d5..02e5cf1a6 100644
 +    }
 +
 +    @Test
-+    fun receiveCanReadTheRotatedAddressAsSoonAsTheRequestReturns() = runBlocking {
-+        val source = dataSource(MutableStateFlow(null))
-+        withTimeout(5000L) {
-+            assertEquals("unified-address-1", source.getSelectedAccount().unifiedAddress)
-+            // Read inline on reply, without an extra dispatcher hop for account publication.
-+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Unconfined) {
-+                val rotated = source.requestNextShieldedAddress()
-+                assertEquals("unified-address-2", rotated)
-+                assertEquals(rotated, source.allAccounts.value?.single()?.unifiedAddress)
-+            }
-+        }
-+    }
-+
-+    @Test
-+    fun receiveWaitsForItsOwnRotationBehindAnIncomingQuote() = runBlocking {
-+        val started = CompletableDeferred<Unit>()
-+        val proceed = CompletableDeferred<Unit>()
-+        val source = dataSource(MutableStateFlow(null), beforeAddress = {
-+            if (it == 2) {
-+                started.complete(Unit)
-+                proceed.await()
-+            }
-+        })
-+        withTimeout(5000L) {
-+            source.getSelectedAccount()
-+            val quote = async { source.requestNextShieldedAddress(requireFresh = true) }
-+            started.await()
-+            val receive = async(kotlinx.coroutines.Dispatchers.Unconfined) {
-+                val address = source.requestNextShieldedAddress()
-+                assertEquals("unified-address-3", address)
-+                assertEquals(address, source.allAccounts.value?.single()?.unifiedAddress)
-+            }
-+            proceed.complete(Unit)
-+            assertEquals("unified-address-2", quote.await())
-+            receive.await()
-+        }
-+    }
-+
-+    @Test
-+    fun stalledDerivationBoundsQueuedRequestsAndDiscardsLateWork() = runBlocking {
-+        val entered = CompletableDeferred<Unit>()
-+        val resume = CompletableDeferred<Unit>()
-+        val source = dataSource(MutableStateFlow(null), beforeAddress = {
-+            if (it == 2) {
-+                entered.complete(Unit)
-+                resume.await()
-+            }
-+        })
-+        withTimeout(5000L) { source.getSelectedAccount() }
-+        val first = launch { source.requestNextShieldedAddress() }
-+        try {
-+            withTimeout(5000L) { entered.await() }
-+            first.cancelAndJoin()
-+            kotlinx.coroutines.test.runTest {
-+                assertFailsWith<FreshShieldedAddressUnavailableException> {
-+                    source.requestNextShieldedAddress(requireFresh = true)
-+                }
-+                assertEquals("unified-address-1", source.requestNextShieldedAddress())
-+            }
-+        } finally {
-+            resume.complete(Unit)
-+        }
-+        assertEquals("unified-address-3", withTimeout(5000L) { source.requestNextShieldedAddress(true) })
-+    }
-+
-+    @Test
-+    fun resetDuringDerivationCannotPublishOrReturnARetiringEnginesAddress() = runBlocking {
-+        val retiring = MutableStateFlow(false)
-+        val requests = mutableListOf<UnifiedAddressRequest>()
-+        val source = dataSource(
-+            MutableStateFlow(null),
-+            retiring = retiring,
-+            addressRequests = requests,
-+            beforeAddress = { if (it == 2) retiring.value = true },
-+        )
-+        withTimeout(5000L) {
-+            val wallet = source.getSelectedAccount()
-+            assertEquals("unified-address-1", wallet.unifiedAddress)
-+            assertFailsWith<kotlinx.coroutines.CancellationException> { source.requestNextShieldedAddress(true) }
-+            assertFailsWith<kotlinx.coroutines.CancellationException> { source.requestNextShieldedAddress(false) }
-+            assertEquals(2, requests.size)
-+            assertEquals(wallet.unifiedAddress, source.getSelectedAccount().unifiedAddress)
-+        }
-+    }
-+
-+    @Test
-+    fun reselectionDuringDerivationCannotPublishAnOldAddress() = runBlocking {
-+        val revisions = MutableStateFlow(0L)
-+        val source = dataSource(MutableStateFlow(null), versions = revisions, beforeAddress = {
-+            if (it == 2) revisions.value += 2
-+        })
-+        withTimeout(5000L) {
-+            source.getSelectedAccount()
-+            assertFailsWith<kotlinx.coroutines.CancellationException> { source.requestNextShieldedAddress(true) }
-+            assertEquals("unified-address-1", source.getSelectedAccount().unifiedAddress)
-+            assertEquals("unified-address-3", source.requestNextShieldedAddress(true))
-+        }
-+    }
-+
-+    @Test
-+    fun expiredQuoteCannotRotateAnAddress() = runBlocking {
-+        val requests = mutableListOf<UnifiedAddressRequest>()
-+        val source = dataSource(MutableStateFlow(null), addressRequests = requests)
-+        val wallet = withTimeout(5_000) { source.allAccounts.filterNotNull().first().single() }
-+        val owner = PaymentDraftOwner(wallet, "quote") { false }
-+        assertFailsWith<kotlinx.coroutines.CancellationException> {
-+            kotlinx.coroutines.withContext(owner) { source.requestNextShieldedAddress(requireFresh = true) }
-+        }
-+        assertEquals(listOf<UnifiedAddressRequest>(UnifiedAddressRequest.Orchard), requests)
-+    }
-+
-+    @Test
-+    fun softwareWalletIssuesOrchardAddressesAndKeepsLegacySaplingAccess() = runBlocking {
-+        val requests = mutableListOf<UnifiedAddressRequest>()
-+        val source = dataSource(MutableStateFlow(null), addressRequests = requests)
-+        val wallet = withTimeout(5_000) { source.allAccounts.filterNotNull().first().single() }
-+        assertEquals("sapling-address", wallet.saplingAddress)
-+        assertEquals("unified-address-1", wallet.unifiedAddress)
-+        assertEquals("unified-address-2", source.requestNextShieldedAddress(requireFresh = true))
-+        withTimeout(5_000) {
-+            source.allAccounts.filterNotNull().first { it.single().unifiedAddress == "unified-address-2" }
-+        }
-+        assertEquals(List<UnifiedAddressRequest>(2) { UnifiedAddressRequest.Orchard }, requests)
-+    }
-+
-+    @Test
 +    fun replacementAndUnavailableSnapshotsDoNotAccumulatePreviousBalances() = runBlocking {
 +        val walletBalances = MutableStateFlow<Map<AccountUuid, AccountBalance>?>(null)
 +        val source = dataSource(walletBalances)
@@ -108688,7 +108558,7 @@ index 5c72d78d5..02e5cf1a6 100644
 +            null to null,
 +            accountBalance(available = 40L, unshielded = 0L) to 40L,
 +            accountBalance(available = 47L, unshielded = 0L) to 47L,
-+        )
+@@ -105,0 +122,8 @@ class AccountDataSourceImplTest {
 +
 +        for ((snapshot, expected) in states) {
 +            walletBalances.value = snapshot
@@ -108697,12 +108567,10 @@ index 5c72d78d5..02e5cf1a6 100644
 +            }
 +            assertEquals(expected, account.totalBalance?.value)
 +        }
-+    }
-+
-@@ -127 +353 @@ class AccountDataSourceImplTest {
+@@ -127 +151 @@ class AccountDataSourceImplTest {
 -            assertNull(zashiAccount.isShieldedPending)
 +            assertNull(zashiAccount.loadedBalances)
-@@ -155,0 +382,266 @@ class AccountDataSourceImplTest {
+@@ -155,0 +180,266 @@ class AccountDataSourceImplTest {
 +    @Test
 +    fun emptyAccountListDoesNotDependOnEncryptedSelection() = runBlocking {
 +        val selected = MutableStateFlow<AccountUuid?>(null)
@@ -108969,9 +108837,11 @@ index 5c72d78d5..02e5cf1a6 100644
 +        }
 +    }
 +
-@@ -213,309 +704,0 @@ class AccountDataSourceImplTest {
--
--    @Test
+@@ -212,0 +503 @@ class AccountDataSourceImplTest {
++}
+@@ -213,0 +505 @@ class AccountDataSourceImplTest {
++class AccountAddressRotationTest : AccountSourceFixture() {
+@@ -215,39 +507,11 @@ class AccountDataSourceImplTest {
 -    fun accountsSortDescendingAsZodlThenKeystoneThenLedger() {
 -        val zashi =
 -            ZodlAccount(
@@ -109011,9 +108881,18 @@ index 5c72d78d5..02e5cf1a6 100644
 -        val sorted = listOf<WalletAccount>(ledger, keystone, zashi).sortedDescending()
 -
 -        assertEquals(listOf(zashi, keystone, ledger), sorted)
--    }
--
--    @Test
++    fun receiveCanReadTheRotatedAddressAsSoonAsTheRequestReturns() = runBlocking {
++        val source = dataSource(MutableStateFlow(null))
++        withTimeout(5000L) {
++            assertEquals("unified-address-1", source.getSelectedAccount().unifiedAddress)
++            // Read inline on reply, without an extra dispatcher hop for account publication.
++            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Unconfined) {
++                val rotated = source.requestNextShieldedAddress()
++                assertEquals("unified-address-2", rotated)
++                assertEquals(rotated, source.allAccounts.value?.single()?.unifiedAddress)
++            }
++        }
+@@ -257,19 +521,22 @@ class AccountDataSourceImplTest {
 -    fun ledgerAccountToStringDoesNotLeakTheDeviceIdentity() {
 -        val ledger =
 -            LedgerAccount(
@@ -109033,9 +108912,29 @@ index 5c72d78d5..02e5cf1a6 100644
 -        assertFalse(printed.contains("tpk0-deadbeef"))
 -        assertFalse(printed.contains("u1secretaddress"))
 -        assertFalse(printed.contains("t1secretaddress"))
--    }
--
--    @Test
++    fun receiveWaitsForItsOwnRotationBehindAnIncomingQuote() = runBlocking {
++        val started = CompletableDeferred<Unit>()
++        val proceed = CompletableDeferred<Unit>()
++        val source = dataSource(MutableStateFlow(null), beforeAddress = {
++            if (it == 2) {
++                started.complete(Unit)
++                proceed.await()
++            }
++        })
++        withTimeout(5000L) {
++            source.getSelectedAccount()
++            val quote = async { source.requestNextShieldedAddress(requireFresh = true) }
++            started.await()
++            val receive = async(kotlinx.coroutines.Dispatchers.Unconfined) {
++                val address = source.requestNextShieldedAddress()
++                assertEquals("unified-address-3", address)
++                assertEquals(address, source.allAccounts.value?.single()?.unifiedAddress)
++            }
++            proceed.complete(Unit)
++            assertEquals("unified-address-2", quote.await())
++            receive.await()
++        }
+@@ -279,25 +546,17 @@ class AccountDataSourceImplTest {
 -    fun aBindingThatCannotBeStoredRollsBackTheImportInsteadOfKeepingAnUnsignableAccount() =
 -        runBlocking {
 -            val importedUuid = AccountUuid.new(ByteArray(16) { (it + 1).toByte() })
@@ -109061,13 +108960,35 @@ index 5c72d78d5..02e5cf1a6 100644
 -            val thrown =
 -                assertFailsWith<RuntimeException> {
 -                    dataSource.importLedgerAccount(pairing = mockk(relaxed = true), birthday = null)
--                }
++    fun stalledDerivationBoundsQueuedRequestsAndDiscardsLateWork() = runBlocking {
++        val entered = CompletableDeferred<Unit>()
++        val resume = CompletableDeferred<Unit>()
++        val source = dataSource(MutableStateFlow(null), beforeAddress = {
++            if (it == 2) {
++                entered.complete(Unit)
++                resume.await()
++            }
++        })
++        withTimeout(5000L) { source.getSelectedAccount() }
++        val first = launch { source.requestNextShieldedAddress() }
++        try {
++            withTimeout(5000L) { entered.await() }
++            first.cancelAndJoin()
++            kotlinx.coroutines.test.runTest {
++                assertFailsWith<FreshShieldedAddressUnavailableException> {
++                    source.requestNextShieldedAddress(requireFresh = true)
+@@ -305,3 +564,4 @@ class AccountDataSourceImplTest {
 -
 -            assertEquals(bindingFailure.message, thrown.message)
 -            coVerify(exactly = 1) { synchronizer.deleteAccount(importedUuid) }
--        }
--
--    @Test
++                assertEquals("unified-address-1", source.requestNextShieldedAddress())
++            }
++        } finally {
++            resume.complete(Unit)
+@@ -308,0 +569,2 @@ class AccountDataSourceImplTest {
++        assertEquals("unified-address-3", withTimeout(5000L) { source.requestNextShieldedAddress(true) })
++    }
+@@ -311,36 +573,16 @@ class AccountDataSourceImplTest {
 -    fun anImportCancelledWhileStoringTheBindingStillRollsBackToTheEnd() =
 -        runBlocking {
 -            val importedUuid = AccountUuid.new(ByteArray(16) { (it + 1).toByte() })
@@ -109104,9 +109025,25 @@ index 5c72d78d5..02e5cf1a6 100644
 -            import.join()
 -
 -            assertTrue(isRolledBack)
--        }
--
--    @Test
++    fun resetDuringDerivationCannotPublishOrReturnARetiringEnginesAddress() = runBlocking {
++        val retiring = MutableStateFlow(false)
++        val requests = mutableListOf<UnifiedAddressRequest>()
++        val source = dataSource(
++            MutableStateFlow(null),
++            retiring = retiring,
++            addressRequests = requests,
++            beforeAddress = { if (it == 2) retiring.value = true },
++        )
++        withTimeout(5000L) {
++            val wallet = source.getSelectedAccount()
++            assertEquals("unified-address-1", wallet.unifiedAddress)
++            assertFailsWith<kotlinx.coroutines.CancellationException> { source.requestNextShieldedAddress(true) }
++            assertFailsWith<kotlinx.coroutines.CancellationException> { source.requestNextShieldedAddress(false) }
++            assertEquals(2, requests.size)
++            assertEquals(wallet.unifiedAddress, source.getSelectedAccount().unifiedAddress)
+@@ -347,0 +590 @@ class AccountDataSourceImplTest {
++    }
+@@ -350,61 +593,10 @@ class AccountDataSourceImplTest {
 -    fun aRollbackThatAlsoFailsStillReportsTheOriginalBindingFailure() =
 -        runBlocking {
 -            val importedUuid = AccountUuid.new(ByteArray(16) { (it + 1).toByte() })
@@ -109168,9 +109105,19 @@ index 5c72d78d5..02e5cf1a6 100644
 -                ledgerAccountBindingProvider.save(importedUuid, "tpk0-deadbeef", 4L)
 -            }
 -            coVerify(exactly = 0) { synchronizer.deleteAccount(any()) }
--        }
--
--    @Test
++    fun reselectionDuringDerivationCannotPublishAnOldAddress() = runBlocking {
++        val revisions = MutableStateFlow(0L)
++        val source = dataSource(MutableStateFlow(null), versions = revisions, beforeAddress = {
++            if (it == 2) revisions.value += 2
++        })
++        withTimeout(5000L) {
++            source.getSelectedAccount()
++            assertFailsWith<kotlinx.coroutines.CancellationException> { source.requestNextShieldedAddress(true) }
++            assertEquals("unified-address-1", source.getSelectedAccount().unifiedAddress)
++            assertEquals("unified-address-3", source.requestNextShieldedAddress(true))
+@@ -411,0 +604 @@ class AccountDataSourceImplTest {
++    }
+@@ -414,17 +607,7 @@ class AccountDataSourceImplTest {
 -    fun deletingALedgerAccountAlsoDropsItsStoredBinding() =
 -        runBlocking {
 -            val synchronizer =
@@ -109188,9 +109135,17 @@ index 5c72d78d5..02e5cf1a6 100644
 -            dataSource(synchronizer, ledgerAccountBindingProvider).deleteAccount(ledger)
 -
 -            coVerify(exactly = 1) { ledgerAccountBindingProvider.clear(accountUuid) }
--        }
--
--    @Test
++    fun expiredQuoteCannotRotateAnAddress() = runBlocking {
++        val requests = mutableListOf<UnifiedAddressRequest>()
++        val source = dataSource(MutableStateFlow(null), addressRequests = requests)
++        val wallet = withTimeout(5_000) { source.allAccounts.filterNotNull().first().single() }
++        val owner = PaymentDraftOwner(wallet, "quote") { false }
++        assertFailsWith<kotlinx.coroutines.CancellationException> {
++            kotlinx.coroutines.withContext(owner) { source.requestNextShieldedAddress(requireFresh = true) }
+@@ -431,0 +615,2 @@ class AccountDataSourceImplTest {
++        assertEquals(listOf<UnifiedAddressRequest>(UnifiedAddressRequest.Orchard), requests)
++    }
+@@ -434,17 +619,9 @@ class AccountDataSourceImplTest {
 -    fun aBindingThatCannotBeClearedDoesNotFailAnAlreadyCompletedDeletion() =
 -        runBlocking {
 -            val synchronizer =
@@ -109208,8 +109163,20 @@ index 5c72d78d5..02e5cf1a6 100644
 -            dataSource(synchronizer, ledgerAccountBindingProvider).deleteAccount(ledgerAccount())
 -
 -            coVerify(exactly = 1) { synchronizer.deleteAccount(accountUuid) }
--        }
--
++    fun softwareWalletIssuesOrchardAddressesAndKeepsLegacySaplingAccess() = runBlocking {
++        val requests = mutableListOf<UnifiedAddressRequest>()
++        val source = dataSource(MutableStateFlow(null), addressRequests = requests)
++        val wallet = withTimeout(5_000) { source.allAccounts.filterNotNull().first().single() }
++        assertEquals("sapling-address", wallet.saplingAddress)
++        assertEquals("unified-address-1", wallet.unifiedAddress)
++        assertEquals("unified-address-2", source.requestNextShieldedAddress(requireFresh = true))
++        withTimeout(5_000) {
++            source.allAccounts.filterNotNull().first { it.single().unifiedAddress == "unified-address-2" }
+@@ -451,0 +629,3 @@ class AccountDataSourceImplTest {
++        assertEquals(List<UnifiedAddressRequest>(2) { UnifiedAddressRequest.Orchard }, requests)
++    }
++}
+@@ -453,30 +633,3 @@ class AccountDataSourceImplTest {
 -    @Test
 -    fun deletingASoftwareAccountNeverTouchesTheLedgerBindingStore() =
 -        runBlocking {
@@ -109240,7 +109207,10 @@ index 5c72d78d5..02e5cf1a6 100644
 -
 -            coVerify(exactly = 0) { ledgerAccountBindingProvider.clear(any()) }
 -        }
--
++abstract class AccountSourceFixture {
++    protected val accountUuid = AccountUuid.new(ByteArray(16) { it.toByte() })
++    protected val account = Account.new(accountUuid)
+@@ -484,12 +637 @@ class AccountDataSourceImplTest {
 -    private fun ledgerAccount() =
 -        LedgerAccount(
 -            sdkAccount = account,
@@ -109253,18 +109223,73 @@ index 5c72d78d5..02e5cf1a6 100644
 -            deviceIdentity = "tpk0-deadbeef",
 -            zip32AccountIndex = Zip32AccountIndex.new(0L),
 -        )
--
++    private val viewOnlyContent = mockk<ViewOnlyContent>(relaxed = true)
+@@ -497,3 +639,14 @@ class AccountDataSourceImplTest {
 -    private fun dataSource(
 -        synchronizer: Synchronizer,
 -        ledgerAccountBindingProvider: LedgerAccountBindingProvider,
--    ): AccountDataSourceImpl {
--        val synchronizerProvider =
--            mockk<SynchronizerProvider> {
++    protected fun dataSource(
++        walletBalances: MutableStateFlow<Map<AccountUuid, AccountBalance>?>,
++        sdkAccount: Account = account,
++        sdkRows: List<Account> = listOf(sdkAccount),
++        selected: MutableStateFlow<AccountUuid?> = MutableStateFlow(null),
++        ledgerBinding: LedgerAccountBindingData? = null,
++        addressRequests: MutableList<UnifiedAddressRequest> = mutableListOf(),
++        beforeAddress: suspend (Int) -> Unit = {},
++        beforeReceiver: suspend (Account) -> Unit = {},
++        engines: MutableStateFlow<Synchronizer?> = MutableStateFlow(null),
++        versions: MutableStateFlow<Long> = MutableStateFlow(0L),
++        committed: MutableStateFlow<AccountUuid?> = selected,
++        roster: MutableStateFlow<List<Account>> = MutableStateFlow(sdkRows),
++        retiring: MutableStateFlow<Boolean> = MutableStateFlow(false),
+@@ -500,0 +654,15 @@ class AccountDataSourceImplTest {
++        val synchronizer =
++            mockk<Synchronizer> {
++                every { accountsFlow } returns roster
++                coEvery { getAccounts() } answers { roster.value }
++                every { this@mockk.walletBalances } returns walletBalances
++                every { supportsTPQSpending } returns true
++                coEvery { getCustomUnifiedAddress(any(), capture(addressRequests)) } coAnswers {
++                    beforeReceiver(firstArg())
++                    beforeAddress(addressRequests.size)
++                    "unified-address-${addressRequests.size}"
++                }
++                coEvery { getTransparentAddress(any()) } returns "transparent-address"
++                coEvery { getSaplingAddress(any()) } returns "sapling-address"
++            }
++        engines.value = synchronizer
+@@ -503,2 +671,28 @@ class AccountDataSourceImplTest {
 -                every { this@mockk.synchronizer } returns MutableStateFlow(synchronizer)
 -                coEvery { getSynchronizer() } returns synchronizer
--            }
--        return AccountDataSourceImpl(
--            synchronizerProvider = synchronizerProvider,
++                every { this@mockk.synchronizer } returns engines
++                every { isCurrentSynchronizer(any()) } answers {
++                    !retiring.value && firstArg<Synchronizer>() === engines.value
++                }
++            }
++        val selectedAccountUUIDProvider =
++            mockk<SelectedAccountUUIDProvider> {
++                every { uuid } returns selected
++                coEvery { getUUID() } answers { committed.value }
++                every { selectionWritePending } answers { versions.value % 2L != 0L }
++                coEvery { setUUIDIfAllowed(any(), any()) } answers {
++                    if (secondArg<() -> Boolean>().invoke()) {
++                        selected.value = firstArg()
++                        versions.value
++                    } else {
++                        null
++                    }
++                }
++                every { revisions } returns versions
++                every { revision } answers { versions.value }
++            }
++        val persistableWalletProvider =
++            mockk<PersistableWalletProvider> {
++                every { persistableWallet } returns MutableStateFlow(mockk(relaxed = true))
++            }
++        val ledgerAccountBindingProvider =
++            mockk<LedgerAccountBindingProvider> {
++                every { observe(any()) } returns MutableStateFlow(ledgerBinding)
+@@ -508,9 +702,2 @@ class AccountDataSourceImplTest {
 -            selectedAccountUUIDProvider =
 -                mockk {
 -                    every { uuid } returns MutableStateFlow(null)
@@ -109274,11 +109299,8 @@ index 5c72d78d5..02e5cf1a6 100644
 -                mockk {
 -                    every { persistableWallet } returns MutableStateFlow(mockk(relaxed = true))
 -                },
--            ledgerAccountBindingProvider = ledgerAccountBindingProvider,
--            viewOnlyContent = viewOnlyContent,
--            context = mockk(relaxed = true),
--        )
--    }
++            selectedAccountUUIDProvider = selectedAccountUUIDProvider,
++            persistableWalletProvider = persistableWalletProvider,
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplViewOnlyDeletionTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplViewOnlyDeletionTest.kt
 index c57c43f26..76e0a4daf 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplViewOnlyDeletionTest.kt
