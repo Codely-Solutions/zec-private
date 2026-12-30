@@ -2161,7 +2161,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/height/ResyncHeightVM.kt": "a2867ba5f18cbb23fcd885a4836608d3007b3af4ba58253563447f4994740f8b",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/AndroidReviewTransaction.kt": "97214ed508d664ed42bf8fabf57f2e813693695d348efde010ae21d2333461a3",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ExpiredPaymentScreen.kt": "6fbc8804593b91e88f08552d7576c9873dc45596f63c73e40a5a74bae51585a7",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarning.kt": "e748c60ea5c8fca2c53596294df6701af1f1eef745a27d8e3788ef8e6964ceab",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarning.kt": "6937ed7a74bd0a7045edfe7eed81d36c8984db117e2db103dea638222e7e4fcc",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionArgs.kt": "a35bf11edf6b04c65352f7d600b789d5dbec768125a4f394744a4abdd00e3440",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionState.kt": "f0cd572b76cdffb9db13e8a10ef7336cc627887edb33c888267248430ba096f0",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionTag.kt": "7b61f3f16a39c1dea406a1ae67e858b24ada75ac74289513db3e0a25a12fe23b",

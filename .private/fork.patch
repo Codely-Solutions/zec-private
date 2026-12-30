@@ -87465,19 +87465,18 @@ index 000000000..a6d0f6bb7
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarning.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarning.kt
 new file mode 100644
-index 000000000..bd30b86ae
+index 000000000..d1ea645dc
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarning.kt
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,67 @@
 +package co.electriccoin.zcash.ui.screen.reviewtransaction
 +
 +import androidx.compose.runtime.Composable
 +import androidx.compose.runtime.DisposableEffect
 +import androidx.compose.runtime.getValue
-+import androidx.compose.runtime.key
 +import androidx.lifecycle.compose.collectAsStateWithLifecycle
 +import cash.z.ecc.android.sdk.model.Zatoshi
-+import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
++import co.electriccoin.zcash.ui.design.util.asPrivacySensitive
 +import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.ScreenVisit
 +import co.electriccoin.zcash.ui.design.component.ButtonState
@@ -87504,7 +87503,8 @@ index 000000000..bd30b86ae
 +        val prompt = ZashiConfirmationState(
 +            icon = R.drawable.ic_reset_zashi_warning,
 +            title = stringRes(R.string.private_public_input_title),
-+            message = stringRes(R.string.private_public_input_total, stringRes(total)),
++            message = stringRes(R.string.private_public_input_total, stringRes(total))
++                .asPrivacySensitive(stringRes(R.string.private_public_input_message)),
 +            primaryAction = ButtonState(
 +                text = stringRes(R.string.send_orchardWarning_continue),
 +                style = ButtonStyle.DESTRUCTIVE1,
@@ -87533,14 +87533,8 @@ index 000000000..bd30b86ae
 +        onDispose { warning.state.value?.onBack?.invoke() }
 +    }
 +    val current = prompt?.takeIf { visit?.isCurrent() == true } ?: return
-+    val showAmount = LocalBalancesAvailable.current
-+    // The standard sheet retains its last content during dismissal. Drop stale amounts immediately.
-+    key(current, showAmount) {
-+        val visible = if (showAmount) current else {
-+            current.copy(message = stringRes(R.string.private_public_input_message))
-+        }
-+        ZashiConfirmationBottomSheet(visible)
-+    }
++    // Do not retain a withdrawn proposal during the sheet's dismissal animation.
++    ZashiConfirmationBottomSheet(current)
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionArgs.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionArgs.kt
 index 479babd2e..b898e84bc 100644
