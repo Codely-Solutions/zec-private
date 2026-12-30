@@ -6,6 +6,7 @@ import co.electriccoin.zcash.preference.api.PreferenceProvider
 import co.electriccoin.zcash.preference.model.entry.PreferenceKey
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.ui.design.util.stringRes
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -24,11 +25,24 @@ class OptInExchangeRateUseCaseTest {
     private val router = mockk<NavigationRouter>(relaxed = true)
     private val error = mockk<ShowErrorUseCase>(relaxed = true)
     private val prefs = mockk<PreferenceProvider>()
+    private val transport = WalletTransportAccess()
     private val useCase = OptInExchangeRateUseCase(
         router,
         mockk<StandardPreferenceProvider> { coEvery { this@mockk() } returns prefs },
         error,
+        transport,
     )
+
+    @Test
+    fun conversionCannotReplaceTheEngineDuringSubmission() = runTest {
+        transport.whileOperating { useCase(true, FiatCurrency.USD) }
+        coVerify(exactly = 0) { prefs.putStringsWithRollbackIfAllowed(any(), any()) }
+        verify(exactly = 1) { error(stringRes(R.string.tor_protection_wallet_busy)) }
+        verify(exactly = 0) { router.back() }
+        coEvery { prefs.putStringsWithRollbackIfAllowed(any(), any()) } returns true
+        useCase(true, FiatCurrency.USD)
+        verify(exactly = 1) { router.back() }
+    }
 
     @Test
     fun oneCommitPerChoiceAndSkipPreservesCurrency() = runTest {

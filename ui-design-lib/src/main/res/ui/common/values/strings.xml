@@ -333,8 +333,7 @@
 
     <!-- ===== exchange_rate ===== -->
     <string name="currencyConversion_ipTitle">IP Address Protection</string>
-    <string name="currencyConversion_ipDesc">ZEC Private\'s currency conversion feature doesn\'t compromise your IP address.</string>
-    <string name="exchange_rate_info_subtitle_1_no_cmc">Exchange rates are fetched over Tor to protect your IP address. Ensure Tor use is allowed in your region.</string>
+    <string name="currencyConversion_ipDesc">Price checks use Tor even when Tor Protection is off. Enable conversion only where Tor is allowed.</string>
     <string name="currencyConversion_refresh">Rate Refresh</string>
     <string name="currencyConversion_refreshAction">Refresh exchange rate</string>
     <string name="currencyConversion_refreshDesc">The rate is refreshed automatically and can also be refreshed manually.</string>
@@ -353,14 +352,12 @@
     <string name="currencyConversion_learnMoreOptionEnableDesc">Show currency conversion.</string>
     <string name="currencyConversion_learnMoreOptionDisable">Disable</string>
     <string name="currencyConversion_learnMoreOptionDisableDesc">Don\’t show currency conversion.</string>
-    <string name="currencyConversion_learnMoreDesc">Display your balance and payment amounts in selected currency. For Swap and Pay, exchange rates will continue to be shown in USD. You can manage this feature in Advanced Settings.</string>
-    <string name="currencyConversion_settingsDesc">Display your balance and payment amounts in your selected currency. For Swap and Pay, exchange rates will continue to be shown in USD.</string>
+    <string name="currency_conversion_usd">Show the estimated value of your ZEC balance and payments in US dollars.</string>
+    <string name="currencyConversion_settingsDesc">Show the estimated value of your ZEC balance and payments in your chosen currency. Swap and CrossPay quotes still use USD.</string>
     <string name="torSetup_ccSheet_title">Tor Required for Currency Conversion</string>
     <string name="exchange_rate_tor_opt_in_description">Tor Protection is a beta feature that provides additional
         protections for your IP address. USD exchange rates are only available when it is enabled.\n\nIf Tor is permitted in your region, we recommend enabling it. You can manage it in Advanced Settings.</string>
     <string name="torSetup_ccSheet_later">Do it later</string>
-    <string name="currencyConversion_torOnInfo">Disabling Tor Protection will also disable the Currency Conversion feature until re-enabled.</string>
-    <string name="currencyConversion_torOffInfo">If you would like to protect your IP address, enable Tor Protection in Advanced Settings.</string>
     <string name="currencyConversion_selectCurrencyTitle">Select currency</string>
     <string name="currencyConversion_pickerErrorDesc">We couldn\’t load the currencies. Please check your connection and try again.</string>
 

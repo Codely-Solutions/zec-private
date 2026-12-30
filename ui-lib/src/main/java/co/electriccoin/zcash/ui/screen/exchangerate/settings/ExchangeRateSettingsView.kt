@@ -31,6 +31,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.design.component.BlankSurface
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.ZashiBaseSettingsOptIn
@@ -45,16 +46,21 @@ import co.electriccoin.zcash.ui.design.util.getValue
 import co.electriccoin.zcash.ui.design.util.stringRes
 
 @Composable
+internal fun conversionDescription() = stringResource(
+    if (VersionInfo.IS_CMC_AVAILABLE) R.string.currencyConversion_settingsDesc else R.string.currency_conversion_usd
+)
+
+@Composable
 internal fun ExchangeRateSettingsView(state: ExchangeRateSettingsState) {
     ZashiBaseSettingsOptIn(
         header = stringResource(id = R.string.currencyConversion_title),
         image = R.drawable.exchange_rate,
         onDismiss = state.onBack,
-        info = state.info?.getValue(),
+        info = null,
         content = {
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = stringResource(R.string.currencyConversion_settingsDesc),
+                text = conversionDescription() + "\n\n" + stringResource(R.string.currencyConversion_ipDesc),
                 style = ZashiTypography.textSm,
                 color = ZashiColors.Text.textTertiary,
             )
@@ -246,7 +252,6 @@ private fun SettingsExchangeRateOptInPreview() =
                                 onClick = {}
                             ),
                         onBack = {},
-                        info = stringRes(R.string.currencyConversion_torOnInfo)
                     )
             )
         }

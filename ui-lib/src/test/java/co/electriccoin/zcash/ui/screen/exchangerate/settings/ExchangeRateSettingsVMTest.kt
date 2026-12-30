@@ -1,0 +1,58 @@
+package co.electriccoin.zcash.ui.screen.exchangerate.settings
+
+import cash.z.ecc.android.sdk.model.FiatCurrency
+import co.electriccoin.zcash.ui.common.usecase.OptInExchangeRateUseCase
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ExchangeRateSettingsVMTest {
+    @Test
+    fun staleSaveCannotEnableRatesAfterSwitchingBackToDisabled() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val save = mockk<OptInExchangeRateUseCase>(relaxed = true)
+            val vm = ExchangeRateSettingsVM(
+                mockk(),
+                save,
+                mockk { coEvery { get() } returns false },
+                mockk { coEvery { get() } returns FiatCurrency.USD },
+                mockk(),
+            )
+            val collector = backgroundScope.launch { vm.state.collect() }
+            runCurrent()
+            requireNotNull(vm.state.value).isOptedIn.onClick()
+            runCurrent()
+            val enabled = requireNotNull(vm.state.value)
+            assertTrue(enabled.saveButton.isEnabled)
+            enabled.isOptedOut.onClick()
+            enabled.saveButton.onClick()
+            runCurrent()
+            coVerify(exactly = 0) { save(any(), any()) }
+            val disabled = requireNotNull(vm.state.value)
+            assertFalse(disabled.saveButton.isEnabled)
+            disabled.isOptedIn.onClick()
+            runCurrent()
+            requireNotNull(vm.state.value).saveButton.onClick()
+            runCurrent()
+            coVerify(exactly = 1) { save(true, FiatCurrency.USD) }
+            collector.cancel()
+            runCurrent()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+}

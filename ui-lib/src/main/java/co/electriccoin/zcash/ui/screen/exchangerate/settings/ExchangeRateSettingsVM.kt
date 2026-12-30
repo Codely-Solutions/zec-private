@@ -10,7 +10,6 @@ import co.electriccoin.zcash.ui.common.PreferenceChoiceSave
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.provider.IsExchangeRateEnabledStorageProvider
-import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
 import co.electriccoin.zcash.ui.common.provider.PreferredFiatProvider
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectFiatCurrencyUseCase
 import co.electriccoin.zcash.ui.common.usecase.OptInExchangeRateUseCase
@@ -27,7 +26,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 internal class ExchangeRateSettingsVM(
-    isTorEnabledStorageProvider: IsTorEnabledStorageProvider,
     private val navigationRouter: NavigationRouter,
     private val optInExchangeRate: OptInExchangeRateUseCase,
     private val isExchangeRateEnabledStorageProvider: IsExchangeRateEnabledStorageProvider,
@@ -50,10 +48,9 @@ internal class ExchangeRateSettingsVM(
         combine(
             isOptedIn,
             selectedCurrency.filterNotNull(),
-            isTorEnabledStorageProvider.observe(),
             choice.pending,
-        ) { isOptedIn, selectedCurrency, isTorEnabled, saving ->
-            createState(isOptedIn, selectedCurrency, isTorEnabled, saving != null)
+        ) { isOptedIn, selectedCurrency, saving ->
+            createState(isOptedIn, selectedCurrency, saving != null)
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
@@ -72,7 +69,6 @@ internal class ExchangeRateSettingsVM(
     private fun createState(
         isOptedIn: Boolean,
         selectedCurrency: FiatCurrency,
-        isTorEnabled: Boolean?,
         saving: Boolean,
     ) = ExchangeRateSettingsState(
         isOptedIn = SimpleCheckboxState(isOptedIn, ::onOptInClick),
@@ -90,18 +86,16 @@ internal class ExchangeRateSettingsVM(
         saveButton =
             ButtonState(
                 stringRes(if (saving) R.string.choose_server_saving else R.string.currencyConversion_saveBtn),
-                onClick = { choice.save(isOptedIn) },
+                onClick = {
+                    if (isOptedIn == this.isOptedIn.value && selectedCurrency == this.selectedCurrency.value) {
+                        choice.save(isOptedIn)
+                    }
+                },
                 isLoading = saving,
                 isEnabled = !saving && (isOptedIn != isOptedInOriginal || selectedCurrency != selectedCurrencyOriginal),
                 hapticFeedbackType = HapticFeedbackType.Confirm
             ),
         onBack = ::onBack,
-        info =
-            when {
-                !VersionInfo.IS_CMC_AVAILABLE -> null
-                isTorEnabled == true -> stringRes(R.string.currencyConversion_torOnInfo)
-                else -> stringRes(R.string.currencyConversion_torOffInfo)
-            }
     )
 
     private fun onBack() {

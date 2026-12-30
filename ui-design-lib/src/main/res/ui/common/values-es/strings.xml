@@ -320,8 +320,7 @@
 
     <!-- ===== exchange_rate ===== -->
     <string name="currencyConversion_ipTitle">Protección de dirección IP</string>
-    <string name="currencyConversion_ipDesc">La función de conversión de moneda de ZEC Private no compromete tu dirección IP.</string>
-    <string name="exchange_rate_info_subtitle_1_no_cmc">Las tasas de cambio son obtenidas a travez de Tor para proteger tu dirección IP. Verifica si el uso de Tor esta permitido en tu region.</string>
+    <string name="currencyConversion_ipDesc">Las consultas de precios usan Tor aunque la protección con Tor esté desactivada. Activa la conversión solo donde se permita usar Tor.</string>
     <string name="currencyConversion_refresh">Actualización de tasa</string>
     <string name="currencyConversion_refreshAction">Actualizar tasa de cambio</string>
     <string name="currencyConversion_refreshDesc">La tasa se actualiza automáticamente y también se puede actualizar manualmente.</string>
@@ -339,13 +338,11 @@
     <string name="currencyConversion_learnMoreOptionEnableDesc">Mostrar la conversión de moneda.</string>
     <string name="currencyConversion_learnMoreOptionDisable">Desactivar</string>
     <string name="currencyConversion_learnMoreOptionDisableDesc">No mostrar la conversión de moneda.</string>
-    <string name="currencyConversion_learnMoreDesc">Muestra tu saldo y montos de pago en la moneda seleccionada. Para Swap y Pay, los tipos de cambio se seguirán mostrando en USD. Puedes administrar esta función en Configuración avanzada.</string>
-    <string name="currencyConversion_settingsDesc">Muestra tu saldo y montos de pago en la moneda seleccionada. Para Swap y Pay, los tipos de cambio se seguirán mostrando en USD.</string>
+    <string name="currency_conversion_usd">Muestra el valor aproximado de tu saldo y tus pagos en ZEC en dólares estadounidenses.</string>
+    <string name="currencyConversion_settingsDesc">Muestra el valor aproximado de tu saldo y tus pagos en la moneda que elijas. Las cotizaciones de Swap y CrossPay siguen en USD.</string>
     <string name="torSetup_ccSheet_title">Tor requerido para la conversión de moneda</string>
     <string name="exchange_rate_tor_opt_in_description">La protección con Tor es una función beta que ofrece protecciones adicionales para tu dirección IP. Las tasas de cambio en USD solo están disponibles cuando esta opción está activada.\n\nSi Tor está permitido en tu región, te recomendamos activarlo. Puedes administrarlo en Configuración avanzada.</string>
     <string name="torSetup_ccSheet_later">Hacerlo después</string>
-    <string name="currencyConversion_torOnInfo">Desactivar la Protección Tor también desactivará la función de Conversión de Moneda hasta que se vuelva a activar.</string>
-    <string name="currencyConversion_torOffInfo">Si deseas proteger tu dirección IP, activa la Protección Tor en la Configuración Avanzada.</string>
     <string name="currencyConversion_selectCurrencyTitle">Seleccionar moneda</string>
     <string name="currencyConversion_pickerErrorDesc">No pudimos cargar las monedas. Verifica tu conexión e inténtalo de nuevo.</string>
 

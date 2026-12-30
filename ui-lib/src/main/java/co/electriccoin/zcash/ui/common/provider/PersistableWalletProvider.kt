@@ -194,11 +194,11 @@ class PersistableWalletProviderImpl(
         canCommit: () -> Boolean,
     ): Boolean = walletWriteAccess.write(version) {
         // Note splits also enter transport admission while holding wallet write access.
-        transport.changeEndpointIfIdle {
+        transport.changeEngineIfIdle {
             val current = storage.get()
-            if (current == null || !sameSdkWalletInput(current.wallet, expected)) return@changeEndpointIfIdle false
+            if (current == null || !sameSdkWalletInput(current.wallet, expected)) return@changeEngineIfIdle false
             if (change == EndpointChange.SWITCH && WalletRelay.isRelay(current.wallet.endpoint)) {
-                return@changeEndpointIfIdle false
+                return@changeEngineIfIdle false
             }
             val mergedWallet = replacement.copy(walletInitMode = current.wallet.walletInitMode)
             storage.storeIfAllowed(current.copy(wallet = mergedWallet), change) {

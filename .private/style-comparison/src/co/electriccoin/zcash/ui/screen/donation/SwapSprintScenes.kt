@@ -260,7 +260,6 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                 isOptedOut = co.electriccoin.zcash.ui.screen.exchangerate.settings.SimpleCheckboxState(false, {}),
                 currencyField = null,
                 saveButton = ButtonState(stringRes(R.string.choose_server_saving), isEnabled = false, isLoading = true),
-                info = null,
                 onBack = onBack,
             )
         )

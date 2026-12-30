@@ -12,7 +12,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import co.electriccoin.zcash.ui.R
-import co.electriccoin.zcash.ui.common.model.VersionInfo
+import co.electriccoin.zcash.ui.screen.exchangerate.settings.conversionDescription
 import co.electriccoin.zcash.ui.design.component.BlankSurface
 import co.electriccoin.zcash.ui.design.component.ZashiBaseSettingsOptIn
 import co.electriccoin.zcash.ui.design.component.ZashiButton
@@ -36,7 +36,7 @@ fun ExchangeRateOptInView(state: ExchangeRateOptInState) {
         content = {
             Spacer(modifier = Modifier.height(20.dp))
             Text(
-                text = stringResource(R.string.currencyConversion_learnMoreDesc),
+                text = conversionDescription(),
                 color = ZashiColors.Text.textTertiary,
                 fontSize = 14.sp,
             )
@@ -44,12 +44,7 @@ fun ExchangeRateOptInView(state: ExchangeRateOptInState) {
             ZashiInfoRow(
                 icon = R.drawable.ic_exchange_rate_info_1,
                 title = stringResource(R.string.currencyConversion_ipTitle),
-                subtitle =
-                    if (VersionInfo.IS_CMC_AVAILABLE) {
-                        stringResource(R.string.currencyConversion_ipDesc)
-                    } else {
-                        stringResource(R.string.exchange_rate_info_subtitle_1_no_cmc)
-                    },
+                subtitle = stringResource(R.string.currencyConversion_ipDesc),
             )
             Spacer(modifier = Modifier.height(16.dp))
             ZashiInfoRow(

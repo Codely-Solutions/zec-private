@@ -156,7 +156,7 @@ class WalletSdkReadinessTest {
     @Test
     fun endpointSelectionWaitsForHeldGiftsToClose() = runTest {
         var released = false
-        val transport = WalletTransportAccess(permitsEndpointChange = { released })
+        val transport = WalletTransportAccess(permitsEngineChange = { released })
         val provider = fixture("gift-route", transport).provider()
         provider.store(wallet)
         val selected = requireNotNull(provider.getPersistableWallet())

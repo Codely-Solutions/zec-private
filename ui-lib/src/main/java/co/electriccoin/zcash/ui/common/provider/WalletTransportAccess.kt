@@ -16,13 +16,13 @@ import kotlinx.coroutines.sync.withLock
 class WalletTransportAccess(
     private val resetProgress: ResetProgressStore? = null,
     private val transportGate: WalletSdkTransportGate? = null,
-    private val permitsEndpointChange: () -> Boolean = { true },
+    private val permitsEngineChange: () -> Boolean = { true },
 ) {
     private val admission = Mutex()
     private val active = MutableStateFlow(0)
 
-    internal suspend fun changeEndpointIfIdle(change: suspend () -> Boolean): Boolean =
-        changeModeIfIdle { permitsEndpointChange() && change() }
+    internal suspend fun changeEngineIfIdle(change: suspend () -> Boolean): Boolean =
+        changeModeIfIdle { permitsEngineChange() && change() }
 
     internal suspend fun changeModeIfIdle(change: suspend () -> Boolean): Boolean {
         if (!admission.tryLock()) return false

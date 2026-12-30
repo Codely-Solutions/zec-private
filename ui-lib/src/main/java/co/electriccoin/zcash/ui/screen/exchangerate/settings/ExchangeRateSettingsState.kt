@@ -8,7 +8,6 @@ internal data class ExchangeRateSettingsState(
     val isOptedOut: SimpleCheckboxState,
     val currencyField: CurrencyFieldState?,
     val saveButton: ButtonState,
-    val info: StringResource?,
     val onBack: () -> Unit,
 )
 
