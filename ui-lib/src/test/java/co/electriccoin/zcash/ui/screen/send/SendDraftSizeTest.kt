@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.screen.send
 
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.type.AddressType
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.test.assertIsDisplayed
@@ -45,14 +46,23 @@ class SendDraftSizeTest {
         assertEquals(null, second.maxMemo(restored))
         val memo = mutableStateOf(restored)
         compose.setContent {
-            ZcashTheme { ChangedMemoRecipient(restored.text, second.address) { memo.value = it } }
+            ZcashTheme {
+                Column {
+                    if (memo.value == restored) {
+                        ChangedMemoRecipient(restored.text, second.address) { memo.value = it }
+                    }
+                }
+            }
         }
         compose.onNodeWithText("reference").assertIsDisplayed()
         compose.onNodeWithText("Keep memo").performClick()
-        assertEquals("reference", second.maxMemo(memo.value))
-        assertEquals(null, first.reviewMemo(Zatoshi(1), memo.value))
+        compose.runOnIdle {
+            assertEquals("reference", second.maxMemo(memo.value))
+            assertEquals(null, first.reviewMemo(Zatoshi(1), memo.value))
+            memo.value = restored
+        }
         compose.onNodeWithText("Discard memo").performClick()
-        assertEquals("", second.reviewMemo(Zatoshi(1), memo.value))
+        compose.runOnIdle { assertEquals("", second.reviewMemo(Zatoshi(1), memo.value)) }
     }
 
     @Test

@@ -204,6 +204,8 @@ class MetadataRepositorySelectedAccountTest {
         failFirstKey = true
         val active = repository.metadata.dropWhile { SECOND_UUID !in it }.produceIn(backgroundScope)
         assertEquals(null, active.receive()[FIRST_UUID])
+        // The other account can load before the first account has even attempted key access.
+        repository.observeActivityMetadata().first { it?.retryHistory != null }
         assertEquals(1, firstKeyReads)
         failFirstKey = false
         val recovered = repository.observeTransactionMetadata(transaction).first()

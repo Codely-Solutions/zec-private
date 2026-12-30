@@ -118114,7 +118114,7 @@ index b236d1833..f961322e1 100644
 +            simpleSwapAssetProvider = mockk(relaxed = true),
 +            walletWriteAccess = walletWriteAccess
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositorySelectedAccountTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositorySelectedAccountTest.kt
-index 37317f918..d376fef94 100644
+index 37317f918..da08f9873 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositorySelectedAccountTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositorySelectedAccountTest.kt
 @@ -3,0 +4,6 @@ import androidx.compose.ui.graphics.Color
@@ -118174,7 +118174,7 @@ index 37317f918..d376fef94 100644
 +                        check(!failFirstKey) { "Local storage unavailable" }
 +                        firstKey
 +                    }
-@@ -81,0 +107,201 @@ class MetadataRepositorySelectedAccountTest {
+@@ -81,0 +107,203 @@ class MetadataRepositorySelectedAccountTest {
 +    @Test
 +    fun incompleteRecordsKeepTheNoteOwnerOnlyWhenTheCanonicalFileIsWritable() = runTest {
 +        val transaction = mockk<SendTransaction.Success> {
@@ -118275,6 +118275,8 @@ index 37317f918..d376fef94 100644
 +        failFirstKey = true
 +        val active = repository.metadata.dropWhile { SECOND_UUID !in it }.produceIn(backgroundScope)
 +        assertEquals(null, active.receive()[FIRST_UUID])
++        // The other account can load before the first account has even attempted key access.
++        repository.observeActivityMetadata().first { it?.retryHistory != null }
 +        assertEquals(1, firstKeyReads)
 +        failFirstKey = false
 +        val recovered = repository.observeTransactionMetadata(transaction).first()
@@ -118376,25 +118378,25 @@ index 37317f918..d376fef94 100644
 +        assertEquals(listOf(asset(SECOND_ASSET), asset(FIRST_ASSET)), seen.receive()?.toList())
 +    }
 +
-@@ -85,2 +311,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -85,2 +313,2 @@ class MetadataRepositorySelectedAccountTest {
 -            val seen = record(repository.observeLastUsedAssetHistory())
 -            assertEquals(setOf(asset(FIRST_ASSET)), repository.observeLastUsedAssetHistory().first { it != null })
 +            val seen = repository.observeLastUsedAssetHistory().dropWhile { it == null }.produceIn(backgroundScope)
 +            assertEquals(setOf(asset(FIRST_ASSET)), seen.receive())
-@@ -92 +318 @@ class MetadataRepositorySelectedAccountTest {
+@@ -92 +320 @@ class MetadataRepositorySelectedAccountTest {
 -            assertEquals(setOf(asset(SECOND_ASSET)), seen.last())
 +            assertEquals(setOf(asset(SECOND_ASSET)), seen.receive())
-@@ -98,2 +324,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -98,2 +326,2 @@ class MetadataRepositorySelectedAccountTest {
 -            val seen = record(repository.observeSwapMetadata())
 -            assertEquals(listOf(FIRST_SWAP), repository.observeSwapMetadata().first { it != null }?.depositAddresses())
 +            val seen = repository.observeActivityMetadata().dropWhile { it == null }.produceIn(backgroundScope)
 +            assertEquals(listOf(FIRST_SWAP), seen.receive()?.swaps?.depositAddresses())
-@@ -104,2 +330,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -104,2 +332,2 @@ class MetadataRepositorySelectedAccountTest {
 -            assertEquals(listOf(SECOND_SWAP), repository.observeSwapMetadata().first()?.depositAddresses())
 -            assertEquals(listOf(SECOND_SWAP), seen.last()?.depositAddresses())
 +            assertEquals(listOf(SECOND_SWAP), repository.observeActivityMetadata().first()?.swaps?.depositAddresses())
 +            assertEquals(listOf(SECOND_SWAP), seen.receive()?.swaps?.depositAddresses())
-@@ -107,0 +334,48 @@ class MetadataRepositorySelectedAccountTest {
+@@ -107,0 +336,48 @@ class MetadataRepositorySelectedAccountTest {
 +    @Test
 +    fun unavailableEngineRetriesOnlyForTheOriginalSelection() = runTest {
 +        every { first.isSelected } answers { selection.value === first }
@@ -118443,19 +118445,19 @@ index 37317f918..d376fef94 100644
 +        assertEquals(null, repository.trackedSwap(FIRST_SWAP))
 +    }
 +
-@@ -111,2 +385,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -111,2 +387,2 @@ class MetadataRepositorySelectedAccountTest {
 -            val seen = record(repository.observeColor(SECOND_UUID))
 -            repository.observeColor(SECOND_UUID).first { it != null }
 +            val seen = repository.observeColor(SECOND_UUID).dropWhile { it == null }.produceIn(backgroundScope)
 +            assertEquals(Color(SECOND_COLOR), seen.receive())
-@@ -119 +393,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -119 +395,2 @@ class MetadataRepositorySelectedAccountTest {
 -            assertEquals(listOf(Color(SECOND_COLOR)), seen.filterNotNull())
 +            runCurrent()
 +            assertTrue(seen.tryReceive().isFailure)
-@@ -122 +397 @@ class MetadataRepositorySelectedAccountTest {
+@@ -122 +399 @@ class MetadataRepositorySelectedAccountTest {
 -            repository.observeColor(SECOND_UUID).first { it == Color(OTHER_COLOR) }
 +            assertEquals(Color(OTHER_COLOR), seen.receive())
-@@ -126,7 +401 @@ class MetadataRepositorySelectedAccountTest {
+@@ -126,7 +403 @@ class MetadataRepositorySelectedAccountTest {
 -    private fun <T> TestScope.record(flow: Flow<T>): List<T> {
 -        val seen = Collections.synchronizedList(mutableListOf<T>())
 -        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { flow.collect { seen += it } }
@@ -142733,14 +142735,15 @@ index 000000000..647e4903b
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendDraftSizeTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendDraftSizeTest.kt
 new file mode 100644
-index 000000000..c2613d242
+index 000000000..8d92a89b2
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendDraftSizeTest.kt
-@@ -0,0 +1,90 @@
+@@ -0,0 +1,100 @@
 +package co.electriccoin.zcash.ui.screen.send
 +
 +import cash.z.ecc.android.sdk.model.Zatoshi
 +import cash.z.ecc.android.sdk.type.AddressType
++import androidx.compose.foundation.layout.Column
 +import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.runtime.saveable.SaverScope
 +import androidx.compose.ui.test.assertIsDisplayed
@@ -142784,14 +142787,23 @@ index 000000000..c2613d242
 +        assertEquals(null, second.maxMemo(restored))
 +        val memo = mutableStateOf(restored)
 +        compose.setContent {
-+            ZcashTheme { ChangedMemoRecipient(restored.text, second.address) { memo.value = it } }
++            ZcashTheme {
++                Column {
++                    if (memo.value == restored) {
++                        ChangedMemoRecipient(restored.text, second.address) { memo.value = it }
++                    }
++                }
++            }
 +        }
 +        compose.onNodeWithText("reference").assertIsDisplayed()
 +        compose.onNodeWithText("Keep memo").performClick()
-+        assertEquals("reference", second.maxMemo(memo.value))
-+        assertEquals(null, first.reviewMemo(Zatoshi(1), memo.value))
++        compose.runOnIdle {
++            assertEquals("reference", second.maxMemo(memo.value))
++            assertEquals(null, first.reviewMemo(Zatoshi(1), memo.value))
++            memo.value = restored
++        }
 +        compose.onNodeWithText("Discard memo").performClick()
-+        assertEquals("", second.reviewMemo(Zatoshi(1), memo.value))
++        compose.runOnIdle { assertEquals("", second.reviewMemo(Zatoshi(1), memo.value)) }
 +    }
 +
 +    @Test
