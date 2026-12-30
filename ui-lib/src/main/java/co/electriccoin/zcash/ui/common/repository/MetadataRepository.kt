@@ -82,7 +82,13 @@ interface MetadataRepository {
     /**
      * Returns whether the note was saved; see [setTxBookmark].
      */
-    suspend fun createOrUpdateTxNote(txId: String, note: String, accountUuid: AccountUuid, token: Long, expected: String?): Boolean
+    suspend fun createOrUpdateTxNote(
+        txId: String,
+        note: String,
+        accountUuid: AccountUuid,
+        token: Long,
+        expected: String?,
+    ): Boolean
 
     /**
      * Returns whether the note was deleted; see [setTxBookmark].
@@ -175,7 +181,13 @@ class MetadataRepositoryImpl(
             metadataDataSource.setTxBookmarked(txId, it, bookmarked)
         }
 
-    override suspend fun createOrUpdateTxNote(txId: String, note: String, accountUuid: AccountUuid, token: Long, expected: String?) =
+    override suspend fun createOrUpdateTxNote(
+        txId: String,
+        note: String,
+        accountUuid: AccountUuid,
+        token: Long,
+        expected: String?,
+    ) =
         writeTransactionMetadata(accountUuid, token) { metadataDataSource.replaceTxNote(txId, it, expected, note) }
 
     override suspend fun deleteTxNote(txId: String, accountUuid: AccountUuid, token: Long, expected: String?) =

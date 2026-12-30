@@ -1598,7 +1598,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/HardwarePaymentApproval.kt": "1868ed0ba7b43a19d904c92a5e628f56e0e01baee2d9559c8c69ee69dd6fb5e3",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/HomeMessageCacheRepository.kt": "a7c77b9182343ffa862293630571e52524f4d7521d8ea96e8350eeff136bf8e1",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/KeystoneProposalRepository.kt": "3cec59e823f0bda96f41a4b9a3dd567627668d70ff320a3ae415538c46bcd09f",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt": "92c24e2b3752b1e8a88203067367bcb687b0d8ad05bc382585ceeda5238d1e03",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt": "20696f91657d8dd27df089ce1cc75effd8f0865ed10d5308f442df46f7762aaa",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ProposalStateSource.kt": "9d89bad09bf7dfcf697f84812ebd310638c2fcd46e35f3a7aeb8eeaad028bea9",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/SwapRecoveryRouting.kt": "017bb482406f3a5aeef25eb2d1dca7d17ededf078dda5a53476f92c715e573fa",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/SwapRepository.kt": "e3e41132601ee0e6a094dbefb8507bb62e9f4e4adb7eba5be2677efc4aa0d0ad",
