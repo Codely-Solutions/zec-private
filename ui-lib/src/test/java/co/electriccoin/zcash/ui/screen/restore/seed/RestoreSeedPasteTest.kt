@@ -163,7 +163,8 @@ class RestoreSeedPasteTest {
             previous.seed.values.last().onValueChange(SeedWordInnerTextFieldState("obsolete"))
             val phrase = Mnemonics.MnemonicCode(ByteArray(size * 4 / 3)).words.map { it.concatToString() }
             every { readClipboard() } returns paste(phrase.joinToString(" "))
-            grid.pasteButton!!.onClick()
+            val pasteAction = checkNotNull(grid.pasteButton)
+            pasteAction.onClick()
             val accepted = vm.state.first { it?.nextButton != null }!!
             assertTrue(accepted.seed.values.map { it.innerState.value } == phrase)
             accepted.onSelectLength(if (size == 12) 24 else 12)
@@ -172,6 +173,8 @@ class RestoreSeedPasteTest {
             advanceUntilIdle()
             verify(exactly = index + 1) { navigation.forward(any()) }
             vm.discardDraft()
+            pasteAction.onClick()
+            verify(exactly = index + 1) { readClipboard() }
             next.onClick()
             advanceUntilIdle()
             verify(exactly = index + 1) { navigation.forward(any()) }

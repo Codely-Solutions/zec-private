@@ -59,20 +59,8 @@ class RestoreSeedVM(
             initialValue = null
         )
 
-    private var grid = Any()
-    private val seedWords = MutableStateFlow(emptyGrid(SeedPhrase.SEED_PHRASE_SIZE))
-
-    private fun emptyGrid(size: Int): List<SeedWordTextFieldState> {
-        val owner = Any()
-        grid = owner
-        return List(size) { index ->
-            SeedWordTextFieldState(
-                innerState = SeedWordInnerTextFieldState(""),
-                onValueChange = { if (grid === owner) onValueChange(index, it) },
-                isError = false,
-            )
-        }
-    }
+    private val grid = RecoveryFields(::onValueChange)
+    private val seedWords = MutableStateFlow(grid.reset(SeedPhrase.SEED_PHRASE_SIZE))
 
     private fun selectLength(size: Int) {
         val fields = seedWords.value
@@ -81,7 +69,7 @@ class RestoreSeedVM(
         restoreSession.clear()
         fieldPaste.onRead(null)
         pasteError.value = false
-        seedWords.value = emptyGrid(size)
+        seedWords.value = grid.reset(size)
     }
 
     // Check the fields and the phrase together so a prior edit cannot supply the Next button.
@@ -141,7 +129,7 @@ class RestoreSeedVM(
             ButtonState(
                 text = stringRes(R.string.restore_seed_paste),
                 style = ButtonStyle.SECONDARY,
-                onClick = { if (words.size == seedWords.value.size) onPasteClicked() }
+                onClick = grid.pasteAction(::onPasteClicked)
             ),
         dialogButton =
             IconButtonState(
@@ -165,7 +153,7 @@ class RestoreSeedVM(
         fieldPaste.onRead(null)
         restoreSession.clear()
         pasteError.value = false
-        seedWords.value = emptyGrid(seedWords.value.size)
+        seedWords.value = grid.reset(seedWords.value.size)
     }
 
     private fun onNextClicked(expected: List<SeedWordTextFieldState>) {
@@ -236,3 +224,25 @@ class RestoreSeedVM(
 // Keep edits on the input dispatcher. A prefix occupies a contiguous range in the sorted dictionary.
 private fun List<String>.hasPrefix(prefix: String) =
     binarySearch { if (it.startsWith(prefix)) 0 else it.compareTo(prefix) } >= 0
+
+// Ignore queued field edits and paste events from a discarded grid, even if its replacement has the same size.
+private class RecoveryFields(private val edit: (Int, SeedWordInnerTextFieldState) -> Unit) {
+    private var owner = Any()
+
+    fun reset(size: Int): List<SeedWordTextFieldState> {
+        val token = Any()
+        owner = token
+        return List(size) { index ->
+            SeedWordTextFieldState(
+                innerState = SeedWordInnerTextFieldState(""),
+                onValueChange = { if (owner === token) edit(index, it) },
+                isError = false,
+            )
+        }
+    }
+
+    fun pasteAction(paste: () -> Unit): () -> Unit {
+        val token = owner
+        return { if (owner === token) paste() }
+    }
+}
