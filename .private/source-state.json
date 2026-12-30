@@ -3099,7 +3099,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/ironwood/IronwoodAnnouncementVMTest.kt": "7446d8ee497896e9f8a6a911fbe02dea98a49c1b689562ed42b128ef7f7908ca",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/keepopen/KeepOpenVMTest.kt": "a59e5df8e6c4ab679307f65054b857059774ca103c4d650139eceb4e36d4aac6",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/more/MoreMenuTest.kt": "590481c124fcf515229bc4a0dce0b9a7a610fc19ac02f4b4015bc644ee5756fe",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/more/ReleaseHighlightsTest.kt": "d8ee2fc9490bcd1e227fcbe1d47aae436b1db6e60b2476f251e6b0500cb8d955",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/more/ReleaseHighlightsTest.kt": "92b640a608df8bae7bc798839fc4a105ae1cfc901674e5f3b798ca7ae3f21530",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/onboarding/OnboardingRecoveryLayoutTest.kt": "d91aff47be932f36708fccfea313b8eef66f21e9cf947dd5e7bc07d843d6fa82",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/CrossPayRecoveryLayoutTest.kt": "2e05d8eecef3de83e763f69ac64f4115f225a7cd068ed5154ed815b469cc90ac",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/ExactOutputVMMapperGiftCardLinkTest.kt": "5e49090343872f00467048764a2286e7483257efd9a68a09bc57b193647876fe",

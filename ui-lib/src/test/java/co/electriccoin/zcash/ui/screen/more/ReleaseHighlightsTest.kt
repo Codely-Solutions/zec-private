@@ -42,7 +42,10 @@ class ReleaseHighlightsTest {
     private fun checkHighlights(matches: Boolean) {
         val resources = RuntimeEnvironment.getApplication().resources
         val code = resources.getInteger(R.integer.private_highlights_code).toLong()
-        val installed = VersionInfoFixture.new(versionName = "1.2.3 (456)", versionCode = if (matches) code else code + 1)
+        val installed = VersionInfoFixture.new(
+            versionName = "1.2.3 (456)",
+            versionCode = if (matches) code else code + 1,
+        )
         val router = mockk<NavigationRouter>(relaxed = true)
         val vm = MoreVM(mockk { every { this@mockk() } returns installed }, router)
         val action = vm.state.value.items.single { it.title == stringRes(R.string.settings_whats_new) }

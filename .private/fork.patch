@@ -137527,10 +137527,10 @@ index 000000000..dbd6893e9
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/more/ReleaseHighlightsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/more/ReleaseHighlightsTest.kt
 new file mode 100644
-index 000000000..1419fc75d
+index 000000000..9aa39b424
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/more/ReleaseHighlightsTest.kt
-@@ -0,0 +1,68 @@
+@@ -0,0 +1,71 @@
 +package co.electriccoin.zcash.ui.screen.more
 +
 +import androidx.compose.ui.test.assertIsDisplayed
@@ -137575,7 +137575,10 @@ index 000000000..1419fc75d
 +    private fun checkHighlights(matches: Boolean) {
 +        val resources = RuntimeEnvironment.getApplication().resources
 +        val code = resources.getInteger(R.integer.private_highlights_code).toLong()
-+        val installed = VersionInfoFixture.new(versionName = "1.2.3 (456)", versionCode = if (matches) code else code + 1)
++        val installed = VersionInfoFixture.new(
++            versionName = "1.2.3 (456)",
++            versionCode = if (matches) code else code + 1,
++        )
 +        val router = mockk<NavigationRouter>(relaxed = true)
 +        val vm = MoreVM(mockk { every { this@mockk() } returns installed }, router)
 +        val action = vm.state.value.items.single { it.title == stringRes(R.string.settings_whats_new) }
