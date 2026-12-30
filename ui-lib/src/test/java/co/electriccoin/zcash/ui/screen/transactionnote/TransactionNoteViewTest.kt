@@ -7,6 +7,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import kotlin.test.assertTrue
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -86,11 +88,14 @@ class TransactionNoteViewTest {
         compose.runOnIdle {
             state.value = loading.copy(
                 loadMessage = null,
+                noteCharacters = stringRes("11 characters").withStyle(),
                 note = TextFieldState(stringRes("Stored note"), isEnabled = true) { edited = it },
             )
         }
-        compose.onNodeWithText("Stored note").assertIsDisplayed()
-        compose.onNodeWithText("Stored note").assertIsFocused().performTextReplacement("Updated note")
+        val field = compose.onNodeWithText("Stored note").assertIsDisplayed().assertIsFocused()
+        val counter = compose.onNodeWithText("11 characters").assertIsDisplayed()
+        assertTrue(field.getUnclippedBoundsInRoot().bottom < counter.getUnclippedBoundsInRoot().top)
+        field.performTextReplacement("Updated note")
         compose.runOnIdle {
             assertEquals(1, autofocus)
             assertEquals("Updated note", edited)

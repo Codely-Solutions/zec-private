@@ -49892,12 +49892,14 @@ index 000000000..bce805d9e
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/compose/PrivateSheetField.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/compose/PrivateSheetField.kt
 new file mode 100644
-index 000000000..c2d5088bc
+index 000000000..7073d39ef
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/compose/PrivateSheetField.kt
-@@ -0,0 +1,21 @@
+@@ -0,0 +1,23 @@
 +package co.electriccoin.zcash.ui.common.compose
 +
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.ColumnScope
 +import androidx.compose.runtime.Composable
 +import androidx.compose.runtime.rememberUpdatedState
 +import androidx.compose.ui.Modifier
@@ -49906,13 +49908,13 @@ index 000000000..c2d5088bc
 +
 +// Modal sheets have their own window outside the activity's autofill boundary.
 +@Composable
-+internal fun PrivateSheetField(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
++internal fun PrivateSheetField(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
 +    val current = rememberUpdatedState(content)
 +    AndroidView(
 +        modifier = modifier,
 +        factory = { context ->
 +            WalletContent(context).apply {
-+                contentView.setContent { current.value() }
++                contentView.setContent { Column(content = current.value) }
 +            }
 +        }
 +    )
@@ -150867,10 +150869,10 @@ index 000000000..5a4b2e9a0
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionnote/TransactionNoteViewTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionnote/TransactionNoteViewTest.kt
 new file mode 100644
-index 000000000..37bfe425c
+index 000000000..375a2b6cf
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionnote/TransactionNoteViewTest.kt
-@@ -0,0 +1,99 @@
+@@ -0,0 +1,104 @@
 +package co.electriccoin.zcash.ui.screen.transactionnote
 +
 +import androidx.activity.ComponentActivity
@@ -150880,6 +150882,8 @@ index 000000000..37bfe425c
 +import androidx.compose.runtime.rememberCoroutineScope
 +import androidx.compose.ui.test.assertIsDisplayed
 +import androidx.compose.ui.test.assertIsFocused
++import androidx.compose.ui.test.getUnclippedBoundsInRoot
++import kotlin.test.assertTrue
 +import androidx.compose.ui.test.performTextReplacement
 +import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 +import androidx.compose.ui.test.onNodeWithText
@@ -150959,11 +150963,14 @@ index 000000000..37bfe425c
 +        compose.runOnIdle {
 +            state.value = loading.copy(
 +                loadMessage = null,
++                noteCharacters = stringRes("11 characters").withStyle(),
 +                note = TextFieldState(stringRes("Stored note"), isEnabled = true) { edited = it },
 +            )
 +        }
-+        compose.onNodeWithText("Stored note").assertIsDisplayed()
-+        compose.onNodeWithText("Stored note").assertIsFocused().performTextReplacement("Updated note")
++        val field = compose.onNodeWithText("Stored note").assertIsDisplayed().assertIsFocused()
++        val counter = compose.onNodeWithText("11 characters").assertIsDisplayed()
++        assertTrue(field.getUnclippedBoundsInRoot().bottom < counter.getUnclippedBoundsInRoot().top)
++        field.performTextReplacement("Updated note")
 +        compose.runOnIdle {
 +            assertEquals(1, autofocus)
 +            assertEquals("Updated note", edited)
