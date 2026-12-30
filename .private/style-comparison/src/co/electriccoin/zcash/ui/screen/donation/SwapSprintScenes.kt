@@ -135,10 +135,10 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
             val origin = co.electriccoin.zcash.ui.common.model.near.NearSwapAsset(
                 tokenTicker = "ZEC", tokenName = stringRes("Zcash"), tokenIcon = zec.bigIcon,
                 usdPrice = java.math.BigDecimal("100"), assetId = "synthetic-zec", decimals = 8,
-                blockchain = co.electriccoin.zcash.ui.common.model.SwapBlockchain("zec", stringRes("Zcash"), zec.smallIcon),
+                blockchain = co.electriccoin.zcash.ui.common.model.SwapBlockchain("zec", stringRes("Zcash"), requireNotNull(zec.smallIcon)),
             )
             val destination = origin.copy(tokenTicker = "BTC", tokenName = stringRes("Bitcoin"), tokenIcon = btc.bigIcon,
-                assetId = "synthetic-btc", blockchain = co.electriccoin.zcash.ui.common.model.SwapBlockchain("btc", stringRes("Bitcoin"), btc.smallIcon))
+                assetId = "synthetic-btc", blockchain = co.electriccoin.zcash.ui.common.model.SwapBlockchain("btc", stringRes("Bitcoin"), requireNotNull(btc.smallIcon)))
             val deposit = screen.startsWith("deposit-")
             val quote = object : co.electriccoin.zcash.ui.common.model.SwapQuote {
                 override val originAsset = if (deposit) destination else origin
@@ -174,7 +174,7 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                         onBack = onBack,
                         info = IconButtonState(R.drawable.ic_info) {},
                         bigIcon = btc.bigIcon,
-                        smallIcon = btc.smallIcon,
+                        smallIcon = requireNotNull(btc.smallIcon),
                         amount = stringRes("0.1"),
                         amountFiat = stringRes("$10"),
                         onAmountClick = {},

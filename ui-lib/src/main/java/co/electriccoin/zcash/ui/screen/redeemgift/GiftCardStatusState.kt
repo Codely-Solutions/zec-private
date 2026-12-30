@@ -12,7 +12,7 @@ import co.electriccoin.zcash.ui.design.util.StyledStringResource
  *
  * @param background the tint of the gradient behind the content; `null` keeps the plain background.
  * @param secondaryButton shown above [primaryButton].
- * @param isWaiting whether the screen waits for the card or for the redemption, so the device must not lock or dim
+ * @param isWaiting keep the screen awake during active checks, confirmed pending funding or redemption
  * its screen meanwhile.
  */
 @Immutable

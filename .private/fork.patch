@@ -82411,6 +82411,13 @@ index 31b503b72..5bd47e21b 100644
 -            appBarState = ZashiMainTopAppBarStateFixture.new()
 -        )
 -    }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/GiftCardStatusState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/GiftCardStatusState.kt
+index 7a106cfe8..cb113966e 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/GiftCardStatusState.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/GiftCardStatusState.kt
+@@ -15 +15 @@ import co.electriccoin.zcash.ui.design.util.StyledStringResource
+- * @param isWaiting whether the screen waits for the card or for the redemption, so the device must not lock or dim
++ * @param isWaiting keep the screen awake during active checks, confirmed pending funding or redemption
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/GiftGallery.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/GiftGallery.kt
 new file mode 100644
 index 000000000..320323354
@@ -82648,7 +82655,7 @@ index 4ed3b6022..54e532bb6 100644
 +        RedeemGiftView(it)
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftState.kt
-index 3a2e4768c..2172661d2 100644
+index 3a2e4768c..4538784ae 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftState.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftState.kt
 @@ -115,0 +116 @@ sealed interface RedeemGiftState {
@@ -82674,6 +82681,9 @@ index 3a2e4768c..2172661d2 100644
 +                if (refreshFailed) R.string.gift_pending_stale else R.string.redeemGift_pending_subtitle,
 +                stringRes(amount)
 +            ),
+@@ -181 +189 @@ sealed interface RedeemGiftState {
+-            isWaiting = true,
++            isWaiting = !refreshFailed,
 @@ -193,0 +202 @@ sealed interface RedeemGiftState {
 +            refreshFailed: Boolean = false,
 @@ -208,2 +217,4 @@ sealed interface RedeemGiftState {
@@ -135274,6 +135284,30 @@ index 76392f8c2..d95bbf360 100644
 +    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
 +        if (deferDelivery) queued += block else consume(block)
 +    }
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftStateWaitingTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftStateWaitingTest.kt
+index edce0e2bb..a1af53aff 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftStateWaitingTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftStateWaitingTest.kt
+@@ -9 +9 @@ import kotlin.test.assertIs
+- * The statuses that wait for the card or for the redemption keep the screen awake; the others let it time out.
++ * Let the display sleep when a pending card stops refreshing.
+@@ -31,0 +32,16 @@ class RedeemGiftStateWaitingTest {
++    @Test
++    fun aFailedRefreshAllowsSleepUntilTheCardIsVerifiedAgain() {
++        fun pending(stale: Boolean, checking: Boolean = false) =
++            RedeemGiftState.pending(
++                amount = Zatoshi(AMOUNT),
++                isRechecking = checking,
++                onCheckAgain = {},
++                onClose = {},
++                refreshFailed = stale,
++            )
++
++        assertEquals(false, isWaiting(pending(stale = true)))
++        assertEquals(false, isWaiting(pending(stale = true, checking = true)))
++        assertEquals(true, isWaiting(pending(stale = false)))
++    }
++
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftVMTest.kt
 index 1dec990ab..65b27301f 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftVMTest.kt

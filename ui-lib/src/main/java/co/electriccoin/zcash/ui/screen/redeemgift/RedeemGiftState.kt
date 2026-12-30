@@ -186,7 +186,7 @@ sealed interface RedeemGiftState {
             isRechecking = isRechecking,
             onCheckAgain = onCheckAgain,
             onClose = onClose,
-            isWaiting = true,
+            isWaiting = !refreshFailed,
         )
 
         /**

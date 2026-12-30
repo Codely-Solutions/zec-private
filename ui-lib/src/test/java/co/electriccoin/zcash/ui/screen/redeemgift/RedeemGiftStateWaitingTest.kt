@@ -6,7 +6,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 /**
- * The statuses that wait for the card or for the redemption keep the screen awake; the others let it time out.
+ * Let the display sleep when a pending card stops refreshing.
  */
 class RedeemGiftStateWaitingTest {
     private fun isWaiting(state: RedeemGiftState): Boolean =
@@ -27,6 +27,22 @@ class RedeemGiftStateWaitingTest {
                 )
             )
         )
+    }
+
+    @Test
+    fun aFailedRefreshAllowsSleepUntilTheCardIsVerifiedAgain() {
+        fun pending(stale: Boolean, checking: Boolean = false) =
+            RedeemGiftState.pending(
+                amount = Zatoshi(AMOUNT),
+                isRechecking = checking,
+                onCheckAgain = {},
+                onClose = {},
+                refreshFailed = stale,
+            )
+
+        assertEquals(false, isWaiting(pending(stale = true)))
+        assertEquals(false, isWaiting(pending(stale = true, checking = true)))
+        assertEquals(true, isWaiting(pending(stale = false)))
     }
 
     @Test
