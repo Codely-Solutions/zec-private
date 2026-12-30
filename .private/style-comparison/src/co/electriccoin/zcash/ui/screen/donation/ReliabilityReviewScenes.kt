@@ -135,6 +135,15 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                 manualButton = ButtonState(text = stringRes(R.string.addressBook_manualEntry)),
             )
         )
+        "gift-stale-empty", "gift-stale-pending" -> co.electriccoin.zcash.ui.screen.redeemgift.RedeemGiftView(
+            if (screen == "gift-stale-empty") {
+                co.electriccoin.zcash.ui.screen.redeemgift.RedeemGiftState.empty(false, false, {}, {}, true)
+            } else {
+                co.electriccoin.zcash.ui.screen.redeemgift.RedeemGiftState.pending(
+                    Zatoshi(1000000), false, {}, {}, refreshFailed = true
+                )
+            }
+        )
         "gift-destination" -> co.electriccoin.zcash.ui.screen.redeemgift.RedeemGiftView(
             co.electriccoin.zcash.ui.screen.redeemgift.RedeemGiftState.destinationUnavailable({}, {})
         )

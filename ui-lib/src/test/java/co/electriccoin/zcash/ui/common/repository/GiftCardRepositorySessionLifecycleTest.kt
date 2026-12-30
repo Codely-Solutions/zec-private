@@ -266,7 +266,7 @@ class GiftCardRepositorySessionLifecycleTest {
                 runCurrent()
 
                 assertEquals(
-                    GiftCardPhase.Pending(pendingStatus().pending, isRechecking = false),
+                    GiftCardPhase.Pending(pendingStatus().pending, refreshFailed = true),
                     observer.latest().phase
                 )
             }
@@ -444,7 +444,9 @@ class GiftCardRepositorySessionLifecycleTest {
                     repository.checkAgain(linkId)
                     runCurrent()
 
-                    assertEquals(GiftCardPhase.Empty(), observer.latest().phase, error::class.simpleName)
+                    assertEquals(
+                        GiftCardPhase.Empty(refreshFailed = true), observer.latest().phase, error::class.simpleName
+                    )
                 }
             assertFalse(observer.values.any { it.phase is GiftCardPhase.Failed })
             assertEquals(4, dataSource.checkCount)
@@ -549,7 +551,7 @@ class GiftCardRepositorySessionLifecycleTest {
             advanceTimeBy(GiftCardRepositoryImpl.PENDING_RETRY_INTERVAL + 1.seconds)
 
             assertEquals(2, dataSource.checkCount)
-            assertEquals(GiftCardPhase.Pending(pendingStatus().pending), observer.latest().phase)
+            assertEquals(GiftCardPhase.Pending(pendingStatus().pending, refreshFailed = true), observer.latest().phase)
             repository.dismiss(linkId)
             observer.job.cancel()
         }

@@ -560,6 +560,9 @@
     <string name="redeemGift_redeem">Canjear</string>
     <string name="redeemGift_pending_title">Preparando tu regalo…</string>
     <string name="redeemGift_pending_subtitle"><xliff:g id="amount" example="0.1 ZEC">%1$s</xliff:g> necesita algunas confirmaciones más antes de poder canjearse. Seguiremos verificando mientras esta pantalla esté abierta.</string>
+    <string name="gift_refresh_failed">No se pudo actualizar el regalo</string>
+    <string name="gift_pending_stale">En la última consulta, %1$s estaban pendientes de confirmación. Seguiremos comprobándolo mientras esta pantalla esté abierta.</string>
+    <string name="gift_empty_stale">En la última consulta no había fondos para canjear. Vuelve a comprobar si ya han llegado.</string>
     <string name="redeemGift_empty_title">Nada para canjear</string>
     <string name="redeemGift_empty_subtitle">Esta tarjeta de regalo ya fue canjeada o aún no tiene fondos. Inténtalo de nuevo en unos minutos.</string>
     <string name="redeemGift_empty_subtitle_dust">Esta tarjeta de regalo tiene muy poco para cubrir la comisión de red, así que no hay nada que canjear.</string>

@@ -581,6 +581,24 @@ internal class RedeemGiftSessionLifecycleTest : GiftVmFixture() {
         }
 
     @Test
+    fun failedPollLabelsTheLastPendingAmountUntilTheNextSuccessfulCheck() =
+        runTest(dispatcher) {
+            val env = Env(this)
+            val pending = pendingStatus()
+            env.dataSource.statuses = listOf(pending)
+            val vm = env.startedVm()
+            env.dataSource.checkError = GiftCardException.CheckFailed()
+            advanceTimeBy(GiftCardRepositoryImpl.PENDING_RETRY_INTERVAL + 1.seconds)
+            val stale = cardStatusOf(vm)
+            assertEquals(stringRes(R.string.gift_refresh_failed), stale.title)
+            assertEquals(stringRes(R.string.gift_pending_stale, stringRes(pending.pending)).withStyle(), stale.subtitle)
+            env.dataSource.checkError = null
+            advanceTimeBy(GiftCardRepositoryImpl.PENDING_RETRY_INTERVAL + 1.seconds)
+            assertEquals(stringRes(R.string.redeemGift_pending_title), cardStatusOf(vm).title)
+            assertTrue(env.dataSource.redeemedTo.isEmpty())
+        }
+
+    @Test
     fun pendingCardIsRecheckedAutomaticallyWhileShown() =
         runTest(dispatcher) {
             val env = Env(this)
@@ -726,12 +744,18 @@ internal class RedeemGiftSessionLifecycleTest : GiftVmFixture() {
             runCurrent()
 
             val empty = cardStatusOf(vm)
-            assertEquals(stringRes(R.string.redeemGift_empty_title), empty.title)
-            assertEquals(stringRes(R.string.redeemGift_empty_subtitle).withStyle(), empty.subtitle)
+            assertEquals(stringRes(R.string.gift_refresh_failed), empty.title)
+            assertEquals(stringRes(R.string.gift_empty_stale).withStyle(), empty.subtitle)
             val checkAgain = assertNotNull(empty.secondaryButton)
             assertFalse(checkAgain.isLoading)
             assertTrue(checkAgain.isEnabled)
             assertEquals(2, env.dataSource.checkCount)
+            env.dataSource.checkError = null
+            env.dataSource.statuses = listOf(GiftCardSummaryFixture.readyStatus())
+            checkAgain.onClick()
+            runCurrent()
+            assertIs<RedeemGiftState.Ready>(vm.state.value)
+            assertTrue(env.dataSource.redeemedTo.isEmpty())
         }
 
     @Test

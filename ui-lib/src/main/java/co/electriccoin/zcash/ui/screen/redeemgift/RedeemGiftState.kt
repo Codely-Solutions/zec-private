@@ -174,11 +174,15 @@ sealed interface RedeemGiftState {
             isRechecking: Boolean,
             onCheckAgain: () -> Unit,
             onClose: () -> Unit,
+            refreshFailed: Boolean = false,
         ) = checkAgainStatus(
             background = GiftCardStatusState.Background.PENDING,
             image = imageRes(R.drawable.ic_gift_preparing),
-            title = stringRes(R.string.redeemGift_pending_title),
-            subtitle = stringRes(R.string.redeemGift_pending_subtitle, stringRes(amount)),
+            title = stringRes(if (refreshFailed) R.string.gift_refresh_failed else R.string.redeemGift_pending_title),
+            subtitle = stringRes(
+                if (refreshFailed) R.string.gift_pending_stale else R.string.redeemGift_pending_subtitle,
+                stringRes(amount)
+            ),
             isRechecking = isRechecking,
             onCheckAgain = onCheckAgain,
             onClose = onClose,
@@ -195,6 +199,7 @@ sealed interface RedeemGiftState {
             isRechecking: Boolean,
             onCheckAgain: () -> Unit,
             onClose: () -> Unit,
+            refreshFailed: Boolean = false,
         ) = if (isDust) {
             cardStatus(
                 background = GiftCardStatusState.Background.EMPTY,
@@ -209,8 +214,10 @@ sealed interface RedeemGiftState {
             checkAgainStatus(
                 background = GiftCardStatusState.Background.EMPTY,
                 image = imageRes(R.drawable.ic_gift_empty),
-                title = stringRes(R.string.redeemGift_empty_title),
-                subtitle = stringRes(R.string.redeemGift_empty_subtitle),
+                title = stringRes(if (refreshFailed) R.string.gift_refresh_failed else R.string.redeemGift_empty_title),
+                subtitle = stringRes(
+                    if (refreshFailed) R.string.gift_empty_stale else R.string.redeemGift_empty_subtitle
+                ),
                 isRechecking = isRechecking,
                 onCheckAgain = onCheckAgain,
                 onClose = onClose,

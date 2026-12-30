@@ -177,7 +177,8 @@ sealed interface GiftCardPhase {
      */
     data class Pending(
         val pending: Zatoshi,
-        val isRechecking: Boolean = false
+        val isRechecking: Boolean = false,
+        val refreshFailed: Boolean = false,
     ) : GiftCardPhase
 
     /**
@@ -190,7 +191,8 @@ sealed interface GiftCardPhase {
      */
     data class Empty(
         val isDust: Boolean = false,
-        val isRechecking: Boolean = false
+        val isRechecking: Boolean = false,
+        val refreshFailed: Boolean = false,
     ) : GiftCardPhase
 
     /** The redemption is being created and submitted. It cannot be cancelled. */

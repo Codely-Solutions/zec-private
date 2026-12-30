@@ -332,7 +332,7 @@ class GiftCardRepositoryIdlePolicyTest {
             advanceTimeBy(GiftCardRepositoryImpl.PENDING_RETRY_INTERVAL + 1.seconds)
 
             assertEquals(2, dataSource.checkCount)
-            assertEquals(GiftCardPhase.Pending(pendingStatus().pending), observer.latest().phase)
+            assertEquals(GiftCardPhase.Pending(pendingStatus().pending, refreshFailed = true), observer.latest().phase)
             repository.dismiss(linkId)
             observer.job.cancel()
         }

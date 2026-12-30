@@ -211,7 +211,7 @@ class GiftCardRepositoryImpl(
 
                 canRecheckQuietly && session.handle != null -> {
                     session.pollJob?.cancel()
-                    session.update { it.copy(phase = phase.withRechecking(true)) }
+                    session.update { it.copy(phase = phase.startRecheck()) }
                     session.workJob = launchSessionJobLocked { check(session, isQuiet = true) }
                 }
 
@@ -461,9 +461,14 @@ class GiftCardRepositoryImpl(
 
     private suspend fun checkQuietly(session: Session) {
         val handle = session.handle ?: return
-        val phase = checkCard(handle).getOrNull() ?: return
+        val result = checkCard(handle)
+        val context = currentCoroutineContext()
         synchronized(lock) {
-            if (!session.isClosed && !session.isBusyLocked()) session.update { it.copy(phase = phase) }
+            context.ensureActive()
+            if (session.isClosed || session.isBusyLocked()) return
+            if (session.state.value.phase !is GiftCardPhase.Pending) return
+            val phase = result.getOrElse { session.phaseAfterFailedCheck(it, isQuiet = true) }
+            session.update { it.copy(phase = phase) }
         }
     }
 
@@ -493,16 +498,18 @@ class GiftCardRepositoryImpl(
         e: Throwable,
         isQuiet: Boolean
     ): GiftCardPhase {
-        val current = state.value.phase
-        val isRechecked = current is GiftCardPhase.Pending || current is GiftCardPhase.Empty
-        return if (isQuiet && isRechecked) current.withRechecking(false) else e.toPhase()
+        if (!isQuiet) return e.toPhase()
+        return when (val current = state.value.phase) {
+            is GiftCardPhase.Pending -> current.copy(isRechecking = false, refreshFailed = true)
+            is GiftCardPhase.Empty -> current.copy(isRechecking = false, refreshFailed = true)
+            else -> e.toPhase()
+        }
     }
 
-    /** This phase with its check-again progress set to [isRechecking], for the phases that show one. */
-    private fun GiftCardPhase.withRechecking(isRechecking: Boolean): GiftCardPhase =
+    private fun GiftCardPhase.startRecheck(): GiftCardPhase =
         when (this) {
-            is GiftCardPhase.Pending -> copy(isRechecking = isRechecking)
-            is GiftCardPhase.Empty -> copy(isRechecking = isRechecking)
+            is GiftCardPhase.Pending -> copy(isRechecking = true)
+            is GiftCardPhase.Empty -> copy(isRechecking = true)
             else -> this
         }
 

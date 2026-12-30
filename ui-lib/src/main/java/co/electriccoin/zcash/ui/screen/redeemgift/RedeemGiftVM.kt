@@ -132,6 +132,7 @@ class RedeemGiftVM(
                 RedeemGiftState.pending(
                     amount = phase.pending,
                     isRechecking = phase.isRechecking,
+                    refreshFailed = phase.refreshFailed,
                     onCheckAgain = actions::retry,
                     onClose = actions::back
                 )
@@ -141,6 +142,7 @@ class RedeemGiftVM(
                 RedeemGiftState.empty(
                     isDust = phase.isDust,
                     isRechecking = phase.isRechecking,
+                    refreshFailed = phase.refreshFailed,
                     onCheckAgain = actions::retry,
                     onClose = actions::back
                 )
