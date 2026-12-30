@@ -886,9 +886,11 @@ class MetadataDataSourceTest {
     fun revokedEditCannotWriteAfterFileAcquisition() =
         runTest {
             var allowed = true
-            every { metadataStorageProvider.getStorageFiles(key) } returns emptyList()
+            var opens = 0
+            every { metadataStorageProvider.getStorageFiles(key) } returns listOf(canonicalFile)
+            every { metadataProvider.readMetadataFromFile(canonicalFile, key) } returns metadata(lastUpdated = 1)
             every { metadataStorageProvider.getOrCreateStorageFile(key) } answers {
-                allowed = false
+                if (++opens == 2) allowed = false
                 canonicalFile
             }
             val source = dataSource()
@@ -897,6 +899,7 @@ class MetadataDataSourceTest {
                     source.setAccountColor(Color(0x80BE38F3), key)
                 }
             }
+            assertEquals(2, opens)
             verify(exactly = 0) { metadataProvider.writeMetadataToFile(any(), any(), any()) }
         }
 

@@ -110961,7 +110961,7 @@ index aa5a81f8c..dffbd0cd6 100644
 +            approvedRecipientHash = reservation?.let { "recipient-hash" },
 +            minimumOutput = minimum,
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceTest.kt
-index 555126883..96d3792f6 100644
+index 555126883..064670b5b 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceTest.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -110998,14 +110998,16 @@ index 555126883..96d3792f6 100644
 -            assertEquals(metadata(lastUpdated = 2, read = listOf("r1")), result)
 +            assertEquals(metadata(lastUpdated = 2, read = listOf("r1")).copy(access = MetadataAccess.READ_ONLY), result)
 +            assertFalse(result.isWritable)
-@@ -862,0 +885,18 @@ class MetadataDataSourceTest {
+@@ -862,0 +885,21 @@ class MetadataDataSourceTest {
 +    @Test
 +    fun revokedEditCannotWriteAfterFileAcquisition() =
 +        runTest {
 +            var allowed = true
-+            every { metadataStorageProvider.getStorageFiles(key) } returns emptyList()
++            var opens = 0
++            every { metadataStorageProvider.getStorageFiles(key) } returns listOf(canonicalFile)
++            every { metadataProvider.readMetadataFromFile(canonicalFile, key) } returns metadata(lastUpdated = 1)
 +            every { metadataStorageProvider.getOrCreateStorageFile(key) } answers {
-+                allowed = false
++                if (++opens == 2) allowed = false
 +                canonicalFile
 +            }
 +            val source = dataSource()
@@ -111014,21 +111016,22 @@ index 555126883..96d3792f6 100644
 +                    source.setAccountColor(Color(0x80BE38F3), key)
 +                }
 +            }
++            assertEquals(2, opens)
 +            verify(exactly = 0) { metadataProvider.writeMetadataToFile(any(), any(), any()) }
 +        }
 +
-@@ -911 +950,0 @@ class MetadataDataSourceTest {
+@@ -911 +953,0 @@ class MetadataDataSourceTest {
 -                    simpleSwapAssetProvider = mockk<SimpleSwapAssetProvider>(),
-@@ -1016 +1055 @@ class MetadataDataSourceTest {
+@@ -1016 +1058 @@ class MetadataDataSourceTest {
 -            every { metadataStorageProvider.deleteStorageFiles(key) } just Runs
 +            every { metadataStorageProvider.deleteStorageFiles() } just Runs
-@@ -1019 +1058 @@ class MetadataDataSourceTest {
+@@ -1019 +1061 @@ class MetadataDataSourceTest {
 -            dataSource().delete(key)
 +            dataSource().delete()
-@@ -1021 +1060 @@ class MetadataDataSourceTest {
+@@ -1021 +1063 @@ class MetadataDataSourceTest {
 -            verify(exactly = 1) { metadataStorageProvider.deleteStorageFiles(key) }
 +            verify(exactly = 1) { metadataStorageProvider.deleteStorageFiles() }
-@@ -1207 +1245,0 @@ class MetadataDataSourceTest {
+@@ -1207 +1248,0 @@ class MetadataDataSourceTest {
 -            simpleSwapAssetProvider = mockk<SimpleSwapAssetProvider>(),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MultiEndpointTransactionSubmitterTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MultiEndpointTransactionSubmitterTest.kt
 index 6cb0997ff..a3357ffbe 100644
