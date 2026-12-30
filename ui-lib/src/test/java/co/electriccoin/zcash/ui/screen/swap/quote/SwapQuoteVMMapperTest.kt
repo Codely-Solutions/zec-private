@@ -173,14 +173,17 @@ class SwapQuoteVMMapperTest {
     @Test
     fun expiredSwapAndPaymentReviewReturnWithoutFunding() {
         for (mode in listOf(SwapMode.EXACT_INPUT, SwapMode.EXACT_OUTPUT)) {
-            val quote = FakeSwapQuote(destinationAsset = destinationAsset, mode = mode)
+            val quote = FakeSwapQuote(
+                destinationAsset = destinationAsset,
+                mode = mode,
+                deadline = kotlin.time.Clock.System.now() + kotlin.time.Duration.parse("5m 30s"),
+            )
             var returns = 0
             val state = mapper.createState(
                 SwapQuoteInternalState(null, quote, zashi()),
                 onBack = { returns++ },
                 onSubmitQuoteClick = { error("Expired quote must not submit") },
                 onNavigateToOnRampSwap = { error("Expired quote must not open funding") },
-                expired = { true },
             )
             assertEquals(co.electriccoin.zcash.ui.design.R.string.general_back, state.primaryButton.text.resourceId())
             assertEquals(R.string.private_wallet_quote_expired, state.infoText?.resourceId())

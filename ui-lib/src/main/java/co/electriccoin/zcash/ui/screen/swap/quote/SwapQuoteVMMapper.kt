@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.screen.swap.quote
 import cash.z.ecc.android.sdk.ext.convertZecToZatoshi
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.repository.fundingCutoff
 import co.electriccoin.zcash.ui.common.model.ZcashTransparentSwapAddress
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_INPUT
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_OUTPUT
@@ -36,7 +37,7 @@ internal class SwapQuoteVMMapper {
         onSubmitQuoteClick: () -> Unit,
         onNavigateToOnRampSwap: () -> Unit,
         priceCheck: IndependentPriceCheck? = null,
-        expired: () -> Boolean = { Clock.System.now() >= state.quote.deadline },
+        expired: () -> Boolean = { Clock.System.now() >= state.quote.fundingCutoff },
         onExpiredBack: () -> Unit = onBack,
     ): SwapQuoteState.Success =
         with(state) {
