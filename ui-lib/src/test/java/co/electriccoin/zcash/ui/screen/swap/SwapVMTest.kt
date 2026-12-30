@@ -494,14 +494,19 @@ class SwapVMTest {
 
     @Test
     fun changedZecConversionDuringRefundWarningNeedsTheUpdatedButton() = runTest {
-        val harness = harness()
+        val zero = Zatoshi(0)
+        val funds = WalletBalance(Zatoshi(200_000_000), zero, zero, zero)
+        val wallet = (account(isSpendable = true) as ZodlAccount).copy(orchardBalance = funds)
+        val harness = harness(account = wallet)
         val warning = CompletableDeferred<Boolean>()
         coEvery { harness.navigateToSwapRefundWarning(any(), any()) } coAnswers { warning.await() }
         harness.collectState(this)
         harness.onChangeButtonClick()
         harness.onAddressChange(BTC_ADDRESS)
         harness.onSwapCurrencyTypeClick(BigDecimal("30"))
-        assertNotNull(harness.vm.state.value?.primaryButton).onClick()
+        val button = assertNotNull(harness.vm.state.value?.primaryButton)
+        assertEquals(true, button.isEnabled)
+        button.onClick()
         coVerify(exactly = 1) { harness.navigateToSwapRefundWarning(any(), any()) }
 
         val zec = SwapAssetTestFixture.asset("zec", "zec", BigDecimal("60"))

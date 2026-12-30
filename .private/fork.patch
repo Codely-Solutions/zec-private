@@ -145263,7 +145263,7 @@ index 23393674d..6c082a48b 100644
 +    }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMTest.kt
-index bf5467055..2f0e9e92a 100644
+index bf5467055..af969bc14 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMTest.kt
 @@ -2,0 +3,5 @@ package co.electriccoin.zcash.ui.screen.swap
@@ -145489,7 +145489,7 @@ index bf5467055..2f0e9e92a 100644
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), BigDecimal("50"), "destination-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), BigDecimal("50"), BTC_ADDRESS)
-@@ -333,0 +458,130 @@ class SwapVMTest {
+@@ -333,0 +458,135 @@ class SwapVMTest {
 +    @Test
 +    fun accountChangedDuringWarningCaptureCannotStartAQuote() = runTest {
 +        val harness = harness()
@@ -145529,14 +145529,19 @@ index bf5467055..2f0e9e92a 100644
 +
 +    @Test
 +    fun changedZecConversionDuringRefundWarningNeedsTheUpdatedButton() = runTest {
-+        val harness = harness()
++        val zero = Zatoshi(0)
++        val funds = WalletBalance(Zatoshi(200_000_000), zero, zero, zero)
++        val wallet = (account(isSpendable = true) as ZodlAccount).copy(orchardBalance = funds)
++        val harness = harness(account = wallet)
 +        val warning = CompletableDeferred<Boolean>()
 +        coEvery { harness.navigateToSwapRefundWarning(any(), any()) } coAnswers { warning.await() }
 +        harness.collectState(this)
 +        harness.onChangeButtonClick()
 +        harness.onAddressChange(BTC_ADDRESS)
 +        harness.onSwapCurrencyTypeClick(BigDecimal("30"))
-+        assertNotNull(harness.vm.state.value?.primaryButton).onClick()
++        val button = assertNotNull(harness.vm.state.value?.primaryButton)
++        assertEquals(true, button.isEnabled)
++        button.onClick()
 +        coVerify(exactly = 1) { harness.navigateToSwapRefundWarning(any(), any()) }
 +
 +        val zec = SwapAssetTestFixture.asset("zec", "zec", BigDecimal("60"))
@@ -145620,23 +145625,23 @@ index bf5467055..2f0e9e92a 100644
 +            }
 +        }
 +
-@@ -354 +608,2 @@ class SwapVMTest {
+@@ -354 +613,2 @@ class SwapVMTest {
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, "refund-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, BTC_ADDRESS)
-@@ -367 +622,2 @@ class SwapVMTest {
+@@ -367 +627,2 @@ class SwapVMTest {
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, "refund-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, BTC_ADDRESS)
-@@ -383 +639,2 @@ class SwapVMTest {
+@@ -383 +644,2 @@ class SwapVMTest {
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, "refund-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, BTC_ADDRESS)
-@@ -402 +659,2 @@ class SwapVMTest {
+@@ -402 +664,2 @@ class SwapVMTest {
 -            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, "refund-address")
 +            harness.onAddressChange(BTC_ADDRESS)
 +            harness.onRequestSwapQuoteClick(BigDecimal("1"), null, BTC_ADDRESS)
-@@ -417,0 +676,17 @@ class SwapVMTest {
+@@ -417,0 +681,17 @@ class SwapVMTest {
 +    @Test
 +    fun aSecondTapCannotTreatTheSameConvertedDollarAmountAsTokens() = runTest {
 +        val harness = harness()
@@ -145654,7 +145659,7 @@ index bf5467055..2f0e9e92a 100644
 +        assertEquals(0, BigDecimal.ONE.compareTo(harness.capturedState.amountTextState.amount))
 +    }
 +
-@@ -431,0 +707,36 @@ class SwapVMTest {
+@@ -431,0 +712,36 @@ class SwapVMTest {
 +    @Test
 +    fun computedTokenInputKeepsDisplayedAndStoredAmountIdentical() =
 +        runTest {
@@ -145691,7 +145696,7 @@ index bf5467055..2f0e9e92a 100644
 +            assertEquals(0, BigDecimal("0.12345678").compareTo(harness.capturedState.amountTextState.amount))
 +        }
 +
-@@ -477 +788,6 @@ class SwapVMTest {
+@@ -477 +793,6 @@ class SwapVMTest {
 -                    recipient = mockk(relaxed = true) { every { blockchain } returns null }
 +                    recipient = EnhancedABContact(
 +                        AddressBookContact(
@@ -145699,34 +145704,34 @@ index bf5467055..2f0e9e92a 100644
 +                        ),
 +                        null
 +                    )
-@@ -487 +803 @@ class SwapVMTest {
+@@ -487 +808 @@ class SwapVMTest {
 -    fun scanResultAppliesAddressAndAmountAndClearsContact() =
 +    fun scanResultPreservesRawRequestWithoutApplyingDestinationAmountToInput() =
-@@ -492 +808,5 @@ class SwapVMTest {
+@@ -492 +813,5 @@ class SwapVMTest {
 -                    scanResult = ScanResult(address = "scanned-address", amount = BigDecimal("2.5"))
 +                    scanResult = ScanResult(
 +                        address = BTC_ADDRESS,
 +                        amount = BigDecimal("2.5"),
 +                        rawInput = "bitcoin:$BTC_ADDRESS?amount=2.5"
 +                    )
-@@ -499,2 +819,2 @@ class SwapVMTest {
+@@ -499,2 +824,2 @@ class SwapVMTest {
 -            assertEquals("scanned-address", harness.capturedState.addressText)
 -            assertEquals(0, BigDecimal("2.5").compareTo(harness.capturedState.amountTextState.amount))
 +            assertEquals("bitcoin:$BTC_ADDRESS?amount=2.5", harness.capturedState.addressText)
 +            assertNull(harness.capturedState.amountTextState.amount)
-@@ -502 +822 @@ class SwapVMTest {
+@@ -502 +827 @@ class SwapVMTest {
 -            verify { harness.navigationRouter.back() }
 +            verify(exactly = 0) { harness.navigationRouter.back() }
-@@ -520 +840 @@ class SwapVMTest {
+@@ -520 +845 @@ class SwapVMTest {
 -    fun assetPickerIsFilteredBySelectedContactChain() =
 +    fun assetPickerRemainsEditableAfterSelectingContact() =
-@@ -525,0 +846 @@ class SwapVMTest {
+@@ -525,0 +851 @@ class SwapVMTest {
 +                    preselect = eth,
-@@ -533 +854,2 @@ class SwapVMTest {
+@@ -533 +859,2 @@ class SwapVMTest {
 -            coVerify { harness.navigateToSwapAssetPicker(onlyChainTicker = "eth") }
 +            coVerify { harness.navigateToSwapAssetPicker() }
 +            coVerify { harness.navigateToSelectSwapRecipient(network = "eth") }
-@@ -553,3 +875,127 @@ class SwapVMTest {
+@@ -553,3 +880,127 @@ class SwapVMTest {
 -    /** A relaxed account mock reports `isSpendable = false`, so the spend authority is always stubbed explicitly. */
 -    private fun account(isSpendable: Boolean): WalletAccount =
 -        mockk(relaxed = true) { every { this@mockk.isSpendable } returns isSpendable }
@@ -145857,7 +145862,7 @@ index bf5467055..2f0e9e92a 100644
 +            )
 +        }
 +    }
-@@ -558 +1004,9 @@ class SwapVMTest {
+@@ -558 +1009,9 @@ class SwapVMTest {
 -        mockk(relaxed = true) { every { blockchain } returns SwapAssetTestFixture.blockchain(chainTicker) }
 +        EnhancedABContact(
 +            contact = AddressBookContact(
@@ -145868,42 +145873,42 @@ index bf5467055..2f0e9e92a 100644
 +            ),
 +            blockchain = SwapAssetTestFixture.blockchain(chainTicker),
 +        )
-@@ -561,0 +1016 @@ class SwapVMTest {
+@@ -561,0 +1021 @@ class SwapVMTest {
 +        pendingDefault: CompletableDeferred<SwapAsset>? = null,
-@@ -580 +1035 @@ class SwapVMTest {
+@@ -580 +1040 @@ class SwapVMTest {
 -            mockk<NavigateToSelectABSwapRecipientUseCase> { coEvery { this@mockk.invoke() } returns recipient }
 +            mockk<NavigateToSelectABSwapRecipientUseCase> { coEvery { this@mockk.invoke(any()) } returns recipient }
-@@ -585 +1040,3 @@ class SwapVMTest {
+@@ -585 +1045,3 @@ class SwapVMTest {
 -                if (preselect != null) {
 +                if (pendingDefault != null) {
 +                    coEvery { this@mockk.invoke() } coAnswers { pendingDefault.await() }
 +                } else if (preselect != null) {
-@@ -599,0 +1057 @@ class SwapVMTest {
+@@ -599,0 +1062 @@ class SwapVMTest {
 +        val repositoryAssets = MutableStateFlow(assets)
-@@ -602,2 +1060,2 @@ class SwapVMTest {
+@@ -602,2 +1065,2 @@ class SwapVMTest {
 -                every { observe() } returns MutableStateFlow(assets)
 -                every { this@mockk() } returns assets
 +                every { observe() } returns repositoryAssets
 +                every { this@mockk() } answers { repositoryAssets.value }
-@@ -605,0 +1064,3 @@ class SwapVMTest {
+@@ -605,0 +1069,3 @@ class SwapVMTest {
 +        coEvery { requestSwapQuote.captureWarningOwner() } coAnswers {
 +            selectedAccount.value?.let { PaymentDraftOwner(it, null) { true } }
 +        }
-@@ -608,0 +1070 @@ class SwapVMTest {
+@@ -608,0 +1075 @@ class SwapVMTest {
 +                every { currentOrNull() } answers { selectedAccount.value }
-@@ -610 +1072 @@ class SwapVMTest {
+@@ -610 +1077 @@ class SwapVMTest {
 -        val mapper = mockk<SwapVMMapper>()
 +        val mapper = SwapVMMapper()
-@@ -612 +1074 @@ class SwapVMTest {
+@@ -612 +1079 @@ class SwapVMTest {
 -            mockk<SwapRepository>(relaxed = true) { every { this@mockk.assets } returns MutableStateFlow(assets) }
 +            mockk<SwapRepository>(relaxed = true) { every { this@mockk.assets } returns repositoryAssets }
-@@ -615,0 +1078 @@ class SwapVMTest {
+@@ -615,0 +1083 @@ class SwapVMTest {
 +                navigateToSelectSwapRecipient = navigateToSelectSwapRecipient,
-@@ -623 +1086,2 @@ class SwapVMTest {
+@@ -623 +1091,2 @@ class SwapVMTest {
 -                selectedAccount = selectedAccount
 +                selectedAccount = selectedAccount,
 +                repositoryAssets = repositoryAssets
-@@ -626,19 +1089,0 @@ class SwapVMTest {
+@@ -626,19 +1094,0 @@ class SwapVMTest {
 -        // The VM exposes its callbacks only through SwapVMMapper.createState; capture the callbacks
 -        // object and pull each handler out by name, so the tests can drive the VM the same way the
 -        // View would — and adding/reordering a callback can't silently misroute the others.
@@ -145923,11 +145928,11 @@ index bf5467055..2f0e9e92a 100644
 -            mockk()
 -        }
 -
-@@ -666,0 +1112 @@ class SwapVMTest {
+@@ -666,0 +1117 @@ class SwapVMTest {
 +        val navigateToSelectSwapRecipient: NavigateToSelectABSwapRecipientUseCase,
-@@ -674,0 +1121 @@ class SwapVMTest {
+@@ -674,0 +1126 @@ class SwapVMTest {
 +        val repositoryAssets: MutableStateFlow<SwapAssetsData>,
-@@ -677,11 +1124,26 @@ class SwapVMTest {
+@@ -677,11 +1129,26 @@ class SwapVMTest {
 -        lateinit var capturedState: InternalState
 -        var onBack: () -> Unit = {}
 -        var onSlippageClick: (BigDecimal?) -> Unit = {}
@@ -145965,7 +145970,7 @@ index bf5467055..2f0e9e92a 100644
 +        val onAddressClick get() = callbacks.onAddressClick
 +        val onTextFieldChange get() = callbacks.onTextFieldChange
 +        val onRequestSwapQuoteClick get() = callbacks.onRequestSwapQuoteClick
-@@ -693 +1155 @@ class SwapVMTest {
+@@ -693 +1160 @@ class SwapVMTest {
 -                requestSwapQuote.requestFlexInputIntoZec(any(), any(), any(), any(), any())
 +                requestSwapQuote.requestFlexInputIntoZec(any(), any(), any(), any(), any(), any())
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/ab/SelectSwapABRecipientVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/ab/SelectSwapABRecipientVMTest.kt
