@@ -27,7 +27,7 @@ class WalletScanInfoTest {
 
     @Test
     fun delayedConnectionHelpEndsAsSoonAsTheTipIsFresh() {
-        val snapshot = mutableStateOf(restoring.copy(isChainTipFresh = false))
+        val snapshot = mutableStateOf<WalletSnapshot?>(restoring.copy(isChainTipFresh = false))
         var opened = 0
         compose.setContent {
             ZcashTheme {
@@ -35,6 +35,9 @@ class WalletScanInfoTest {
             }
         }
         compose.onNodeWithText("Your balance may be out of date", substring = true).assertExists()
+        compose.runOnIdle { snapshot.value = null }
+        compose.onNodeWithText("Your balance may be out of date", substring = true).assertExists()
+        compose.onNodeWithText("Wallet synced").assertDoesNotExist()
         compose.onNodeWithText("Advanced Settings").performScrollTo().performClick()
         compose.runOnIdle {
             assertEquals(1, opened)

@@ -80135,7 +80135,7 @@ index 000000000..eda9892ff
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/WalletScanInfo.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/WalletScanInfo.kt
 new file mode 100644
-index 000000000..abb2ebd53
+index 000000000..917bbd6ac
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/WalletScanInfo.kt
 @@ -0,0 +1,147 @@
@@ -80259,8 +80259,8 @@ index 000000000..abb2ebd53
 +private fun WalletSnapshot?.needsSettings(connectionHelp: Boolean): Boolean =
 +    when (scanInfo(this)) {
 +        ScanInfo.OFFLINE -> true
-+        ScanInfo.WAITING -> connectionHelp && this != null && !isChainTipFresh &&
-+            status in listOf(Synchronizer.Status.SYNCING, Synchronizer.Status.SYNCED)
++        // Home can retain a stale height while the replacement engine has no snapshot.
++        ScanInfo.WAITING -> connectionHelp && this?.isChainTipFresh != true
 +        else -> false
 +    }
 +
@@ -109411,15 +109411,19 @@ index 000000000..a2100fd1b
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/WalletAutofillTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/WalletAutofillTest.kt
 new file mode 100644
-index 000000000..cb72de799
+index 000000000..cc7c743a0
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/WalletAutofillTest.kt
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,108 @@
 +package co.electriccoin.zcash.ui.common.compose
 +
 +import android.util.TypedValue
 +import android.view.ContextThemeWrapper
 +import android.view.View
++import android.view.ViewStructure
++import io.mockk.every
++import io.mockk.mockk
++import io.mockk.verify
 +import androidx.compose.ui.autofill.ContentDataType
 +import co.electriccoin.zcash.ui.design.component.walletAutofillExclusion
 +import androidx.compose.ui.platform.LocalView
@@ -109490,6 +109494,25 @@ index 000000000..cb72de799
 +    private fun ObserveWindow(name: String, windows: MutableMap<String, View>) {
 +        val current = LocalView.current
 +        SideEffect { windows[name] = current }
++    }
++
++    @Test
++    fun manualAutofillDoesNotIncludeWalletText() {
++        val windows = mutableMapOf<String, View>()
++        compose.setContent {
++            ObserveWindow("wallet", windows)
++            ZcashTheme { ZodlViewingKeyTextField(TextFieldState(stringRes("synthetic"), onValueChange = {})) }
++        }
++        compose.runOnIdle {
++            val host = windows.getValue("wallet")
++            val structure = mockk<ViewStructure>(relaxed = true)
++            every { structure.autofillId } returns host.autofillId
++            every { structure.newChild(any()) } returns structure
++            host.dispatchProvideAutofillStructure(structure, View.AUTOFILL_FLAG_INCLUDE_NOT_IMPORTANT_VIEWS)
++            verify(atLeast = 1) { structure.newChild(any()) }
++            verify(exactly = 0) { structure.setText(match { it.contains("synthetic") }) }
++            verify(exactly = 0) { structure.setAutofillValue(match { it.isText && !it.textValue.isNullOrEmpty() }) }
++        }
 +    }
 +
 +    @Test
@@ -136059,10 +136082,10 @@ index 000000000..29f9ccda9
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/WalletScanInfoTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/WalletScanInfoTest.kt
 new file mode 100644
-index 000000000..d5c2d59ae
+index 000000000..0ae6addd3
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/WalletScanInfoTest.kt
-@@ -0,0 +1,111 @@
+@@ -0,0 +1,114 @@
 +package co.electriccoin.zcash.ui.screen.home
 +
 +import androidx.compose.runtime.mutableStateOf
@@ -136092,7 +136115,7 @@ index 000000000..d5c2d59ae
 +
 +    @Test
 +    fun delayedConnectionHelpEndsAsSoonAsTheTipIsFresh() {
-+        val snapshot = mutableStateOf(restoring.copy(isChainTipFresh = false))
++        val snapshot = mutableStateOf<WalletSnapshot?>(restoring.copy(isChainTipFresh = false))
 +        var opened = 0
 +        compose.setContent {
 +            ZcashTheme {
@@ -136100,6 +136123,9 @@ index 000000000..d5c2d59ae
 +            }
 +        }
 +        compose.onNodeWithText("Your balance may be out of date", substring = true).assertExists()
++        compose.runOnIdle { snapshot.value = null }
++        compose.onNodeWithText("Your balance may be out of date", substring = true).assertExists()
++        compose.onNodeWithText("Wallet synced").assertDoesNotExist()
 +        compose.onNodeWithText("Advanced Settings").performScrollTo().performClick()
 +        compose.runOnIdle {
 +            assertEquals(1, opened)

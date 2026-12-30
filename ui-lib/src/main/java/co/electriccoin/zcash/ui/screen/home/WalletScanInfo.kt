@@ -118,8 +118,8 @@ internal fun WalletScanSheet(
 private fun WalletSnapshot?.needsSettings(connectionHelp: Boolean): Boolean =
     when (scanInfo(this)) {
         ScanInfo.OFFLINE -> true
-        ScanInfo.WAITING -> connectionHelp && this != null && !isChainTipFresh &&
-            status in listOf(Synchronizer.Status.SYNCING, Synchronizer.Status.SYNCED)
+        // Home can retain a stale height while the replacement engine has no snapshot.
+        ScanInfo.WAITING -> connectionHelp && this?.isChainTipFresh != true
         else -> false
     }
 

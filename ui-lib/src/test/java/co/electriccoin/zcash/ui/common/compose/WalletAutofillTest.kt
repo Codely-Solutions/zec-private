@@ -3,6 +3,10 @@ package co.electriccoin.zcash.ui.common.compose
 import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import android.view.View
+import android.view.ViewStructure
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
 import androidx.compose.ui.autofill.ContentDataType
 import co.electriccoin.zcash.ui.design.component.walletAutofillExclusion
 import androidx.compose.ui.platform.LocalView
@@ -73,6 +77,25 @@ class WalletAutofillTest {
     private fun ObserveWindow(name: String, windows: MutableMap<String, View>) {
         val current = LocalView.current
         SideEffect { windows[name] = current }
+    }
+
+    @Test
+    fun manualAutofillDoesNotIncludeWalletText() {
+        val windows = mutableMapOf<String, View>()
+        compose.setContent {
+            ObserveWindow("wallet", windows)
+            ZcashTheme { ZodlViewingKeyTextField(TextFieldState(stringRes("synthetic"), onValueChange = {})) }
+        }
+        compose.runOnIdle {
+            val host = windows.getValue("wallet")
+            val structure = mockk<ViewStructure>(relaxed = true)
+            every { structure.autofillId } returns host.autofillId
+            every { structure.newChild(any()) } returns structure
+            host.dispatchProvideAutofillStructure(structure, View.AUTOFILL_FLAG_INCLUDE_NOT_IMPORTANT_VIEWS)
+            verify(atLeast = 1) { structure.newChild(any()) }
+            verify(exactly = 0) { structure.setText(match { it.contains("synthetic") }) }
+            verify(exactly = 0) { structure.setAutofillValue(match { it.isText && !it.textValue.isNullOrEmpty() }) }
+        }
     }
 
     @Test
