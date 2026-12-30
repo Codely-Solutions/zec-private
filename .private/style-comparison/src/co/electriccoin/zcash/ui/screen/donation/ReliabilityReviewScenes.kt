@@ -162,12 +162,17 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                 onScanClick = {}, onBack = {}, walletRoutesAllowed = screen == "payment-link",
             )
         )
-        "restore-covered", "restore-ready", "restore-width",
+        "restore-covered", "restore-ready", "restore-width", "restore-short", "restore-medium",
         "reliability-restore-blank", "reliability-restore-paste-error",
         "reliability-restore-word" -> {
             val covered = remember(screen) { androidx.compose.runtime.mutableStateOf(screen == "restore-covered") }
+            val count = when (screen) {
+                "restore-short" -> 12
+                "restore-medium" -> 18
+                else -> 24
+            }
             val state = RestoreSeedState(
-                seed = SeedTextFieldState((1..24).map {
+                seed = SeedTextFieldState((1..count).map {
                     SeedWordTextFieldState(
                         innerState = SeedWordInnerTextFieldState(
                             when {

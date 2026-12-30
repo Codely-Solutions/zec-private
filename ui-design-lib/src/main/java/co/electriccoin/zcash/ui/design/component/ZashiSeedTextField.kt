@@ -201,9 +201,9 @@ class SeedTextFieldHandle(
 ) {
     private var state by mutableStateOf(seedTextFieldState)
 
-    internal val interactions = List(24) { MutableInteractionSource() }
+    internal val interactions = List(seedTextFieldState.values.size) { MutableInteractionSource() }
 
-    internal val focusRequesters = List(24) { FocusRequester() }
+    internal val focusRequesters = List(seedTextFieldState.values.size) { FocusRequester() }
 
     internal var internalState by mutableStateOf(
         SeedTextFieldInternalState(
@@ -227,7 +227,7 @@ class SeedTextFieldHandle(
     @Suppress("MagicNumber")
     fun requestNextFocus() {
         internalState =
-            if (internalState.selectedIndex == 23) {
+            if (internalState.selectedIndex >= internalState.texts.lastIndex) {
                 internalState.copy(
                     selectedIndex = -1,
                     selectedText = null,
@@ -296,7 +296,9 @@ fun rememberSeedTextFieldHandle(
         ),
     selectedIndex: Int = -1,
 ): SeedTextFieldHandle {
-    val instance = remember { SeedTextFieldHandle(seedTextFieldState, selectedIndex) }
+    val instance = remember(seedTextFieldState.values.size) {
+        SeedTextFieldHandle(seedTextFieldState, selectedIndex)
+    }
 
     LaunchedEffect(seedTextFieldState) {
         instance.updateState(seedTextFieldState)

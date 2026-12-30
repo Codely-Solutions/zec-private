@@ -4,6 +4,8 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.component.SeedTextFieldState
 
+internal val recoveryLengths = listOf(12, 18, 24)
+
 data class RestoreSeedState(
     val seed: SeedTextFieldState,
     val onBack: () -> Unit,
@@ -12,6 +14,7 @@ data class RestoreSeedState(
     val pasteButton: ButtonState? = null,
     val isPasteError: Boolean = false,
     val isPhraseError: Boolean = false,
+    val onSelectLength: (Int) -> Unit = {},
 )
 
 data class RestoreSeedSuggestionsState(

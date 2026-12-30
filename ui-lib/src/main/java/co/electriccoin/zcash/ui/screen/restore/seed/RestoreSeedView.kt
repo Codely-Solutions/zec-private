@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +54,8 @@ import co.electriccoin.zcash.ui.design.component.SeedTextFieldHandle
 import co.electriccoin.zcash.ui.design.component.SeedTextFieldState
 import co.electriccoin.zcash.ui.design.component.SeedWordInnerTextFieldState
 import co.electriccoin.zcash.ui.design.component.SeedWordTextFieldState
+import co.electriccoin.zcash.ui.design.component.SegmentedControlItem
+import co.electriccoin.zcash.ui.design.component.ZodlTabLayout
 import co.electriccoin.zcash.ui.design.component.TextSelection
 import co.electriccoin.zcash.ui.design.component.ZashiButton
 import co.electriccoin.zcash.ui.design.component.ZashiChipButton
@@ -78,6 +81,12 @@ fun RestoreSeedView(
     state: RestoreSeedState,
     suggestionsState: RestoreSeedSuggestionsState
 ) {
+    // A different grid owns its focus requesters, keyboard handlers and suggestions.
+    key(state.seed.values.size) { RecoveryGrid(state, suggestionsState) }
+}
+
+@Composable
+private fun RecoveryGrid(state: RestoreSeedState, suggestionsState: RestoreSeedSuggestionsState) {
     val handle = rememberSeedTextFieldHandle(state.seed)
 
     val focusManager = LocalFocusManager.current
@@ -179,12 +188,30 @@ private fun Content(
             fontWeight = FontWeight.SemiBold
         )
         Spacer(Modifier.height(8.dp))
+        val empty = state.seed.values.all { it.innerState.value.isEmpty() }
         Text(
-            text = stringResource(R.string.restoreWallet_info),
+            text = if (empty) {
+                stringResource(R.string.restoreWallet_info)
+            } else {
+                stringResource(R.string.private_restore_selected, state.seed.values.size)
+            },
             style = ZashiTypography.textSm,
             color = ZashiColors.Text.textPrimary
         )
         Spacer(Modifier.height(20.dp))
+        if (empty) {
+            ZodlTabLayout(
+                items = recoveryLengths.map { count ->
+                    SegmentedControlItem(
+                        text = stringRes(stringResource(R.string.private_restore_count, count)),
+                        isSelected = count == state.seed.values.size,
+                        onClick = { state.onSelectLength(count) },
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(16.dp))
+        }
         state.pasteButton?.let {
             ZashiButton(
                 state = it,
@@ -194,7 +221,7 @@ private fun Content(
         }
         if (state.isPasteError) {
             Text(
-                text = stringResource(R.string.restore_seed_paste_error),
+                text = stringResource(R.string.restore_seed_paste_error, state.seed.values.size),
                 color = ZashiColors.Text.textError,
                 style = ZashiTypography.textSm,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }

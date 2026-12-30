@@ -59,20 +59,30 @@ class RestoreSeedVM(
             initialValue = null
         )
 
-    @Suppress("MagicNumber")
-    private val seedWords =
-        MutableStateFlow(
-            (0..23).map { index ->
-                SeedWordTextFieldState(
-                    innerState =
-                        SeedWordInnerTextFieldState(
-                            ""
-                        ),
-                    onValueChange = { onValueChange(index, it) },
-                    isError = false
-                )
-            }
-        )
+    private var grid = Any()
+    private val seedWords = MutableStateFlow(emptyGrid(SeedPhrase.SEED_PHRASE_SIZE))
+
+    private fun emptyGrid(size: Int): List<SeedWordTextFieldState> {
+        val owner = Any()
+        grid = owner
+        return List(size) { index ->
+            SeedWordTextFieldState(
+                innerState = SeedWordInnerTextFieldState(""),
+                onValueChange = { if (grid === owner) onValueChange(index, it) },
+                isError = false,
+            )
+        }
+    }
+
+    private fun selectLength(size: Int) {
+        val fields = seedWords.value
+        if (covered.value || size == fields.size || size !in recoveryLengths) return
+        if (fields.any { it.innerState.value.isNotEmpty() }) return
+        restoreSession.clear()
+        fieldPaste.onRead(null)
+        pasteError.value = false
+        seedWords.value = emptyGrid(size)
+    }
 
     // Check the fields and the phrase together so a prior edit cannot supply the Next button.
     val state: StateFlow<RestoreSeedState?> =
@@ -123,11 +133,12 @@ class RestoreSeedVM(
                         }
             ),
         onBack = ::onBack,
+        onSelectLength = ::selectLength,
         pasteButton =
             ButtonState(
                 text = stringRes(R.string.restore_seed_paste),
                 style = ButtonStyle.SECONDARY,
-                onClick = ::onPasteClicked
+                onClick = { if (words.size == seedWords.value.size) onPasteClicked() }
             ),
         dialogButton =
             IconButtonState(
@@ -137,7 +148,7 @@ class RestoreSeedVM(
         nextButton =
             ButtonState(
                 text = stringRes(R.string.general_next),
-                onClick = ::onNextClicked,
+                onClick = { onNextClicked(words) },
             ).takeIf { accepted }
     )
 
@@ -151,9 +162,7 @@ class RestoreSeedVM(
         fieldPaste.onRead(null)
         restoreSession.clear()
         pasteError.value = false
-        seedWords.update { fields ->
-            fields.map { it.copy(innerState = SeedWordInnerTextFieldState(""), isError = false) }
-        }
+        seedWords.value = emptyGrid(seedWords.value.size)
     }
 
     private fun onBack() {
@@ -161,9 +170,9 @@ class RestoreSeedVM(
         navigationRouter.back()
     }
 
-    private fun onNextClicked() {
+    private fun onNextClicked(expected: List<SeedWordTextFieldState>) {
         viewModelScope.launch {
-            if (covered.value || pasteError.value) return@launch
+            if (covered.value || pasteError.value || expected !== seedWords.value) return@launch
             val seed = validateSeed(seedWords.value.map { it.innerState.value.trim() }) ?: return@launch
             navigationRouter.forward(RestoreHeight(restoreSession.start(seed)))
         }
@@ -191,7 +200,7 @@ class RestoreSeedVM(
 
     private fun pasteSeed(text: String): Boolean {
         val words = text.trim().split(Regex("[\\s\\p{Z}]+")).map { it.lowercase(Locale.ROOT) }
-        val seed = words.takeIf { it.size == SEED_WORD_COUNT }?.let(validateSeed::invoke)
+        val seed = words.takeIf { it.size == seedWords.value.size }?.let(validateSeed::invoke)
         if (seed == null) restoreSession.clear() else prefillSeed(seed)
         pasteError.value = seed == null
         return seed != null
@@ -224,9 +233,6 @@ class RestoreSeedVM(
         }
     }
 
-    private companion object {
-        const val SEED_WORD_COUNT = 24
-    }
 }
 
 // Keep edits on the input dispatcher. A prefix occupies a contiguous range in the sorted dictionary.
