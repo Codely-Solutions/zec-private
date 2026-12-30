@@ -148,8 +148,8 @@ def gradle(root, config, jdk):
         raise ValueError('Invalid Gradle properties')
     tests = config.get('tests', [])
     unit_tasks = {task for task in tasks if is_jvm_test_task(task)}
-    # Filtered suites in separate modules can still start concurrent test JVMs.
-    serialize_tests = len(unit_tasks) > 1 or (bool(unit_tasks) and not tests)
+    # Keep test JVMs from competing with each other or with preview dex merging.
+    serialize_tests = bool(unit_tasks) and (len(unit_tasks) > 1 or not tests or PREVIEW_TASK in tasks)
     workers = ['--max-workers=1', '--no-parallel'] if serialize_tests else ['--max-workers=2']
     heap = '-Xms96m -Xmx2560m -XX:ActiveProcessorCount=3' if serialize_tests else '-Xmx3g'
     args = [str(jdk/'bin/java.exe'), '-classpath', str(root/'src/gradle/wrapper/gradle-wrapper.jar'),

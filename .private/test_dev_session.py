@@ -262,6 +262,9 @@ class SessionTest(unittest.TestCase):
         operation = self.preview_operation()
         def runner(command, cwd, seconds, root, name, **kwargs):
             self.assertEqual(command[-1], session.PREVIEW_TASK)
+            self.assertIn('--max-workers=1', command)
+            self.assertIn('--no-parallel', command)
+            self.assertEqual(command[-3:-1], ['--tests', '*AmountTest'])
             folder = root/session.PREVIEW_OUTPUT
             folder.mkdir(parents=True)
             (folder/'host.apk').write_bytes(b'preview')
@@ -470,6 +473,8 @@ class SessionTest(unittest.TestCase):
         self.assertIn('--max-workers=2', focused)
         self.assertNotIn('--no-parallel', focused)
         self.assertEqual(focused[-2:], ['--tests', '*HomeVMTest'])
+        preview = session.gradle(self.root, {'tasks': [session.PREVIEW_TASK]}, session.JDK)
+        self.assertIn('--max-workers=2', preview)
 
     def test_invalid_configuration(self):
         for config in ({'tasks':[':app:assembleDebug'], 'unknown':1},
