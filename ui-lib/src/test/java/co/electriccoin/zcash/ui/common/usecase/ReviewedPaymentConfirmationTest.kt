@@ -147,7 +147,10 @@ class ReviewedPaymentConfirmationTest {
     fun publicInputConsentIsSingleUseAndRechecksOwnership() = runTest {
         val fixture = Fixture(publicAmount = 100L)
         val warning = PublicInputWarning()
-        suspend fun attempt() = fixture.approve { warning.confirm(fixture.visit) }
+        suspend fun attempt() = fixture.approve { total ->
+            assertEquals(Zatoshi(100), total)
+            warning.confirm(fixture.visit, total)
+        }
         val cancelled = async(start = CoroutineStart.UNDISPATCHED) { attempt() }
         val first = checkNotNull(warning.state.value)
         first.onBack()
@@ -288,7 +291,7 @@ class ReviewedPaymentConfirmationTest {
 
         fun attachPrefill(job: Job) = expected.attachPrefill(job)
 
-        suspend fun approve(confirm: suspend () -> Boolean = { error("Unexpected public input") }) =
+        suspend fun approve(confirm: suspend (Zatoshi) -> Boolean = { error("Unexpected public input") }) =
             useCase.submitReviewed(expected, "review", visit, confirm)
 
         fun deliver(): NavigationCommand? =

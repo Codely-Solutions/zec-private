@@ -1,6 +1,8 @@
 package co.electriccoin.zcash.ui.screen.reviewtransaction
 
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import cash.z.ecc.android.sdk.model.Zatoshi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -34,7 +36,7 @@ class PublicInputWarningRenderTest {
         compose.setContent {
             ZcashTheme(appearanceMode = AppearanceMode.DARK) {
                 PublicInputPrompt(warning, visit)
-                LaunchedEffect(Unit) { approved = warning.confirm(visit, valid) }
+                LaunchedEffect(Unit) { approved = warning.confirm(visit, Zatoshi(100), valid) }
             }
         }
         compose.onNodeWithText("Use public funds?").assertIsDisplayed()
@@ -52,14 +54,19 @@ class PublicInputWarningRenderTest {
     fun showPublicInputDisclosureAndAllowCancellation() {
         val warning = PublicInputWarning()
         val visit = ScreenVisit()
+        val visible = mutableStateOf(true)
         var approved: Boolean? = null
         compose.setContent {
-            ZcashTheme(appearanceMode = AppearanceMode.DARK) {
+            ZcashTheme(balancesAvailable = visible.value, appearanceMode = AppearanceMode.DARK) {
                 PublicInputPrompt(warning, visit)
-                LaunchedEffect(Unit) { approved = warning.confirm(visit) }
+                LaunchedEffect(Unit) { approved = warning.confirm(visit, Zatoshi(123456789)) }
             }
         }
         compose.onNodeWithText("Use public funds?").assertIsDisplayed()
+        compose.onNodeWithText("1.23456789 ZEC", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("change", substring = true).assertIsDisplayed()
+        compose.runOnIdle { visible.value = false }
+        compose.onNodeWithText("1.23456789", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Anyone can see", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Continue anyway").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Cancel").performScrollTo().performClick()

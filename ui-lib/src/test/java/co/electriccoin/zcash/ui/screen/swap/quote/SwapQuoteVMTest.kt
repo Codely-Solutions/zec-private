@@ -283,7 +283,7 @@ class SwapQuoteVMTest {
         var permitted: Boolean? = null
         val submit = mockk<SubmitProposalUseCase>()
         coEvery { submit.submitReviewed(any(), any(), any(), any()) } coAnswers {
-            permitted = arg<suspend () -> Boolean>(3).invoke()
+            permitted = arg<suspend (Zatoshi) -> Boolean>(3).invoke(Zatoshi(100))
         }
         val vm = vm(account, quotes = quotes, submit = submit, proposals = proposals, reviews = reviews)
         collect(vm)

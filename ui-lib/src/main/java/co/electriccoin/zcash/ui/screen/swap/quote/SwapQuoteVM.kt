@@ -282,11 +282,11 @@ internal class SwapQuoteVM(
         if (active == null || store == null) return
         val expected = proposal?.let { store.findSwap(it, quote) } ?: return
         viewModelScope.launch {
-            submitProposal.submitReviewed(expected, entryId, active) {
+            submitProposal.submitReviewed(expected, entryId, active) { total ->
                 val valid = combine(store.active, swapRepository.quote, clock) { owner, displayed, _ ->
                     owner === expected && displayed === quote && stillReviewed()
                 }
-                publicInputs.confirm(active, valid) && stillReviewed()
+                publicInputs.confirm(active, total, valid) && stillReviewed()
             }
         }
     }

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="private_public_input_title">Use public funds?</string>
+    <string name="private_public_input_total">Anyone can see the public coins used in this payment. They total %1$s, which can be more than you send because you may get change. Using these post-quantum coins with shielded funds can link payments.</string>
     <string name="private_public_input_message">This payment uses post-quantum transparent funds. Anyone can see the public inputs and their amounts. Combining them with shielded funds can reveal links between payments.</string>
     <string name="private_pq_title">Public payment</string>
     <string name="private_pq_public">This post-quantum address makes the payment amount public. It cannot receive a memo.</string>

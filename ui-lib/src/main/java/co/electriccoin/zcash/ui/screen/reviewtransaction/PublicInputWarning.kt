@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cash.z.ecc.android.sdk.model.Zatoshi
+import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.ScreenVisit
 import co.electriccoin.zcash.ui.design.component.ButtonState
@@ -24,13 +26,13 @@ internal class PublicInputWarning {
     private val pending = MutableStateFlow<ZashiConfirmationState?>(null)
     val state = pending.asStateFlow()
 
-    suspend fun confirm(visit: ScreenVisit, valid: Flow<Boolean> = emptyFlow()): Boolean {
+    suspend fun confirm(visit: ScreenVisit, total: Zatoshi, valid: Flow<Boolean> = emptyFlow()): Boolean {
         val answer = CompletableDeferred<Boolean>()
         val cancel: () -> Unit = { answer.complete(false) }
         val prompt = ZashiConfirmationState(
             icon = R.drawable.ic_reset_zashi_warning,
             title = stringRes(R.string.private_public_input_title),
-            message = stringRes(R.string.private_public_input_message),
+            message = stringRes(R.string.private_public_input_total, stringRes(total)),
             primaryAction = ButtonState(
                 text = stringRes(R.string.send_orchardWarning_continue),
                 style = ButtonStyle.DESTRUCTIVE1,
@@ -58,5 +60,9 @@ internal fun PublicInputPrompt(warning: PublicInputWarning, visit: ScreenVisit?)
     DisposableEffect(warning, visit) {
         onDispose { warning.state.value?.onBack?.invoke() }
     }
-    ZashiConfirmationBottomSheet(prompt.takeIf { visit?.isCurrent() == true })
+    val current = prompt.takeIf { visit?.isCurrent() == true }
+    val visible = if (LocalBalancesAvailable.current) current else {
+        current?.copy(message = stringRes(R.string.private_public_input_message))
+    }
+    ZashiConfirmationBottomSheet(visible)
 }

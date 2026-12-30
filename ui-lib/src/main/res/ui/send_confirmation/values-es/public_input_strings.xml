@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="private_public_input_title">¿Usar fondos públicos?</string>
+    <string name="private_public_input_total">Cualquiera puede ver las monedas públicas que se usan en este pago. Suman %1$s, que puede superar el importe enviado si recibes cambio. Combinar estas monedas poscuánticas con fondos privados puede vincular pagos.</string>
     <string name="private_public_input_message">Este pago usa fondos transparentes poscuánticos. Cualquiera puede ver las entradas públicas y sus importes. Combinarlas con fondos privados puede revelar vínculos entre pagos.</string>
     <string name="private_pq_title">Pago público</string>
     <string name="private_pq_public">Esta dirección poscuántica hace público el importe del pago. No admite mensajes.</string>

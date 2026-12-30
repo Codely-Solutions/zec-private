@@ -53,7 +53,7 @@ class SubmitProposalUseCase(
         expected: ReviewedPayment,
         entryId: String,
         visit: ScreenVisit,
-        confirmPublicInputs: suspend () -> Boolean,
+        confirmPublicInputs: suspend (Zatoshi) -> Boolean,
     ) {
         val permitted = {
             expected.owner.account.isSpendable && reviews?.permits(expected) == true &&
@@ -200,7 +200,8 @@ class SubmitProposalUseCase(
 }
 
 // Software proposals report PQ coins under TRANSPARENT. Shielding and migration use separate flows.
-private suspend fun ReviewedPayment.acceptsInputs(confirm: suspend () -> Boolean): Boolean {
+private suspend fun ReviewedPayment.acceptsInputs(confirm: suspend (Zatoshi) -> Boolean): Boolean {
     if (owner.account !is ZodlAccount) return true
-    return proposal.proposal.amountDrawnFrom(TransactionPool.TRANSPARENT).value == 0L || confirm()
+    val publicInputs = proposal.proposal.amountDrawnFrom(TransactionPool.TRANSPARENT)
+    return publicInputs.value == 0L || confirm(publicInputs)
 }

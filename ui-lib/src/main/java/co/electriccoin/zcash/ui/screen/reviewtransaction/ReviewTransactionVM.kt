@@ -317,8 +317,8 @@ class ReviewTransactionVM(
     private fun onConfirmClick(expected: ReviewedPayment, displayedVisit: ScreenVisit?) {
         if (displayedVisit?.isCurrent() != true || onConfirmClickJob?.isActive == true) return
         onConfirmClickJob = viewModelScope.launch {
-            submitProposal.submitReviewed(expected, entryId, displayedVisit) {
-                publicInputs.confirm(displayedVisit, reviewed.map { it === expected })
+            submitProposal.submitReviewed(expected, entryId, displayedVisit) { total ->
+                publicInputs.confirm(displayedVisit, total, reviewed.map { it === expected })
             }
         }
     }

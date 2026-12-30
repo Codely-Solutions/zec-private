@@ -69959,7 +69959,7 @@ index d950f7042..b1fd0af8d 100644
 +                hardware.releaseSignature(approval)
 +                if (!approval.quoteAllowsSigning()) keystoneProposalRepository.discardUnsigned(approval.id)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCase.kt
-index 43f1b5a78..376a33e4c 100644
+index 43f1b5a78..d5f85858b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCase.kt
 @@ -3,2 +3,6 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -70020,7 +70020,7 @@ index 43f1b5a78..376a33e4c 100644
 +        expected: ReviewedPayment,
 +        entryId: String,
 +        visit: ScreenVisit,
-+        confirmPublicInputs: suspend () -> Boolean,
++        confirmPublicInputs: suspend (Zatoshi) -> Boolean,
 +    ) {
 +        val permitted = {
 +            expected.owner.account.isSpendable && reviews?.permits(expected) == true &&
@@ -70207,7 +70207,7 @@ index 43f1b5a78..376a33e4c 100644
 @@ -130,0 +183,2 @@ class SubmitProposalUseCase(
 +        } finally {
 +            if (!handedOff) repository.clear(expected)
-@@ -132,0 +187,19 @@ class SubmitProposalUseCase(
+@@ -132,0 +187,20 @@ class SubmitProposalUseCase(
 +
 +    private suspend fun authenticate() {
 +        biometricRepository.requestBiometrics(
@@ -70224,9 +70224,10 @@ index 43f1b5a78..376a33e4c 100644
 +}
 +
 +// Software proposals report PQ coins under TRANSPARENT. Shielding and migration use separate flows.
-+private suspend fun ReviewedPayment.acceptsInputs(confirm: suspend () -> Boolean): Boolean {
++private suspend fun ReviewedPayment.acceptsInputs(confirm: suspend (Zatoshi) -> Boolean): Boolean {
 +    if (owner.account !is ZodlAccount) return true
-+    return proposal.proposal.amountDrawnFrom(TransactionPool.TRANSPARENT).value == 0L || confirm()
++    val publicInputs = proposal.proposal.amountDrawnFrom(TransactionPool.TRANSPARENT)
++    return publicInputs.value == 0L || confirm(publicInputs)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SwapPreselection.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SwapPreselection.kt
 new file mode 100644
 index 000000000..36b928e7a
@@ -87464,16 +87465,18 @@ index 000000000..a6d0f6bb7
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarning.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarning.kt
 new file mode 100644
-index 000000000..10fc0b35e
+index 000000000..c253cdeed
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarning.kt
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,68 @@
 +package co.electriccoin.zcash.ui.screen.reviewtransaction
 +
 +import androidx.compose.runtime.Composable
 +import androidx.compose.runtime.DisposableEffect
 +import androidx.compose.runtime.getValue
 +import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import cash.z.ecc.android.sdk.model.Zatoshi
++import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
 +import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.ScreenVisit
 +import co.electriccoin.zcash.ui.design.component.ButtonState
@@ -87494,13 +87497,13 @@ index 000000000..10fc0b35e
 +    private val pending = MutableStateFlow<ZashiConfirmationState?>(null)
 +    val state = pending.asStateFlow()
 +
-+    suspend fun confirm(visit: ScreenVisit, valid: Flow<Boolean> = emptyFlow()): Boolean {
++    suspend fun confirm(visit: ScreenVisit, total: Zatoshi, valid: Flow<Boolean> = emptyFlow()): Boolean {
 +        val answer = CompletableDeferred<Boolean>()
 +        val cancel: () -> Unit = { answer.complete(false) }
 +        val prompt = ZashiConfirmationState(
 +            icon = R.drawable.ic_reset_zashi_warning,
 +            title = stringRes(R.string.private_public_input_title),
-+            message = stringRes(R.string.private_public_input_message),
++            message = stringRes(R.string.private_public_input_total, stringRes(total)),
 +            primaryAction = ButtonState(
 +                text = stringRes(R.string.send_orchardWarning_continue),
 +                style = ButtonStyle.DESTRUCTIVE1,
@@ -87528,7 +87531,11 @@ index 000000000..10fc0b35e
 +    DisposableEffect(warning, visit) {
 +        onDispose { warning.state.value?.onBack?.invoke() }
 +    }
-+    ZashiConfirmationBottomSheet(prompt.takeIf { visit?.isCurrent() == true })
++    val current = prompt.takeIf { visit?.isCurrent() == true }
++    val visible = if (LocalBalancesAvailable.current) current else {
++        current?.copy(message = stringRes(R.string.private_public_input_message))
++    }
++    ZashiConfirmationBottomSheet(visible)
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionArgs.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionArgs.kt
 index 479babd2e..b898e84bc 100644
@@ -87551,7 +87558,7 @@ index 8c07924ac..a81f06495 100644
 -) : ReviewTransactionItemState
 +data class PublicPaymentNotice(val postQuantum: Boolean) : ReviewTransactionItemState
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt
-index 7f73faf20..e3d34f3d4 100644
+index 7f73faf20..a35e1de1b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt
 @@ -6,0 +7 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -87846,8 +87853,8 @@ index 7f73faf20..e3d34f3d4 100644
 +    private fun onConfirmClick(expected: ReviewedPayment, displayedVisit: ScreenVisit?) {
 +        if (displayedVisit?.isCurrent() != true || onConfirmClickJob?.isActive == true) return
 +        onConfirmClickJob = viewModelScope.launch {
-+            submitProposal.submitReviewed(expected, entryId, displayedVisit) {
-+                publicInputs.confirm(displayedVisit, reviewed.map { it === expected })
++            submitProposal.submitReviewed(expected, entryId, displayedVisit) { total ->
++                publicInputs.confirm(displayedVisit, total, reviewed.map { it === expected })
 +            }
 +        }
 @@ -311,4 +326,2 @@ class ReviewTransactionVM(
@@ -95166,7 +95173,7 @@ index 2ceac399f..673d5be0e 100644
 +    val showInline: Boolean = true,
 +    val detailItem: SwapQuoteInfoItem? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVM.kt
-index 9f37c1d93..76ed6bf5a 100644
+index 9f37c1d93..2ebb63d32 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.viewModelScope
@@ -95435,11 +95442,11 @@ index 9f37c1d93..76ed6bf5a 100644
 +        if (active == null || store == null) return
 +        val expected = proposal?.let { store.findSwap(it, quote) } ?: return
 +        viewModelScope.launch {
-+            submitProposal.submitReviewed(expected, entryId, active) {
++            submitProposal.submitReviewed(expected, entryId, active) { total ->
 +                val valid = combine(store.active, swapRepository.quote, clock) { owner, displayed, _ ->
 +                    owner === expected && displayed === quote && stillReviewed()
 +                }
-+                publicInputs.confirm(active, valid) && stillReviewed()
++                publicInputs.confirm(active, total, valid) && stillReviewed()
 +            }
 +        }
 +    }
@@ -106972,13 +106979,14 @@ index 813f56457..972dcc8f8 100644
 +    <string translatable="false" name="accounts_zashi">ZEC Private</string>
 diff --git a/ui-lib/src/main/res/ui/send_confirmation/values-es/public_input_strings.xml b/ui-lib/src/main/res/ui/send_confirmation/values-es/public_input_strings.xml
 new file mode 100644
-index 000000000..d73d490bf
+index 000000000..a0fed30ec
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/send_confirmation/values-es/public_input_strings.xml
-@@ -0,0 +1,13 @@
+@@ -0,0 +1,14 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <string name="private_public_input_title">¿Usar fondos públicos?</string>
++    <string name="private_public_input_total">Cualquiera puede ver las monedas públicas que se usan en este pago. Suman %1$s, que puede superar el importe enviado si recibes cambio. Combinar estas monedas poscuánticas con fondos privados puede vincular pagos.</string>
 +    <string name="private_public_input_message">Este pago usa fondos transparentes poscuánticos. Cualquiera puede ver las entradas públicas y sus importes. Combinarlas con fondos privados puede revelar vínculos entre pagos.</string>
 +    <string name="private_pq_title">Pago público</string>
 +    <string name="private_pq_public">Esta dirección poscuántica hace público el importe del pago. No admite mensajes.</string>
@@ -106991,13 +106999,14 @@ index 000000000..d73d490bf
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/send_confirmation/values/public_input_strings.xml b/ui-lib/src/main/res/ui/send_confirmation/values/public_input_strings.xml
 new file mode 100644
-index 000000000..4a722ee6d
+index 000000000..c0acd2a37
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/send_confirmation/values/public_input_strings.xml
-@@ -0,0 +1,13 @@
+@@ -0,0 +1,14 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <string name="private_public_input_title">Use public funds?</string>
++    <string name="private_public_input_total">Anyone can see the public coins used in this payment. They total %1$s, which can be more than you send because you may get change. Using these post-quantum coins with shielded funds can link payments.</string>
 +    <string name="private_public_input_message">This payment uses post-quantum transparent funds. Anyone can see the public inputs and their amounts. Combining them with shielded funds can reveal links between payments.</string>
 +    <string name="private_pq_title">Public payment</string>
 +    <string name="private_pq_public">This post-quantum address makes the payment amount public. It cannot receive a memo.</string>
@@ -127927,10 +127936,10 @@ index c01988b65..7c353b368 100644
 +        refundAddress: String = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ReviewedPaymentConfirmationTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ReviewedPaymentConfirmationTest.kt
 new file mode 100644
-index 000000000..923c67d95
+index 000000000..dff7bbc83
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ReviewedPaymentConfirmationTest.kt
-@@ -0,0 +1,297 @@
+@@ -0,0 +1,300 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import androidx.navigation.NavBackStackEntry
@@ -128080,7 +128089,10 @@ index 000000000..923c67d95
 +    fun publicInputConsentIsSingleUseAndRechecksOwnership() = runTest {
 +        val fixture = Fixture(publicAmount = 100L)
 +        val warning = PublicInputWarning()
-+        suspend fun attempt() = fixture.approve { warning.confirm(fixture.visit) }
++        suspend fun attempt() = fixture.approve { total ->
++            assertEquals(Zatoshi(100), total)
++            warning.confirm(fixture.visit, total)
++        }
 +        val cancelled = async(start = CoroutineStart.UNDISPATCHED) { attempt() }
 +        val first = checkNotNull(warning.state.value)
 +        first.onBack()
@@ -128221,7 +128233,7 @@ index 000000000..923c67d95
 +
 +        fun attachPrefill(job: Job) = expected.attachPrefill(job)
 +
-+        suspend fun approve(confirm: suspend () -> Boolean = { error("Unexpected public input") }) =
++        suspend fun approve(confirm: suspend (Zatoshi) -> Boolean = { error("Unexpected public input") }) =
 +            useCase.submitReviewed(expected, "review", visit, confirm)
 +
 +        fun deliver(): NavigationCommand? =
@@ -141749,13 +141761,15 @@ index 000000000..3c64bf209
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarningRenderTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarningRenderTest.kt
 new file mode 100644
-index 000000000..fb5ea533c
+index 000000000..8c42dbc54
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/PublicInputWarningRenderTest.kt
-@@ -0,0 +1,68 @@
+@@ -0,0 +1,75 @@
 +package co.electriccoin.zcash.ui.screen.reviewtransaction
 +
 +import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.mutableStateOf
++import cash.z.ecc.android.sdk.model.Zatoshi
 +import androidx.compose.ui.test.assertIsDisplayed
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 +import androidx.compose.ui.test.onNodeWithText
@@ -141789,7 +141803,7 @@ index 000000000..fb5ea533c
 +        compose.setContent {
 +            ZcashTheme(appearanceMode = AppearanceMode.DARK) {
 +                PublicInputPrompt(warning, visit)
-+                LaunchedEffect(Unit) { approved = warning.confirm(visit, valid) }
++                LaunchedEffect(Unit) { approved = warning.confirm(visit, Zatoshi(100), valid) }
 +            }
 +        }
 +        compose.onNodeWithText("Use public funds?").assertIsDisplayed()
@@ -141807,14 +141821,19 @@ index 000000000..fb5ea533c
 +    fun showPublicInputDisclosureAndAllowCancellation() {
 +        val warning = PublicInputWarning()
 +        val visit = ScreenVisit()
++        val visible = mutableStateOf(true)
 +        var approved: Boolean? = null
 +        compose.setContent {
-+            ZcashTheme(appearanceMode = AppearanceMode.DARK) {
++            ZcashTheme(balancesAvailable = visible.value, appearanceMode = AppearanceMode.DARK) {
 +                PublicInputPrompt(warning, visit)
-+                LaunchedEffect(Unit) { approved = warning.confirm(visit) }
++                LaunchedEffect(Unit) { approved = warning.confirm(visit, Zatoshi(123456789)) }
 +            }
 +        }
 +        compose.onNodeWithText("Use public funds?").assertIsDisplayed()
++        compose.onNodeWithText("1.23456789 ZEC", substring = true).assertIsDisplayed()
++        compose.onNodeWithText("change", substring = true).assertIsDisplayed()
++        compose.runOnIdle { visible.value = false }
++        compose.onNodeWithText("1.23456789", substring = true).assertDoesNotExist()
 +        compose.onNodeWithText("Anyone can see", substring = true).assertIsDisplayed()
 +        compose.onNodeWithText("Continue anyway").performScrollTo().assertIsDisplayed()
 +        compose.onNodeWithText("Cancel").performScrollTo().performClick()
@@ -148144,7 +148163,7 @@ index 38427672d..e1d939963 100644
 +                            destinationAddress = co.electriccoin.zcash.ui.common.model.DynamicSwapAddress(recipient),
 +                        ),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt
-index 3027e6cda..d696ccc21 100644
+index 3027e6cda..a1e18bbc4 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.swap.quote
@@ -148348,7 +148367,7 @@ index 3027e6cda..d696ccc21 100644
 +        var permitted: Boolean? = null
 +        val submit = mockk<SubmitProposalUseCase>()
 +        coEvery { submit.submitReviewed(any(), any(), any(), any()) } coAnswers {
-+            permitted = arg<suspend () -> Boolean>(3).invoke()
++            permitted = arg<suspend (Zatoshi) -> Boolean>(3).invoke(Zatoshi(100))
 +        }
 +        val vm = vm(account, quotes = quotes, submit = submit, proposals = proposals, reviews = reviews)
 +        collect(vm)
