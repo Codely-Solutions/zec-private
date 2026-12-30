@@ -744,29 +744,39 @@ private suspend fun TestScope.verifyRecovery(
         else assertTrue(destination is MigrationKeystoneSignArgs)
     }
     if (expectedRoutes == 1 && !complete) {
-        val key = "reviewed-account"
-        val returned = assertNotNull(retainedRounds(false).get(key))
-        returned.returnedPlan = schedule
-        vm.endVisit()
-        rounds.set(key, returned)
-        vm.beginVisit()
-        advanceUntilIdle()
-        assertNotNull(vm.state.value.content).onConfirm()
-        advanceUntilIdle()
-        assertEquals(2, router.forwardedRoutes.size)
-        assertTrue(rounds.get(key) === returned)
-
-        vm.endVisit()
-        rounds.set(key, returned.copy())
-        vm.beginVisit()
-        advanceUntilIdle()
-        assertNotNull(vm.state.value.content).onConfirm()
-        advanceUntilIdle()
-        assertEquals(2, router.forwardedRoutes.size)
+        verifyReturningRound(vm, schedule, rounds, router)
     }
     coVerify(exactly = if (fresh) 1 else 0) { tor.store(any(), any()) }
     coVerify(exactly = if (fresh) 1 else 0) { sdk.proposeMigrationTransfers(any()) }
     collection.cancel()
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+private suspend fun TestScope.verifyReturningRound(
+    vm: MigrationReviewVM,
+    schedule: MigrationSchedule,
+    rounds: PendingKeystoneMigrationPcztsRepository,
+    router: FakeNavigationRouter,
+) {
+    val key = "reviewed-account"
+    val returned = assertNotNull(retainedRounds(false).get(key))
+    returned.returnedPlan = schedule
+    vm.endVisit()
+    rounds.set(key, returned)
+    vm.beginVisit()
+    advanceUntilIdle()
+    assertNotNull(vm.state.value.content).onConfirm()
+    advanceUntilIdle()
+    assertEquals(2, router.forwardedRoutes.size)
+    assertTrue(rounds.get(key) === returned)
+
+    vm.endVisit()
+    rounds.set(key, returned.copy())
+    vm.beginVisit()
+    advanceUntilIdle()
+    assertNotNull(vm.state.value.content).onConfirm()
+    advanceUntilIdle()
+    assertEquals(2, router.forwardedRoutes.size)
 }
 
 private fun invokeOnConfirmAutomatic(vm: MigrationReviewVM, sched: MigrationSchedule) {

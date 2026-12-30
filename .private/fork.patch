@@ -6962,7 +6962,7 @@ index 0c5d40828..1a14a3a3b 100644
 +    val accountKey: String? = null,
 +    val confirmedCount: Int = 0,
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/repository/PendingKeystoneMigrationPcztsRepository.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/repository/PendingKeystoneMigrationPcztsRepository.kt
-index 34989b7de..7ea9537f6 100644
+index 34989b7de..f66fdd2b2 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/repository/PendingKeystoneMigrationPcztsRepository.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/repository/PendingKeystoneMigrationPcztsRepository.kt
 @@ -35 +35,17 @@ data class PendingKeystoneMigrationPczts(
@@ -6994,12 +6994,22 @@ index 34989b7de..7ea9537f6 100644
 @@ -52,0 +67,2 @@ interface PendingKeystoneMigrationPcztsRepository {
 +    fun clearIfCurrent(accountKeyId: String, pczts: PendingKeystoneMigrationPczts): Boolean
 +
-@@ -67,0 +84,5 @@ class PendingKeystoneMigrationPcztsRepositoryImpl : PendingKeystoneMigrationPczt
-+    override fun clearIfCurrent(accountKeyId: String, pczts: PendingKeystoneMigrationPczts): Boolean {
-+        val current = pending.value ?: return false
-+        return current.first == accountKeyId && current.second === pczts && pending.compareAndSet(current, null)
+@@ -57 +73,3 @@ class PendingKeystoneMigrationPcztsRepositoryImpl : PendingKeystoneMigrationPczt
+-    private val pending = MutableStateFlow<Pair<String, PendingKeystoneMigrationPczts>?>(null)
++    // A data-class copy can compare equal while carrying a new scan ID.
++    private class Pending(val key: String, val round: PendingKeystoneMigrationPczts)
++    private val pending = MutableStateFlow<Pending?>(null)
+@@ -60 +78 @@ class PendingKeystoneMigrationPcztsRepositoryImpl : PendingKeystoneMigrationPczt
+-        pending.value = accountKeyId to pczts
++        pending.value = Pending(accountKeyId, pczts)
+@@ -65 +83,6 @@ class PendingKeystoneMigrationPcztsRepositoryImpl : PendingKeystoneMigrationPczt
+-        return if (current.first == accountKeyId) current.second else null
++        return if (current.key == accountKeyId) current.round else null
 +    }
 +
++    override fun clearIfCurrent(accountKeyId: String, pczts: PendingKeystoneMigrationPczts): Boolean {
++        val current = pending.value ?: return false
++        return current.key == accountKeyId && current.round === pczts && pending.compareAndSet(current, null)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/repository/PendingMigrationScheduleRepository.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/repository/PendingMigrationScheduleRepository.kt
 index 79a64772c..5fd7731fc 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/repository/PendingMigrationScheduleRepository.kt
@@ -11473,7 +11483,7 @@ index 50c19c17a..754499c31 100644
 @@ -39,0 +42 @@ data class MigrationReviewState(
 +    val requireTor: Boolean? = null,
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewVM.kt
-index ccdc9db31..97ffec261 100644
+index ccdc9db31..7ed7b45f3 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.ViewModel
@@ -11554,12 +11564,12 @@ index ccdc9db31..97ffec261 100644
 +        visit = Any()
 +        val owner = ownerOfAutomaticReview ?: return
 +        val schedule = (proposeLce.state.value.success as? ReviewProposal.Automatic)?.schedule ?: return
-+        if (migrationWrites.currentAccount(owner) !is KeystoneAccount) return
-+        val returned = pendingKeystonePczts.get(owner.accountKey) ?: return
-+        if (returned.returnedPlan === schedule &&
-+            pendingMigrationScheduleRepository.peek(owner.accountKey) === schedule
++        val returned = pendingKeystonePczts.get(owner.accountKey)
++        if (returned != null && returned.returnedPlan === schedule &&
++            pendingMigrationScheduleRepository.peek(owner.accountKey) === schedule &&
++            migrationWrites.currentAccount(owner) is KeystoneAccount
 +        ) {
-+            returnedBatch.value = returned
++            returnedBatch.value = ReturnedRound(returned)
 +        }
 +    }
 +
@@ -11575,7 +11585,7 @@ index ccdc9db31..97ffec261 100644
 +    }
 +    // Older saved reviews can lack a migration privacy choice.
 +    private var expiredPlan = args.useTor == null
-@@ -136,0 +172,12 @@ class MigrationReviewVM(
+@@ -136,0 +172,13 @@ class MigrationReviewVM(
 +    private var ownerOfAutomaticReview: MigrationWriteOwner? = null
 +    private var committedSchedule: MigrationSchedule? = null
 +    @Volatile private var finalized = false
@@ -11586,30 +11596,31 @@ index ccdc9db31..97ffec261 100644
 +    )
 +
 +    private var resuming: Recovery? = null
-+    private val returnedBatch = MutableStateFlow<PendingKeystoneMigrationPczts?>(null)
-+    private val reviewedBatch get() = returnedBatch.value ?: resuming?.batch
-@@ -139,0 +187 @@ class MigrationReviewVM(
++    private class ReturnedRound(val batch: PendingKeystoneMigrationPczts)
++    private val returnedBatch = MutableStateFlow<ReturnedRound?>(null)
++    private val reviewedBatch get() = returnedBatch.value?.batch ?: resuming?.batch
+@@ -139,0 +188 @@ class MigrationReviewVM(
 +            check(!expiredPlan) { "Review migration privacy again" }
-@@ -144,0 +193,4 @@ class MigrationReviewVM(
+@@ -144,0 +194,4 @@ class MigrationReviewVM(
 +            getSelectedWalletAccount().requireSpendable()
 +            val originalOwner = checkNotNull(migrationWrites.captureSelected()) { "Migration wallet changed" }
 +            check(args.accountKeyId == originalOwner.accountKey) { "Migration wallet changed" }
 +            if (args.mode == MigrationMode.AUTOMATIC) ownerOfAutomaticReview = originalOwner
-@@ -151 +203 @@ class MigrationReviewVM(
+@@ -151 +204 @@ class MigrationReviewVM(
 -                        val amount = getOrchardBalance()
 +                        val available = getOrchardBalance()
-@@ -154 +206,5 @@ class MigrationReviewVM(
+@@ -154 +207,5 @@ class MigrationReviewVM(
 -                        val proposal = sdk.proposeImmediateMigration()
 +                        val proposal = sdk.proposeImmediateMigration(
 +                            TransactionPool.ORCHARD,
 +                            TransactionPool.IRONWOOD,
 +                            requireTor = checkNotNull(args.useTor) { "Review migration privacy again" },
 +                        )
-@@ -159 +215,2 @@ class MigrationReviewVM(
+@@ -159 +216,2 @@ class MigrationReviewVM(
 -                        ReviewProposal.Immediate(proposal, amount)
 +                        checkNotNull(migrationWrites.currentAccount(originalOwner)) { "Migration wallet changed" }
 +                        ReviewProposal.Immediate(proposal, proposal.orchardPayment(available), originalOwner)
-@@ -163,25 +220,4 @@ class MigrationReviewVM(
+@@ -163,25 +221,4 @@ class MigrationReviewVM(
 -                        // If MigrationTransferInvalidVM.onContinue() already obtained a fresh schedule
 -                        // via restartCurrentMigrationStep() — whose own doc requires that returned
 -                        // schedule to go through this normal confirmation flow rather than being
@@ -11639,29 +11650,29 @@ index ccdc9db31..97ffec261 100644
 +                        val keystone = checkNotNull(migrationWrites.currentAccount(owner)) is KeystoneAccount
 +                        val (schedule, split) = scheduledPlan(sdk, owner.accountKey, keystone)
 +                        // Only a scheduled campaign can need multiple Keystone rounds.
-@@ -189 +225 @@ class MigrationReviewVM(
+@@ -189 +226 @@ class MigrationReviewVM(
 -                            if (getSelectedWalletAccount() is KeystoneAccount) {
 +                            if (keystone) {
-@@ -207 +243 @@ class MigrationReviewVM(
+@@ -207 +244 @@ class MigrationReviewVM(
 -                                fallbackHeight = schedule.transfers.maxOfOrNull { it.anchorHeight },
 +                                fallbackHeight = resuming?.tip ?: schedule.transfers.maxOfOrNull { it.anchorHeight },
-@@ -213,2 +249,2 @@ class MigrationReviewVM(
+@@ -213,2 +250,2 @@ class MigrationReviewVM(
 -                        logProposedPlan(schedule)
 -                        ReviewProposal.Automatic(schedule, keystoneRunCount)
 +                        checkNotNull(migrationWrites.currentAccount(owner)) { "Migration wallet changed" }
 +                        ReviewProposal.Automatic(schedule, split, keystoneRunCount)
-@@ -223,0 +260,4 @@ class MigrationReviewVM(
+@@ -223,0 +261,4 @@ class MigrationReviewVM(
 +    private val errors = MigrationErrorSheet(migrationWrites)
 +    private val expired =
 +        LceContent.Error(IllegalStateException("Migration review expired"), ::navigateBack, ::navigateBack)
 +
-@@ -226 +266 @@ class MigrationReviewVM(
+@@ -226 +267 @@ class MigrationReviewVM(
 -            proposeLce.state,
 +            proposeLce.state.combine(returnedBatch) { state, _ -> state },
-@@ -228 +268 @@ class MigrationReviewVM(
+@@ -228 +269 @@ class MigrationReviewVM(
 -            isKeystoneAccount,
 +            getSelectedWalletAccount.observe(),
-@@ -231,4 +271,28 @@ class MigrationReviewVM(
+@@ -231,4 +272,28 @@ class MigrationReviewVM(
 -        ) { lce, rate, isKeystone, f, confirmState ->
 -            lce.success?.let { proposal -> createState(proposal, confirmState.loading, rate, isKeystone, f) }
 -        }.withLce(groupLce(proposeLce, confirmLce), errorStateMapper::mapToState)
@@ -11694,10 +11705,10 @@ index ccdc9db31..97ffec261 100644
 +                errorStateMapper.mapToState(it, message = message)
 +            })
 +        }.stateIn(this)
-@@ -249 +313 @@ class MigrationReviewVM(
+@@ -249 +314 @@ class MigrationReviewVM(
 -                createImmediateState(proposal, isConfirming, exchangeRateState)
 +                createImmediateState(proposal, isConfirming, exchangeRateState, isKeystone)
-@@ -262,7 +325,0 @@ class MigrationReviewVM(
+@@ -262,7 +326,0 @@ class MigrationReviewVM(
 -        // From the plan's "now" reference (anchorHeight — every transfer shares the same plan-time
 -        // tip) to the LAST transfer's height, matching scheduledLabel()'s per-transfer calculation
 -        // below and MigrationScheduledVM/MigrationProgressVM's createdAt-to-last-scheduled span —
@@ -11705,32 +11716,32 @@ index ccdc9db31..97ffec261 100644
 -        // previously made this summary disagree with the per-transfer rows and the other two
 -        // migration screens (confirmed live: header claimed a shorter span than the last
 -        // transfer's own "due in ~Nh" label showed).
-@@ -271 +328 @@ class MigrationReviewVM(
+@@ -271 +329 @@ class MigrationReviewVM(
 -        val spanSeconds = secondsBetween(anchorHeight, lastAtHeight)
 +        val spanSeconds = remainingSeconds(anchorHeight, lastAtHeight)
-@@ -276 +333 @@ class MigrationReviewVM(
+@@ -276 +334 @@ class MigrationReviewVM(
 -            totalFiatAmount = fiatAmount(Zatoshi(total), exchangeRateState),
 +            totalFiatAmount = migrationFiatAmount(Zatoshi(total), exchangeRateState),
-@@ -297 +354 @@ class MigrationReviewVM(
+@@ -297 +355 @@ class MigrationReviewVM(
 -                        fiatAmount = fiatAmount(Zatoshi(t.amountZatoshi), exchangeRateState),
 +                        fiatAmount = migrationFiatAmount(Zatoshi(t.amountZatoshi), exchangeRateState),
-@@ -301,0 +359,3 @@ class MigrationReviewVM(
+@@ -301,0 +360,3 @@ class MigrationReviewVM(
 +            alreadySigned = reviewedBatch?.hasAllSignatures() == true,
 +            completed = finalized,
 +            requireTor = checkNotNull(args.useTor),
-@@ -303 +363,4 @@ class MigrationReviewVM(
+@@ -303 +364,4 @@ class MigrationReviewVM(
 -                proposal.keystoneRunCount?.takeIf { it > 1 }?.let { MigrationKeystoneRound(current = 1, total = it) },
 +                proposal.keystoneRunCount?.takeIf { it > 1 }?.let {
 +                    val current = (reviewedBatch?.roundIndex ?: 0) + 1
 +                    MigrationKeystoneRound(current = current.coerceAtMost(it), total = it)
 +                },
-@@ -305 +368,4 @@ class MigrationReviewVM(
+@@ -305 +369,4 @@ class MigrationReviewVM(
 -            onConfirm = { proposeLce.guardLoading { onConfirmAutomatic(sched) } },
 +            onConfirm = {
 +                if (finalized) navigationRouter.navigateFromVisit(entryId, { true }) { NavigationCommand.BackToRoot }
 +                else proposeLce.guardLoading { onConfirmAutomatic(sched) }
 +            },
-@@ -311,5 +377,3 @@ class MigrationReviewVM(
+@@ -311,5 +378,3 @@ class MigrationReviewVM(
 -                        onRetry = {
 -                            failure.value = null
 -                            proposeLce.guardLoading { onConfirmAutomatic(sched) }
@@ -11739,24 +11750,24 @@ index ccdc9db31..97ffec261 100644
 +                        // The SDK may already have consumed the signed split. Reconcile before a new review.
 +                        onRetry = null,
 +                        onDismiss = ::navigateBack,
-@@ -328,0 +393 @@ class MigrationReviewVM(
+@@ -328,0 +394 @@ class MigrationReviewVM(
 +        isKeystone: Boolean,
-@@ -334 +399 @@ class MigrationReviewVM(
+@@ -334 +400 @@ class MigrationReviewVM(
 -            totalFiatAmount = fiatAmount(proposal.amountZatoshi, exchangeRateState),
 +            totalFiatAmount = migrationFiatAmount(proposal.amountZatoshi, exchangeRateState),
-@@ -342 +407 @@ class MigrationReviewVM(
+@@ -342 +408 @@ class MigrationReviewVM(
 -                        fiatAmount = fiatAmount(proposal.amountZatoshi, exchangeRateState),
 +                        fiatAmount = migrationFiatAmount(proposal.amountZatoshi, exchangeRateState),
-@@ -346,0 +412,2 @@ class MigrationReviewVM(
+@@ -346,0 +413,2 @@ class MigrationReviewVM(
 +            isKeystone = isKeystone,
 +            requireTor = checkNotNull(args.useTor),
-@@ -348 +415 @@ class MigrationReviewVM(
+@@ -348 +416 @@ class MigrationReviewVM(
 -            onConfirm = { onConfirmImmediate(proposal.proposal, proposal.amountZatoshi) },
 +            onConfirm = { onConfirmImmediate(proposal) },
-@@ -350,2 +416,0 @@ class MigrationReviewVM(
+@@ -350,2 +417,0 @@ class MigrationReviewVM(
 -            // Submit failures now surface on the Sending screen (which owns the broadcast) rather
 -            // than here — this screen only hands the signed proposal off after biometric auth.
-@@ -356,10 +421,24 @@ class MigrationReviewVM(
+@@ -356,10 +422,24 @@ class MigrationReviewVM(
 -    private fun fiatAmount(zatoshi: Zatoshi, exchangeRateState: ExchangeRateState): StringResource? {
 -        val data = exchangeRateState as? ExchangeRateState.Data ?: return null
 -        val conversion = data.currencyConversion ?: return null
@@ -11791,23 +11802,23 @@ index ccdc9db31..97ffec261 100644
 +            else -> sdk.proposeMigrationTransfers()
 +        }
 +        return schedule to split
-@@ -369 +448,5 @@ class MigrationReviewVM(
+@@ -369 +449,5 @@ class MigrationReviewVM(
 -        confirmLce.execute {
 +        whileApproved { current ->
 +            if (expiredPlan || finalized || failure.value != null) return@whileApproved
 +            val owner = checkNotNull(ownerOfAutomaticReview) { "Review a migration plan before confirming" }
 +            val account = checkNotNull(migrationWrites.currentAccount(owner)) { "Migration wallet changed" }
 +            account.requireSpendable()
-@@ -382 +465 @@ class MigrationReviewVM(
+@@ -382 +466 @@ class MigrationReviewVM(
 -                return@execute
 +                return@whileApproved
-@@ -384 +467 @@ class MigrationReviewVM(
+@@ -384 +468 @@ class MigrationReviewVM(
 -                return@execute
 +                return@whileApproved
-@@ -386 +469 @@ class MigrationReviewVM(
+@@ -386 +470 @@ class MigrationReviewVM(
 -            confirmAutomatic(sched)
 +            if (current()) confirmAutomatic(sched, owner, current)
-@@ -389,3 +472,20 @@ class MigrationReviewVM(
+@@ -389,3 +473,20 @@ class MigrationReviewVM(
 -    private suspend fun confirmAutomatic(sched: MigrationSchedule) {
 -        if (getSelectedWalletAccount() is LedgerAccount) {
 -            throw AccountOperationUnsupportedException.ledger()
@@ -11831,7 +11842,7 @@ index ccdc9db31..97ffec261 100644
 +            } else {
 +                confirmSoftwarePlan(sdk, schedule, owner, checkNotNull(anchorEngine), permits)
 +            }
-@@ -393,9 +493,4 @@ class MigrationReviewVM(
+@@ -393,9 +494,4 @@ class MigrationReviewVM(
 -        getSelectedWalletAccount().requireSpendable()
 -        if (getSelectedWalletAccount() is KeystoneAccount) {
 -            // Keystone can't sign in-process — hand the unsigned schedule off to the QR
@@ -11845,7 +11856,7 @@ index ccdc9db31..97ffec261 100644
 +            val route = if (account is KeystoneAccount) signingDestination(owner.accountKey, schedule)
 +                else MigrationScheduledArgs
 +            navigationRouter.navigateFromVisit(entryId, permits) { NavigationCommand.Forward(listOf(route)) }
-@@ -403,43 +498,31 @@ class MigrationReviewVM(
+@@ -403,43 +499,31 @@ class MigrationReviewVM(
 -        val sdk = getOrchardMigrationSdk()
 -        // Note-split is the first step of this confirm action (design spec §7) — a schedule with
 -        // more than one denomination proposed against raw, unsplit notes exhausts the wallet's
@@ -11917,15 +11928,15 @@ index ccdc9db31..97ffec261 100644
 +            val active = sdk.hasCommittedMigration()
 +            val recovery = resuming
 +            if (recovery != null || returnedBatch.value != null) {
-+                if (recovery != null && (!active || recovery.schedule !== schedule)) throw MigrationPlanUnavailable()
-+                if (!sameReviewedRound(owner.accountKey, schedule)) throw MigrationPlanUnavailable()
++                val matches = recovery == null || (active && recovery.schedule === schedule)
++                if (!matches || !sameReviewedRound(owner.accountKey, schedule)) throw MigrationPlanUnavailable()
 +                if (active) sdk.requireReviewedMigration(schedule)
-@@ -447 +530,3 @@ class MigrationReviewVM(
+@@ -447 +531,3 @@ class MigrationReviewVM(
 -                sched
 +                if (active) throw MigrationPlanUnavailable()
 +                if (!permits()) return false
 +                migrationTor.store(owner.accountKey, useTor)
-@@ -449,25 +533,0 @@ class MigrationReviewVM(
+@@ -449,25 +534,0 @@ class MigrationReviewVM(
 -        try {
 -            sdk.signAndStoreMigrationSchedule(scheduleToSign, zashiSpendingKeyDataSource.getZashiSpendingKey())
 -            // startLiveDriverImmediately=false (MOB-1669): matches iOS's commitSoftware, which
@@ -11951,10 +11962,10 @@ index ccdc9db31..97ffec261 100644
 -            sdk.signAndStoreMigrationSchedule(fresh, zashiSpendingKeyDataSource.getZashiSpendingKey())
 -            finalizeMigrationSchedule(fresh, args.mode, startLiveDriverImmediately = false)
 -            navigationRouter.forward(MigrationScheduledArgs)
-@@ -474,0 +535,2 @@ class MigrationReviewVM(
+@@ -474,0 +536,2 @@ class MigrationReviewVM(
 +        check(migrationTor.get(owner.accountKey) == useTor) { "Migration privacy does not match the reviewed route" }
 +        return permits()
-@@ -477,39 +539,45 @@ class MigrationReviewVM(
+@@ -477,39 +540,45 @@ class MigrationReviewVM(
 -    // The IMMEDIATE send-max sweep is, from the wallet's point of view, an ordinary send — so it
 -    // reuses the exact same submit pipeline every other send does: adopt the proposal as the current
 -    // MigrationSweepTransactionProposal, then hand off to SubmitProposalUseCase (biometrics + async
@@ -12039,7 +12050,7 @@ index ccdc9db31..97ffec261 100644
 +            if (result !is TransferResult.Success) {
 +                failure.value = result
 +                null
-@@ -517,2 +585,27 @@ class MigrationReviewVM(
+@@ -517,2 +586,27 @@ class MigrationReviewVM(
 -                zashiProposalRepository.setMigrationSweepProposal(proposal, amountZatoshi)
 -                submitProposal()
 +                reviewed
@@ -12069,10 +12080,10 @@ index ccdc9db31..97ffec261 100644
 +            val account = checkNotNull(migrationWrites.currentAccount(reviewed.owner)) { "Migration wallet changed" }
 +            submitProposal.submitMigrationSweep(reviewed.proposal, reviewed.amountZatoshi, account, entryId, current) {
 +                migrationWrites.currentAccount(reviewed.owner) != null
-@@ -522 +615 @@ class MigrationReviewVM(
+@@ -522 +616 @@ class MigrationReviewVM(
 -    private fun onBack() = proposeLce.guardLoading { navigationRouter.back() }
 +    private fun onBack() = proposeLce.guardLoading { navigateBack() }
-@@ -530,36 +623,9 @@ class MigrationReviewVM(
+@@ -530,36 +624,9 @@ class MigrationReviewVM(
 -    fun navigateBack() = navigationRouter.back()
 -
 -    // Only ever called for AUTOMATIC (createImmediateState hardcodes its own single-row label
@@ -12118,13 +12129,13 @@ index ccdc9db31..97ffec261 100644
 +    private fun remainingSeconds(anchor: Long, target: Long): Long {
 +        val start = if (resuming != null) rateReferenceTip ?: anchor else anchor
 +        return secondsBetween(start, target).coerceAtLeast(0L)
-@@ -569 +635 @@ class MigrationReviewVM(
+@@ -569 +636 @@ class MigrationReviewVM(
 -        val secondsUntil = secondsBetween(t.anchorHeight, t.nextExecutableAfterHeight)
 +        val secondsUntil = remainingSeconds(t.anchorHeight, t.nextExecutableAfterHeight)
-@@ -571 +637 @@ class MigrationReviewVM(
+@@ -571 +638 @@ class MigrationReviewVM(
 -            secondsUntil <= 0 -> stringRes("Ready now")
 +            secondsUntil <= 0 -> stringRes(DesignR.string.migrationTimeline_ready)
-@@ -585,2 +651,6 @@ class MigrationReviewVM(
+@@ -585,2 +652,6 @@ class MigrationReviewVM(
 -        val secondsUntil = secondsBetween(baseline, p.broadcastHeight)
 -        return if (secondsUntil <= 0) stringRes("Ready now") else stringRes(formatMigrationDuration(secondsUntil))
 +        val secondsUntil = remainingSeconds(baseline, p.broadcastHeight)
@@ -12133,7 +12144,7 @@ index ccdc9db31..97ffec261 100644
 +        } else {
 +            stringRes(formatMigrationDuration(secondsUntil))
 +        }
-@@ -598,2 +668,6 @@ class MigrationReviewVM(
+@@ -598,2 +669,6 @@ class MigrationReviewVM(
 -        val secondsUntil = secondsBetween(baseline, first.broadcastHeight)
 -        return preparationStepTimeLabel(secondsUntil) + stringRes(" · ${preparations.size} steps")
 +        val secondsUntil = remainingSeconds(baseline, first.broadcastHeight)
@@ -12142,7 +12153,7 @@ index ccdc9db31..97ffec261 100644
 +            preparationStepTimeLabel(secondsUntil),
 +            preparations.size,
 +        )
-@@ -620 +694 @@ class MigrationReviewVM(
+@@ -620 +695 @@ class MigrationReviewVM(
 -                    val secondsUntil = secondsBetween(baseline, p.broadcastHeight)
 +                    val secondsUntil = remainingSeconds(baseline, p.broadcastHeight)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/review/OrchardPayment.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/review/OrchardPayment.kt
@@ -15021,7 +15032,7 @@ index 0f4dd1930..6b148eacc 100644
 -    override suspend fun requestNextShieldedAddress(): String = error("unsupported")
 +    override suspend fun requestNextShieldedAddress(requireFresh: Boolean): String = error("unsupported")
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/repository/MigrationHandoffAccountGuardTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/repository/MigrationHandoffAccountGuardTest.kt
-index e2be5482b..7420a6497 100644
+index e2be5482b..535823859 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/repository/MigrationHandoffAccountGuardTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/repository/MigrationHandoffAccountGuardTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.repository
@@ -15030,7 +15041,7 @@ index e2be5482b..7420a6497 100644
 +import kotlinx.coroutines.test.runTest
 @@ -5 +6,0 @@ import kotlin.test.Test
 -import kotlin.test.assertEquals
-@@ -17,0 +19,37 @@ class MigrationHandoffAccountGuardTest {
+@@ -17,0 +19,48 @@ class MigrationHandoffAccountGuardTest {
 +    @Test
 +    fun splitIsBoundToTheReviewedScheduleAndAccount() {
 +        val repo = PendingMigrationScheduleRepositoryImpl()
@@ -15068,10 +15079,21 @@ index e2be5482b..7420a6497 100644
 +        assertSame(replacement, plans.get("A"))
 +    }
 +
-@@ -28 +66 @@ class MigrationHandoffAccountGuardTest {
++    @Test
++    fun equivalentReplacementRetiresThePreviousScanAndCleanupAuthority() {
++        val rounds = PendingKeystoneMigrationPcztsRepositoryImpl()
++        val first = PendingKeystoneMigrationPczts(byteArrayOf(1), null, emptyList())
++        val replacement = first.copy()
++        rounds.set("A", first)
++        rounds.set("A", replacement)
++        kotlin.test.assertFalse(rounds.clearIfCurrent("A", first))
++        assertSame(replacement, rounds.get("A"))
++    }
++
+@@ -28 +77 @@ class MigrationHandoffAccountGuardTest {
 -        val repo = RestartMigrationScheduleRepositoryImpl()
 +        val repo = RestartMigrationScheduleRepositoryImpl(WalletWriteAccess())
-@@ -35,0 +74,15 @@ class MigrationHandoffAccountGuardTest {
+@@ -35,0 +85,15 @@ class MigrationHandoffAccountGuardTest {
 +    @Test
 +    fun restoredAccountCannotConsumeARestartScheduleFromThePriorWalletGeneration() = runTest {
 +        val writes = WalletWriteAccess()
@@ -15087,7 +15109,7 @@ index e2be5482b..7420a6497 100644
 +        assertSame(schedule, repo.consume("accountA"))
 +    }
 +
-@@ -75,13 +127,0 @@ class MigrationHandoffAccountGuardTest {
+@@ -75,13 +138,0 @@ class MigrationHandoffAccountGuardTest {
 -
 -    // ---- TorFailure partial-guard documentation test ----
 -
@@ -19381,7 +19403,7 @@ index 000000000..d21f62498
 +    }
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewVMTest.kt
-index d0838db0c..de2a645d6 100644
+index d0838db0c..e67f6d950 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewVMTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewVMTest.kt
 @@ -3,0 +4,2 @@ import androidx.navigation.NavBackStackEntry
@@ -19677,7 +19699,7 @@ index d0838db0c..de2a645d6 100644
 +                coEvery { prepareNoteSplit() } returns splitProposal
 +                coEvery { proposeMigrationTransfersFromSplit(splitProposal) } returns scheduleFromSplit
 +                coEvery { submitNoteSplit(splitProposal, usk) } returns result
-@@ -297,0 +320,26 @@ class MigrationReviewVMTest {
+@@ -297,0 +320,35 @@ class MigrationReviewVMTest {
 +        val finalizeMigrationSchedule = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true)
 +        val vm =
 +            vm(
@@ -19704,7 +19726,7 @@ index d0838db0c..de2a645d6 100644
 +            displayed.onConfirm()
 +            advanceUntilIdle()
 +            coVerify(exactly = 0) { sdk.signAndStoreMigrationSchedule(any(), any()) }
-@@ -298,0 +347,10 @@ class MigrationReviewVMTest {
++        }
 +        coVerify(exactly = 1) { sdk.submitNoteSplit(any(), any()) }
 +        collection.cancel()
 +
@@ -19713,7 +19735,7 @@ index d0838db0c..de2a645d6 100644
 +        coVerifyOrder {
 +            sdk.proposeMigrationTransfersFromSplit(splitProposal)
 +            sdk.submitNoteSplit(splitProposal, usk)
-+        }
+@@ -298,0 +356 @@ class MigrationReviewVMTest {
 +    }
 @@ -303 +360,0 @@ class MigrationReviewVMTest {
 -            val proposal = mockk<Proposal> { coEvery { totalFeeRequired() } returns Zatoshi(1_000L) }
@@ -19757,7 +19779,7 @@ index d0838db0c..de2a645d6 100644
 @@ -375 +422 @@ class MigrationReviewVMTest {
 -                .getDeclaredField("confirmLce")
 +                .getDeclaredField(field)
-@@ -385,5 +432,25 @@ class MigrationReviewVMTest {
+@@ -385,5 +432,93 @@ class MigrationReviewVMTest {
 -    private fun invokeOnConfirmAutomatic(vm: MigrationReviewVM, sched: MigrationSchedule) {
 -        val method =
 -            MigrationReviewVM::class.java.getDeclaredMethod("onConfirmAutomatic", MigrationSchedule::class.java)
@@ -19788,24 +19810,8 @@ index d0838db0c..de2a645d6 100644
 +        }
 +        coVerify(exactly = 0) { sdk.prepareNoteSplit() }
 +        coVerify(exactly = 0) { sdk.submitNoteSplit(any(), any()) }
-@@ -392,17 +459,86 @@ class MigrationReviewVMTest {
--    // MigrationReviewVM's IMMEDIATE-mode `onConfirm` callback only becomes reachable through
--    // `state.value.content`, which is backed by a `combine(...).stateIn(WhileSubscribed)` chain
--    // that (by design, same as every other LCE-driven VM in this codebase, e.g.
--    // MigrationCompleteVM) only starts computing once actively collected — exercising it through a
--    // real subscriber is exactly the kind of Flow-timing plumbing this test isn't meant to be
--    // about. `MigrationCompleteVMTest.invokeOnDone` establishes the same
--    // call-the-private-handler-via-reflection pattern for the identical reason.
--    private fun invokeOnConfirmImmediate(
--        vm: MigrationReviewVM,
--        proposal: Proposal,
--        amountZatoshi: Zatoshi = Zatoshi(500_000L)
--    ) {
--        val method =
--            MigrationReviewVM::class.java.getDeclaredMethod(
--                "onConfirmImmediate",
--                Proposal::class.java,
--                Zatoshi::class.java,
++    }
++
 +    @Test
 +    fun retryAfterCommitOnlyFinishesTheOriginalPlan() = runTest {
 +        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
@@ -19872,8 +19878,24 @@ index d0838db0c..de2a645d6 100644
 +        advanceUntilIdle()
 +        coVerify(exactly = 1) { tor.get("reviewed-account") }
 +        coVerify(exactly = 0) { sdk.signAndStoreMigrationSchedule(any(), any()) }
-+    }
-+
+@@ -392,17 +527,18 @@ class MigrationReviewVMTest {
+-    // MigrationReviewVM's IMMEDIATE-mode `onConfirm` callback only becomes reachable through
+-    // `state.value.content`, which is backed by a `combine(...).stateIn(WhileSubscribed)` chain
+-    // that (by design, same as every other LCE-driven VM in this codebase, e.g.
+-    // MigrationCompleteVM) only starts computing once actively collected — exercising it through a
+-    // real subscriber is exactly the kind of Flow-timing plumbing this test isn't meant to be
+-    // about. `MigrationCompleteVMTest.invokeOnDone` establishes the same
+-    // call-the-private-handler-via-reflection pattern for the identical reason.
+-    private fun invokeOnConfirmImmediate(
+-        vm: MigrationReviewVM,
+-        proposal: Proposal,
+-        amountZatoshi: Zatoshi = Zatoshi(500_000L)
+-    ) {
+-        val method =
+-            MigrationReviewVM::class.java.getDeclaredMethod(
+-                "onConfirmImmediate",
+-                Proposal::class.java,
+-                Zatoshi::class.java,
 +    @Test
 +    fun leavingOrLockingDuringRouteStoragePreventsFreshSigning() = runTest {
 +        for (back in listOf(true, false)) {
@@ -19909,7 +19931,7 @@ index d0838db0c..de2a645d6 100644
 +            coVerify(exactly = 0) { sdk.signAndStoreMigrationSchedule(any(), any()) }
 +            assertTrue(router.forwardedRoutes.isEmpty())
 +        }
-@@ -414,40 +562,123 @@ class MigrationReviewVMTest {
+@@ -414,40 +562,161 @@ class MigrationReviewVMTest {
 -    private fun vm(
 -        router: NavigationRouter,
 -        getSelectedWalletAccount: GetSelectedWalletAccountUseCase =
@@ -20073,7 +20095,7 @@ index d0838db0c..de2a645d6 100644
 +        ),
 +        estimatedDurationHours = 1,
 +        proposalHandle = 42L,
-@@ -454,0 +686,85 @@ class MigrationReviewVMTest {
++    )
 +    val pending = PendingMigrationScheduleRepositoryImpl().apply { set("reviewed-account", schedule) }
 +    val rounds = if (fresh) PendingKeystoneMigrationPcztsRepositoryImpl() else retainedRounds(complete)
 +    val tor = mockk<IsMigrationTorEnabledStorageProvider>(relaxed = true) {
@@ -20111,7 +20133,7 @@ index d0838db0c..de2a645d6 100644
 +            every { observe() } returns flowOf(account)
 +        },
 +        getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
-+    )
+@@ -454,0 +724,29 @@ class MigrationReviewVMTest {
 +    val collection = launch { vm.state.collect {} }
 +    advanceUntilIdle()
 +    if (storedTor) {
@@ -20135,42 +20157,52 @@ index d0838db0c..de2a645d6 100644
 +        else assertTrue(destination is MigrationKeystoneSignArgs)
 +    }
 +    if (expectedRoutes == 1 && !complete) {
-+        val key = "reviewed-account"
-+        val returned = assertNotNull(retainedRounds(false).get(key))
-+        returned.returnedPlan = schedule
-+        vm.endVisit()
-+        rounds.set(key, returned)
-+        vm.beginVisit()
-+        advanceUntilIdle()
-+        assertNotNull(vm.state.value.content).onConfirm()
-+        advanceUntilIdle()
-+        assertEquals(2, router.forwardedRoutes.size)
-+        assertTrue(rounds.get(key) === returned)
-+
-+        vm.endVisit()
-+        rounds.set(key, returned.copy())
-+        vm.beginVisit()
-+        advanceUntilIdle()
-+        assertNotNull(vm.state.value.content).onConfirm()
-+        advanceUntilIdle()
-+        assertEquals(2, router.forwardedRoutes.size)
++        verifyReturningRound(vm, schedule, rounds, router)
 +    }
 +    coVerify(exactly = if (fresh) 1 else 0) { tor.store(any(), any()) }
 +    coVerify(exactly = if (fresh) 1 else 0) { sdk.proposeMigrationTransfers(any()) }
 +    collection.cancel()
 +}
-@@ -456,2 +772,6 @@ class MigrationReviewVMTest {
+@@ -456,2 +754,27 @@ class MigrationReviewVMTest {
 -    private class FakeNavigationRouter : NavigationRouter {
 -        val forwardedRoutes = mutableListOf<Any>()
++@OptIn(ExperimentalCoroutinesApi::class)
++private suspend fun TestScope.verifyReturningRound(
++    vm: MigrationReviewVM,
++    schedule: MigrationSchedule,
++    rounds: PendingKeystoneMigrationPcztsRepository,
++    router: FakeNavigationRouter,
++) {
++    val key = "reviewed-account"
++    val returned = assertNotNull(retainedRounds(false).get(key))
++    returned.returnedPlan = schedule
++    vm.endVisit()
++    rounds.set(key, returned)
++    vm.beginVisit()
++    advanceUntilIdle()
++    assertNotNull(vm.state.value.content).onConfirm()
++    advanceUntilIdle()
++    assertEquals(2, router.forwardedRoutes.size)
++    assertTrue(rounds.get(key) === returned)
++
++    vm.endVisit()
++    rounds.set(key, returned.copy())
++    vm.beginVisit()
++    advanceUntilIdle()
++    assertNotNull(vm.state.value.content).onConfirm()
++    advanceUntilIdle()
++    assertEquals(2, router.forwardedRoutes.size)
++}
+@@ -459,2 +782,64 @@ class MigrationReviewVMTest {
+-        override fun forward(vararg routes: Any) {
+-            forwardedRoutes.addAll(routes)
 +private fun invokeOnConfirmAutomatic(vm: MigrationReviewVM, sched: MigrationSchedule) {
 +    val method =
 +        MigrationReviewVM::class.java.getDeclaredMethod("onConfirmAutomatic", MigrationSchedule::class.java)
 +    method.isAccessible = true
 +    method.invoke(vm, sched)
 +}
-@@ -459,2 +779,57 @@ class MigrationReviewVMTest {
--        override fun forward(vararg routes: Any) {
--            forwardedRoutes.addAll(routes)
++
 +private fun vm(
 +    router: NavigationRouter,
 +    selection: () -> MigrationWriteOwner = { MigrationWriteOwner("reviewed-account", 0, 0) },
@@ -20228,41 +20260,41 @@ index d0838db0c..de2a645d6 100644
 +        every { currentAccount(owner) } answers { ownerAccount.takeIf { stillSelected() } }
 +        coEvery { mutate<Boolean>(owner, any()) } coAnswers {
 +            secondArg<suspend (OrchardMigrationSdk) -> Boolean>().invoke(getOrchardMigrationSdk())
-@@ -461,0 +837,2 @@ class MigrationReviewVMTest {
+@@ -461,0 +847,2 @@ class MigrationReviewVMTest {
 +    },
 +).also { it.beginVisit() }
-@@ -463 +840,2 @@ class MigrationReviewVMTest {
+@@ -463 +850,2 @@ class MigrationReviewVMTest {
 -        override fun replace(vararg routes: Any) = Unit
 +private class FakeNavigationRouter : NavigationRouter {
 +    val forwardedRoutes = mutableListOf<Any>()
-@@ -465 +843,3 @@ class MigrationReviewVMTest {
+@@ -465 +853,3 @@ class MigrationReviewVMTest {
 -        override fun replaceAll(vararg routes: Any) = Unit
 +    override fun forward(vararg routes: Any) {
 +        forwardedRoutes.addAll(routes)
 +    }
-@@ -467 +847 @@ class MigrationReviewVMTest {
+@@ -467 +857 @@ class MigrationReviewVMTest {
 -        override fun replaceFrom(route: KClass<*>, vararg routes: Any) = Unit
 +    override fun replace(vararg routes: Any) = Unit
-@@ -469 +849 @@ class MigrationReviewVMTest {
+@@ -469 +859 @@ class MigrationReviewVMTest {
 -        override fun back() = Unit
 +    override fun replaceAll(vararg routes: Any) = Unit
-@@ -471 +851 @@ class MigrationReviewVMTest {
+@@ -471 +861 @@ class MigrationReviewVMTest {
 -        override fun backTo(route: KClass<*>) = Unit
 +    override fun replaceFrom(route: KClass<*>, vararg routes: Any) = Unit
-@@ -473 +853 @@ class MigrationReviewVMTest {
+@@ -473 +863 @@ class MigrationReviewVMTest {
 -        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
 +    override fun back() = Unit
-@@ -475 +855 @@ class MigrationReviewVMTest {
+@@ -475 +865 @@ class MigrationReviewVMTest {
 -        override fun backToRoot() = Unit
 +    override fun backTo(route: KClass<*>) = Unit
-@@ -477 +857,5 @@ class MigrationReviewVMTest {
+@@ -477 +867,5 @@ class MigrationReviewVMTest {
 -        override fun observePipeline(): Flow<BaseNavigationCommand> = emptyFlow()
 +    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
 +        val entry = mockk<NavBackStackEntry> { every { id } returns "migration-review" }
 +        val command = block(entry) as? NavigationCommand.FromEntry ?: return
 +        val forward = command.resolve(entry) as? NavigationCommand.Forward ?: return
 +        forwardedRoutes.addAll(forward.routes)
-@@ -480,2 +864,88 @@ class MigrationReviewVMTest {
+@@ -480,2 +874,88 @@ class MigrationReviewVMTest {
 -    private inline fun <reified T : WalletAccount> spendable(): T =
 -        mockk<T>(relaxed = true) { every { isSpendable } returns true }
 +    override fun backToRoot() = Unit

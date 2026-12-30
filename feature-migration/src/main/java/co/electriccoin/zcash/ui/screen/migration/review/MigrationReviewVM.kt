@@ -147,12 +147,12 @@ class MigrationReviewVM(
         visit = Any()
         val owner = ownerOfAutomaticReview ?: return
         val schedule = (proposeLce.state.value.success as? ReviewProposal.Automatic)?.schedule ?: return
-        if (migrationWrites.currentAccount(owner) !is KeystoneAccount) return
-        val returned = pendingKeystonePczts.get(owner.accountKey) ?: return
-        if (returned.returnedPlan === schedule &&
-            pendingMigrationScheduleRepository.peek(owner.accountKey) === schedule
+        val returned = pendingKeystonePczts.get(owner.accountKey)
+        if (returned != null && returned.returnedPlan === schedule &&
+            pendingMigrationScheduleRepository.peek(owner.accountKey) === schedule &&
+            migrationWrites.currentAccount(owner) is KeystoneAccount
         ) {
-            returnedBatch.value = returned
+            returnedBatch.value = ReturnedRound(returned)
         }
     }
 
@@ -179,8 +179,9 @@ class MigrationReviewVM(
     )
 
     private var resuming: Recovery? = null
-    private val returnedBatch = MutableStateFlow<PendingKeystoneMigrationPczts?>(null)
-    private val reviewedBatch get() = returnedBatch.value ?: resuming?.batch
+    private class ReturnedRound(val batch: PendingKeystoneMigrationPczts)
+    private val returnedBatch = MutableStateFlow<ReturnedRound?>(null)
+    private val reviewedBatch get() = returnedBatch.value?.batch ?: resuming?.batch
 
     init {
         proposeLce.execute {
@@ -523,8 +524,8 @@ class MigrationReviewVM(
             val active = sdk.hasCommittedMigration()
             val recovery = resuming
             if (recovery != null || returnedBatch.value != null) {
-                if (recovery != null && (!active || recovery.schedule !== schedule)) throw MigrationPlanUnavailable()
-                if (!sameReviewedRound(owner.accountKey, schedule)) throw MigrationPlanUnavailable()
+                val matches = recovery == null || (active && recovery.schedule === schedule)
+                if (!matches || !sameReviewedRound(owner.accountKey, schedule)) throw MigrationPlanUnavailable()
                 if (active) sdk.requireReviewedMigration(schedule)
             } else {
                 if (active) throw MigrationPlanUnavailable()

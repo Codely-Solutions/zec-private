@@ -54,6 +54,17 @@ class MigrationHandoffAccountGuardTest {
     }
 
     @Test
+    fun equivalentReplacementRetiresThePreviousScanAndCleanupAuthority() {
+        val rounds = PendingKeystoneMigrationPcztsRepositoryImpl()
+        val first = PendingKeystoneMigrationPczts(byteArrayOf(1), null, emptyList())
+        val replacement = first.copy()
+        rounds.set("A", first)
+        rounds.set("A", replacement)
+        kotlin.test.assertFalse(rounds.clearIfCurrent("A", first))
+        assertSame(replacement, rounds.get("A"))
+    }
+
+    @Test
     fun pendingScheduleReturnsValueForSameAccount() {
         val repo = PendingMigrationScheduleRepositoryImpl()
         val schedule = mockk<cash.z.ecc.android.sdk.MigrationSchedule>()

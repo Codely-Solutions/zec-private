@@ -70,20 +70,22 @@ interface PendingKeystoneMigrationPcztsRepository {
 }
 
 class PendingKeystoneMigrationPcztsRepositoryImpl : PendingKeystoneMigrationPcztsRepository {
-    private val pending = MutableStateFlow<Pair<String, PendingKeystoneMigrationPczts>?>(null)
+    // A data-class copy can compare equal while carrying a new scan ID.
+    private class Pending(val key: String, val round: PendingKeystoneMigrationPczts)
+    private val pending = MutableStateFlow<Pending?>(null)
 
     override fun set(accountKeyId: String, pczts: PendingKeystoneMigrationPczts) {
-        pending.value = accountKeyId to pczts
+        pending.value = Pending(accountKeyId, pczts)
     }
 
     override fun get(accountKeyId: String): PendingKeystoneMigrationPczts? {
         val current = pending.value ?: return null
-        return if (current.first == accountKeyId) current.second else null
+        return if (current.key == accountKeyId) current.round else null
     }
 
     override fun clearIfCurrent(accountKeyId: String, pczts: PendingKeystoneMigrationPczts): Boolean {
         val current = pending.value ?: return false
-        return current.first == accountKeyId && current.second === pczts && pending.compareAndSet(current, null)
+        return current.key == accountKeyId && current.round === pczts && pending.compareAndSet(current, null)
     }
 
     override fun clear() {
