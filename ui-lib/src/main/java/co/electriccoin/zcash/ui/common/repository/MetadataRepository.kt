@@ -286,7 +286,8 @@ class MetadataRepositoryImpl(
             accountDataSource.allAccounts,
             walletWriteAccess.admissionChanges,
         ) { _, _, _ -> Unit }
-        retryReads.emit(id)
+        // A normal Activity poll must not wait on unrelated metadata collectors.
+        if (metadata.value[id]?.incompleteRead != false) retryReads.emit(id)
         val snapshot = combine(metadata, ownershipChecks) { all, _ -> all[id] }
             .first { it != null || !current() }
         return snapshot?.accountMetadata?.swaps?.swapIds
