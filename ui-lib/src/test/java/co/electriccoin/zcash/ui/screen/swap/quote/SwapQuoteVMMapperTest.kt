@@ -22,6 +22,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import cash.z.ecc.android.sdk.model.Account
+import cash.z.ecc.android.sdk.model.Memo
+import cash.z.ecc.android.sdk.model.WalletAddress
+import cash.z.ecc.android.sdk.model.Zatoshi
+import cash.z.wallet.sdk.internal.ffi.ProposalOuterClass.ValuePool
+import co.electriccoin.zcash.ui.common.datasource.ExactInputSwapTransactionProposal
+import co.electriccoin.zcash.ui.common.datasource.ExactOutputSwapTransactionProposal
+import co.electriccoin.zcash.ui.common.datasource.poolProposal
+import co.electriccoin.zcash.ui.common.model.ZcashShieldedSwapAddress
+import io.mockk.every
+import io.mockk.verify
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
 import co.electriccoin.zcash.ui.R
@@ -125,6 +135,42 @@ class SwapQuoteVMMapperTest {
             co.electriccoin.zcash.ui.design.util.imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_shielded),
             shielded.from.smallIcon
         )
+    }
+
+    @Test
+    fun localFundingFollowsThePaymentPoolForMixedAddresses() = kotlinx.coroutines.runBlocking {
+        val destination = WalletAddress.Unified.new("unified")
+        for (mode in listOf(SwapMode.EXACT_INPUT, SwapMode.EXACT_OUTPUT)) {
+            val quote = FakeSwapQuote(
+                destinationAsset = SwapAssetTestFixture.asset(tokenTicker = "btc", chainTicker = "btc"),
+                originAsset = SwapAssetTestFixture.zecAsset(),
+                mode = mode,
+                depositAddress = ZcashShieldedSwapAddress(destination.address)
+            )
+            for (public in listOf(true, false)) {
+                val payment = if (public) ValuePool.Transparent else ValuePool.Orchard
+                val change = if (public) ValuePool.Orchard else ValuePool.Transparent
+                val sdk = poolProposal(change, payment, change)
+                every { sdk.totalFeeRequired() } returns Zatoshi(10_000)
+                val draft = if (mode == SwapMode.EXACT_INPUT) {
+                    ExactInputSwapTransactionProposal(destination, Zatoshi(100), Memo(""), sdk, quote)
+                } else {
+                    ExactOutputSwapTransactionProposal(destination, Zatoshi(100), Memo(""), sdk, quote)
+                }
+                val state = SwapQuoteInternalState(draft, quote, zashi())
+                repeat(2) {
+                    val rendered = mapper.createState(state, {}, {}, {})
+                    assertEquals(public, rendered.publicDeposit)
+                    val icon = if (public) {
+                        co.electriccoin.zcash.ui.design.R.drawable.ic_zec_unshielded
+                    } else {
+                        co.electriccoin.zcash.ui.design.R.drawable.ic_zec_shielded
+                    }
+                    assertEquals(co.electriccoin.zcash.ui.design.util.imageRes(icon), rendered.from.smallIcon)
+                }
+                verify(exactly = 1) { sdk.toByteArray() }
+            }
+        }
     }
 
     @Test

@@ -51017,7 +51017,7 @@ index 000000000..5186e149d
 +    return shield
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt
-index bf147a8b5..8fbdac3f6 100644
+index bf147a8b5..ecd1c0af7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -51416,22 +51416,35 @@ index bf147a8b5..8fbdac3f6 100644
 @@ -416 +564 @@ internal fun List<TransactionSubmitResult>.toSubmitResult(): SubmitResult {
 -                Twig.warn { "Transaction submission remains pending after rejected code: ${failure.code}" }
 +                Twig.warn { "Transaction submission received code: ${failure.code}" }
-@@ -462,0 +611,6 @@ sealed interface SendTransactionProposal : TransactionProposal {
+@@ -463,2 +611,11 @@ sealed interface SendTransactionProposal : TransactionProposal {
+-sealed interface SwapTransactionProposal : SendTransactionProposal {
+-    val quote: SwapQuote
 +// Payment outputs alone determine recipient visibility. Inputs and change belong to the sender.
 +internal fun Proposal.hasTransparentPayment(): Boolean =
 +    ProposalOuterClass.Proposal.parseFrom(toByteArray()).stepsList.any { step ->
 +        step.paymentOutputPoolsList.any { it.valuePool == ValuePool.Transparent }
 +    }
 +
-@@ -481 +635,3 @@ data class RegularTransactionProposal(
++sealed class SwapTransactionProposal : SendTransactionProposal {
++    abstract val quote: SwapQuote
++
++    // The quote refreshes every second. Decode the immutable SDK proposal only once per payment.
++    internal val paysTransparent by lazy { proposal.hasTransparentPayment() }
+@@ -481 +638,3 @@ data class RegularTransactionProposal(
 -    override val proposal: Proposal
 +    override val proposal: Proposal,
 +    val isDonation: Boolean = false,
 +    val isShieldedMax: Boolean = false,
-@@ -523 +679 @@ data class MigrationSweepTransactionProposal(
+@@ -497 +656 @@ data class ExactInputSwapTransactionProposal(
+-) : SwapTransactionProposal
++) : SwapTransactionProposal()
+@@ -505 +664 @@ data class ExactOutputSwapTransactionProposal(
+-) : SwapTransactionProposal
++) : SwapTransactionProposal()
+@@ -523 +682 @@ data class MigrationSweepTransactionProposal(
 -private const val DEFAULT_SHIELDING_THRESHOLD = 100000L
 +private val SUBMISSION_SYNC_TIMEOUT = 8.seconds
-@@ -529,0 +686,30 @@ private const val MULTI_SUBMIT_REJECTED_STATUS_PREFIX = "rejected code: "
+@@ -529,0 +689,30 @@ private const val MULTI_SUBMIT_REJECTED_STATUS_PREFIX = "rejected code: "
 +
 +// ZIP 219 applies to each transaction, including change, even if net Sapling value decreases.
 +private fun Proposal.requireCompatibleSaplingInputs(): Proposal {
@@ -93643,33 +93656,46 @@ index 9f37c1d93..76ed6bf5a 100644
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapper.kt
-index 717411935..83d0409fc 100644
+index 717411935..0f0a85203 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapper.kt
-@@ -5,0 +6,2 @@ import co.electriccoin.zcash.ui.R
+@@ -5,0 +6,4 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.repository.fundingCutoff
++import co.electriccoin.zcash.ui.common.model.SwapAddress
++import co.electriccoin.zcash.ui.common.model.ZcashShieldedSwapAddress
 +import co.electriccoin.zcash.ui.common.model.ZcashTransparentSwapAddress
-@@ -8,0 +11 @@ import co.electriccoin.zcash.ui.common.model.SwapMode.FLEX_INPUT
+@@ -8,0 +13 @@ import co.electriccoin.zcash.ui.common.model.SwapMode.FLEX_INPUT
 +import co.electriccoin.zcash.ui.common.model.IndependentPriceCheck
-@@ -11,0 +15,2 @@ import co.electriccoin.zcash.ui.design.component.SwapTokenAmountState
+@@ -11,0 +17,2 @@ import co.electriccoin.zcash.ui.design.component.SwapTokenAmountState
 +import co.electriccoin.zcash.ui.design.component.QuoteValueDifferenceState
 +import co.electriccoin.zcash.ui.design.util.Ellipsize
-@@ -14,0 +20 @@ import co.electriccoin.zcash.ui.design.util.stringResByAddress
+@@ -14,0 +22 @@ import co.electriccoin.zcash.ui.design.util.stringResByAddress
 +import co.electriccoin.zcash.ui.design.util.stringResByCurrencyNumber
-@@ -16 +21,0 @@ import co.electriccoin.zcash.ui.design.util.stringResByDynamicCurrencyNumber
+@@ -16 +23,0 @@ import co.electriccoin.zcash.ui.design.util.stringResByDynamicCurrencyNumber
 -import co.electriccoin.zcash.ui.design.util.stringResByDynamicNumber
-@@ -23,0 +29,2 @@ import java.math.RoundingMode
+@@ -23,0 +31,2 @@ import java.math.RoundingMode
 +import kotlin.time.Clock
 +import kotlin.time.Duration.Companion.minutes
-@@ -31 +38,4 @@ internal class SwapQuoteVMMapper {
+@@ -31 +40,4 @@ internal class SwapQuoteVMMapper {
 -        onNavigateToOnRampSwap: () -> Unit
 +        onNavigateToOnRampSwap: () -> Unit,
 +        priceCheck: IndependentPriceCheck? = null,
 +        expired: () -> Boolean = { Clock.System.now() >= state.quote.fundingCutoff },
 +        onExpiredBack: () -> Unit = onBack,
-@@ -33,0 +44 @@ internal class SwapQuoteVMMapper {
+@@ -33,0 +46,9 @@ internal class SwapQuoteVMMapper {
 +            val isExpired = expired()
-@@ -48,12 +59,12 @@ internal class SwapQuoteVMMapper {
++            val deposit = quote.depositAddress
++            val local = quote.mode != FLEX_INPUT && quote.originAsset.isZCashAsset
++            val reviewedDeposit =
++                if (local && deposit is ZcashShieldedSwapAddress && proposal?.paysTransparent == true) {
++                    ZcashTransparentSwapAddress(deposit.address)
++                } else {
++                    deposit
++                }
+@@ -43 +64 @@ internal class SwapQuoteVMMapper {
+-                from = createFromState(),
++                from = createFromState(reviewedDeposit),
+@@ -48,12 +69,11 @@ internal class SwapQuoteVMMapper {
 -                infoText = createInfoText(),
 -                primaryButton =
 -                    ButtonState(
@@ -93685,8 +93711,7 @@ index 717411935..83d0409fc 100644
 +                infoText = if (isExpired) stringRes(R.string.private_wallet_quote_expired) else createInfoText(),
 +                priceCheck = priceCheck?.let(::mapPriceCheck),
 +                minimumDeposit = quote.minimumDepositInfo(),
-+                publicDeposit = quote.mode != FLEX_INPUT && quote.originAsset.isZCashAsset &&
-+                    quote.depositAddress is ZcashTransparentSwapAddress,
++                publicDeposit = local && reviewedDeposit is ZcashTransparentSwapAddress,
 +                primaryButton = createPrimaryButton(
 +                    priceCheck = priceCheck,
 +                    isExpired = isExpired,
@@ -93694,7 +93719,7 @@ index 717411935..83d0409fc 100644
 +                    onExpiredBack = onExpiredBack,
 +                    onConfirm = if (quote.destinationAsset.isZCashAsset) onNavigateToOnRampSwap else onSubmitQuoteClick,
 +                )
-@@ -62,0 +74,18 @@ internal class SwapQuoteVMMapper {
+@@ -62,0 +83,18 @@ internal class SwapQuoteVMMapper {
 +    private fun SwapQuoteInternalState.createPrimaryButton(
 +        priceCheck: IndependentPriceCheck?,
 +        isExpired: Boolean,
@@ -93713,23 +93738,23 @@ index 717411935..83d0409fc 100644
 +        onClick = if (isExpired) onExpiredBack else ({ if (!expired()) onConfirm() }),
 +    )
 +
-@@ -65,0 +95,6 @@ internal class SwapQuoteVMMapper {
+@@ -65,0 +104,6 @@ internal class SwapQuoteVMMapper {
 +        val minimum = quote.minimumAmountOut?.let {
 +            stringRes(
 +                R.string.private_minimum_received,
 +                stringResByCurrencyNumber(it, quote.destinationAsset.tokenTicker, minDecimals = 0)
 +            )
 +        }
-@@ -67 +102 @@ internal class SwapQuoteVMMapper {
+@@ -67 +111 @@ internal class SwapQuoteVMMapper {
 -        return stringRes(
 +        return minimum ?: stringRes(
-@@ -92,2 +127,3 @@ internal class SwapQuoteVMMapper {
+@@ -92,2 +136,3 @@ internal class SwapQuoteVMMapper {
 -                title = stringResByAddress(quote.destinationAddress.address),
 -                subtitle = null
 +                title = stringResByAddress(quote.destinationAddress.address, Ellipsize.NONE),
 +                subtitle = null,
 +                layout = SwapQuoteInfoLayout.STACKED
-@@ -96,7 +132,2 @@ internal class SwapQuoteVMMapper {
+@@ -96,7 +141,2 @@ internal class SwapQuoteVMMapper {
 -                description = stringRes(R.string.swapAndPay_totalFees),
 -                title =
 -                    if (quote.destinationAsset.isZCashAsset) {
@@ -93739,33 +93764,33 @@ index 717411935..83d0409fc 100644
 -                    }.withStyle(),
 +                description = stringRes(R.string.private_wallet_transaction_fee),
 +                title = stringRes(totalFeesZatoshi).withStyle(),
-@@ -107,0 +139,6 @@ internal class SwapQuoteVMMapper {
+@@ -107,0 +148,6 @@ internal class SwapQuoteVMMapper {
 +            ).takeIf { !quote.destinationAsset.isZCashAsset && totalFeesZatoshi.value > 0 },
 +            SwapQuoteInfoItem(
 +                description = stringRes(R.string.private_provider_costs),
 +                title = stringRes(R.string.private_provider_costs_included).withStyle(),
 +                subtitle = null,
 +                layout = SwapQuoteInfoLayout.STACKED
-@@ -111 +148,4 @@ internal class SwapQuoteVMMapper {
+@@ -111 +157,4 @@ internal class SwapQuoteVMMapper {
 -                val slippageUsd = quote.amountOutUsd.multiply(slippage)
 +                val allowance = quote.inputAllowance ?: quote.amountInFormatted.multiply(slippage)
 +                val slippageUsd = quote.amountInUsd
 +                    .divide(quote.amountInFormatted, MathContext.DECIMAL128)
 +                    .multiply(allowance)
-@@ -113,5 +153 @@ internal class SwapQuoteVMMapper {
+@@ -113,5 +162 @@ internal class SwapQuoteVMMapper {
 -                    quote.amountInFormatted
 -                        .multiply(
 -                            slippage,
 -                            MathContext.DECIMAL128
 -                        ).convertZecToZatoshi()
 +                    allowance.convertZecToZatoshi()
-@@ -122 +158 @@ internal class SwapQuoteVMMapper {
+@@ -122 +167 @@ internal class SwapQuoteVMMapper {
 -                            R.string.swapAndPay_maxSlippage,
 +                            R.string.private_included_input_allowance,
-@@ -127 +163 @@ internal class SwapQuoteVMMapper {
+@@ -127 +172 @@ internal class SwapQuoteVMMapper {
 -                        stringResByDynamicCurrencyNumber(slippageUsd, FiatCurrency.USD.symbol).withStyle()
 +                        quoteFiatAmount(slippageUsd, quote.amountInUsd.signum() > 0).withStyle()
-@@ -136,3 +172,8 @@ internal class SwapQuoteVMMapper {
+@@ -136,3 +181,8 @@ internal class SwapQuoteVMMapper {
 -            description = stringRes(R.string.swapAndPay_totalAmount),
 -            title = stringResByDynamicCurrencyNumber(total, quote.originAsset.tokenTicker).withStyle(),
 -            subtitle = stringResByDynamicCurrencyNumber(totalUsd, FiatCurrency.USD.symbol).withStyle()
@@ -93777,25 +93802,28 @@ index 717411935..83d0409fc 100644
 +                },
 +            title = stringResByCurrencyNumber(total, quote.originAsset.tokenTicker, minDecimals = 0).withStyle(),
 +            subtitle = quoteFiatAmount(totalUsd, quote.amountInUsd.signum() > 0).withStyle()
-@@ -144,3 +185,3 @@ internal class SwapQuoteVMMapper {
+@@ -141 +191 @@ internal class SwapQuoteVMMapper {
+-    private fun SwapQuoteInternalState.createFromState(): SwapTokenAmountState =
++    private fun SwapQuoteInternalState.createFromState(deposit: SwapAddress): SwapTokenAmountState =
+@@ -144,3 +194,3 @@ internal class SwapQuoteVMMapper {
 -            smallIcon = quote.originAsset.swapQuoteChainIcon(isShielded = true),
 -            amount = stringResByDynamicNumber(quote.amountInFormatted),
 -            fiatAmount = stringResByDynamicCurrencyNumber(quote.amountInUsd, FiatCurrency.USD.symbol),
-+            smallIcon = quote.originAsset.swapQuoteChainIcon(quote.depositAddress),
++            smallIcon = quote.originAsset.swapQuoteChainIcon(deposit),
 +            amount = stringResByNumber(quote.amountInFormatted, minDecimals = 0),
 +            fiatAmount = quoteFiatAmount(quote.amountInUsd),
-@@ -154 +195 @@ internal class SwapQuoteVMMapper {
+@@ -154 +204 @@ internal class SwapQuoteVMMapper {
 -            smallIcon = quote.destinationAsset.swapQuoteChainIcon(isShielded = true),
 +            smallIcon = quote.destinationAsset.swapQuoteChainIcon(quote.destinationAddress),
-@@ -156 +197 @@ internal class SwapQuoteVMMapper {
+@@ -156 +206 @@ internal class SwapQuoteVMMapper {
 -                stringResByDynamicNumber(
 +                stringResByNumber(
-@@ -157,0 +199 @@ internal class SwapQuoteVMMapper {
+@@ -157,0 +208 @@ internal class SwapQuoteVMMapper {
 +                    minDecimals = 0,
-@@ -159 +201 @@ internal class SwapQuoteVMMapper {
+@@ -159 +210 @@ internal class SwapQuoteVMMapper {
 -            fiatAmount = stringResByDynamicCurrencyNumber(quote.amountOutUsd, FiatCurrency.USD.symbol),
 +            fiatAmount = quoteFiatAmount(quote.amountOutUsd),
-@@ -161 +203,24 @@ internal class SwapQuoteVMMapper {
+@@ -161 +212,24 @@ internal class SwapQuoteVMMapper {
 -            chain = quote.destinationAsset.chainName
 +            chain = quote.destinationAsset.chainName,
 +            valueDifference = createValueDifference(),
@@ -93821,7 +93849,7 @@ index 717411935..83d0409fc 100644
 +            explanation = stringRes(scope),
 +            isNegative = rounded.signum() < 0,
 +            validUntilMillis = minOf(quote.timestamp + 3.minutes, quote.deadline).toEpochMilliseconds(),
-@@ -162,0 +228,54 @@ internal class SwapQuoteVMMapper {
+@@ -162,0 +237,54 @@ internal class SwapQuoteVMMapper {
 +    }
 +
 +    private fun quoteFiatAmount(usd: BigDecimal, available: Boolean = usd.signum() > 0): StringResource =
@@ -110265,8 +110293,37 @@ index 000000000..effc1cdb4
 +        assertContentEquals(ByteArray(1), bytes)
 +    }
 +}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/PoolProposalFixture.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/PoolProposalFixture.kt
+new file mode 100644
+index 000000000..a78890a15
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/PoolProposalFixture.kt
+@@ -0,0 +1,23 @@
++package co.electriccoin.zcash.ui.common.datasource
++
++import cash.z.ecc.android.sdk.model.Proposal
++import cash.z.wallet.sdk.internal.ffi.ProposalOuterClass
++import cash.z.wallet.sdk.internal.ffi.ProposalOuterClass.ValuePool
++import io.mockk.every
++import io.mockk.mockk
++
++internal fun poolProposal(secondInput: ValuePool, payment: ValuePool, change: ValuePool): Proposal {
++    fun input(pool: ValuePool) = ProposalOuterClass.ProposedInput.newBuilder().setReceivedOutput(
++        ProposalOuterClass.ReceivedOutput.newBuilder().setValuePool(pool).setValue(50_000L)
++    )
++    val step = ProposalOuterClass.ProposalStep.newBuilder()
++        .addInputs(input(ValuePool.Sapling))
++        .addInputs(input(secondInput))
++        .addPaymentOutputPools(ProposalOuterClass.PaymentOutputPool.newBuilder().setValuePool(payment))
++        .setBalance(
++            ProposalOuterClass.TransactionBalance.newBuilder()
++                .addProposedChange(ProposalOuterClass.ChangeValue.newBuilder().setValuePool(change))
++        )
++    val bytes = ProposalOuterClass.Proposal.newBuilder().addSteps(step).build().toByteArray()
++    return mockk { every { toByteArray() } returns bytes }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt
-index 4c13e2085..937983567 100644
+index 4c13e2085..480b366f1 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSourceTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -110276,26 +110333,25 @@ index 4c13e2085..937983567 100644
 +import cash.z.ecc.android.sdk.model.FirstClassByteArray
 @@ -6,0 +10 @@ import cash.z.ecc.android.sdk.model.Memo
 +import cash.z.ecc.android.sdk.model.TransactionSubmitResult
-@@ -10,0 +15,5 @@ import cash.z.ecc.android.sdk.model.ZecSend
+@@ -10,0 +15,4 @@ import cash.z.ecc.android.sdk.model.ZecSend
 +import cash.z.ecc.android.sdk.type.AddressType
-+import cash.z.wallet.sdk.internal.ffi.ProposalOuterClass
 +import cash.z.wallet.sdk.internal.ffi.ProposalOuterClass.ValuePool
 +import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 +import co.electriccoin.zcash.ui.common.model.SubmitResult
-@@ -12,0 +22 @@ import io.mockk.coEvery
+@@ -12,0 +21 @@ import io.mockk.coEvery
 +import io.mockk.coVerify
-@@ -14,0 +25,4 @@ import io.mockk.mockk
+@@ -14,0 +24,4 @@ import io.mockk.mockk
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 +import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.CoroutineStart
 +import kotlinx.coroutines.async
-@@ -15,0 +30 @@ import kotlinx.coroutines.runBlocking
+@@ -15,0 +29 @@ import kotlinx.coroutines.runBlocking
 +import co.electriccoin.zcash.ui.screen.reviewtransaction.publicPaymentNotice
-@@ -16,0 +32 @@ import org.junit.Test
+@@ -16,0 +31 @@ import org.junit.Test
 +import kotlin.test.assertEquals
-@@ -17,0 +34 @@ import kotlin.test.assertFailsWith
+@@ -17,0 +33 @@ import kotlin.test.assertFailsWith
 +import kotlin.test.assertIs
-@@ -32,0 +50,337 @@ class ProposalDataSourceTest {
+@@ -32,0 +49,321 @@ class ProposalDataSourceTest {
 +    @Test
 +    fun refusedRelayStopsBeforePaymentCreationWithoutUsingAutomaticServers() = runBlocking {
 +        val refused = LightWalletEndpoint("ohttp.zec-private.invalid", 443, true)
@@ -110440,22 +110496,6 @@ index 4c13e2085..937983567 100644
 +        coEvery { sdk.validateAddress(RECIPIENT) } throws kotlinx.coroutines.CancellationException("closed")
 +        assertFailsWith<kotlinx.coroutines.CancellationException> { source.createProposal(account, send()) }
 +        Unit
-+    }
-+
-+    private fun poolProposal(secondInput: ValuePool, payment: ValuePool, change: ValuePool): Proposal {
-+        fun input(pool: ValuePool) = ProposalOuterClass.ProposedInput.newBuilder().setReceivedOutput(
-+            ProposalOuterClass.ReceivedOutput.newBuilder().setValuePool(pool).setValue(50_000L)
-+        )
-+        val step = ProposalOuterClass.ProposalStep.newBuilder()
-+            .addInputs(input(ValuePool.Sapling))
-+            .addInputs(input(secondInput))
-+            .addPaymentOutputPools(ProposalOuterClass.PaymentOutputPool.newBuilder().setValuePool(payment))
-+            .setBalance(
-+                ProposalOuterClass.TransactionBalance.newBuilder()
-+                    .addProposedChange(ProposalOuterClass.ChangeValue.newBuilder().setValuePool(change))
-+            )
-+        val bytes = ProposalOuterClass.Proposal.newBuilder().addSteps(step).build().toByteArray()
-+        return mockk { every { toByteArray() } returns bytes }
 +    }
 +
 +    @Test
@@ -110633,7 +110673,7 @@ index 4c13e2085..937983567 100644
 +            coVerify(exactly = 1) { synchronizer.proposeFulfillingPaymentUri(sdkAccount, uri) }
 +        }
 +
-@@ -134,2 +488,64 @@ class ProposalDataSourceTest {
+@@ -134,2 +471,64 @@ class ProposalDataSourceTest {
 -    private fun dataSource(synchronizer: Synchronizer): ProposalDataSource =
 -        ProposalDataSourceImpl(
 +    @Test
@@ -110700,9 +110740,9 @@ index 4c13e2085..937983567 100644
 +        coEvery { synchronizer.isTPQAddress(RECIPIENT) } returns false
 +        coEvery { synchronizer.canReceiveMemo(RECIPIENT) } returns true
 +        return ProposalDataSourceImpl(
-@@ -140,0 +557 @@ class ProposalDataSourceTest {
+@@ -140,0 +540 @@ class ProposalDataSourceTest {
 +    }
-@@ -150,0 +568 @@ class ProposalDataSourceTest {
+@@ -150,0 +551 @@ class ProposalDataSourceTest {
 +        const val ZIP321_RECIPIENT = "t1Rv4exT7bqhZqi2j7xz8bUHDMxwosrjADU"
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ServerSelectionPolicyTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/ServerSelectionPolicyTest.kt
 index 88e66c26a..517291d9c 100644
@@ -143441,7 +143481,7 @@ index 881e28b09..74f1857a7 100644
 @@ -79,0 +80 @@ class SwapQuoteVMGiftCardLinkTest {
 +            independentPrices = mockk(relaxed = true),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapperTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapperTest.kt
-index 38427672d..2a2d31d48 100644
+index 38427672d..e1d939963 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapperTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapperTest.kt
 @@ -2,0 +3,21 @@ package co.electriccoin.zcash.ui.screen.swap.quote
@@ -143466,9 +143506,20 @@ index 38427672d..2a2d31d48 100644
 +import androidx.compose.ui.unit.dp
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 +import androidx.compose.ui.test.onNodeWithText
-@@ -6,0 +28 @@ import co.electriccoin.zcash.ui.R
+@@ -3,0 +25,10 @@ import cash.z.ecc.android.sdk.model.Account
++import cash.z.ecc.android.sdk.model.Memo
++import cash.z.ecc.android.sdk.model.WalletAddress
++import cash.z.ecc.android.sdk.model.Zatoshi
++import cash.z.wallet.sdk.internal.ffi.ProposalOuterClass.ValuePool
++import co.electriccoin.zcash.ui.common.datasource.ExactInputSwapTransactionProposal
++import co.electriccoin.zcash.ui.common.datasource.ExactOutputSwapTransactionProposal
++import co.electriccoin.zcash.ui.common.datasource.poolProposal
++import co.electriccoin.zcash.ui.common.model.ZcashShieldedSwapAddress
++import io.mockk.every
++import io.mockk.verify
+@@ -6,0 +38 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.model.IndependentPriceCheck
-@@ -15,0 +38,9 @@ import co.electriccoin.zcash.ui.design.util.StyledStringResource
+@@ -15,0 +48,9 @@ import co.electriccoin.zcash.ui.design.util.StyledStringResource
 +import co.electriccoin.zcash.ui.design.util.getString
 +import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 +import co.electriccoin.zcash.ui.design.theme.AppearanceMode
@@ -143478,18 +143529,18 @@ index 38427672d..2a2d31d48 100644
 +import co.electriccoin.zcash.ui.design.util.withStyle
 +import java.util.Locale
 +import org.junit.Rule
-@@ -17,0 +49 @@ import org.robolectric.RobolectricTestRunner
+@@ -17,0 +59 @@ import org.robolectric.RobolectricTestRunner
 +import org.robolectric.RuntimeEnvironment
-@@ -18,0 +51 @@ import org.robolectric.annotation.Config
+@@ -18,0 +61 @@ import org.robolectric.annotation.Config
 +import org.robolectric.annotation.GraphicsMode
-@@ -20,0 +54,2 @@ import kotlin.test.assertEquals
+@@ -20,0 +64,2 @@ import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
 +import kotlin.test.assertTrue
-@@ -31 +66,2 @@ import kotlin.test.assertEquals
+@@ -31 +76,2 @@ import kotlin.test.assertEquals
 -@Config(sdk = [34])
 +@Config(sdk = [34], qualifiers = "w411dp-h891dp")
 +@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@@ -32,0 +69,175 @@ class SwapQuoteVMMapperTest {
+@@ -32,0 +79,211 @@ class SwapQuoteVMMapperTest {
 +    @Test
 +    fun ordinaryMarketComparisonUsesOneRowWithDirectionalValueAndSourceHelp() {
 +        val cases = mapOf(
@@ -143549,6 +143600,42 @@ index 38427672d..2a2d31d48 100644
 +            co.electriccoin.zcash.ui.design.util.imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_shielded),
 +            shielded.from.smallIcon
 +        )
++    }
++
++    @Test
++    fun localFundingFollowsThePaymentPoolForMixedAddresses() = kotlinx.coroutines.runBlocking {
++        val destination = WalletAddress.Unified.new("unified")
++        for (mode in listOf(SwapMode.EXACT_INPUT, SwapMode.EXACT_OUTPUT)) {
++            val quote = FakeSwapQuote(
++                destinationAsset = SwapAssetTestFixture.asset(tokenTicker = "btc", chainTicker = "btc"),
++                originAsset = SwapAssetTestFixture.zecAsset(),
++                mode = mode,
++                depositAddress = ZcashShieldedSwapAddress(destination.address)
++            )
++            for (public in listOf(true, false)) {
++                val payment = if (public) ValuePool.Transparent else ValuePool.Orchard
++                val change = if (public) ValuePool.Orchard else ValuePool.Transparent
++                val sdk = poolProposal(change, payment, change)
++                every { sdk.totalFeeRequired() } returns Zatoshi(10_000)
++                val draft = if (mode == SwapMode.EXACT_INPUT) {
++                    ExactInputSwapTransactionProposal(destination, Zatoshi(100), Memo(""), sdk, quote)
++                } else {
++                    ExactOutputSwapTransactionProposal(destination, Zatoshi(100), Memo(""), sdk, quote)
++                }
++                val state = SwapQuoteInternalState(draft, quote, zashi())
++                repeat(2) {
++                    val rendered = mapper.createState(state, {}, {}, {})
++                    assertEquals(public, rendered.publicDeposit)
++                    val icon = if (public) {
++                        co.electriccoin.zcash.ui.design.R.drawable.ic_zec_unshielded
++                    } else {
++                        co.electriccoin.zcash.ui.design.R.drawable.ic_zec_shielded
++                    }
++                    assertEquals(co.electriccoin.zcash.ui.design.util.imageRes(icon), rendered.from.smallIcon)
++                }
++                verify(exactly = 1) { sdk.toByteArray() }
++            }
++        }
 +    }
 +
 +    @Test
@@ -143665,7 +143752,7 @@ index 38427672d..2a2d31d48 100644
 +    @get:Rule
 +    val composeTestRule = createComposeRule()
 +
-@@ -68,0 +280,153 @@ class SwapQuoteVMMapperTest {
+@@ -68,0 +326,153 @@ class SwapQuoteVMMapperTest {
 +    @Test
 +    fun incomingQuoteDoesNotInventAWalletTransactionFee() {
 +        val items = createItems(zashi(), SwapAssetTestFixture.zecAsset())
@@ -143819,7 +143906,7 @@ index 38427672d..2a2d31d48 100644
 +
 +    private val recipient = "0x" + "ab".repeat(18) + "1234"
 +
-@@ -79 +443,5 @@ class SwapQuoteVMMapperTest {
+@@ -79 +489,5 @@ class SwapQuoteVMMapperTest {
 -                        quote = FakeSwapQuote(destinationAsset = destinationAsset, mode = mode),
 +                        quote = FakeSwapQuote(
 +                            destinationAsset = destinationAsset,

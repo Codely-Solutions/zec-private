@@ -4,6 +4,8 @@ import cash.z.ecc.android.sdk.ext.convertZecToZatoshi
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.repository.fundingCutoff
+import co.electriccoin.zcash.ui.common.model.SwapAddress
+import co.electriccoin.zcash.ui.common.model.ZcashShieldedSwapAddress
 import co.electriccoin.zcash.ui.common.model.ZcashTransparentSwapAddress
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_INPUT
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_OUTPUT
@@ -42,6 +44,14 @@ internal class SwapQuoteVMMapper {
     ): SwapQuoteState.Success =
         with(state) {
             val isExpired = expired()
+            val deposit = quote.depositAddress
+            val local = quote.mode != FLEX_INPUT && quote.originAsset.isZCashAsset
+            val reviewedDeposit =
+                if (local && deposit is ZcashShieldedSwapAddress && proposal?.paysTransparent == true) {
+                    ZcashTransparentSwapAddress(deposit.address)
+                } else {
+                    deposit
+                }
             return SwapQuoteState.Success(
                 title =
                     when {
@@ -51,7 +61,7 @@ internal class SwapQuoteVMMapper {
                         else -> throw IllegalStateException("Unknown swap mode")
                     },
                 rotateIcon = quote.mode == EXACT_OUTPUT,
-                from = createFromState(),
+                from = createFromState(reviewedDeposit),
                 to = createToState(),
                 items = createItems(),
                 amount = createTotalAmountState(),
@@ -59,8 +69,7 @@ internal class SwapQuoteVMMapper {
                 infoText = if (isExpired) stringRes(R.string.private_wallet_quote_expired) else createInfoText(),
                 priceCheck = priceCheck?.let(::mapPriceCheck),
                 minimumDeposit = quote.minimumDepositInfo(),
-                publicDeposit = quote.mode != FLEX_INPUT && quote.originAsset.isZCashAsset &&
-                    quote.depositAddress is ZcashTransparentSwapAddress,
+                publicDeposit = local && reviewedDeposit is ZcashTransparentSwapAddress,
                 primaryButton = createPrimaryButton(
                     priceCheck = priceCheck,
                     isExpired = isExpired,
@@ -179,10 +188,10 @@ internal class SwapQuoteVMMapper {
             subtitle = quoteFiatAmount(totalUsd, quote.amountInUsd.signum() > 0).withStyle()
         )
 
-    private fun SwapQuoteInternalState.createFromState(): SwapTokenAmountState =
+    private fun SwapQuoteInternalState.createFromState(deposit: SwapAddress): SwapTokenAmountState =
         SwapTokenAmountState(
             bigIcon = quote.originAsset.swapQuoteTokenIcon(),
-            smallIcon = quote.originAsset.swapQuoteChainIcon(quote.depositAddress),
+            smallIcon = quote.originAsset.swapQuoteChainIcon(deposit),
             amount = stringResByNumber(quote.amountInFormatted, minDecimals = 0),
             fiatAmount = quoteFiatAmount(quote.amountInUsd),
             token = stringRes(quote.originAsset.tokenTicker),

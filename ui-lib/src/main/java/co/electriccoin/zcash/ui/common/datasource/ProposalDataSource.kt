@@ -614,8 +614,11 @@ internal fun Proposal.hasTransparentPayment(): Boolean =
         step.paymentOutputPoolsList.any { it.valuePool == ValuePool.Transparent }
     }
 
-sealed interface SwapTransactionProposal : SendTransactionProposal {
-    val quote: SwapQuote
+sealed class SwapTransactionProposal : SendTransactionProposal {
+    abstract val quote: SwapQuote
+
+    // The quote refreshes every second. Decode the immutable SDK proposal only once per payment.
+    internal val paysTransparent by lazy { proposal.hasTransparentPayment() }
 
     val totalFees: Zatoshi
         get() = quote.getTotalFeesZatoshi(proposal)
@@ -650,7 +653,7 @@ data class ExactInputSwapTransactionProposal(
     override val memo: Memo,
     override val proposal: Proposal,
     override val quote: SwapQuote,
-) : SwapTransactionProposal
+) : SwapTransactionProposal()
 
 data class ExactOutputSwapTransactionProposal(
     override val destination: WalletAddress,
@@ -658,7 +661,7 @@ data class ExactOutputSwapTransactionProposal(
     override val memo: Memo,
     override val proposal: Proposal,
     override val quote: SwapQuote,
-) : SwapTransactionProposal
+) : SwapTransactionProposal()
 
 /**
  * IMMEDIATE-mode migration send-max: an ordinary send proposal (see
