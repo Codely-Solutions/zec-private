@@ -20,10 +20,13 @@ class SynchronizerProviderTest {
         ownership.retire()
         assertFalse(ownership.current(old))
         assertTrue(ownership.retiring(old))
+        assertFalse(ownership.current(null))
         published.value = null
+        assertTrue(ownership.current(null))
         ownership.retire()
         assertFalse(ownership.current(next))
         published.value = next
+        assertFalse(ownership.current(null))
         assertTrue(ownership.current(next))
         assertFalse(ownership.current(old))
     }

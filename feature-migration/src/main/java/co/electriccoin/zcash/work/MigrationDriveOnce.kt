@@ -487,8 +487,7 @@ class MigrationDriveOnce(
                         // A sync may finish during the pause, reservation or retry delay. Reading get()
                         // here would count this attempt's own reservation against it.
                         sdk.executeScheduled(NetworkPrivacyOptions(useTor = useTor)) {
-                            !crossing || permitsMigrationCrossing(
-                                synchronizerProvider.synchronizer.value,
+                            !crossing || synchronizerProvider.permitsMigrationCrossing(
                                 { lastNetworkActivity.latestSync },
                                 buffer,
                             )
@@ -892,16 +891,16 @@ internal suspend fun LastNetworkActivityStorageProvider.trackMigrationAttempt(
 
 // Slipstream pause gates bursts and resubmission, not the native network session.
 // Recheck its live state after route validation and on every retry, without suspending.
-internal fun permitsMigrationCrossing(
-    engine: Synchronizer?,
+internal fun SynchronizerProvider.permitsMigrationCrossing(
     latestSync: () -> java.time.Instant?,
     buffer: Duration,
     now: Long = nowEpochSeconds(),
 ): Boolean {
+    val engine = synchronizer.value
     val status = engine?.status as? StateFlow<Synchronizer.Status>
     val syncing = engine != null && (status == null || status.value == Synchronizer.Status.SYNCING)
     return decideBroadcastPreflight(syncing, now, latestSync()?.epochSecond, buffer.inWholeSeconds) ==
-        BroadcastPreflight.BROADCAST
+        BroadcastPreflight.BROADCAST && matchesSynchronizerSnapshot(engine)
 }
 
 // The completion collector may still be waiting to run when status changes.

@@ -51,8 +51,11 @@ interface SynchronizerProvider {
 
     suspend fun getVotingWalletDbPath(): String
 
-    fun isCurrentSynchronizer(engine: Synchronizer): Boolean =
-        synchronizer.value === engine && !isAwaitingReplacement(engine)
+    fun isCurrentSynchronizer(engine: Synchronizer): Boolean = matchesSynchronizerSnapshot(engine)
+
+    /** A missing observer value only means idle if the coordinator also has no engine. */
+    fun matchesSynchronizerSnapshot(engine: Synchronizer?): Boolean =
+        synchronizer.value === engine && (engine == null || !isAwaitingReplacement(engine))
 
     fun isAwaitingReplacement(engine: Synchronizer): Boolean = false
 
@@ -70,7 +73,7 @@ internal class SynchronizerOwnership(private val published: StateFlow<Synchroniz
 
     fun retiring(engine: Synchronizer) = retiringEngine?.get() === engine
 
-    fun current(engine: Synchronizer) = published.value === engine && !retiring(engine)
+    fun current(engine: Synchronizer?) = published.value === engine && (engine == null || !retiring(engine))
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -167,7 +170,7 @@ class SynchronizerProviderImpl(
     override suspend fun getVotingWalletDbPath(): String =
         getSynchronizer().getWalletDbPathForVoting()
 
-    override fun isCurrentSynchronizer(engine: Synchronizer) = ownership.current(engine)
+    override fun matchesSynchronizerSnapshot(engine: Synchronizer?) = ownership.current(engine)
 
     override fun isAwaitingReplacement(engine: Synchronizer) = ownership.retiring(engine)
 

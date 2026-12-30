@@ -13322,7 +13322,7 @@ index 585ec61b0..000000000
 -    private fun onBack() = navigationRouter.back()
 -}
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt
-index 79bb58513..d452e8199 100644
+index 79bb58513..8a05408ee 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt
 @@ -13,0 +14 @@ import cash.z.ecc.android.sdk.TransferAttemptOutcome
@@ -13582,26 +13582,25 @@ index 79bb58513..d452e8199 100644
 @@ -425,0 +472,2 @@ class MigrationDriveOnce(
 +        val crossing = nextCandidate?.isTransfer != false
 +        val buffer = sdk.privacySyncBufferDuration()
-@@ -438 +486,11 @@ class MigrationDriveOnce(
+@@ -438 +486,10 @@ class MigrationDriveOnce(
 -                    sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = useTor), useEstimatedTip = true)
 +                    lastNetworkActivity.trackMigrationAttempt(crossing) {
 +                        // A sync may finish during the pause, reservation or retry delay. Reading get()
 +                        // here would count this attempt's own reservation against it.
 +                        sdk.executeScheduled(NetworkPrivacyOptions(useTor = useTor)) {
-+                            !crossing || permitsMigrationCrossing(
-+                                synchronizerProvider.synchronizer.value,
++                            !crossing || synchronizerProvider.permitsMigrationCrossing(
 +                                { lastNetworkActivity.latestSync },
 +                                buffer,
 +                            )
 +                        }
 +                    }
-@@ -448 +506 @@ class MigrationDriveOnce(
+@@ -448 +505 @@ class MigrationDriveOnce(
 -                // The estimate raced ahead of the engine's own due check — re-arm normally.
 +                // The engine or the latest sync moved the next safe broadcast time.
-@@ -459 +517 @@ class MigrationDriveOnce(
+@@ -459 +516 @@ class MigrationDriveOnce(
 -                    "MigrationDriveOnce: AwaitingProof for ${outcome.transferId} despite a Broadcast step — " +
 +                    "MigrationDriveOnce: AwaitingProof despite a Broadcast step — " +
-@@ -487,8 +545,2 @@ class MigrationDriveOnce(
+@@ -487,8 +544,2 @@ class MigrationDriveOnce(
 -                migrationLog("MigrationDriveOnce: sent — txId=${result.txId.txIdString()}")
 -                // Classify zip318_kind immediately rather than waiting on the mempool watcher or a
 -                // later rescan — our own broadcast path already stores `raw` locally, which makes
@@ -13612,18 +13611,18 @@ index 79bb58513..d452e8199 100644
 -                synchronizerProvider.getSynchronizerOrNull()?.enhanceTransaction(result.txId)
 +                migrationLog("MigrationDriveOnce: sent a migration transaction.")
 +                // The optional SDK lookup would fetch the exact transaction ID on the wallet-wide route.
-@@ -510 +562 @@ class MigrationDriveOnce(
+@@ -510 +561 @@ class MigrationDriveOnce(
 -                if (anyUnsent) {
 +                val followUp = if (anyUnsent) {
-@@ -525 +577 @@ class MigrationDriveOnce(
+@@ -525 +576 @@ class MigrationDriveOnce(
 -                            migrationNotifier.notifyTransferComplete(
 +                            migrationNotifier.notifyTransferSent(
-@@ -535 +587 @@ class MigrationDriveOnce(
+@@ -535 +586 @@ class MigrationDriveOnce(
 -                            migrationNotifier.notifyTransferComplete(
 +                            migrationNotifier.notifyTransferSent(
-@@ -544 +595,0 @@ class MigrationDriveOnce(
+@@ -544 +594,0 @@ class MigrationDriveOnce(
 -                    migrationNotifier.notifyMigrationComplete(accountKeyId)
-@@ -551,0 +603,9 @@ class MigrationDriveOnce(
+@@ -551,0 +602,9 @@ class MigrationDriveOnce(
 +                // The successful native result and its next wake survive an auxiliary preference failure.
 +                try {
 +                    if (pendingMigrationTorFailureStorageProvider.get(accountKeyId)) {
@@ -13633,37 +13632,37 @@ index 79bb58513..d452e8199 100644
 +                    migrationLog("MigrationDriveOnce: could not clear the completed Tor retry marker.")
 +                }
 +                followUp
-@@ -612 +672 @@ class MigrationDriveOnce(
+@@ -612 +671 @@ class MigrationDriveOnce(
 -     * The engine wants [transferId] rebuilt (expired today; unprovable-anchor too once the engine
 +     * The engine wants a transfer rebuilt (expired today; unprovable-anchor too once the engine
-@@ -617 +677 @@ class MigrationDriveOnce(
+@@ -617 +676 @@ class MigrationDriveOnce(
 -    private suspend fun rebuildRun(sdk: OrchardMigrationSdk, accountKeyId: String, transferId: Long) {
 +    private suspend fun rebuildRun(sdk: OrchardMigrationSdk, accountKeyId: String) {
-@@ -619 +679 @@ class MigrationDriveOnce(
+@@ -619 +678 @@ class MigrationDriveOnce(
 -        migrationLog("MigrationDriveOnce: engine requests Rebuild{$transferId} — user-driven reschedule required.")
 +        migrationLog("MigrationDriveOnce: engine requests Rebuild — user-driven reschedule required.")
-@@ -648 +708 @@ class MigrationDriveOnce(
+@@ -648 +707 @@ class MigrationDriveOnce(
 -     * The NU7 activation left the run with a transaction built for the old consensus branch, which
 +     * A network upgrade left the run with a transaction built for the old consensus branch, which
-@@ -657,2 +717,2 @@ class MigrationDriveOnce(
+@@ -657,2 +716,2 @@ class MigrationDriveOnce(
 -            "MigrationDriveOnce: the NU7 activation ($activationHeight) interrupted the run — cancelling it, " +
 -                "the user is offered a new migration. (account=$accountKeyId)"
 +            "MigrationDriveOnce: the network upgrade ($activationHeight) interrupted the run — cancelling it, " +
 +                "the user is offered a new migration."
-@@ -664,3 +724,3 @@ class MigrationDriveOnce(
+@@ -664,3 +723,3 @@ class MigrationDriveOnce(
 -    /** All transactions mined — nothing left to fold anywhere; just stop the chain. */
 -    private suspend fun completeRun(accountKeyId: String) {
 -        migrationLog("MigrationDriveOnce: migration complete — stopping the work chain. (account=$accountKeyId)")
 +    private fun completeRun(accountKeyId: String) {
 +        finishMigrationWake(applicationContext, accountKeyId, completionWake, migrationNotifier)
 +        migrationLog("MigrationDriveOnce: migration complete — stopping the work chain.")
-@@ -684 +744 @@ class MigrationDriveOnce(
+@@ -684 +743 @@ class MigrationDriveOnce(
 -        val stuck = states?.transfers?.firstOrNull { it.blocker == MigrationBlocker.UNPROVABLE_ANCHOR } ?: return
 +        if (states?.transfers?.any { it.blocker == MigrationBlocker.UNPROVABLE_ANCHOR } != true) return
-@@ -687 +747 @@ class MigrationDriveOnce(
+@@ -687 +746 @@ class MigrationDriveOnce(
 -            "MigrationDriveOnce: transfer ${stuck.id} blocked on an unprovable anchor — user-driven reschedule " +
 +            "MigrationDriveOnce: transfer blocked on an unprovable anchor — user-driven reschedule " +
-@@ -744,8 +803,0 @@ class MigrationDriveOnce(
+@@ -744,8 +802,0 @@ class MigrationDriveOnce(
 -        // The full "why" of the chosen wake, so timing is diagnosable from logs alone: the
 -        // engine's own peek, the tip estimate, and the floor.
 -        migrationLog(
@@ -13672,9 +13671,9 @@ index 79bb58513..d452e8199 100644
 -                "estimatedTip=$est, floor=$floor" +
 -                if (delay == null) ", cadence fallback)" else ")"
 -        )
-@@ -757,0 +810 @@ class MigrationDriveOnce(
+@@ -757,0 +809 @@ class MigrationDriveOnce(
 +        private val dailyJob = AtomicReference<Job?>()
-@@ -817,5 +870,61 @@ internal fun migrationCadence(): Duration =
+@@ -817,5 +869,61 @@ internal fun migrationCadence(): Duration =
 -// Same attempt count (3) as MigrationSendingVM.sendOnce()'s foreground retry loop — but not the
 -// same retry trigger: sendOnce() retries while polling for readiness (result == null) and stops
 -// on any non-null result; this retries only on a retryable NetworkError and stops on null. Each
@@ -13705,16 +13704,16 @@ index 79bb58513..d452e8199 100644
 +
 +// Slipstream pause gates bursts and resubmission, not the native network session.
 +// Recheck its live state after route validation and on every retry, without suspending.
-+internal fun permitsMigrationCrossing(
-+    engine: Synchronizer?,
++internal fun SynchronizerProvider.permitsMigrationCrossing(
 +    latestSync: () -> java.time.Instant?,
 +    buffer: Duration,
 +    now: Long = nowEpochSeconds(),
 +): Boolean {
++    val engine = synchronizer.value
 +    val status = engine?.status as? StateFlow<Synchronizer.Status>
 +    val syncing = engine != null && (status == null || status.value == Synchronizer.Status.SYNCING)
 +    return decideBroadcastPreflight(syncing, now, latestSync()?.epochSecond, buffer.inWholeSeconds) ==
-+        BroadcastPreflight.BROADCAST
++        BroadcastPreflight.BROADCAST && matchesSynchronizerSnapshot(engine)
 +}
 +
 +// The completion collector may still be waiting to run when status changes.
@@ -13741,9 +13740,9 @@ index 79bb58513..d452e8199 100644
 +    }
 +}
 +
-@@ -961 +1069,0 @@ private suspend fun handleCompleteStep(
+@@ -961 +1068,0 @@ private suspend fun handleCompleteStep(
 -    accountKeyId: String,
-@@ -969 +1077 @@ private suspend fun handleCompleteStep(
+@@ -969 +1076 @@ private suspend fun handleCompleteStep(
 -                "actually Complete (superseded/failed) — not surfacing as complete. (account=$accountKeyId)"
 +                "actually Complete (superseded/failed) — not surfacing as complete."
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDueAlarmScheduler.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDueAlarmScheduler.kt
@@ -22209,13 +22208,14 @@ index 000000000..a64252fb9
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/work/RoutedMigrationSdkTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/work/RoutedMigrationSdkTest.kt
 new file mode 100644
-index 000000000..7b7d221cb
+index 000000000..4a88a25b6
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/work/RoutedMigrationSdkTest.kt
-@@ -0,0 +1,94 @@
+@@ -0,0 +1,129 @@
 +package co.electriccoin.zcash.work
 +
 +import cash.z.ecc.android.sdk.CloseableSynchronizer
++import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.provider.LastNetworkActivityStorageProvider
 +import kotlinx.coroutines.delay
 +import kotlinx.coroutines.launch
@@ -22256,6 +22256,40 @@ index 000000000..7b7d221cb
 +        coVerify(exactly = 0) { delegate.executeNextPendingTransfer(any(), any()) }
 +    }
 +
++    private fun provider(engine: Synchronizer?) = mockk<SynchronizerProvider> {
++        every { synchronizer } returns MutableStateFlow(engine)
++        every { matchesSynchronizerSnapshot(engine) } returns true
++    }
++
++    @Test
++    fun routeValidationCannotAuthorizeAStaleIdleOrMissingObserver() = runTest {
++        val delegate = mockk<OrchardMigrationSdk>()
++        val wallet = mockk<PersistableWalletProvider>()
++        val endpoint = LightWalletEndpoint("previous.invalid", 443, true)
++        val sdk = RoutedMigrationSdk(delegate, wallet, endpoint, 42L)
++        val old = mockk<Synchronizer> { every { status } returns MutableStateFlow(Synchronizer.Status.SYNCED) }
++        val replacement = mockk<Synchronizer> { every { status } returns MutableStateFlow(Synchronizer.Status.SYNCING) }
++        val observed = MutableStateFlow<Synchronizer?>(old)
++        var actual: Synchronizer? = old
++        val source = mockk<SynchronizerProvider> {
++            every { synchronizer } returns observed
++            every { matchesSynchronizerSnapshot(old) } answers { old === actual }
++            every { matchesSynchronizerSnapshot(null) } answers { actual == null }
++            every { matchesSynchronizerSnapshot(replacement) } answers { replacement === actual }
++        }
++        coEvery { wallet.onMigrationRoute<TransferAttemptOutcome>(endpoint, 42L, any()) } coAnswers {
++            actual = replacement
++            arg<suspend () -> TransferAttemptOutcome>(2).invoke()
++        }
++        val options = NetworkPrivacyOptions(useTor = true)
++        for (snapshot in listOf(old, null, replacement)) {
++            observed.value = snapshot
++            val result = sdk.executeScheduled(options) { source.permitsMigrationCrossing({ null }, 60.seconds) }
++            assertIs<TransferAttemptOutcome.NothingDue>(result)
++        }
++        coVerify(exactly = 0) { delegate.executeNextPendingTransfer(any(), any()) }
++    }
++
 +    @Test
 +    fun retryChecksTheGapAfterRouteValidation() = runTest {
 +        val delegate = mockk<OrchardMigrationSdk>()
@@ -22264,7 +22298,7 @@ index 000000000..7b7d221cb
 +        val sdk = RoutedMigrationSdk(delegate, wallet, endpoint, 42L)
 +        val status = MutableStateFlow(Synchronizer.Status.SYNCED)
 +        val engine = mockk<Synchronizer> { every { this@mockk.status } returns status }
-+        val permits = { permitsMigrationCrossing(engine, { null }, 60.seconds) }
++        val permits = { provider(engine).permitsMigrationCrossing({ null }, 60.seconds) }
 +        var routes = 0
 +        coEvery { wallet.onMigrationRoute<TransferAttemptOutcome>(endpoint, 42L, any()) } coAnswers {
 +            if (++routes == 2) status.value = Synchronizer.Status.SYNCING
@@ -22291,20 +22325,20 @@ index 000000000..7b7d221cb
 +            state.value = Synchronizer.Status.SYNCED
 +        }
 +        assertTrue(engine.observeMigrationIdle(activity))
-+        assertFalse(permitsMigrationCrossing(engine, { last }, 60.seconds, 62))
-+        assertTrue(permitsMigrationCrossing(engine, { last }, 60.seconds, 63))
++        assertFalse(provider(engine).permitsMigrationCrossing({ last }, 60.seconds, 62))
++        assertTrue(provider(engine).permitsMigrationCrossing({ last }, 60.seconds, 63))
 +    }
 +
 +    @Test
 +    fun crossingRequiresTheFullGapAndRefusesAnUnreadableLiveStatus() {
 +        val engine = mockk<Synchronizer> { every { status } returns flowOf(Synchronizer.Status.SYNCED) }
 +        val last = Instant.ofEpochSecond(100L)
-+        assertFalse(permitsMigrationCrossing(engine, { last }, 60.seconds, 160))
++        assertFalse(provider(engine).permitsMigrationCrossing({ last }, 60.seconds, 160))
 +        every { engine.status } returns MutableStateFlow(Synchronizer.Status.SYNCED)
-+        assertFalse(permitsMigrationCrossing(engine, { last }, 60.seconds, 159))
-+        assertTrue(permitsMigrationCrossing(engine, { last }, 60.seconds, 160))
-+        assertFalse(permitsMigrationCrossing(null, { last }, 60.seconds, 159))
-+        assertTrue(permitsMigrationCrossing(null, { last }, 60.seconds, 160))
++        assertFalse(provider(engine).permitsMigrationCrossing({ last }, 60.seconds, 159))
++        assertTrue(provider(engine).permitsMigrationCrossing({ last }, 60.seconds, 160))
++        assertFalse(provider(null).permitsMigrationCrossing({ last }, 60.seconds, 159))
++        assertTrue(provider(null).permitsMigrationCrossing({ last }, 60.seconds, 160))
 +    }
 +}
 diff --git a/feature-viewing-key/build.gradle.kts b/feature-viewing-key/build.gradle.kts
@@ -56776,18 +56810,21 @@ index 4b2a09ed5..78ef2e276 100644
 @@ -77,0 +80 @@ class SwapAssetCacheProviderImpl(
 +        val contractAddress: String? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProvider.kt
-index 5ca17bee4..906688361 100644
+index 5ca17bee4..337353e0d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProvider.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProvider.kt
 @@ -21,0 +22 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 +import kotlinx.coroutines.flow.collectLatest
-@@ -52,0 +54,5 @@ interface SynchronizerProvider {
-+    fun isCurrentSynchronizer(engine: Synchronizer): Boolean =
-+        synchronizer.value === engine && !isAwaitingReplacement(engine)
+@@ -52,0 +54,8 @@ interface SynchronizerProvider {
++    fun isCurrentSynchronizer(engine: Synchronizer): Boolean = matchesSynchronizerSnapshot(engine)
++
++    /** A missing observer value only means idle if the coordinator also has no engine. */
++    fun matchesSynchronizerSnapshot(engine: Synchronizer?): Boolean =
++        synchronizer.value === engine && (engine == null || !isAwaitingReplacement(engine))
 +
 +    fun isAwaitingReplacement(engine: Synchronizer): Boolean = false
 +
-@@ -55,0 +62,14 @@ interface SynchronizerProvider {
+@@ -55,0 +65,14 @@ interface SynchronizerProvider {
 +/** The SDK schedules a reset asynchronously and can still publish the retiring engine. */
 +internal class SynchronizerOwnership(private val published: StateFlow<Synchronizer?>) {
 +    @Volatile
@@ -56799,14 +56836,14 @@ index 5ca17bee4..906688361 100644
 +
 +    fun retiring(engine: Synchronizer) = retiringEngine?.get() === engine
 +
-+    fun current(engine: Synchronizer) = published.value === engine && !retiring(engine)
++    fun current(engine: Synchronizer?) = published.value === engine && (engine == null || !retiring(engine))
 +}
 +
-@@ -64,0 +85 @@ class SynchronizerProviderImpl(
+@@ -64,0 +88 @@ class SynchronizerProviderImpl(
 +    private val walletProvisioning: WalletProvisioning,
-@@ -67,0 +89 @@ class SynchronizerProviderImpl(
+@@ -67,0 +92 @@ class SynchronizerProviderImpl(
 +    private val ownership = SynchronizerOwnership(walletCoordinator.synchronizer)
-@@ -102,0 +125,11 @@ class SynchronizerProviderImpl(
+@@ -102,0 +128,11 @@ class SynchronizerProviderImpl(
 +        scope.launch(Dispatchers.IO) {
 +            synchronizer.flatMapLatest { engine ->
 +                engine?.accountsFlow?.filterNotNull()?.map { engine to it } ?: emptyFlow()
@@ -56818,10 +56855,10 @@ index 5ca17bee4..906688361 100644
 +                }.onFailure { Twig.warn { "Wallet provisioning confirmation is still pending" } }
 +            }
 +        }
-@@ -105 +138 @@ class SynchronizerProviderImpl(
+@@ -105 +141 @@ class SynchronizerProviderImpl(
 -                .flatMapLatest { s -> s?.status ?: emptyFlow() }
 +                .flatMapLatest { engine -> engine?.status?.map { engine to it } ?: emptyFlow() }
-@@ -107,4 +140,6 @@ class SynchronizerProviderImpl(
+@@ -107,4 +143,6 @@ class SynchronizerProviderImpl(
 -                .collect { status ->
 -                    if (status == Synchronizer.Status.SYNCED) {
 -                        runCatching { migrationSyncedHook.value.onSynced() }
@@ -56832,26 +56869,26 @@ index 5ca17bee4..906688361 100644
 +                            migrationSyncedHook.value.onSynced { isCurrentSynchronizer(engine) }
 +                        }
 +                            .onFailure { Twig.warn { "Migration sync hook failed (${it.javaClass.simpleName})" } }
-@@ -120 +155 @@ class SynchronizerProviderImpl(
+@@ -120 +158 @@ class SynchronizerProviderImpl(
 -                .first()
 +                .first(::isCurrentSynchronizer)
-@@ -134,0 +170,4 @@ class SynchronizerProviderImpl(
-+    override fun isCurrentSynchronizer(engine: Synchronizer) = ownership.current(engine)
+@@ -134,0 +173,4 @@ class SynchronizerProviderImpl(
++    override fun matchesSynchronizerSnapshot(engine: Synchronizer?) = ownership.current(engine)
 +
 +    override fun isAwaitingReplacement(engine: Synchronizer) = ownership.retiring(engine)
 +
-@@ -135,0 +175 @@ class SynchronizerProviderImpl(
+@@ -135,0 +178 @@ class SynchronizerProviderImpl(
 +        ownership.retire()
-@@ -189 +229,2 @@ internal fun <T : Any> Flow<T?>.retainWhileWalletExists(
+@@ -189 +232,2 @@ internal fun <T : Any> Flow<T?>.retainWhileWalletExists(
 -    persistableWalletProvider: PersistableWalletProvider
 +    persistableWalletProvider: PersistableWalletProvider,
 +    onRetain: (T) -> T = { it },
-@@ -197 +238 @@ internal fun <T : Any> Flow<T?>.retainWhileWalletExists(
+@@ -197 +241 @@ internal fun <T : Any> Flow<T?>.retainWhileWalletExists(
 -        resolveRetained(retained = retained, current = current, hasWallet = hasWallet)
 +        resolveRetained(retained = retained, current = current, hasWallet = hasWallet, onRetain = onRetain)
-@@ -203,0 +245 @@ internal fun <T : Any> resolveRetained(
+@@ -203,0 +248 @@ internal fun <T : Any> resolveRetained(
 +    onRetain: (T) -> T = { it },
-@@ -208 +250 @@ internal fun <T : Any> resolveRetained(
+@@ -208 +253 @@ internal fun <T : Any> resolveRetained(
 -        else -> retained
 +        else -> retained?.let(onRetain)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletBackupConsentStorageProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletBackupConsentStorageProvider.kt
@@ -109485,8 +109522,14 @@ index c57c43f26..76e0a4daf 100644
 +            }
 @@ -236,0 +199 @@ class AccountDataSourceImplViewOnlyDeletionTest {
 +                every { isCurrentSynchronizer(synchronizer) } returns true
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplViewOnlyImportRetryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplViewOnlyImportRetryTest.kt
+index a425a5c4d..8f24d2e5a 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplViewOnlyImportRetryTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplViewOnlyImportRetryTest.kt
+@@ -124,0 +125 @@ class AccountDataSourceImplViewOnlyImportRetryTest {
++                every { isCurrentSynchronizer(synchronizer) } returns true
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplViewOnlyTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplViewOnlyTest.kt
-index 04895fbcd..7a198c32f 100644
+index 04895fbcd..7a440f9d8 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplViewOnlyTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplViewOnlyTest.kt
 @@ -93,0 +94 @@ class AccountDataSourceImplViewOnlyTest {
@@ -109501,6 +109544,8 @@ index 04895fbcd..7a198c32f 100644
 +                        }
 @@ -652,0 +659 @@ class AccountDataSourceImplViewOnlyTest {
 +                    unshieldedLocked = Zatoshi(0),
+@@ -673,0 +681 @@ class AccountDataSourceImplViewOnlyTest {
++                every { isCurrentSynchronizer(synchronizer) } returns true
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AddressBookRecipientUniquenessTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AddressBookRecipientUniquenessTest.kt
 new file mode 100644
 index 000000000..c7ee4c7c9
@@ -115355,7 +115400,7 @@ index 000000000..cae1a8d5b
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProviderTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProviderTest.kt
-index b4e3e46f0..537213877 100644
+index b4e3e46f0..152921fa4 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProviderTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProviderTest.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.common.provider
@@ -115365,7 +115410,7 @@ index b4e3e46f0..537213877 100644
 @@ -3,0 +7,2 @@ import kotlin.test.Test
 +import kotlin.test.assertFalse
 +import kotlin.test.assertTrue
-@@ -7,0 +13,18 @@ class SynchronizerProviderTest {
+@@ -7,0 +13,21 @@ class SynchronizerProviderTest {
 +    @Test
 +    fun resetRevokesTheEngineBeforeTheSdkPublishesItsReplacement() {
 +        val old = mockk<Synchronizer>()
@@ -115376,15 +115421,18 @@ index b4e3e46f0..537213877 100644
 +        ownership.retire()
 +        assertFalse(ownership.current(old))
 +        assertTrue(ownership.retiring(old))
++        assertFalse(ownership.current(null))
 +        published.value = null
++        assertTrue(ownership.current(null))
 +        ownership.retire()
 +        assertFalse(ownership.current(next))
 +        published.value = next
++        assertFalse(ownership.current(null))
 +        assertTrue(ownership.current(next))
 +        assertFalse(ownership.current(old))
 +    }
 +
-@@ -15,0 +39,7 @@ class SynchronizerProviderTest {
+@@ -15,0 +42,7 @@ class SynchronizerProviderTest {
 +    @Test
 +    fun onlyRetainedObservationsLoseFreshness() {
 +        assertEquals(false, resolveRetained(true, null, true) { false })

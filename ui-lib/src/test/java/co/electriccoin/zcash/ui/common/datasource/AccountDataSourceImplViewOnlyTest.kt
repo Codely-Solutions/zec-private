@@ -678,6 +678,7 @@ class AccountDataSourceImplViewOnlyTest {
         val synchronizerProvider =
             mockk<SynchronizerProvider> {
                 every { this@mockk.synchronizer } returns MutableStateFlow(synchronizer)
+                every { isCurrentSynchronizer(synchronizer) } returns true
                 coEvery { getSynchronizer() } returns synchronizer
             }
         return AccountDataSourceImpl(
