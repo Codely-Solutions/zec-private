@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.common.serialization.metadata
 import androidx.compose.ui.graphics.Color
 import co.electriccoin.zcash.ui.common.model.metadata.AccountAppearanceMetadataV3
 import co.electriccoin.zcash.ui.common.model.metadata.AccountMetadataV3
+import co.electriccoin.zcash.ui.common.model.metadata.MetadataAccess
 import co.electriccoin.zcash.ui.common.model.metadata.MetadataV3
 import co.electriccoin.zcash.ui.common.model.metadata.SwapsMetadataV3
 import java.io.ByteArrayOutputStream
@@ -21,6 +22,18 @@ import kotlin.test.assertTrue
  */
 class MetadataAppearanceSerializationTest {
     private val serializer = MetadataSerializer()
+
+    @Test
+    fun fileAccessCannotChangeTheSerializedWalletRecord() {
+        val original = metadata(appearance = null)
+        val expected = write(original)
+        assertFalse(expected.contains("access"))
+        for (access in MetadataAccess.entries) {
+            val encoded = write(original.copy(access = access))
+            assertEquals(expected, encoded)
+            assertEquals(original, read(encoded))
+        }
+    }
 
     @Test
     fun anAppearanceRoundTrips() {

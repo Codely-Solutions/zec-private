@@ -732,6 +732,8 @@ private fun MetadataV3.withReadStatus(incomplete: Boolean): MetadataV3 =
  * The outcome of reading one metadata file.
  */
 private sealed interface FileRead {
+    fun decoded(): MetadataV3? = (this as? Decoded)?.metadata
+
     data class Decoded(
         val metadata: MetadataV3,
         val signature: FileSignature?
@@ -758,8 +760,6 @@ private sealed interface FileRead {
 
 private val FileRead.incomplete: Boolean
     get() = this == FileRead.Unreadable || this == FileRead.Undecodable
-
-private fun FileRead.decoded(): MetadataV3? = (this as? FileRead.Decoded)?.metadata
 
 private fun defaultAccountMetadata() =
     AccountMetadataV3(

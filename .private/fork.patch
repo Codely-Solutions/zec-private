@@ -51025,7 +51025,7 @@ index 6127bbaef..5a9200ee1 100644
 -    val canShowShieldMessage: Boolean,
 +    val shieldingAccounts: Set<AccountUuid>,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
-index abf14322d..fb0b61719 100644
+index abf14322d..ad22d9a96 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -51343,10 +51343,13 @@ index abf14322d..fb0b61719 100644
 -)
 +private fun MetadataV3.withReadStatus(incomplete: Boolean): MetadataV3 =
 +    if (incomplete) copy(access = MetadataAccess.PARTIAL) else this
-@@ -750,0 +759,3 @@ private sealed interface FileRead {
+@@ -726,0 +735,2 @@ private sealed interface FileRead {
++    fun decoded(): MetadataV3? = (this as? Decoded)?.metadata
++
+@@ -751 +761,2 @@ private sealed interface FileRead {
+-private fun FileRead.decoded(): MetadataV3? = (this as? FileRead.Decoded)?.metadata
 +private val FileRead.incomplete: Boolean
 +    get() = this == FileRead.Unreadable || this == FileRead.Undecodable
-+
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MultiEndpointTransactionSubmitter.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MultiEndpointTransactionSubmitter.kt
 index c38424cc6..e90704f4a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MultiEndpointTransactionSubmitter.kt
@@ -120526,6 +120529,25 @@ index 000000000..58589189c
 +        refundAddress = "synthetic-refund"
 +    )
 +}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/serialization/metadata/MetadataAppearanceSerializationTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/serialization/metadata/MetadataAppearanceSerializationTest.kt
+index 778da9f0e..f5e4b289a 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/serialization/metadata/MetadataAppearanceSerializationTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/serialization/metadata/MetadataAppearanceSerializationTest.kt
+@@ -5,0 +6 @@ import co.electriccoin.zcash.ui.common.model.metadata.AccountMetadataV3
++import co.electriccoin.zcash.ui.common.model.metadata.MetadataAccess
+@@ -24,0 +26,12 @@ class MetadataAppearanceSerializationTest {
++    @Test
++    fun fileAccessCannotChangeTheSerializedWalletRecord() {
++        val original = metadata(appearance = null)
++        val expected = write(original)
++        assertFalse(expected.contains("access"))
++        for (access in MetadataAccess.entries) {
++            val encoded = write(original.copy(access = access))
++            assertEquals(expected, encoded)
++            assertEquals(original, read(encoded))
++        }
++    }
++
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/BackupReminderApprovalTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/BackupReminderApprovalTest.kt
 new file mode 100644
 index 000000000..d4a0613f5
