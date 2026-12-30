@@ -83,7 +83,8 @@ fun <T : ModalBottomSheetState> ZashiScreenModalBottomSheet(
                 BackHandler {
                     it.onBack()
                 }
-                BottomSheetWindowAnimationEffect()
+                // Only navigation dialogs keep the dim outside the sliding window.
+                if (hostWindow != null) BottomSheetWindowAnimationEffect()
                 content(
                     it,
                     PaddingValues(

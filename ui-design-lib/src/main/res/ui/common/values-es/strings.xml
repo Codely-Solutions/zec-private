@@ -686,13 +686,13 @@
 
     <!-- ===== seed_recovery ===== -->
     <string name="recoveryPhraseDisplay_screenTitle">Frase de Recuperación</string>
-    <string name="recoveryPhraseDisplay_title">Frase Secreta de Recuperación</string>
-    <string name="recoveryPhraseDisplay_description">¡Estas palabras son la única forma de recuperar tus fondos! Asegúrate de guardarlas en el orden correcto.</string>
+    <string name="recoveryPhraseDisplay_title">Copia de la billetera de software</string>
+    <string name="recoveryPhraseDisplay_description">Anota estas palabras en orden y guárdalas en secreto. Solo recuperan tu billetera de software. Vuelve a conectar las billeteras físicas e importa las claves de visualización por separado.</string>
     <string name="recoveryPhraseDisplay_reveal">Mostrar detalles de seguridad</string>
     <string name="recoveryPhraseDisplay_hide">Ocultar detalles de seguridad</string>
     <string name="seed_recovery_saved_button">¡La he guardado!</string>
     <string name="recoveryPhraseDisplay_birthdayTitle">Altura de Cumpleaños de la Billetera</string>
-    <string name="seed_recovery_bday_tooltip_message">La Altura de Cumpleaños de la Billetera determina la altura (cadena) de nacimiento de tu billetera y facilita un proceso de restauración más rápido. Guarda este número junto con tu frase de recuperación en un lugar seguro.</string>
+    <string name="seed_recovery_bday_tooltip_message">Guarda este número con la frase de recuperación. Indica desde dónde buscar pagos. Si lo pierdes, puedes escanear desde la primera altura disponible. Esto tarda más.</string>
     <string name="wallet_backup_title">Respaldo de la Billetera</string>
     <string name="recoveryPhraseDisplay_warningTitle">Tu Frase Secreta de Recuperación</string>
     <string name="recoveryPhraseDisplay_warningInfo">Tu frase secreta de recuperación es un conjunto único de palabras, que aparecen en un orden preciso. Protege el acceso a tus fondos.</string>
@@ -700,7 +700,7 @@
     <string name="recoveryPhraseDisplay_warningControl_title">Controla tu billetera</string>
     <string name="recoveryPhraseDisplay_warningKeep_title">Manténla privada</string>
     <string name="recoveryPhraseDisplay_warningStore_title">Guárdala de forma segura</string>
-    <string name="recoveryPhraseDisplay_warningControl_info">Úsala para acceder a tus fondos desde otros dispositivos y billeteras Zcash.</string>
+    <string name="recoveryPhraseDisplay_warningControl_info">Estas palabras recuperan tu billetera de software. Guarda por separado las copias de tus billeteras físicas y las claves de visualización.</string>
     <string name="recoveryPhraseDisplay_warningKeep_info">¡No la compartas con nadie! Puede usarse para obtener control total de tus fondos.</string>
     <string name="recoveryPhraseDisplay_warningStore_info">Nosotros no tenemos acceso a ella y nunca te pediremos que la compartas. Si la pierdes, no podrá recuperarse.</string>
     <string name="recoveryPhraseDisplay_warningHeight_info">La altura de bloque en la que tu billetera fue creada puede acelerar significativamente el proceso de recuperación de la billetera.</string>

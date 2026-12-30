@@ -29,7 +29,14 @@ class RecoveryCopyWarningTest {
 
     @Test
     @Config(qualifiers = "es-w320dp-h560dp")
-    fun riskIsVisibleBeforeCopyingOnSmallScreens() {
+    fun riskIsVisibleBeforeCopyingOnSmallScreens() = checkBackup("Solo recuperan", "Copiar frase de recuperación")
+
+    @Test
+    @Config(qualifiers = "en-w320dp-h560dp")
+    fun softwareWalletScopeIsClearBeforeReveal() =
+        checkBackup("restore only your software wallet", "Copy recovery phrase")
+
+    private fun checkBackup(scope: String, copyLabel: String) {
         val app = RuntimeEnvironment.getApplication()
         val state = WalletBackupState(
             seed = SeedTextState(seed = (1..24).joinToString(" ") { "demo" }, isRevealed = true),
@@ -41,14 +48,23 @@ class RecoveryCopyWarningTest {
             copyPhrase = ButtonState(stringRes(R.string.recovery_copy_phrase)),
             copyBirthday = ButtonState(stringRes(R.string.recovery_copy_birthday))
         )
-        val current = androidx.compose.runtime.mutableStateOf(state)
+        val hidden = state.copy(
+            seed = SeedTextState(seed = recoveryText(List(24) { "demo" }, false), isRevealed = false),
+            birthday = state.birthday.copy(isRevealed = false),
+            copyPhrase = null,
+            copyBirthday = null
+        )
+        val current = androidx.compose.runtime.mutableStateOf(hidden)
         compose.setContent { ZcashTheme { WalletBackupView(current.value) } }
         val notice = compose.onNodeWithText(app.getString(R.string.recovery_copy_notice))
-        val phrase = compose.onNodeWithText("Copiar frase de recuperación")
+        val phrase = compose.onNodeWithText(copyLabel)
+        compose.onNodeWithText(scope, substring = true).assertIsDisplayed()
+        phrase.assertDoesNotExist()
+        compose.runOnIdle { current.value = state }
         phrase.performScrollTo().assertIsDisplayed()
         notice.assertIsDisplayed()
         assertTrue(notice.getUnclippedBoundsInRoot().bottom <= phrase.getUnclippedBoundsInRoot().top)
-        compose.runOnIdle { current.value = state.copy(copyPhrase = null, copyBirthday = null) }
+        compose.runOnIdle { current.value = hidden }
         notice.assertDoesNotExist()
         phrase.assertDoesNotExist()
     }
