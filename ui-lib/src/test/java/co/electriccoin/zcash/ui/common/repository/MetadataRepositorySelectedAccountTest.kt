@@ -66,6 +66,8 @@ class MetadataRepositorySelectedAccountTest {
         listOf(FIRST_ASSET, SECOND_ASSET, "zec:zec", "usdc:near").associateWith { mockk<SimpleSwapAsset>(name = it) }
 
     private var failConfirmation = false
+    private var failFirstKey = false
+    private var firstKeyReads = 0
     private val repository =
         MetadataRepositoryImpl(
             accountDataSource =
@@ -86,7 +88,11 @@ class MetadataRepositorySelectedAccountTest {
                 },
             metadataKeyStorageProvider =
                 mockk<MetadataKeyStorageProvider> {
-                    coEvery { get(FIRST_UUID) } returns firstKey
+                    coEvery { get(FIRST_UUID) } answers {
+                        firstKeyReads++
+                        check(!failFirstKey) { "Local storage unavailable" }
+                        firstKey
+                    }
                     coEvery { get(SECOND_UUID) } returns secondKey
                 },
             persistableWalletProvider = mockk(),
@@ -95,6 +101,24 @@ class MetadataRepositorySelectedAccountTest {
                     every { get(any(), any()) } answers { asset("${firstArg<String>()}:${secondArg<String>()}") }
                 }
         )
+
+    @Test
+    fun reopeningDetailsRetriesAFailedKeyWhileAnotherReaderKeepsTheRepositoryAlive() = runTest {
+        val transaction = mockk<SendTransaction.Success> {
+            every { id } returns TransactionId.new(ByteArray(32))
+            every { recipient } returns FIRST_SWAP
+            every { accountUuid } returns FIRST_UUID
+        }
+        failFirstKey = true
+        val active = repository.metadata.dropWhile { SECOND_UUID !in it }.produceIn(backgroundScope)
+        assertEquals(null, active.receive()[FIRST_UUID])
+        assertEquals(1, firstKeyReads)
+        failFirstKey = false
+        val recovered = repository.observeTransactionMetadata(transaction).first()
+        assertEquals(FIRST_SWAP, recovered.swapMetadata?.depositAddress)
+        assertEquals(2, firstKeyReads)
+        assertEquals(firstMetadata.value, active.receive()[FIRST_UUID])
+    }
 
     @Test
     fun transactionSnapshotDoesNotReadTheNewlySelectedAccountsSwap() = runTest {

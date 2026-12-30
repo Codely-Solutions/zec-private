@@ -1031,6 +1031,7 @@
     <string name="filter_title">Filtrar</string>
     <string name="filter_sent">Enviado</string>
     <string name="filter_received">Recibido</string>
+    <string name="transaction_details_delayed">Los detalles del pago están tardando más de lo previsto.</string>
     <string name="transaction_retry_details">Recargar detalles</string>
     <string name="transaction_retry_memo">Volver a cargar el mensaje</string>
     <string name="filter_memos">Mensajes</string>

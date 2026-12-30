@@ -62,7 +62,11 @@ import co.electriccoin.zcash.ui.screen.transactionnote.TransactionNote
 import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -79,9 +83,12 @@ class TransactionDetailVM(
     private val mapper: CommonTransactionDetailMapper,
     private val getSwapMessage: SwapSupportMapper,
 ) : ViewModel() {
+    private val reload = MutableStateFlow(0L)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
     private val transaction =
-        getTransactionDetailById
-            .observe(transactionDetailArgs.transactionId)
+        reload
+            .flatMapLatest { getTransactionDetailById.observe(transactionDetailArgs.transactionId) }
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
@@ -91,57 +98,81 @@ class TransactionDetailVM(
     @OptIn(ExperimentalCoroutinesApi::class)
     val state =
         transaction
-            .mapLatest { transaction ->
-                if (transaction == null) return@mapLatest createEmptyState()
-                val info = createTransactionInfoState(transaction)
-                TransactionDetailState(
-                    explorerLinks = navigationRouter.createExplorerLinks(transaction) { id ->
-                        { copyCurrent(transaction, id) }
-                    },
-                    onBack = ::onBack,
-                    info = info,
-                    unreadMemoOwner = when (info) {
-                        is ReceiveShieldedState, is SendShieldedState -> transaction.unreadMemoOwner()
-                        else -> null
-                    },
-                    header = createTransactionHeaderState(transaction, info),
-                    primaryButton = createPrimaryButtonState(transaction),
-                    secondaryButton = createSecondaryButtonState(transaction),
-                    bookmarkButton =
-                        transaction.metadata.noteOwner?.takeIf {
-                            it.accountUuid == transaction.transaction.accountUuid
-                        }?.let { owner ->
-                            IconButtonState(
-                                icon =
-                                    if (transaction.metadata.isBookmarked) {
-                                        R.drawable.ic_transaction_detail_bookmark
-                                    } else {
-                                        R.drawable.ic_transaction_detail_no_bookmark
-                                    },
-                                onClick = { onBookmarkClick(owner) },
-                                hapticFeedbackType =
-                                    if (transaction.metadata.isBookmarked) {
-                                        HapticFeedbackType.ToggleOff
-                                    } else {
-                                        HapticFeedbackType.ToggleOn
-                                    }
-                            )
-                        },
-                    errorFooter = createErrorFooter(transaction),
-                    infoFooter = when {
-                        info !is SendSwapState -> null
-                        transaction.swap?.isLoading == true -> stringRes(R.string.private_swap_refreshing)
-                        transaction.swap?.status?.status == PENDING && info.status == PENDING &&
-                            transaction.metadata.swapMetadata?.fundingNotSubmitted != true ->
-                            stringRes(R.string.deposits_info)
-                        else -> null
-                    }
-                )
+            .combine(reload) { data, attempt -> data to attempt }
+            .transformLatest { (data, attempt) ->
+                if (data == null) {
+                    emit(createEmptyState())
+                    delay(DETAIL_WAIT_MS)
+                    emit(retryState(attempt))
+                } else {
+                    emit(loadedState(data))
+                }
             }.stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
                 initialValue = createEmptyState()
             )
+
+    private fun retryState(attempt: Long) = createEmptyState().copy(
+        infoFooter = stringRes(R.string.transaction_details_delayed),
+        primaryButton = ButtonState(
+            text = stringRes(R.string.transaction_retry_details),
+            onClick = {
+                if (captureDetailVisit?.invoke()?.second?.invoke() == true &&
+                    viewModelScope.isActive && transaction.value == null
+                ) {
+                    reload.compareAndSet(attempt, attempt + 1)
+                }
+            },
+        ),
+    )
+
+    private fun loadedState(transaction: DetailedTransactionData): TransactionDetailState {
+        val info = createTransactionInfoState(transaction)
+        return TransactionDetailState(
+            explorerLinks = navigationRouter.createExplorerLinks(transaction) { id ->
+                { copyCurrent(transaction, id) }
+            },
+            onBack = ::onBack,
+            info = info,
+            unreadMemoOwner = when (info) {
+                is ReceiveShieldedState, is SendShieldedState -> transaction.unreadMemoOwner()
+                else -> null
+            },
+            header = createTransactionHeaderState(transaction, info),
+            primaryButton = createPrimaryButtonState(transaction),
+            secondaryButton = createSecondaryButtonState(transaction),
+            bookmarkButton =
+                transaction.metadata.noteOwner?.takeIf {
+                    it.accountUuid == transaction.transaction.accountUuid
+                }?.let { owner ->
+                    IconButtonState(
+                        icon =
+                            if (transaction.metadata.isBookmarked) {
+                                R.drawable.ic_transaction_detail_bookmark
+                            } else {
+                                R.drawable.ic_transaction_detail_no_bookmark
+                            },
+                        onClick = { onBookmarkClick(owner) },
+                        hapticFeedbackType =
+                            if (transaction.metadata.isBookmarked) {
+                                HapticFeedbackType.ToggleOff
+                            } else {
+                                HapticFeedbackType.ToggleOn
+                            }
+                    )
+                },
+            errorFooter = createErrorFooter(transaction),
+            infoFooter = when {
+                info !is SendSwapState -> null
+                transaction.swap?.isLoading == true -> stringRes(R.string.private_swap_refreshing)
+                transaction.swap?.status?.status == PENDING && info.status == PENDING &&
+                    transaction.metadata.swapMetadata?.fundingNotSubmitted != true ->
+                    stringRes(R.string.deposits_info)
+                else -> null
+            }
+        )
+    }
 
     private fun DetailedTransactionData.unreadMemoOwner() =
         metadata.noteOwner?.takeIf {
@@ -718,4 +749,5 @@ private fun DetailedTransactionData.needsReceivedMemoSection(): Boolean {
     return transaction.memoCount > 0 || !memos.isNullOrEmpty() || memoRetry != null
 }
 
+private const val DETAIL_WAIT_MS = 15_000L
 private const val ZEC_DECIMAL_PLACES = 8

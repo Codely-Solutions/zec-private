@@ -44331,7 +44331,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..0274eaf2d 100644
+index 7b9af8bf7..192948afb 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -42 +41,0 @@
@@ -44926,66 +44926,67 @@ index 7b9af8bf7..0274eaf2d 100644
 +    <string name="incomplete_deposit_check_status">Pulsa Actualizar estado para comprobar el depósito. El reembolso no está garantizado.</string>
 +    <string name="private_deposit_unverified">No se pudo actualizar el estado. Pulsa Actualizar estado antes de enviar más fondos. El reembolso no está garantizado.</string>
 +    <string name="transaction_detail_info_incomplete_deposit_message">El proveedor registró un depósito de %1$s. Faltaban %2$s para alcanzar el mínimo. Pulsa Actualizar estado. El reembolso no está garantizado.</string>
-@@ -1001,0 +1034,2 @@
+@@ -1001,0 +1034,3 @@
++    <string name="transaction_details_delayed">Los detalles del pago están tardando más de lo previsto.</string>
 +    <string name="transaction_retry_details">Recargar detalles</string>
 +    <string name="transaction_retry_memo">Volver a cargar el mensaje</string>
-@@ -1009,0 +1044 @@
+@@ -1009,0 +1045 @@
 +    <string name="transaction_history_shielded_outputs">Salidas protegidas</string>
-@@ -1035,0 +1071 @@
+@@ -1035,0 +1072 @@
 +    <string name="private_payment_unverified">Sin verificar</string>
-@@ -1051 +1087 @@
+@@ -1051 +1088 @@
 -    <string name="update_title_available">Zodl aquí.</string>
 +    <string name="update_title_available">ZEC Private aquí.</string>
-@@ -1054 +1090 @@
+@@ -1054 +1091 @@
 -        Hay una actualización requerida para Zodl que realiza importantes mejoras en el rendimiento y/o la seguridad.
 +        Hay una actualización requerida para ZEC Private que realiza importantes mejoras en el rendimiento y/o la seguridad.
-@@ -1057 +1093 @@
+@@ -1057 +1094 @@
 -        Hay una nueva versión de Zodl que realiza actualizaciones menores para mejorar el rendimiento y/o la seguridad.\n\nPor favor, toma un momento para actualizar a la última versión.
 +        Hay una nueva versión de ZEC Private que realiza actualizaciones menores para mejorar el rendimiento y/o la seguridad.\n\nPor favor, toma un momento para actualizar a la última versión.
-@@ -1065 +1101 @@
+@@ -1065 +1102 @@
 -    <string name="addressBook_alert_message">You are about to delete this contact. This cannot be undone.</string>
 +    <string name="addressBook_alert_message">Vas a eliminar este contacto. Esta acción no se puede deshacer.</string>
-@@ -1069 +1105 @@
+@@ -1069 +1106 @@
 -    <string name="notEnoughFreeSpace_messagePre">Zodl requiere <xliff:g example="1" id="required_gigabytes">%1$d</xliff:g> GB de espacio para sincronizar la blockchain de Zcash, pero solo hay</string>
 +    <string name="notEnoughFreeSpace_messagePre">ZEC Private requiere <xliff:g example="1" id="required_gigabytes">%1$d</xliff:g> GB de espacio para sincronizar la blockchain de Zcash, pero solo hay</string>
-@@ -1084 +1120 @@
+@@ -1084 +1121 @@
 -    <string name="migration_notification_transferComplete">Transferencia %1$d de %2$d completada</string>
 +    <string name="migration_notification_transferSent">Transferencias enviadas (%1$d de %2$d)</string>
-@@ -1091 +1127 @@
+@@ -1091 +1128 @@
 -    <string name="migration_notification_torFailureText">Una transferencia programada no se pudo enviar por Tor. Abre Zodl para resolverlo.</string>
 +    <string name="migration_notification_torFailureText">Una transferencia programada no se pudo enviar por Tor. Abre ZEC Private para resolverlo.</string>
-@@ -1093,2 +1129,2 @@
+@@ -1093,2 +1130,2 @@
 -    <string name="migration_notification_planInvalidText">El plan de migración necesita actualizarse. Abre Zodl para revisar los detalles.</string>
 -    <string name="migration_notification_transferExpiredText">Una transferencia expiró. Abre Zodl para continuar tu migración.</string>
 +    <string name="migration_notification_planInvalidText">El plan de migración necesita actualizarse. Abre ZEC Private para revisar los detalles.</string>
 +    <string name="migration_notification_transferExpiredText">Una transferencia expiró. Abre ZEC Private para continuar tu migración.</string>
-@@ -1096 +1132 @@
+@@ -1096 +1133 @@
 -    <string name="migration_notification_completeText">Todos tus fondos han sido migrados a Ironwood.</string>
 +    <string name="migration_notification_completeText">Las transferencias programadas a Ironwood finalizaron. Consulta el saldo restante en Orchard.</string>
-@@ -1101,2 +1137,2 @@
+@@ -1101,2 +1138,2 @@
 -    <string name="restartMigration_body">Si tu migración parece atascada, puedes reiniciarla de forma segura. Esto crea un nuevo plan para tus fondos restantes. Las transferencias completadas no se ven afectadas.</string>
 -    <string name="restartMigration_summaryMigratedLabel">Migrado</string>
 +    <string name="restartMigration_body">Cancela el plan actual y revisa un nuevo plan para tus fondos disponibles en Orchard. Las transferencias enviadas aún pueden estar pendientes de confirmación.</string>
 +    <string name="restartMigration_summaryMigratedLabel">Enviadas</string>
-@@ -1104 +1140 @@
+@@ -1104 +1141 @@
 -    <string name="restartMigration_summaryRemainingLabel">Saldo restante</string>
 +    <string name="restartMigration_summaryRemainingLabel">Disponible en Orchard</string>
-@@ -1106 +1142,3 @@
+@@ -1106 +1143,3 @@
 -    <string name="restartMigration_support">Si reiniciar no resuelve el problema, contacta al soporte de Zodl a través de Enviar comentarios.</string>
 +    <string name="restartMigration_support">Si reiniciar no resuelve el problema, conserva tus datos de recuperación y exporta el diagnóstico desde la pantalla de error. Nunca compartas tu frase de recuperación.</string>
 +    <string name="restartMigration_cancelled">Plan cancelado. Ya puedes revisar un nuevo plan de migración.</string>
 +    <string name="restartMigration_expired">El plan o la cuenta han cambiado. Vuelve atrás y revisa la migración actual.</string>
-@@ -1109 +1147 @@
+@@ -1109 +1148 @@
 -    <string name="restartMigration_confirmMessage">Se creará un nuevo plan para tu saldo restante de %1$s. Las %2$d transferencias ya completadas se mantienen como están y no se repetirán.</string>
 +    <string name="restartMigration_confirmMessage">¿Cancelar este plan? Después podrás revisar un nuevo plan para los %1$s disponibles. Las transferencias ya enviadas (%2$d) no se pueden anular.</string>
-@@ -1132 +1170,5 @@
+@@ -1132 +1171,5 @@
 -    <string name="migrationPrivacy_bodyImmediate">Si Tor está disponible en tu región, te recomendamos encarecidamente activarlo para evitar vincular tu saldo con tu dirección IP. También puedes usar una VPN de confianza si Tor no está disponible en tu región.</string>
 +    <string name="migrationReview_planUnavailable">Esta cartera ya tiene un plan de migración. Revisa su progreso y la configuración de Tor. Para cancelarlo, usa Reiniciar migración en Configuración avanzada.</string>
 +    <string name="migrationReview_reviewAgain">Esta revisión ya no es válida. Vuelve atrás y revisa la migración de nuevo.</string>
 +    <string name="migrationReview_privateSplitUnavailable">Este plan requiere una transacción preparatoria que solo se puede enviar sin Tor. Para usar Tor, elige la migración inmediata y mantén Tor activado para la transferencia.</string>
 +    <string name="migrationPrivacy_bodyImmediate">Usa Tor para enviar esta transferencia y reintentar el envío si es necesario. Si Tor no está disponible, la billetera no hará un envío directo. Las demás conexiones de tu billetera no cambiarán.</string>
 +    <string name="migrationPrivacy_bodyImmediateOff">Esta transferencia usará la conexión habitual de tu billetera. Sin Tor, el servidor o intermediario puede ver tu dirección IP.</string>
-@@ -1143,7 +1185 @@
+@@ -1143,7 +1186 @@
 -    <string name="migrationSending_title">Enviando...</string>
 -    <string name="migrationSending_subtitle">Tus ZEC se están migrando a\nIronwood...</string>
 -
@@ -44994,68 +44995,68 @@ index 7b9af8bf7..0274eaf2d 100644
 -    <string name="migrationProgress_subtitleInProgressRemaining">Tu saldo se divide en %1$d transferencias. Quedan aproximadamente %2$s. Quedan %3$d transferencias.</string>
 -    <string name="migrationProgress_subtitleInProgressLate">Tu saldo se divide en %1$d transferencias. Terminando… Quedan %2$d transferencias.</string>
 +    <string name="migrationProgress_subtitleComplete">Transferencias confirmadas (%1$d)</string>
-@@ -1160,3 +1196,3 @@
+@@ -1160,3 +1197,3 @@
 -    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s permaneció en Orchard. Un monto tan específico puede identificarte en la red. Para proteger tu privacidad, te recomendamos bloquear este saldo en lugar de migrarlo.</string>
 -    <string name="migrationComplete_migrateAnyway">Migrar de todas formas</string>
 -    <string name="migrationComplete_migrating">Migrando…</string>
 +    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s permaneció en Orchard. Un monto tan específico puede identificarte en la red. Puedes dejar este saldo en Orchard. Los nuevos bloqueos de saldo no están disponibles temporalmente.</string>
 +    <string name="migrationComplete_expired">Cambió la billetera o la cuenta. Vuelve al inicio para consultar tu saldo actual.</string>
 +    <string name="migrationComplete_reviewRemainder">Revisar saldo restante</string>
-@@ -1165,2 +1201,2 @@
+@@ -1165,2 +1202,2 @@
 -    <string name="migrationComplete_orchardBalanceLockedTitle">Saldo de Orchard bloqueado</string>
 -    <string name="migrationComplete_orchardBalanceLockedBody">%1$s ahora está bloqueado en Orchard. El bloqueo hace que este monto no se pueda gastar para proteger tu privacidad.</string>
 +    <string name="migrationComplete_orchardBalanceLockedTitle">Bloqueo anterior de Orchard</string>
 +    <string name="migrationComplete_orchardBalanceLockedBody">Tu billetera indica que hay %1$s disponibles en Orchard. El registro anterior no identifica qué fondos se bloquearon.</string>
-@@ -1168,4 +1203,0 @@
+@@ -1168,4 +1204,0 @@
 -    <string name="migrationComplete_migrateAnywayFailureNetworkError">No se pudo conectar a la red. Revisa tu conexión e inténtalo de nuevo.</string>
 -    <string name="migrationComplete_migrateAnywayFailureRejected">La red rechazó esta transacción. Comunícate con el soporte.</string>
 -    <string name="migrationComplete_migrateAnywayFailureError">Ocurrió un error al enviar. Comunícate con el soporte.</string>
 -    <string name="migrationComplete_migrateAnywayFailurePartial">Se enviaron algunas partes de esta transacción, pero no todas. Comunícate con el soporte.</string>
-@@ -1176 +1208 @@
+@@ -1176 +1209 @@
 -    <string name="migrationComplete_residueRecommendationBody">%1$s todavía está en Orchard. Mover un monto tan específico podría vincular tus fondos de Ironwood con tu historial de Orchard. Te recomendamos bloquearlo en su lugar.</string>
 +    <string name="migrationComplete_residueRecommendationBody">%1$s todavía está en Orchard. Mover un monto tan específico podría vincular tus fondos de Ironwood con tu historial de Orchard. Puedes dejarlo en Orchard. Los nuevos bloqueos de saldo no están disponibles temporalmente.</string>
-@@ -1179 +1211 @@
+@@ -1179 +1212 @@
 -    <string name="migrationNotifPermission_subtitle">Si se pierde una transferencia programada o falla un envío en segundo plano, podemos enviarte una notificación local para que abras Zodl. Recibe avisos sobre:</string>
 +    <string name="migrationNotifPermission_subtitle">Si se pierde una transferencia programada o falla un envío en segundo plano, podemos enviarte una notificación local para que abras ZEC Private. Recibe avisos sobre:</string>
-@@ -1186 +1218 @@
+@@ -1186 +1219 @@
 -    <string name="migrationNotifPermission_warningHint">Sin notificaciones, tendrás que abrir Zodl para revisar el progreso de la migración y aprobar tú mismo cualquier transferencia manual.</string>
 +    <string name="migrationNotifPermission_warningHint">Sin notificaciones, tendrás que abrir ZEC Private para revisar el progreso de la migración y aprobar tú mismo cualquier transferencia manual.</string>
-@@ -1195,3 +1227 @@
+@@ -1195,3 +1228 @@
 -    <string name="migrationTorFailure_title">No se pudo conectar a Tor</string>
 -    <string name="migrationTorFailure_body">No pudimos establecer una conexión Tor. Puedes continuar sin la protección de Tor, o cancelar e intentarlo de nuevo.</string>
 -    <string name="migrationTorFailure_riskBody">Sin Tor, tu dirección IP queda expuesta al servidor y podría vincularse con los montos de la migración.</string>
 +    <string name="migrationProgress_retryOverTor">Reintentar con Tor</string>
-@@ -1215 +1245 @@
+@@ -1215 +1246 @@
 -    <string name="migrationLockExplainer_bullet2Bold">El bloqueo existe solo en esta instancia de Zodl/Keystone.</string>
 +    <string name="migrationLockExplainer_bullet2Bold">El bloqueo existe solo en esta instancia de ZEC Private/Keystone.</string>
-@@ -1219,0 +1250 @@
+@@ -1219,0 +1251 @@
 +    <string name="migrationKeystoneSign_stopped">Se detuvo la firma con Keystone</string>
-@@ -1220,0 +1252 @@
+@@ -1220,0 +1253 @@
 +    <string name="private_migration_check_status">No se pudo confirmar este paso. Revisa el estado de la migración antes de iniciar otro plan.</string>
-@@ -1224 +1255,0 @@
+@@ -1224 +1256,0 @@
 -    <string name="migrationSending_notReady">Esta transferencia todavía no está lista para enviarse. Inténtalo de nuevo en un momento.</string>
-@@ -1232,2 +1263,2 @@
+@@ -1232,2 +1264,2 @@
 -    <string name="migrationTransferInvalid_planUpdateBody">Algunas notas de Orchard se gastaron fuera del flujo de migración, lo que invalidó el plan de transferencias prefirmado. El plan debe volver a crearse para el saldo restante. No se pierden fondos: solo se descartan las transacciones prefirmadas.</string>
 -    <string name="migrationTransferInvalid_planUpdateFirstStep">Se descarta la transferencia invalidada</string>
 +    <string name="migrationTransferInvalid_planUpdateBody">El plan actual ya no se puede usar. Revisa un nuevo plan para el saldo restante de Orchard antes de firmar.</string>
 +    <string name="migrationTransferInvalid_planUpdateFirstStep">Se deja de usar el plan anterior</string>
-@@ -1235,2 +1266,2 @@
+@@ -1235,2 +1267,2 @@
 -    <string name="migrationTransferInvalid_transferExpiredBodyPlural">Las transferencias %1$s caducaron sin enviarse: la app no se abrió a tiempo para transmitirlas. El plan de migración debe volver a crearse para el saldo restante. No se pierden fondos: solo se descartan las transacciones prefirmadas.</string>
 -    <string name="migrationTransferInvalid_transferExpiredBodySingular">La transferencia %1$s caducó sin enviarse: la app no se abrió a tiempo para transmitirla. El plan de migración debe volver a crearse para el saldo restante. No se pierden fondos: solo se descartan las transacciones prefirmadas.</string>
 +    <string name="migrationTransferInvalid_transferExpiredBodyPlural">Las transferencias %1$s han caducado. Revisa un nuevo plan para el saldo restante de Orchard antes de firmar.</string>
 +    <string name="migrationTransferInvalid_transferExpiredBodySingular">La transferencia %1$s ha caducado. Revisa un nuevo plan para el saldo restante de Orchard antes de firmar.</string>
-@@ -1241 +1272 @@
+@@ -1241 +1273 @@
 -    <string name="migrationTransferInvalid_transfersDoneProgress">%1$d de %2$d transferencias completadas; la migración continuará.</string>
 +    <string name="migrationTransferInvalid_transfersDoneProgress">Transferencias enviadas (%1$d de %2$d).</string>
-@@ -1247,2 +1278,2 @@
+@@ -1247,2 +1279,2 @@
 -    <string name="migrationHowItWorks_approveOnceTitle">Aprueba una vez</string>
 -    <string name="migrationHowItWorks_approveOnceDescription">Zodl se encarga del resto, enviando cada transferencia automáticamente en su ventana programada mientras la app se ejecuta en segundo plano.</string>
 +    <string name="migrationHowItWorks_approvePlanTitle">Aprueba el plan</string>
 +    <string name="migrationHowItWorks_approvePlanDescription">Keystone puede requerir varias rondas de firma por QR. Mantén la aplicación en segundo plano para enviar cada transferencia programada.</string>
-@@ -1256 +1287 @@
+@@ -1256 +1288 @@
 -    <string name="migrationReview_immediateBody">Todo tu saldo de Orchard se transferirá a Ironwood en una sola transferencia en cadena. Una vez confirmada, esta transferencia no se puede cancelar.</string>
 +    <string name="migrationReview_immediateBody">El importe indicado pasará de Orchard a Ironwood en una sola transacción. La comisión de red se muestra por separado. Una vez confirmada, esta transferencia no se puede cancelar.</string>
-@@ -1262 +1293,28 @@
+@@ -1262 +1294,28 @@
 -    <string name="migrationReview_privacyBody">Tu saldo se divide en %1$d transferencias a lo largo de %2$s. Apruébalo una vez y nosotros nos encargamos del resto: solo mantén la app ejecutándose en segundo plano. Los montos se aleatorizan por privacidad. Si se pierde una ventana de envío, Zodl te avisará la próxima vez que abras la app.</string>
 +    <string name="migrationTimeline_ready">Listo ahora</string>
 +    <string name="migrationTimeline_done">Listo</string>
@@ -45085,35 +45086,35 @@ index 7b9af8bf7..0274eaf2d 100644
 +    <string name="migrationReview_resume">Reanudar migración</string>
 +    <string name="migrationReview_keystoneBody">%1$d transferencias en %2$s. Firma con Keystone en una o varias rondas de QR. Mantén la aplicación abierta para los envíos programados.</string>
 +    <string name="migrationReview_privacyBody">Tu saldo se divide en %1$d transferencias a lo largo de %2$s. Apruébalo una vez y nosotros nos encargamos del resto: solo mantén la app ejecutándose en segundo plano. Los montos se aleatorizan por privacidad. Si se pierde una ventana de envío, ZEC Private te avisará la próxima vez que abras la app.</string>
-@@ -1277 +1335 @@
+@@ -1277 +1336 @@
 -    <string name="migrationBattery_body">Para enviar las transferencias de migración en sus horarios programados, Zodl necesita seguir ejecutándose en segundo plano. Permite la actividad en segundo plano para Zodl en la configuración de tu dispositivo.</string>
 +    <string name="migrationBattery_body">Para enviar las transferencias de migración en sus horarios programados, ZEC Private necesita seguir ejecutándose en segundo plano. Permite la actividad en segundo plano para ZEC Private en la configuración de tu dispositivo.</string>
-@@ -1279 +1337 @@
+@@ -1279 +1338 @@
 -    <string name="migrationBattery_scheduledWindowsBody">Zodl se activa y envía cada transferencia en el horario programado, sin que tengas que hacer nada.</string>
 +    <string name="migrationBattery_scheduledWindowsBody">ZEC Private se activa y envía cada transferencia en el horario programado, sin que tengas que hacer nada.</string>
-@@ -1283,2 +1341,2 @@
+@@ -1283,2 +1342,2 @@
 -    <string name="migrationBattery_fixedScheduleBody">Las transferencias se envían en horarios fijos de la red, por lo que no están vinculadas a cuándo abres Zodl.</string>
 -    <string name="migrationBattery_withoutPermissionHint">Sin este permiso, tendrás que abrir Zodl manualmente en cada horario programado para enviar.</string>
 +    <string name="migrationBattery_fixedScheduleBody">Las transferencias se envían en horarios fijos de la red, por lo que no están vinculadas a cuándo abres ZEC Private.</string>
 +    <string name="migrationBattery_withoutPermissionHint">Sin este permiso, tendrás que abrir ZEC Private manualmente en cada horario programado para enviar.</string>
-@@ -1285,0 +1344,4 @@
+@@ -1285,0 +1345,4 @@
 +    <string name="migrationScheduled_summaryUnavailable">No se pudo cargar tu plan de migración</string>
 +    <string name="migrationScheduled_reload">Vuelve a intentarlo para cargar el resumen. No se programará otra transferencia.</string>
 +    <string name="migrationScheduled_signatureTitle">Falta una firma para la migración</string>
 +    <string name="migrationScheduled_signatureBody">Pulsa Cerrar y abre Configuración avanzada → Reiniciar migración para revisar las opciones. Confirmar el reinicio cancela el plan actual. «Intentar de nuevo» solo consulta el estado.</string>
-@@ -1298,0 +1361,4 @@
+@@ -1298,0 +1362,4 @@
 +    <string name="migrationHome_details">Toca para ver los detalles</string>
 +    <string name="migrationHome_expiredRange">Transferencia caducada (%1$s)</string>
 +    <string name="migrationHome_expired">Revisa el plan de migración</string>
 +    <string name="migrationHome_ready">La transferencia %1$d está lista para enviar</string>
-@@ -1306 +1371,0 @@
+@@ -1306 +1372,0 @@
 -    <string name="coinVote_confirmSubmission_detailExcludedWeight">Excluido de esta votación</string>
-@@ -1312,2 +1377,2 @@
+@@ -1312,2 +1378,2 @@
 -    <string name="migrationTipUnavailable_title">Zodl sigue sincronizando</string>
 -    <string name="migrationTipUnavailable_message">Zodl debe terminar de sincronizar antes de planificar una migración. Inténtalo de nuevo en un momento.</string>
 +    <string name="migrationTipUnavailable_title">ZEC Private sigue sincronizando</string>
 +    <string name="migrationTipUnavailable_message">ZEC Private debe terminar de sincronizar antes de planificar una migración. Inténtalo de nuevo en un momento.</string>
-@@ -1337,0 +1403,25 @@
+@@ -1337,0 +1404,25 @@
 +    <string name="rejected_expired">Transacción rechazada: caducada</string>
 +    <string name="rejected_too_large">Transacción rechazada: demasiado grande</string>
 +    <string name="rejected_invalid">Transacción rechazada: no válida</string>
@@ -45179,7 +45180,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..a144d5a44 100644
+index f41234151..d8cc9a672 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -17 +17 @@
@@ -45812,23 +45813,24 @@ index f41234151..a144d5a44 100644
 +    <string name="incomplete_deposit_check_status">Tap Refresh status to check the deposit. A refund is not guaranteed.</string>
 +    <string name="private_deposit_unverified">The last update failed. Tap Refresh status before sending more. A refund is not guaranteed.</string>
 +    <string name="transaction_detail_info_incomplete_deposit_message">The provider reported a deposit of %1$s, short of the minimum by %2$s. Tap Refresh status for an update. A refund is not guaranteed.</string>
-@@ -1072,0 +1079,2 @@
+@@ -1072,0 +1079,3 @@
++    <string name="transaction_details_delayed">Payment details are taking longer than expected.</string>
 +    <string name="transaction_retry_details">Reload details</string>
 +    <string name="transaction_retry_memo">Try loading the memo again</string>
-@@ -1080,0 +1089 @@
+@@ -1080,0 +1090 @@
 +    <string name="transaction_history_shielded_outputs">Shielded outputs</string>
-@@ -1106,0 +1116 @@
+@@ -1106,0 +1117 @@
 +    <string name="private_payment_unverified">Unverified</string>
-@@ -1122 +1132 @@
+@@ -1122 +1133 @@
 -    <string name="update_title_available">Zodl here.</string>
 +    <string name="update_title_available">ZEC Private here.</string>
-@@ -1125 +1135 @@
+@@ -1125 +1136 @@
 -        There is a required update\nfor Zodl that makes major improvements to\nperformance and/or security.
 +        There is a required update\nfor ZEC Private that makes major improvements to\nperformance and/or security.
-@@ -1128 +1138 @@
+@@ -1128 +1139 @@
 -        There is a new version of Zodl that makes minor updates to
 +        There is a new version of ZEC Private that makes minor updates to
-@@ -1140,7 +1149,0 @@
+@@ -1140,7 +1150,0 @@
 -    <string name="coinVote_common_continue" tools:ignore="MissingTranslation">Continue</string>
 -    <string name="coinVote_pollsList_chainConfigAccessibility" tools:ignore="MissingTranslation">Voting chain config</string>
 -    <string name="coinVote_configSettings_screenTitle" tools:ignore="MissingTranslation">Select Data Source</string>
@@ -45836,7 +45838,7 @@ index f41234151..a144d5a44 100644
 -    <string name="coinVote_configSettings_sectionSubtitle" tools:ignore="MissingTranslation">Pick a poll source, or add your own.</string>
 -    <string name="coinVote_configSettings_bundledName" tools:ignore="MissingTranslation">Coinholder Poll</string>
 -    <string name="coinVote_configSettings_defaultBadge" tools:ignore="MissingTranslation">Default</string>
-@@ -1149,15 +1151,0 @@
+@@ -1149,15 +1152,0 @@
 -    <string name="coinVote_configSettings_addCustomSource" tools:ignore="MissingTranslation">Add custom source</string>
 -    <string name="coinVote_configSettings_edit" tools:ignore="MissingTranslation">Edit</string>
 -    <string name="coinVote_configSettings_delete" tools:ignore="MissingTranslation">Delete</string>
@@ -45852,13 +45854,13 @@ index f41234151..a144d5a44 100644
 -    <string name="coinVote_configSettings_titleField" tools:ignore="MissingTranslation">Title</string>
 -    <string name="coinVote_configSettings_urlField" tools:ignore="MissingTranslation">URL</string>
 -    <string name="coinVote_configSettings_urlPlaceholder" tools:ignore="MissingTranslation">Enter...</string>
-@@ -1166 +1153,0 @@
+@@ -1166 +1154,0 @@
 -    <string name="coinVote_configSettings_errorTitleTooLong" tools:ignore="MissingTranslation">Title must be 15 characters or less, including spaces.</string>
-@@ -1168 +1154,0 @@
+@@ -1168 +1155,0 @@
 -    <string name="coinVote_configSettings_errorInvalidUrl" tools:ignore="MissingTranslation">Please enter a valid URL (e.g. https://zodl.com/polls)</string>
-@@ -1170 +1155,0 @@
+@@ -1170 +1156,0 @@
 -    <string name="coinVote_configSettings_errorDuplicateUrl" tools:ignore="MissingTranslation">This source URL is already added.</string>
-@@ -1172,24 +1156,0 @@
+@@ -1172,24 +1157,0 @@
 -    <string name="coinVote_howToVote_titleZodl" tools:ignore="MissingTranslation">How to vote with %1$s</string>
 -    <string name="coinVote_howToVote_subtitle" tools:ignore="MissingTranslation">Your ZEC gives you a voice. Shape the future of the Zcash network by voting on active proposals.</string>
 -    <string name="coinVote_howToVote_stepVotingTitle" tools:ignore="MissingTranslation">Voting on Proposals</string>
@@ -45883,11 +45885,11 @@ index f41234151..a144d5a44 100644
 -    <string name="coinVote_common_viewResults" tools:ignore="MissingTranslation">View Results</string>
 -    <string name="coinVote_delegationSigning_signedProgress" tools:ignore="MissingTranslation">%1$d of %2$d voted</string>
 -    <string name="coinVote_pollsList_loadErrorTitle" tools:ignore="MissingTranslation">Couldn\'t load polls</string>
-@@ -1201 +1161,0 @@
+@@ -1201 +1162,0 @@
 -    <string name="coinVote_error_configUnavailableTitle" tools:ignore="MissingTranslation">Voting unavailable</string>
-@@ -1203 +1162,0 @@
+@@ -1203 +1163,0 @@
 -    <string name="coinVote_results_loadErrorTitle" tools:ignore="MissingTranslation">Couldn\'t load results</string>
-@@ -1210,15 +1168,0 @@
+@@ -1210,15 +1169,0 @@
 -    <string name="coinVote_common_goBack" tools:ignore="MissingTranslation">Go Back</string>
 -    <string name="coinVote_confirmSubmission_authorizationFailedTitle" tools:ignore="MissingTranslation">Authorization Failed</string>
 -    <string name="coinVote_confirmSubmission_authorizationFailedMessage" tools:ignore="MissingTranslation">We couldn\'t authorize your vote. Check your connection and try again.</string>
@@ -45903,11 +45905,11 @@ index f41234151..a144d5a44 100644
 -    <string name="coinVote_common_close" tools:ignore="MissingTranslation">Close</string>
 -    <string name="coinVote_confirmSubmission_confirmWithKeystone" tools:ignore="MissingTranslation">Confirm with Keystone</string>
 -    <string name="coinVote_common_confirm" tools:ignore="MissingTranslation">Confirm</string>
-@@ -1228,3 +1171,0 @@ Your vote can no longer be submitted.</string>
+@@ -1228,3 +1172,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_delegationSigning_bundleProgress" tools:ignore="MissingTranslation">Sign bundle %1$d/%2$d</string>
 -    <string name="coinVote_submission_continuedProcessingTitle" tools:ignore="MissingTranslation">Submitting votes</string>
 -    <string name="coinVote_confirmSubmission_progressAuthorizing" tools:ignore="MissingTranslation">Authorizing...</string>
-@@ -1232,14 +1172,0 @@ Your vote can no longer be submitted.</string>
+@@ -1232,14 +1173,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_store_submissionAuthorizingVote" tools:ignore="MissingTranslation">Authorizing vote...</string>
 -    <string name="coinVote_confirmSubmission_progressSubmittingVoteCount" tools:ignore="MissingTranslation">Submitting vote %1$d of %2$d...</string>
 -    <string name="coinVote_confirmSubmission_progressRetrying" tools:ignore="MissingTranslation">Reconnecting...</string>
@@ -45922,29 +45924,29 @@ index f41234151..a144d5a44 100644
 -    <string name="coinVote_confirmSubmission_headerSubtitleSubmitting" tools:ignore="MissingTranslation">Vote submission is in progress, please don\'t leave this screen until it is finished.</string>
 -    <string name="coinVote_confirmSubmission_headerSubtitleCompleted" tools:ignore="MissingTranslation">Your vote was successfully published and cannot be changed.</string>
 -    <string name="coinVote_confirmSubmission_submissionFailedMessage" tools:ignore="MissingTranslation">Your vote couldn\'t be submitted. Check your connection and try again.</string>
-@@ -1252 +1178,0 @@ Your vote can no longer be submitted.</string>
+@@ -1252 +1179,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_delegationSigning_memoMessage" tools:ignore="MissingTranslation">I am authorizing this hotkey managed by my wallet to vote on %1$s with %2$s.</string>
-@@ -1254,5 +1179,0 @@ Your vote can no longer be submitted.</string>
+@@ -1254,5 +1180,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_confirmSubmission_detailPoll" tools:ignore="MissingTranslation">Poll</string>
 -    <string name="coinVote_confirmSubmission_detailVotingPower" tools:ignore="MissingTranslation">Voting power</string>
 -    <string name="coinVote_confirmSubmission_detailExcludedWeight">Excluded from this vote</string>
 -    <string name="coinVote_confirmSubmission_detailVotingHotkey" tools:ignore="MissingTranslation">Voting hotkey</string>
 -    <string name="coinVote_confirmSubmission_detailMemo" tools:ignore="MissingTranslation">Memo</string>
-@@ -1266,2 +1186,0 @@ Your vote can no longer be submitted.</string>
+@@ -1266,2 +1187,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_ineligible_titleNoVote" tools:ignore="MissingTranslation">Not Eligible for This Round</string>
 -    <string name="coinVote_ineligible_noNotesMessage" tools:ignore="MissingTranslation">Your wallet has no shielded notes from before the snapshot block. Only funds that existed at block #%@ are eligible for this voting round.</string>
-@@ -1271,5 +1189,0 @@ Your vote can no longer be submitted.</string>
+@@ -1271,5 +1190,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_proposalDetail_position" tools:ignore="MissingTranslation">%1$d OF %2$d</string>
 -    <string name="coinVote_proposalList_ctaConfirmSubmit" tools:ignore="MissingTranslation">Confirm &amp; Submit</string>
 -    <string name="coinVote_proposalList_ctaStartVoting" tools:ignore="MissingTranslation">Start Voting</string>
 -    <string name="coinVote_proposalList_ctaContinueVoting" tools:ignore="MissingTranslation">Continue Voting</string>
 -    <string name="coinVote_proposalList_reviewTitle" tools:ignore="MissingTranslation">Review and submit vote</string>
-@@ -1277,4 +1190,0 @@ Your vote can no longer be submitted.</string>
+@@ -1277,4 +1191,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_proposalList_headerEndsAt" tools:ignore="MissingTranslation">Ends %1$s</string>
 -    <string name="coinVote_common_votedDate" tools:ignore="MissingTranslation">Voted %1$s</string>
 -    <string name="coinVote_proposalList_votingPower" tools:ignore="MissingTranslation">Voting Power %1$s</string>
 -    <string name="coinVote_tallying_detailEnded" tools:ignore="MissingTranslation">Ended</string>
-@@ -1285,13 +1194,0 @@ Your vote can no longer be submitted.</string>
+@@ -1285,13 +1195,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_common_viewMore" tools:ignore="MissingTranslation">View more</string>
 -    <string name="coinVote_common_viewLess" tools:ignore="MissingTranslation">View less</string>
 -    <string name="coinVote_proposalList_viewForumDiscussions" tools:ignore="MissingTranslation">View Forum Discussions</string>
@@ -45958,13 +45960,13 @@ index f41234151..a144d5a44 100644
 -    <string name="coinVote_proposalDetail_unansweredTitle" tools:ignore="MissingTranslation">Unanswered Questions</string>
 -    <string name="coinVote_proposalDetail_skippedMessageSingle" tools:ignore="MissingTranslation">You have not responded to 1 question. Confirm to skip this question or go back to respond.</string>
 -    <string name="coinVote_proposalDetail_skippedMessageMultiple" tools:ignore="MissingTranslation">You have not responded to %1$d questions. Confirm to skip these questions or go back to respond.</string>
-@@ -1299,5 +1195,0 @@ Your vote can no longer be submitted.</string>
+@@ -1299,5 +1196,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_proposalList_reviewSubtitle" tools:ignore="MissingTranslation">Tap on the question to edit any of your answers. After you review your answers, tap on Confirm &amp; Submit.</string>
 -    <string name="coinVote_proposalList_yourVote" tools:ignore="MissingTranslation">Your vote:</string>
 -    <string name="coinVote_results_title" tools:ignore="MissingTranslation">Results</string>
 -    <string name="coinVote_common_zecValue" tools:ignore="MissingTranslation">%1$.3f ZEC</string>
 -    <string name="coinVote_results_total" tools:ignore="MissingTranslation">Total: %1$.3f ZEC</string>
-@@ -1306,30 +1197,0 @@ Your vote can no longer be submitted.</string>
+@@ -1306,30 +1198,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_common_votingPower" tools:ignore="MissingTranslation">Voting Power %1$.3f ZEC</string>
 -    <string name="coinVote_results_metaLine" tools:ignore="MissingTranslation">%1$s  &#8226;  %2$s</string>
 -    <string name="coinVote_results_votedLine" tools:ignore="MissingTranslation">Voted: %1$s</string>
@@ -45995,52 +45997,52 @@ index f41234151..a144d5a44 100644
 -    <string name="coinVote_store_userError_recoveredVoteMismatch" tools:ignore="MissingTranslation">The network reported an existing vote for this wallet that does not match this submission. If you voted from another device, check that device\'s voting status.</string>
 -    <string name="coinVote_store_userError_recoveredVoteUnverified" tools:ignore="MissingTranslation">An earlier vote transaction may already be on the network, but it could not be verified with the vote servers. Please try again in a moment.</string>
 -    <string name="coinVote_store_userError_roundNotPrepared" tools:ignore="MissingTranslation">This voting round\'s prepared data is missing on this device. Reopen the round to prepare it again.</string>
-@@ -1338 +1199,0 @@ Your vote can no longer be submitted.</string>
+@@ -1338 +1200,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_delegation_insufficientSnapshotBalance" tools:ignore="MissingTranslation">Your shielded balance at the snapshot (%1$s ZEC) is below the minimum required to vote (%2$s ZEC).</string>
-@@ -1343,2 +1203,0 @@ Your vote can no longer be submitted.</string>
+@@ -1343,2 +1204,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_walletSyncing_title" tools:ignore="MissingTranslation">Wallet Syncing</string>
 -    <string name="coinVote_walletSyncing_subtitle" tools:ignore="MissingTranslation">Your wallet needs to sync to the snapshot block height before you can participate in voting.</string>
-@@ -1355 +1214 @@ Your vote can no longer be submitted.</string>
+@@ -1355 +1215 @@ Your vote can no longer be submitted.</string>
 -    <string name="notEnoughFreeSpace_messagePre">Zodl requires <xliff:g example="1" id="required_gigabytes">%1$d</xliff:g> GB of space to synchronize the Zcash blockchain but there is only</string>
 +    <string name="notEnoughFreeSpace_messagePre">ZEC Private requires <xliff:g example="1" id="required_gigabytes">%1$d</xliff:g> GB of space to synchronize the Zcash blockchain but there is only</string>
-@@ -1370 +1229 @@ Your vote can no longer be submitted.</string>
+@@ -1370 +1230 @@ Your vote can no longer be submitted.</string>
 -    <string name="migration_notification_transferComplete">Transfer %1$d of %2$d complete</string>
 +    <string name="migration_notification_transferSent">Sent %1$d of %2$d transfers</string>
-@@ -1377 +1236 @@ Your vote can no longer be submitted.</string>
+@@ -1377 +1237 @@ Your vote can no longer be submitted.</string>
 -    <string name="migration_notification_torFailureText">A scheduled transfer couldn\'t send over Tor. Open Zodl to resolve.</string>
 +    <string name="migration_notification_torFailureText">A scheduled transfer couldn\'t send over Tor. Open ZEC Private to resolve.</string>
-@@ -1379,2 +1238,2 @@ Your vote can no longer be submitted.</string>
+@@ -1379,2 +1239,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migration_notification_planInvalidText">Migration plan needs update. Open Zodl to review the details.</string>
 -    <string name="migration_notification_transferExpiredText">A transfer expired. Open Zodl to continue your migration.</string>
 +    <string name="migration_notification_planInvalidText">Migration plan needs update. Open ZEC Private to review the details.</string>
 +    <string name="migration_notification_transferExpiredText">A transfer expired. Open ZEC Private to continue your migration.</string>
-@@ -1382 +1241 @@ Your vote can no longer be submitted.</string>
+@@ -1382 +1242 @@ Your vote can no longer be submitted.</string>
 -    <string name="migration_notification_completeText">All your funds have been migrated to Ironwood.</string>
 +    <string name="migration_notification_completeText">Scheduled transfers to Ironwood are complete. Check your remaining Orchard balance.</string>
-@@ -1387,2 +1246,2 @@ Your vote can no longer be submitted.</string>
+@@ -1387,2 +1247,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="restartMigration_body">If your migration looks stuck, you can restart it safely. This creates a new plan for your remaining funds. Completed transfers are not affected.</string>
 -    <string name="restartMigration_summaryMigratedLabel">Migrated</string>
 +    <string name="restartMigration_body">Cancel the current plan, then review a new plan for your available Orchard funds. Sent transfers may still be waiting for confirmation.</string>
 +    <string name="restartMigration_summaryMigratedLabel">Sent</string>
-@@ -1390 +1249 @@ Your vote can no longer be submitted.</string>
+@@ -1390 +1250 @@ Your vote can no longer be submitted.</string>
 -    <string name="restartMigration_summaryRemainingLabel">Remaining balance</string>
 +    <string name="restartMigration_summaryRemainingLabel">Available in Orchard</string>
-@@ -1392 +1251,3 @@ Your vote can no longer be submitted.</string>
+@@ -1392 +1252,3 @@ Your vote can no longer be submitted.</string>
 -    <string name="restartMigration_support">If restarting doesn\'t resolve the issue, please reach out to Zodl Support via Send Feedback.</string>
 +    <string name="restartMigration_support">If restarting does not resolve the issue, preserve your recovery information and export diagnostics from the error screen. Never share your recovery phrase.</string>
 +    <string name="restartMigration_cancelled">Plan cancelled. You can now review a new migration plan.</string>
 +    <string name="restartMigration_expired">The plan or account changed. Go back and review the current migration.</string>
-@@ -1395 +1256 @@ Your vote can no longer be submitted.</string>
+@@ -1395 +1257 @@ Your vote can no longer be submitted.</string>
 -    <string name="restartMigration_confirmMessage">A new plan will be created for your remaining %1$s. The %2$d transfers already completed stay as they are and won\'t be repeated.</string>
 +    <string name="restartMigration_confirmMessage">Cancel this plan? You can then review a new plan for the available %1$s. Transfers already sent (%2$d) cannot be recalled.</string>
-@@ -1425 +1286,5 @@ Your vote can no longer be submitted.</string>
+@@ -1425 +1287,5 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationPrivacy_bodyImmediate">If Tor is available in your region, we strongly recommend enabling it to prevent linking your balance to your IP address. You can also use a trusted VPN if Tor is unavailable in your region.</string>
 +    <string name="migrationReview_planUnavailable">This wallet already has a migration plan. Check its progress and Tor setting. To cancel the plan, use Restart Migration in Advanced Settings.</string>
 +    <string name="migrationReview_reviewAgain">This review is no longer current. Go back and review the migration again.</string>
 +    <string name="migrationReview_privateSplitUnavailable">This plan needs a preparation transaction that can only be sent without Tor. To use Tor, choose immediate migration and keep Tor enabled for the transfer.</string>
 +    <string name="migrationPrivacy_bodyImmediate">Use Tor to send this transfer and retry it if needed. If Tor is unavailable, the wallet won’t send it directly. Your other wallet connections stay the same.</string>
 +    <string name="migrationPrivacy_bodyImmediateOff">This transfer will use your usual wallet connection. Without Tor, your server or relay can see your IP address.</string>
-@@ -1436,7 +1301 @@ Your vote can no longer be submitted.</string>
+@@ -1436,7 +1302 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationSending_title">Sending...</string>
 -    <string name="migrationSending_subtitle">Your ZEC is being migrated to\nIronwood...</string>
 -
@@ -46049,73 +46051,73 @@ index f41234151..a144d5a44 100644
 -    <string name="migrationProgress_subtitleInProgressRemaining">Your balance splits into %1$d transfers. About %2$s remaining. There are %3$d remaining transfers.</string>
 -    <string name="migrationProgress_subtitleInProgressLate">Your balance splits into %1$d transfers. Finishing up… There are %2$d remaining transfers.</string>
 +    <string name="migrationProgress_subtitleComplete">All transfers confirmed (%1$d)</string>
-@@ -1453,3 +1312,3 @@ Your vote can no longer be submitted.</string>
+@@ -1453,3 +1313,3 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s stayed in Orchard. An amount this specific can identify you on the network. To protect your privacy, we recommend locking this balance rather than migrating it.</string>
 -    <string name="migrationComplete_migrateAnyway">Migrate anyway</string>
 -    <string name="migrationComplete_migrating">Migrating…</string>
 +    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s stayed in Orchard. An amount this specific can identify you on the network. You can leave this balance in Orchard. New balance locks are temporarily unavailable.</string>
 +    <string name="migrationComplete_expired">The wallet or account changed. Return home to check your current balance.</string>
 +    <string name="migrationComplete_reviewRemainder">Review remaining balance</string>
-@@ -1458,2 +1317,2 @@ Your vote can no longer be submitted.</string>
+@@ -1458,2 +1318,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationComplete_orchardBalanceLockedTitle">Orchard balance locked</string>
 -    <string name="migrationComplete_orchardBalanceLockedBody">%1$s is now locked in Orchard. Locking keeps this amount unspendable to protect your privacy.</string>
 +    <string name="migrationComplete_orchardBalanceLockedTitle">Previous Orchard lock</string>
 +    <string name="migrationComplete_orchardBalanceLockedBody">Your wallet reports %1$s available in Orchard. The old lock record does not identify which funds were locked.</string>
-@@ -1461,4 +1319,0 @@ Your vote can no longer be submitted.</string>
+@@ -1461,4 +1320,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationComplete_migrateAnywayFailureNetworkError">Couldn\'t reach the network. Check your connection and try again.</string>
 -    <string name="migrationComplete_migrateAnywayFailureRejected">The network rejected this transaction. Please contact support.</string>
 -    <string name="migrationComplete_migrateAnywayFailureError">Something went wrong while sending. Please contact support.</string>
 -    <string name="migrationComplete_migrateAnywayFailurePartial">Some but not all of this transaction\'s parts were sent. Please contact support.</string>
-@@ -1469 +1324 @@ Your vote can no longer be submitted.</string>
+@@ -1469 +1325 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationComplete_residueRecommendationBody">%1$s is still in Orchard. Moving an amount this specific would link your Ironwood funds back to your Orchard history. We recommend locking it instead.</string>
 +    <string name="migrationComplete_residueRecommendationBody">%1$s is still in Orchard. Moving an amount this specific could link your Ironwood funds to your Orchard history. You can leave it in Orchard. New balance locks are temporarily unavailable.</string>
-@@ -1472 +1327 @@ Your vote can no longer be submitted.</string>
+@@ -1472 +1328 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationNotifPermission_subtitle">If a scheduled transfer is missed or a background submission fails, we can send you a local notification and prompt you to open Zodl. Get notified about:</string>
 +    <string name="migrationNotifPermission_subtitle">If a scheduled transfer is missed or a background submission fails, we can send you a local notification and prompt you to open ZEC Private. Get notified about:</string>
-@@ -1479 +1334 @@ Your vote can no longer be submitted.</string>
+@@ -1479 +1335 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationNotifPermission_warningHint">Without notifications, the migration can\'t continue on its own. You\'ll be responsible for opening Zodl at every step to send each transfer.</string>
 +    <string name="migrationNotifPermission_warningHint">Without notifications, the migration can\'t continue on its own. You\'ll be responsible for opening ZEC Private at every step to send each transfer.</string>
-@@ -1488,3 +1343 @@ Your vote can no longer be submitted.</string>
+@@ -1488,3 +1344 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationTorFailure_title">Couldn\'t Connect to Tor</string>
 -    <string name="migrationTorFailure_body">We couldn\'t establish a Tor connection. You can proceed without Tor protection, or cancel and try again.</string>
 -    <string name="migrationTorFailure_riskBody">Without Tor, your IP address is exposed to the server and could be linked to the migration amounts.</string>
 +    <string name="migrationProgress_retryOverTor">Retry over Tor</string>
-@@ -1507,2 +1360,2 @@ Your vote can no longer be submitted.</string>
+@@ -1507,2 +1361,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationTipUnavailable_title">Zodl is still syncing</string>
 -    <string name="migrationTipUnavailable_message">Zodl needs to finish syncing before it can plan a migration. Please try again in a moment.</string>
 +    <string name="migrationTipUnavailable_title">ZEC Private is still syncing</string>
 +    <string name="migrationTipUnavailable_message">ZEC Private needs to finish syncing before it can plan a migration. Please try again in a moment.</string>
-@@ -1514 +1367 @@ Your vote can no longer be submitted.</string>
+@@ -1514 +1368 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationLockExplainer_bullet2Bold">The lock lives on this Zodl/Keystone instance only.</string>
 +    <string name="migrationLockExplainer_bullet2Bold">The lock lives on this ZEC Private/Keystone instance only.</string>
-@@ -1518,0 +1372 @@ Your vote can no longer be submitted.</string>
+@@ -1518,0 +1373 @@ Your vote can no longer be submitted.</string>
 +    <string name="migrationKeystoneSign_stopped">Keystone signing stopped</string>
-@@ -1519,0 +1374 @@ Your vote can no longer be submitted.</string>
+@@ -1519,0 +1375 @@ Your vote can no longer be submitted.</string>
 +    <string name="private_migration_check_status">We couldn’t confirm this step. Check your migration status before starting a new plan.</string>
-@@ -1523 +1377,0 @@ Your vote can no longer be submitted.</string>
+@@ -1523 +1378,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationSending_notReady">This transfer isn\'t ready to send yet. Please try again in a moment.</string>
-@@ -1531,2 +1385,2 @@ Your vote can no longer be submitted.</string>
+@@ -1531,2 +1386,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationTransferInvalid_planUpdateBody">Some Orchard notes were spent outside the migration flow, which invalidated the pre-signed transfer plan. The plan needs to be re-created for the remaining balance. No funds are lost — only the pre-signed transactions are discarded.</string>
 -    <string name="migrationTransferInvalid_planUpdateFirstStep">The invalidated transfer is discarded</string>
 +    <string name="migrationTransferInvalid_planUpdateBody">The current plan can no longer be used. Review a new plan for the remaining Orchard balance before signing.</string>
 +    <string name="migrationTransferInvalid_planUpdateFirstStep">The old plan is set aside</string>
-@@ -1534,2 +1388,2 @@ Your vote can no longer be submitted.</string>
+@@ -1534,2 +1389,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationTransferInvalid_transferExpiredBodyPlural">Transfer %1$s expired without being sent — the app wasn\'t opened in time to broadcast them. The migration plan needs to be re-created for the remaining balance. No funds are lost — only the pre-signed transactions are discarded.</string>
 -    <string name="migrationTransferInvalid_transferExpiredBodySingular">Transfer %1$s expired without being sent — the app wasn\'t opened in time to broadcast it. The migration plan needs to be re-created for the remaining balance. No funds are lost — only the pre-signed transactions are discarded.</string>
 +    <string name="migrationTransferInvalid_transferExpiredBodyPlural">Transfers %1$s expired. Review a new plan for the remaining Orchard balance before signing.</string>
 +    <string name="migrationTransferInvalid_transferExpiredBodySingular">Transfer %1$s expired. Review a new plan for the remaining Orchard balance before signing.</string>
-@@ -1540 +1394 @@ Your vote can no longer be submitted.</string>
+@@ -1540 +1395 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationTransferInvalid_transfersDoneProgress">%1$d of %2$d transfers done; migration will continue.</string>
 +    <string name="migrationTransferInvalid_transfersDoneProgress">Sent %1$d of %2$d transfers.</string>
-@@ -1546,2 +1400,2 @@ Your vote can no longer be submitted.</string>
+@@ -1546,2 +1401,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationHowItWorks_approveOnceTitle">Approve once</string>
 -    <string name="migrationHowItWorks_approveOnceDescription">Zodl handles the rest, sending each transfer automatically in its scheduled window while the app runs in the background.</string>
 +    <string name="migrationHowItWorks_approvePlanTitle">Approve the plan</string>
 +    <string name="migrationHowItWorks_approvePlanDescription">Keystone may need several QR signing rounds. Keep the app running in the background to send each scheduled transfer.</string>
-@@ -1555 +1409 @@ Your vote can no longer be submitted.</string>
+@@ -1555 +1410 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationReview_immediateBody">Your full Orchard balance will be transferred to Ironwood in a single on-chain transfer. Once confirmed, this transfer cannot be cancelled.</string>
 +    <string name="migrationReview_immediateBody">The amount shown will move from Orchard to Ironwood in one transaction. The network fee is listed separately. Once confirmed, this transfer cannot be cancelled.</string>
-@@ -1561 +1415,28 @@ Your vote can no longer be submitted.</string>
+@@ -1561 +1416,28 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationReview_privacyBody">Your balance splits into %1$d transfers over %2$s. Approve once and we\'ll handle the rest — just keep the app running in the background. Amounts are randomized for privacy. If we miss a window, Zodl will prompt you on next open.</string>
 +    <string name="migrationTimeline_ready">Ready now</string>
 +    <string name="migrationTimeline_done">Done</string>
@@ -46145,28 +46147,28 @@ index f41234151..a144d5a44 100644
 +    <string name="migrationReview_resume">Resume migration</string>
 +    <string name="migrationReview_keystoneBody">%1$d transfers over %2$s. Sign with Keystone in one or more QR rounds. Keep the app running for scheduled transfers.</string>
 +    <string name="migrationReview_privacyBody">Your balance splits into %1$d transfers over %2$s. Approve once and we\'ll handle the rest — just keep the app running in the background. Amounts are randomized for privacy. If we miss a window, ZEC Private will prompt you on next open.</string>
-@@ -1576 +1457 @@ Your vote can no longer be submitted.</string>
+@@ -1576 +1458 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationBattery_body">To send migration transfers at their scheduled times, Zodl needs to keep running in the background. Allow background activity for Zodl in your device settings.</string>
 +    <string name="migrationBattery_body">To send migration transfers at their scheduled times, ZEC Private needs to keep running in the background. Allow background activity for ZEC Private in your device settings.</string>
-@@ -1578 +1459 @@ Your vote can no longer be submitted.</string>
+@@ -1578 +1460 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationBattery_scheduledWindowsBody">Zodl wakes up and sends each transfer at its scheduled time — no action needed.</string>
 +    <string name="migrationBattery_scheduledWindowsBody">ZEC Private wakes up and sends each transfer at its scheduled time — no action needed.</string>
-@@ -1582,2 +1463,2 @@ Your vote can no longer be submitted.</string>
+@@ -1582,2 +1464,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationBattery_fixedScheduleBody">Transfers go out at set network-wide times, so they\'re not linked to when you open Zodl.</string>
 -    <string name="migrationBattery_withoutPermissionHint">Without this permission, you\'ll need to open Zodl manually at each scheduled time to send.</string>
 +    <string name="migrationBattery_fixedScheduleBody">Transfers go out at set network-wide times, so they\'re not linked to when you open ZEC Private.</string>
 +    <string name="migrationBattery_withoutPermissionHint">Without this permission, you\'ll need to open ZEC Private manually at each scheduled time to send.</string>
-@@ -1584,0 +1466,4 @@ Your vote can no longer be submitted.</string>
+@@ -1584,0 +1467,4 @@ Your vote can no longer be submitted.</string>
 +    <string name="migrationScheduled_summaryUnavailable">Couldn’t load your migration plan</string>
 +    <string name="migrationScheduled_reload">Tap Try again to reload the summary. This won’t schedule another transfer.</string>
 +    <string name="migrationScheduled_signatureTitle">Migration needs a signature</string>
 +    <string name="migrationScheduled_signatureBody">Tap Close, then open Advanced Settings → Restart Migration to review your options. Confirming a restart cancels the current plan. “Try again” only checks the status.</string>
-@@ -1597,0 +1483,4 @@ Your vote can no longer be submitted.</string>
+@@ -1597,0 +1484,4 @@ Your vote can no longer be submitted.</string>
 +    <string name="migrationHome_details">Tap to review the details</string>
 +    <string name="migrationHome_expiredRange">Transfer %1$s expired</string>
 +    <string name="migrationHome_expired">A migration plan needs review</string>
 +    <string name="migrationHome_ready">Transfer %1$d is ready to send</string>
-@@ -1629,0 +1519,26 @@ Your vote can no longer be submitted.</string>
+@@ -1629,0 +1520,26 @@ Your vote can no longer be submitted.</string>
 +    <string name="private_refresh_swap">Refresh status</string>
 +    <string name="private_past_deposit">Deposit · Do not reuse</string>
 +    <string name="private_swap_saved_status">Saved status</string>
@@ -58894,7 +58896,7 @@ index f9a562c53..003b0b875 100644
 -    val error: Exception? = null
 -)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
-index a4216cc0a..e17c405e4 100644
+index a4216cc0a..5418c6d7b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.repository
@@ -58916,28 +58918,33 @@ index a4216cc0a..e17c405e4 100644
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
 +import kotlinx.coroutines.withContext
-@@ -39,0 +50,2 @@ import kotlinx.coroutines.flow.emitAll
+@@ -34 +44,3 @@ import kotlinx.coroutines.flow.StateFlow
+-import kotlinx.coroutines.flow.catch
++import kotlinx.coroutines.flow.MutableSharedFlow
++import kotlinx.coroutines.flow.onStart
++import kotlinx.coroutines.flow.retryWhen
+@@ -39,0 +52,2 @@ import kotlinx.coroutines.flow.emitAll
 +import kotlinx.coroutines.flow.emptyFlow
 +import kotlinx.coroutines.flow.mapNotNull
-@@ -43,0 +56 @@ import kotlinx.coroutines.flow.flow
+@@ -43,0 +58 @@ import kotlinx.coroutines.flow.flow
 +import kotlinx.coroutines.flow.flowOf
-@@ -46 +58,0 @@ import kotlinx.coroutines.flow.stateIn
+@@ -46 +60,0 @@ import kotlinx.coroutines.flow.stateIn
 -import kotlinx.coroutines.launch
-@@ -65 +77 @@ interface MetadataRepository {
+@@ -65 +79 @@ interface MetadataRepository {
 -    suspend fun flipTxBookmark(txId: String): Boolean
 +    suspend fun flipTxBookmark(txId: String, owner: TransactionNoteOwner): Boolean
-@@ -70 +82 @@ interface MetadataRepository {
+@@ -70 +84 @@ interface MetadataRepository {
 -    suspend fun createOrUpdateTxNote(txId: String, note: String): Boolean
 +    suspend fun createOrUpdateTxNote(txId: String, note: String, accountUuid: AccountUuid, token: Long): Boolean
-@@ -75 +87,3 @@ interface MetadataRepository {
+@@ -75 +89,3 @@ interface MetadataRepository {
 -    suspend fun deleteTxNote(txId: String): Boolean
 +    suspend fun deleteTxNote(txId: String, accountUuid: AccountUuid, token: Long): Boolean
 +
 +    suspend fun readTxNote(txId: String, accountUuid: AccountUuid, token: Long): String?
-@@ -80 +94 @@ interface MetadataRepository {
+@@ -80 +96 @@ interface MetadataRepository {
 -    fun markTxMemoAsRead(txId: String)
 +    suspend fun markTxMemoAsRead(txId: String, owner: TransactionNoteOwner): Boolean
-@@ -82,14 +96 @@ interface MetadataRepository {
+@@ -82,14 +98 @@ interface MetadataRepository {
 -    /**
 -     * Returns whether the swap was saved; see [flipTxBookmark].
 -     */
@@ -58953,7 +58960,7 @@ index a4216cc0a..e17c405e4 100644
 -        status: SwapStatus,
 -    ): Boolean
 +    suspend fun trackIncoming(result: SwapQuoteData.Success): Boolean
-@@ -97,11 +98 @@ interface MetadataRepository {
+@@ -97,11 +100 @@ interface MetadataRepository {
 -    /**
 -     * A background write from swap status polling: a failure is only logged.
 -     */
@@ -58966,57 +58973,59 @@ index a4216cc0a..e17c405e4 100644
 -        destination: SwapAsset,
 -    )
 +    suspend fun reserveSwapFunding(approval: SwapFundingReservation): Boolean
-@@ -109 +100 @@ interface MetadataRepository {
+@@ -109 +102 @@ interface MetadataRepository {
 -    // fun deleteSwap(depositAddress: String)
 +    suspend fun markSwapFundingNotSubmitted(approval: SwapFundingReservation): Boolean
-@@ -111,4 +102 @@ interface MetadataRepository {
+@@ -111,4 +104 @@ interface MetadataRepository {
 -    /**
 -     * A background write: a failure is only logged.
 -     */
 -    fun addSwapAssetToHistory(tokenTicker: String, chainTicker: String)
 +    suspend fun trackedSwap(depositAddress: String): TrackedSwap?
-@@ -116 +104 @@ interface MetadataRepository {
+@@ -116 +106 @@ interface MetadataRepository {
 -    fun observeTransactionMetadata(transaction: Transaction): Flow<TransactionMetadata>
 +    suspend fun updateSwap(tracked: TrackedSwap, result: SwapQuoteStatus)
-@@ -118 +106 @@ interface MetadataRepository {
+@@ -118 +108 @@ interface MetadataRepository {
 -    fun observeSwapMetadata(): Flow<List<TransactionSwapMetadata>?>
 +    fun observeTransactionMetadata(transaction: Transaction): Flow<TransactionMetadata>
-@@ -120 +108 @@ interface MetadataRepository {
+@@ -120 +110 @@ interface MetadataRepository {
 -    suspend fun getSwapMetadata(depositAddress: String): TransactionSwapMetadata?
 +    fun observeActivityMetadata(): Flow<ActivityMetadata?>
-@@ -130 +118 @@ interface MetadataRepository {
+@@ -130 +120 @@ interface MetadataRepository {
 -    fun delete()
 +    suspend fun delete()
-@@ -139 +127,2 @@ class MetadataRepositoryImpl(
+@@ -139 +129,2 @@ class MetadataRepositoryImpl(
 -    private val simpleSwapAssetProvider: SimpleSwapAssetProvider
 +    private val simpleSwapAssetProvider: SimpleSwapAssetProvider,
 +    private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
-@@ -143,0 +133 @@ class MetadataRepositoryImpl(
+@@ -143,0 +135 @@ class MetadataRepositoryImpl(
 +    private val settlements = SwapSettlements()
-@@ -152 +142,3 @@ class MetadataRepositoryImpl(
+@@ -145,0 +138 @@ class MetadataRepositoryImpl(
++    private val retryReads = MutableSharedFlow<AccountUuid>()
+@@ -152 +145,3 @@ class MetadataRepositoryImpl(
 -            .flatMapLatest { accounts ->
 +            .combine(walletWriteAccess.version) { accounts, version -> accounts to version }
 +            .flatMapLatest { (accounts, version) ->
 +                if (!walletWriteAccess.permits(version)) return@flatMapLatest flowOf(emptyMap())
-@@ -157 +149 @@ class MetadataRepositoryImpl(
+@@ -157 +152 @@ class MetadataRepositoryImpl(
 -                        observeMetadata(account, initial = previous[uuid]).map { uuid to it }
 +                        observeMetadata(account, initial = previous[uuid], version = version).map { uuid to it }
-@@ -167 +159 @@ class MetadataRepositoryImpl(
+@@ -167 +162 @@ class MetadataRepositoryImpl(
 -    private val selectedMetadata: Flow<MetadataV3?> =
 +    private val selectedSnapshot =
-@@ -171 +163,3 @@ class MetadataRepositoryImpl(
+@@ -171 +166,3 @@ class MetadataRepositoryImpl(
 -        ) { uuid, all -> uuid?.let { all[it] } }.distinctUntilChanged()
 +        ) { uuid, all ->
 +            uuid?.let { id -> all[id]?.let { id to it } }
 +        }.distinctUntilChanged()
-@@ -173,2 +167,4 @@ class MetadataRepositoryImpl(
+@@ -173,2 +170,4 @@ class MetadataRepositoryImpl(
 -    override suspend fun flipTxBookmark(txId: String) =
 -        updateMetadataAndAwait {
 +    private val selectedMetadata = selectedSnapshot.map { it?.second }
 +
 +    override suspend fun flipTxBookmark(txId: String, owner: TransactionNoteOwner) =
 +        writeTransactionMetadata(owner.accountUuid, owner.token) {
-@@ -178,3 +174,17 @@ class MetadataRepositoryImpl(
+@@ -178,3 +177,17 @@ class MetadataRepositoryImpl(
 -    override suspend fun createOrUpdateTxNote(txId: String, note: String) =
 -        updateMetadataAndAwait {
 -            metadataDataSource.createOrUpdateTxNote(txId = txId, key = it, note = note)
@@ -59037,7 +59046,7 @@ index a4216cc0a..e17c405e4 100644
 +                check(noteAccount(accountUuid) != null && walletWriteAccess.permits(token))
 +                NoteRead(metadataDataSource.readTxNote(txId, key))
 +            }
-@@ -181,0 +192,7 @@ class MetadataRepositoryImpl(
+@@ -181,0 +195,7 @@ class MetadataRepositoryImpl(
 +        requireCurrentNoteSession(token)
 +        return checkNotNull(read) { "Transaction metadata is unavailable" }.note
 +    }
@@ -59045,7 +59054,7 @@ index a4216cc0a..e17c405e4 100644
 +    private fun requireCurrentNoteSession(token: Long) {
 +        if (token != walletWriteAccess.token()) throw TransactionNoteSessionExpiredException()
 +    }
-@@ -183,3 +200,8 @@ class MetadataRepositoryImpl(
+@@ -183,3 +203,8 @@ class MetadataRepositoryImpl(
 -    override suspend fun deleteTxNote(txId: String) =
 -        updateMetadataAndAwait {
 -            metadataDataSource.deleteTxNote(txId = txId, key = it)
@@ -59057,19 +59066,19 @@ index a4216cc0a..e17c405e4 100644
 +        val account = noteAccount(accountUuid) ?: return false
 +        return updateMetadataAndAwait(account, token) { key ->
 +            noteAccount(accountUuid) != null && operation(key)
-@@ -186,0 +209,4 @@ class MetadataRepositoryImpl(
+@@ -186,0 +212,4 @@ class MetadataRepositoryImpl(
 +    }
 +
 +    private fun noteAccount(accountUuid: AccountUuid) =
 +        accountDataSource.allAccounts.value?.firstOrNull { it.sdkAccount.accountUuid == accountUuid }
-@@ -188,2 +214,4 @@ class MetadataRepositoryImpl(
+@@ -188,2 +217,4 @@ class MetadataRepositoryImpl(
 -    override fun markTxMemoAsRead(txId: String) =
 -        updateMetadata {
 +    private data class NoteRead(val note: String?)
 +
 +    override suspend fun markTxMemoAsRead(txId: String, owner: TransactionNoteOwner) =
 +        writeTransactionMetadata(owner.accountUuid, owner.token) {
-@@ -193,27 +221,22 @@ class MetadataRepositoryImpl(
+@@ -193,27 +224,22 @@ class MetadataRepositoryImpl(
 -    override suspend fun markTxAsSwap(
 -        depositAddress: String,
 -        provider: String,
@@ -59119,7 +59128,7 @@ index a4216cc0a..e17c405e4 100644
 +                status = SwapStatus.PENDING,
 +            )
 +        }
-@@ -222,22 +245,27 @@ class MetadataRepositoryImpl(
+@@ -222,22 +248,22 @@ class MetadataRepositoryImpl(
 -    override fun updateSwap(
 -        depositAddress: String,
 -        amountOutFormatted: BigDecimal,
@@ -59164,16 +59173,16 @@ index a4216cc0a..e17c405e4 100644
 +                minimumOutput = if (quote.mode == SwapMode.EXACT_INPUT) checkNotNull(quote.minimumAmountOut) else null,
 +            )
 +        }
-+
-+    override suspend fun markSwapFundingNotSubmitted(approval: SwapFundingReservation): Boolean =
-+        updateMetadataLocked(approval.version, approval.account) { key ->
-+            metadataDataSource.markSwapFundingNotSubmitted(approval.proposal.destination.address, approval.id, key)
-+        }
-@@ -245,4 +273,28 @@ class MetadataRepositoryImpl(
+@@ -245,4 +271,34 @@ class MetadataRepositoryImpl(
 -    // override fun deleteSwap(depositAddress: String) =
 -    //     updateMetadata {
 -    //         metadataDataSource.deleteSwap(depositAddress = depositAddress, key = it)
 -    //     }
++    override suspend fun markSwapFundingNotSubmitted(approval: SwapFundingReservation): Boolean =
++        updateMetadataLocked(approval.version, approval.account) { key ->
++            metadataDataSource.markSwapFundingNotSubmitted(approval.proposal.destination.address, approval.id, key)
++        }
++
 +    override suspend fun trackedSwap(depositAddress: String): TrackedSwap? {
 +        val account = accountDataSource.selectedAccount.filterNotNull().first()
 +        val id = account.sdkAccount.accountUuid
@@ -59186,6 +59195,7 @@ index a4216cc0a..e17c405e4 100644
 +            accountDataSource.allAccounts,
 +            walletWriteAccess.admissionChanges,
 +        ) { _, _, _ -> Unit }
++        retryReads.emit(id)
 +        val snapshot = combine(metadata, ownershipChecks) { all, _ -> all[id] }
 +            .first { it != null || !current() }
 +        return snapshot?.accountMetadata?.swaps?.swapIds
@@ -59202,7 +59212,7 @@ index a4216cc0a..e17c405e4 100644
 +                )
 +            }
 +    }
-@@ -250,3 +302,30 @@ class MetadataRepositoryImpl(
+@@ -250,3 +306,27 @@ class MetadataRepositoryImpl(
 -    override fun addSwapAssetToHistory(tokenTicker: String, chainTicker: String) =
 -        updateMetadata {
 -            metadataDataSource.addSwapAssetToHistory(tokenTicker = tokenTicker, chainTicker = chainTicker, key = it)
@@ -59233,12 +59243,12 @@ index a4216cc0a..e17c405e4 100644
 +                    }
 +                }
 +            }
-+        }
+@@ -253,0 +334,4 @@ class MetadataRepositoryImpl(
 +        if (result.status != SwapStatus.REFUNDED) {
 +            check(saved || !tracked.current()) { "Could not confirm the latest settlement" }
-@@ -253,0 +333 @@ class MetadataRepositoryImpl(
++        }
 +    }
-@@ -259,18 +339,3 @@ class MetadataRepositoryImpl(
+@@ -259,36 +343,14 @@ class MetadataRepositoryImpl(
 -        return selectedMetadata
 -            .filterNotNull()
 -            .map { metadata ->
@@ -59257,10 +59267,7 @@ index a4216cc0a..e17c405e4 100644
 -                )
 -            }.distinctUntilChanged()
 -    }
-+        val owner = transaction.accountUuid
-+        val noteOwner = owner?.let { TransactionNoteOwner(it, walletWriteAccess.token()) }
-+        val snapshots = if (owner == null) selectedMetadata else metadata.map { it[owner] }
-@@ -278,17 +343,5 @@ class MetadataRepositoryImpl(
+-
 -    private fun SwapMetadataV3.toBusinessObject(): TransactionSwapMetadata {
 -        val origin = simpleSwapAssetProvider.get(tokenTicker = fromAsset.token, chainTicker = fromAsset.chain)
 -        return TransactionSwapMetadata(
@@ -59278,12 +59285,21 @@ index a4216cc0a..e17c405e4 100644
 -                        false -> SwapMode.EXACT_OUTPUT
 -                        null -> SwapMode.EXACT_INPUT
 -                    }
-+        return snapshots.filterNotNull().map { snapshot ->
++        val owner = transaction.accountUuid
++        val noteOwner = owner?.let { TransactionNoteOwner(it, walletWriteAccess.token()) }
++        val snapshots = if (owner == null) selectedMetadata else metadata.map { it[owner] }
++
++        return snapshots.onStart {
++            // A failed shared reader can outlive this screen while Activity is still observing it.
++            val id = owner ?: accountDataSource.allAccounts.value
++                ?.singleOrNull { it.isSelected }?.sdkAccount?.accountUuid
++            if (id != null) retryReads.emit(id)
++        }.filterNotNull().map { snapshot ->
 +            val accountMetadata = snapshot.accountMetadata
 +            val swapMetadata =
 +                if (depositAddress != null) {
 +                    accountMetadata.swaps.swapIds.find { it.depositAddress == depositAddress }
-@@ -296,8 +349,10 @@ class MetadataRepositoryImpl(
+@@ -296,8 +358,10 @@ class MetadataRepositoryImpl(
 -                    SwapMode.FLEX_INPUT
 -                },
 -            status = status ?: SwapStatus.SUCCESS,
@@ -59302,7 +59318,7 @@ index a4216cc0a..e17c405e4 100644
 +                noteOwner = noteOwner,
 +            )
 +        }.distinctUntilChanged()
-@@ -306,19 +361,7 @@ class MetadataRepositoryImpl(
+@@ -306,19 +370,7 @@ class MetadataRepositoryImpl(
 -    override fun observeSwapMetadata(): Flow<List<TransactionSwapMetadata>?> =
 -        selectedMetadata
 -            .map { metadata ->
@@ -59329,13 +59345,13 @@ index a4216cc0a..e17c405e4 100644
 +                ActivityMetadata(owner, data.accountMetadata, simpleSwapAssetProvider)
 +            }
 +        }
-@@ -334 +377 @@ class MetadataRepositoryImpl(
+@@ -334 +386 @@ class MetadataRepositoryImpl(
 -            }.distinctUntilChanged()
 +            }.distinctUntilChangedBy { it?.toList() }
-@@ -345 +388 @@ class MetadataRepositoryImpl(
+@@ -345,22 +397,24 @@ class MetadataRepositoryImpl(
 -    private fun observeMetadata(account: WalletAccount, initial: MetadataV3?): Flow<MetadataV3?> =
-+    private fun observeMetadata(account: WalletAccount, initial: MetadataV3?, version: Long): Flow<MetadataV3?> =
-@@ -348,19 +391,16 @@ class MetadataRepositoryImpl(
+-        flow {
+-            emit(initial)
 -            emitAll(metadataDataSource.observe(getMetadataKey(account)).dropWhile { it == null })
 -        }.catch { e -> Twig.error(e) { "Unable to read Metadata" } }
 -
@@ -59355,9 +59371,17 @@ index a4216cc0a..e17c405e4 100644
 -                    }
 -                }
 -            }
++    private fun observeMetadata(account: WalletAccount, initial: MetadataV3?, version: Long): Flow<MetadataV3?> =
++        flow<MetadataV3?> {
 +            val key = getMetadataKey(account, version) ?: return@flow
 +            emitAll(metadataDataSource.observe(key, version).dropWhile { it == null })
-+        }.catch { e -> Twig.error { "Unable to read metadata: ${e.javaClass.simpleName}" } }
++        }.retryWhen { failure, _ ->
++            currentCoroutineContext().ensureActive()
++            if (failure !is Exception) throw failure
++            Twig.error { "Unable to read metadata: ${failure.javaClass.simpleName}" }
++            retryReads.first { it == account.sdkAccount.accountUuid }
++            walletWriteAccess.permits(version)
++        }.onStart { emit(initial) }
 +
 +    override suspend fun setAccountColor(account: WalletAccount, color: Color): Boolean {
 +        val edit = kotlinx.coroutines.currentCoroutineContext()[AccountEdit]
@@ -59371,29 +59395,29 @@ index a4216cc0a..e17c405e4 100644
 +        } else {
 +            account.checkAccountEdit()
 +            scope.async(edit) { updateMetadataLocked(version, account, save) }.await()
-@@ -370,3 +410 @@ class MetadataRepositoryImpl(
+@@ -370,3 +424 @@ class MetadataRepositoryImpl(
 -    private fun updateMetadata(block: suspend (MetadataKey) -> Boolean) {
 -        scope.launch { updateMetadataLocked(block = block) }
 -    }
 +    override suspend fun delete() = mutex.withLock { metadataDataSource.delete() }
-@@ -375 +413,2 @@ class MetadataRepositoryImpl(
+@@ -375 +427,2 @@ class MetadataRepositoryImpl(
 -        account: WalletAccount? = null,
 +        account: WalletAccount,
 +        version: Long,
-@@ -377 +416,3 @@ class MetadataRepositoryImpl(
+@@ -377 +430,3 @@ class MetadataRepositoryImpl(
 -    ): Boolean = scope.async { updateMetadataLocked(account, block) }.await()
 +    ): Boolean {
 +        return scope.async { updateMetadataLocked(version, account, block) }.await()
 +    }
-@@ -380,2 +421 @@ class MetadataRepositoryImpl(
+@@ -380,2 +435 @@ class MetadataRepositoryImpl(
 -     * Runs [block] for [account]'s key, the selected account's without one, and returns whether the
 -     * change was saved, logging a failure at error.
 +     * All writes use the original account, even when selection changes while waiting for its key.
-@@ -385 +425,2 @@ class MetadataRepositoryImpl(
+@@ -385 +439,2 @@ class MetadataRepositoryImpl(
 -        account: WalletAccount? = null,
 +        version: Long,
 +        account: WalletAccount,
-@@ -387,4 +428,5 @@ class MetadataRepositoryImpl(
+@@ -387,4 +442,5 @@ class MetadataRepositoryImpl(
 -    ): Boolean =
 -        mutex.withLock {
 -            try {
@@ -59403,14 +59427,14 @@ index a4216cc0a..e17c405e4 100644
 +        key != null && walletWriteAccess.write(version) {
 +            mutex.withLock {
 +                if (!walletWriteAccess.permits(version)) return@withLock false
-@@ -392 +434 @@ class MetadataRepositoryImpl(
+@@ -392 +448 @@ class MetadataRepositoryImpl(
 -                    if (!isSaved) Twig.error { "Unable to update Metadata, the change was not saved" }
 +                    if (!isSaved) Twig.error { "Unable to save metadata" }
-@@ -394,3 +435,0 @@ class MetadataRepositoryImpl(
+@@ -394,3 +449,0 @@ class MetadataRepositoryImpl(
 -            } catch (e: Exception) {
 -                Twig.error(e) { "Unable to update Metadata" }
 -                false
-@@ -398 +437,7 @@ class MetadataRepositoryImpl(
+@@ -398 +451,7 @@ class MetadataRepositoryImpl(
 -        }
 +        } == true
 +    } catch (e: CancellationException) {
@@ -59419,9 +59443,9 @@ index a4216cc0a..e17c405e4 100644
 +        Twig.error { "Unable to update metadata: ${e.javaClass.simpleName}" }
 +        false
 +    }
-@@ -403,0 +449 @@ class MetadataRepositoryImpl(
+@@ -403,0 +463 @@ class MetadataRepositoryImpl(
 +     * Only storing the key needs the wallet write lock, which admits the captured generation.
-@@ -405,3 +451,6 @@ class MetadataRepositoryImpl(
+@@ -405,3 +465,6 @@ class MetadataRepositoryImpl(
 -    private suspend fun getMetadataKey(account: WalletAccount): MetadataKey =
 -        metadataKeyStorageProvider.get(account.sdkAccount.accountUuid) ?: keyMutex.withLock {
 -            val key = metadataKeyStorageProvider.get(account.sdkAccount.accountUuid)
@@ -59431,9 +59455,9 @@ index a4216cc0a..e17c405e4 100644
 +        return metadataKeyStorageProvider.get(uuid) ?: keyMutex.withLock {
 +            if (!walletWriteAccess.permits(version)) return@withLock null
 +            val key = metadataKeyStorageProvider.get(uuid)
-@@ -411,0 +461 @@ class MetadataRepositoryImpl(
+@@ -411,0 +475 @@ class MetadataRepositoryImpl(
 +                account.checkAccountEdit()
-@@ -427,2 +477,5 @@ class MetadataRepositoryImpl(
+@@ -427,2 +491,5 @@ class MetadataRepositoryImpl(
 -                metadataKeyStorageProvider.store(account.sdkAccount.accountUuid, newKey)
 -                newKey
 +                walletWriteAccess.write(version) {
@@ -59441,9 +59465,9 @@ index a4216cc0a..e17c405e4 100644
 +                    metadataKeyStorageProvider.store(uuid, newKey)
 +                    newKey
 +                }
-@@ -430,0 +484 @@ class MetadataRepositoryImpl(
+@@ -430,0 +498 @@ class MetadataRepositoryImpl(
 +    }
-@@ -439,0 +494,7 @@ class MetadataRepositoryImpl(
+@@ -439,0 +508,7 @@ class MetadataRepositoryImpl(
 +data class SwapFundingReservation(
 +    val proposal: SwapTransactionProposal,
 +    val account: WalletAccount,
@@ -59451,7 +59475,7 @@ index a4216cc0a..e17c405e4 100644
 +    val id: String,
 +)
 +
-@@ -444 +505,16 @@ data class TransactionMetadata(
+@@ -444 +519,16 @@ data class TransactionMetadata(
 -    val swapMetadata: TransactionSwapMetadata?
 +    val swapMetadata: TransactionSwapMetadata?,
 +    internal val noteOwner: TransactionNoteOwner? = null,
@@ -59469,10 +59493,10 @@ index a4216cc0a..e17c405e4 100644
 +    val ownershipChecks: Flow<Unit> = emptyFlow(),
 +    val settlements: SwapSettlements = SwapSettlements(),
 +    val current: () -> Boolean,
-@@ -456 +532 @@ data class TransactionSwapMetadata(
+@@ -456 +546 @@ data class TransactionSwapMetadata(
 -    val status: SwapStatus,
 +    val recordedStatus: SwapStatus?,
-@@ -458 +534,67 @@ data class TransactionSwapMetadata(
+@@ -458 +548,67 @@ data class TransactionSwapMetadata(
 -)
 +    val fundingNotSubmitted: Boolean = false,
 +    val hasFundingReservation: Boolean = false,
@@ -96125,7 +96149,7 @@ index a7daa6d5b..f9dd7ff3e 100644
 +    val secondaryButton: ButtonState?,
 +    val unreadMemoOwner: TransactionNoteOwner? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
-index 00fe60557..bafd64466 100644
+index 00fe60557..4f4be0f71 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
 @@ -6 +6 @@ import androidx.lifecycle.viewModelScope
@@ -96151,35 +96175,44 @@ index 00fe60557..bafd64466 100644
 @@ -56,2 +62,0 @@ import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 -import co.electriccoin.zcash.ui.util.loggableNot
 -import kotlinx.coroutines.Dispatchers
-@@ -60,3 +64,0 @@ import kotlinx.coroutines.flow.SharingStarted
+@@ -60,4 +65,5 @@ import kotlinx.coroutines.flow.SharingStarted
 -import kotlinx.coroutines.flow.WhileSubscribed
 -import kotlinx.coroutines.flow.filterNotNull
 -import kotlinx.coroutines.flow.first
-@@ -64,0 +67 @@ import kotlinx.coroutines.flow.stateIn
+-import kotlinx.coroutines.flow.mapLatest
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.combine
++import kotlinx.coroutines.flow.flatMapLatest
++import kotlinx.coroutines.flow.transformLatest
+@@ -64,0 +71 @@ import kotlinx.coroutines.flow.stateIn
 +import kotlinx.coroutines.isActive
-@@ -66 +68,0 @@ import kotlinx.coroutines.launch
+@@ -66 +72,0 @@ import kotlinx.coroutines.launch
 -import kotlinx.coroutines.withContext
-@@ -80 +81,0 @@ class TransactionDetailVM(
+@@ -80 +86,3 @@ class TransactionDetailVM(
 -    val log = loggableNot("TransactionDetailVM")
-@@ -86 +87 @@ class TransactionDetailVM(
++    private val reload = MutableStateFlow(0L)
++
++    @OptIn(ExperimentalCoroutinesApi::class)
+@@ -82,2 +90,2 @@ class TransactionDetailVM(
+-        getTransactionDetailById
+-            .observe(transactionDetailArgs.transactionId)
++        reload
++            .flatMapLatest { getTransactionDetailById.observe(transactionDetailArgs.transactionId) }
+@@ -86 +94 @@ class TransactionDetailVM(
 -                started = SharingStarted.WhileSubscribed(),
 +                started = SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
-@@ -93 +93,0 @@ class TransactionDetailVM(
+@@ -93,30 +101,9 @@ class TransactionDetailVM(
 -            .filterNotNull()
-@@ -95 +95,2 @@ class TransactionDetailVM(
+-            .mapLatest { transaction ->
 -                var info = createTransactionInfoState(transaction)
-+                if (transaction == null) return@mapLatest createEmptyState()
-+                val info = createTransactionInfoState(transaction)
-@@ -96,0 +98,3 @@ class TransactionDetailVM(
-+                    explorerLinks = navigationRouter.createExplorerLinks(transaction) { id ->
-+                        { copyCurrent(transaction, id) }
-+                    },
-@@ -98,0 +103,4 @@ class TransactionDetailVM(
-+                    unreadMemoOwner = when (info) {
-+                        is ReceiveShieldedState, is SendShieldedState -> transaction.unreadMemoOwner()
-+                        else -> null
-+                    },
-@@ -103,15 +111,19 @@ class TransactionDetailVM(
+-                TransactionDetailState(
+-                    onBack = ::onBack,
+-                    info = info,
+-                    header = createTransactionHeaderState(transaction, info),
+-                    primaryButton = createPrimaryButtonState(transaction),
+-                    secondaryButton = createSecondaryButtonState(transaction),
+-                    bookmarkButton =
 -                        IconButtonState(
 -                            icon =
 -                                if (transaction.metadata.isBookmarked) {
@@ -96195,49 +96228,91 @@ index 00fe60557..bafd64466 100644
 -                                    HapticFeedbackType.ToggleOn
 -                                }
 -                        ),
-+                        transaction.metadata.noteOwner?.takeIf {
-+                            it.accountUuid == transaction.transaction.accountUuid
-+                        }?.let { owner ->
-+                            IconButtonState(
-+                                icon =
-+                                    if (transaction.metadata.isBookmarked) {
-+                                        R.drawable.ic_transaction_detail_bookmark
-+                                    } else {
-+                                        R.drawable.ic_transaction_detail_no_bookmark
-+                                    },
-+                                onClick = { onBookmarkClick(owner) },
-+                                hapticFeedbackType =
-+                                    if (transaction.metadata.isBookmarked) {
-+                                        HapticFeedbackType.ToggleOff
-+                                    } else {
-+                                        HapticFeedbackType.ToggleOn
-+                                    }
-+                            )
-+                        },
-@@ -119,3 +131,8 @@ class TransactionDetailVM(
+-                    errorFooter = createErrorFooter(transaction),
 -                    infoFooter =
 -                        stringRes(R.string.deposits_info)
 -                            .takeIf { transaction.swap?.status?.status == PENDING }
-+                    infoFooter = when {
-+                        info !is SendSwapState -> null
-+                        transaction.swap?.isLoading == true -> stringRes(R.string.private_swap_refreshing)
-+                        transaction.swap?.status?.status == PENDING && info.status == PENDING &&
-+                            transaction.metadata.swapMetadata?.fundingNotSubmitted != true ->
-+                            stringRes(R.string.deposits_info)
-+                        else -> null
-+                    }
-@@ -125 +142 @@ class TransactionDetailVM(
+-                )
++            .combine(reload) { data, attempt -> data to attempt }
++            .transformLatest { (data, attempt) ->
++                if (data == null) {
++                    emit(createEmptyState())
++                    delay(DETAIL_WAIT_MS)
++                    emit(retryState(attempt))
++                } else {
++                    emit(loadedState(data))
++                }
+@@ -125 +112 @@ class TransactionDetailVM(
 -                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 +                started = SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
-@@ -129,8 +146,11 @@ class TransactionDetailVM(
+@@ -129,6 +116,9 @@ class TransactionDetailVM(
 -    init {
 -        viewModelScope.launch {
 -            withContext(Dispatchers.Default) {
 -                val transaction = transaction.filterNotNull().first()
 -                if (transaction.transaction.memoCount > 0) {
 -                    markTxMemoAsRead(transactionDetailArgs.transactionId)
--                }
--            }
++    private fun retryState(attempt: Long) = createEmptyState().copy(
++        infoFooter = stringRes(R.string.transaction_details_delayed),
++        primaryButton = ButtonState(
++            text = stringRes(R.string.transaction_retry_details),
++            onClick = {
++                if (captureDetailVisit?.invoke()?.second?.invoke() == true &&
++                    viewModelScope.isActive && transaction.value == null
++                ) {
++                    reload.compareAndSet(attempt, attempt + 1)
+@@ -135,0 +126,47 @@ class TransactionDetailVM(
++            },
++        ),
++    )
++
++    private fun loadedState(transaction: DetailedTransactionData): TransactionDetailState {
++        val info = createTransactionInfoState(transaction)
++        return TransactionDetailState(
++            explorerLinks = navigationRouter.createExplorerLinks(transaction) { id ->
++                { copyCurrent(transaction, id) }
++            },
++            onBack = ::onBack,
++            info = info,
++            unreadMemoOwner = when (info) {
++                is ReceiveShieldedState, is SendShieldedState -> transaction.unreadMemoOwner()
++                else -> null
++            },
++            header = createTransactionHeaderState(transaction, info),
++            primaryButton = createPrimaryButtonState(transaction),
++            secondaryButton = createSecondaryButtonState(transaction),
++            bookmarkButton =
++                transaction.metadata.noteOwner?.takeIf {
++                    it.accountUuid == transaction.transaction.accountUuid
++                }?.let { owner ->
++                    IconButtonState(
++                        icon =
++                            if (transaction.metadata.isBookmarked) {
++                                R.drawable.ic_transaction_detail_bookmark
++                            } else {
++                                R.drawable.ic_transaction_detail_no_bookmark
++                            },
++                        onClick = { onBookmarkClick(owner) },
++                        hapticFeedbackType =
++                            if (transaction.metadata.isBookmarked) {
++                                HapticFeedbackType.ToggleOff
++                            } else {
++                                HapticFeedbackType.ToggleOn
++                            }
++                    )
++                },
++            errorFooter = createErrorFooter(transaction),
++            infoFooter = when {
++                info !is SendSwapState -> null
++                transaction.swap?.isLoading == true -> stringRes(R.string.private_swap_refreshing)
++                transaction.swap?.status?.status == PENDING && info.status == PENDING &&
++                    transaction.metadata.swapMetadata?.fundingNotSubmitted != true ->
++                    stringRes(R.string.deposits_info)
++                else -> null
+@@ -136,0 +174,14 @@ class TransactionDetailVM(
++        )
++    }
++
 +    private fun DetailedTransactionData.unreadMemoOwner() =
 +        metadata.noteOwner?.takeIf {
 +            !metadata.isRead && it.accountUuid == transaction.accountUuid &&
@@ -96249,7 +96324,7 @@ index 00fe60557..bafd64466 100644
 +            state.value.unreadMemoOwner == owner && transaction.value?.unreadMemoOwner() == owner
 +        ) {
 +            markTxMemoAsRead(transactionDetailArgs.transactionId, owner)
-@@ -162,2 +182,21 @@ class TransactionDetailVM(
+@@ -162,2 +213,21 @@ class TransactionDetailVM(
 -    private fun onAddOrEditNoteClick() {
 -        navigationRouter.forward(TransactionNote(transactionDetailArgs.transactionId))
 +    private fun memoState(detail: DetailedTransactionData) =
@@ -96273,7 +96348,7 @@ index 00fe60557..bafd64466 100644
 +        if (viewModelScope.isActive && this.transaction.value === transaction && text.isNotEmpty()) {
 +            copyToClipboard(text)
 +        }
-@@ -168 +207,6 @@ class TransactionDetailVM(
+@@ -168 +238,6 @@ class TransactionDetailVM(
 -        log("createTransactionInfoState ${transaction.transaction}")
 +        fun onCopyToClipboard(text: String) = copyCurrent(transaction, text)
 +
@@ -96281,11 +96356,11 @@ index 00fe60557..bafd64466 100644
 +        val idLabel = stringResByTransactionId(value = id, abbreviated = false)
 +        val copyId = { onCopyToClipboard(id) }
 +        val address = transaction.recipient?.address?.takeIf { it.isNotBlank() }
-@@ -170,0 +215,3 @@ class TransactionDetailVM(
+@@ -170,0 +246,3 @@ class TransactionDetailVM(
 +                val swap = transaction.swap ?: transaction.metadata.swapMetadata?.let {
 +                    SwapQuoteStatusData(isLoading = false)
 +                }
-@@ -172,5 +219,16 @@ class TransactionDetailVM(
+@@ -172,5 +250,16 @@ class TransactionDetailVM(
 -                    transaction.swap != null -> {
 -                        val recipient =
 -                            transaction.swap.status
@@ -96307,7 +96382,7 @@ index 00fe60557..bafd64466 100644
 +                            live ?: transaction.offlineDeposit()
 +                                ?: saved?.recordedStatus?.takeIf { it.isTerminal || saved.payoutUnconfirmed }
 +                        }
-@@ -178,2 +236,11 @@ class TransactionDetailVM(
+@@ -178,2 +267,11 @@ class TransactionDetailVM(
 -                            status = transaction.swap.status?.status,
 -                            message = getSwapMessage.getMessage(transaction.swap.status),
 +                            status = outcome,
@@ -96321,7 +96396,7 @@ index 00fe60557..bafd64466 100644
 +                                savedStatus = transaction.offlineDeposit(),
 +                            ),
 +                            diagnostics = expandedDiagnostics(transaction, swap),
-@@ -182,17 +249,4 @@ class TransactionDetailVM(
+@@ -182,17 +280,4 @@ class TransactionDetailVM(
 -                                    swap = transaction.swap.status,
 -                                    originAsset = transaction.swap.originAsset,
 -                                    destinationAsset = transaction.swap.destinationAsset
@@ -96343,19 +96418,19 @@ index 00fe60557..bafd64466 100644
 +                                    originAsset = swap.originAsset,
 +                                    destinationAsset = swap.destinationAsset,
 +                                    funding = funding,
-@@ -199,0 +254,4 @@ class TransactionDetailVM(
+@@ -199,0 +285,4 @@ class TransactionDetailVM(
 +                            depositAddress = address?.let { stringResByAddress(it, Ellipsize.NONE) },
 +                            totalFees = createFeeStringRes(transaction),
 +                            recipientAddress = recipient?.let { stringResByAddress(it, Ellipsize.NONE) },
 +                            transactionId = idLabel,
-@@ -201,2 +259 @@ class TransactionDetailVM(
+@@ -201,2 +290 @@ class TransactionDetailVM(
 -                                transaction.swap.status
 -                                    ?.refundedFormatted
 +                                swap.refund
-@@ -205,2 +261,0 @@ class TransactionDetailVM(
+@@ -205,2 +292,0 @@ class TransactionDetailVM(
 -                                    }?.takeIf {
 -                                        transaction.swap.status.status == REFUNDED
-@@ -208,6 +263 @@ class TransactionDetailVM(
+@@ -208,6 +294 @@ class TransactionDetailVM(
 -                            onTransactionIdClick = {
 -                                onCopyToClipboard(transaction.transaction.id.txIdString())
 -                            },
@@ -96363,10 +96438,10 @@ index 00fe60557..bafd64466 100644
 -                                onCopyToClipboard(transaction.recipient?.address.orEmpty())
 -                            },
 +                            onTransactionIdClick = copyId,
-@@ -221 +271 @@ class TransactionDetailVM(
+@@ -221 +302 @@ class TransactionDetailVM(
 -                                transaction.swap.status?.maxSlippage?.let {
 +                                swap.status?.maxSlippage?.let {
-@@ -225,3 +275,20 @@ class TransactionDetailVM(
+@@ -225,3 +306,20 @@ class TransactionDetailVM(
 -                            isSlippageRealized = transaction.swap.status?.isSlippageRealized == true,
 -                            isPending = isPending(transaction),
 -                            completedTimestamp = createTimestampStringRes(transaction),
@@ -96390,9 +96465,9 @@ index 00fe60557..bafd64466 100644
 +                                            co.electriccoin.zcash.ui.common.model.SwapStatus.SUCCESS
 +                                    }?.toPlainString()
 +                            },
-@@ -232,0 +300 @@ class TransactionDetailVM(
+@@ -232,0 +331 @@ class TransactionDetailVM(
 +                            recipientKind = transaction.transaction.recipientKind,
-@@ -234,10 +302,3 @@ class TransactionDetailVM(
+@@ -234,10 +333,3 @@ class TransactionDetailVM(
 -                            address = stringRes(transaction.recipient.address),
 -                            addressAbbreviated = stringResByAddress(transaction.recipient.address),
 -                            transactionId =
@@ -96406,9 +96481,9 @@ index 00fe60557..bafd64466 100644
 +                            address = transaction.recipient.address,
 +                            transactionId = idLabel,
 +                            onTransactionIdClick = copyId,
-@@ -253,0 +315 @@ class TransactionDetailVM(
+@@ -253,0 +346 @@ class TransactionDetailVM(
 +                            recipientKind = transaction.transaction.recipientKind,
-@@ -255,15 +317,4 @@ class TransactionDetailVM(
+@@ -255,15 +348,4 @@ class TransactionDetailVM(
 -                            address =
 -                                stringResByAddress(
 -                                    value = transaction.recipient?.address.orEmpty()
@@ -96428,7 +96503,7 @@ index 00fe60557..bafd64466 100644
 +                            transactionId = idLabel,
 +                            onTransactionIdClick = copyId,
 +                            onTransactionAddressClick = address?.let { { onCopyToClipboard(it) } },
-@@ -272,9 +323 @@ class TransactionDetailVM(
+@@ -272,9 +354 @@ class TransactionDetailVM(
 -                            memo =
 -                                TransactionDetailMemosState(
 -                                    transaction.memos.orEmpty().map { memo ->
@@ -96439,10 +96514,10 @@ index 00fe60557..bafd64466 100644
 -                                    }
 -                                ),
 +                            memo = memoState(transaction),
-@@ -289 +332 @@ class TransactionDetailVM(
+@@ -289 +363 @@ class TransactionDetailVM(
 -                if (transaction.transaction.transactionOutputs.all { it.pool == TransactionPool.TRANSPARENT }) {
 +                if (!transaction.needsReceivedMemoSection()) {
-@@ -291,8 +334,2 @@ class TransactionDetailVM(
+@@ -291,8 +365,2 @@ class TransactionDetailVM(
 -                        transactionId =
 -                            stringResByTransactionId(
 -                                value = transaction.transaction.id.txIdString(),
@@ -96453,7 +96528,7 @@ index 00fe60557..bafd64466 100644
 -                        },
 +                        transactionId = idLabel,
 +                        onTransactionIdClick = copyId,
-@@ -305,8 +342,2 @@ class TransactionDetailVM(
+@@ -305,8 +373,2 @@ class TransactionDetailVM(
 -                        transactionId =
 -                            stringResByTransactionId(
 -                                value = transaction.transaction.id.txIdString(),
@@ -96464,7 +96539,7 @@ index 00fe60557..bafd64466 100644
 -                        },
 +                        transactionId = idLabel,
 +                        onTransactionIdClick = copyId,
-@@ -314,9 +345 @@ class TransactionDetailVM(
+@@ -314,9 +376 @@ class TransactionDetailVM(
 -                        memo =
 -                            TransactionDetailMemosState(
 -                                transaction.memos?.map { memo ->
@@ -96475,7 +96550,7 @@ index 00fe60557..bafd64466 100644
 -                                }
 -                            ),
 +                        memo = memoState(transaction),
-@@ -331,8 +354,2 @@ class TransactionDetailVM(
+@@ -331,8 +385,2 @@ class TransactionDetailVM(
 -                    transactionId =
 -                        stringResByTransactionId(
 -                            value = transaction.transaction.id.txIdString(),
@@ -96486,7 +96561,7 @@ index 00fe60557..bafd64466 100644
 -                    },
 +                    transactionId = idLabel,
 +                    onTransactionIdClick = copyId,
-@@ -348,7 +365,2 @@ class TransactionDetailVM(
+@@ -348,7 +396,2 @@ class TransactionDetailVM(
 -    private fun createFeeStringRes(data: DetailedTransactionData): StringResource {
 -        val feePaid =
 -            data.transaction.fee.takeIf { data.transaction !is ReceiveTransaction }
@@ -96496,12 +96571,12 @@ index 00fe60557..bafd64466 100644
 -    }
 +    private fun createFeeStringRes(data: DetailedTransactionData): StringResource =
 +        data.transaction.fee?.let { stringRes(it) } ?: stringRes(R.string.transaction_detail_fee_unavailable)
-@@ -357 +369 @@ class TransactionDetailVM(
+@@ -357 +400 @@ class TransactionDetailVM(
 -        mapper.createTransactionDetailTimestamp(data.transaction.timestamp)
 +        mapper.createLocalTransactionTiming(data.transaction)
-@@ -358,0 +371 @@ class TransactionDetailVM(
+@@ -358,0 +402 @@ class TransactionDetailVM(
 +    // Ordinary rows use this flag to label the missing timestamp as a status.
-@@ -361,4 +374,9 @@ class TransactionDetailVM(
+@@ -361,4 +405,9 @@ class TransactionDetailVM(
 -    private fun onCopyToClipboard(text: String) {
 -        copyToClipboard(
 -            value = text
@@ -96515,7 +96590,7 @@ index 00fe60557..bafd64466 100644
 +        return getSwapMessage.savedButton(saved.status, live, saved.payoutUnconfirmed) {
 +            onContactSupport(data, saved.depositAddress)
 +        }
-@@ -369,0 +388,11 @@ class TransactionDetailVM(
+@@ -369,0 +419,11 @@ class TransactionDetailVM(
 +    private fun DetailedTransactionData.offlineDeposit() =
 +        swap?.offlineDeposit(transaction.recipient, metadata.swapMetadata)
 +
@@ -96527,7 +96602,7 @@ index 00fe60557..bafd64466 100644
 +        offlineDeposit() != null || getSwapMessage.canRefreshReport(swap?.status, savedWarning()) ||
 +            swap?.hasIdleRefund(transaction.recipient) == true
 +
-@@ -371,4 +400,7 @@ class TransactionDetailVM(
+@@ -371,4 +431,7 @@ class TransactionDetailVM(
 -        val supportButton =
 -            getSwapMessage.getButton(data.swap?.status) {
 -                onContactSupport(it)
@@ -96539,16 +96614,16 @@ index 00fe60557..bafd64466 100644
 +            )
 +        }
 +        val supportButton = liveDiagnostics(data)
-@@ -387 +419 @@ class TransactionDetailVM(
+@@ -387 +450 @@ class TransactionDetailVM(
 -            data.swap != null -> {
 +            data.swap != null || data.metadata.swapMetadata != null || !data.contactLoaded -> {
-@@ -392 +424,4 @@ class TransactionDetailVM(
+@@ -392 +455,4 @@ class TransactionDetailVM(
 -                if (data.transaction is SendTransaction) {
 +                if (data.transaction is SendTransaction &&
 +                    data.transaction.recipientKind == RecipientKind.PAYMENT &&
 +                    !data.recipient?.address.isNullOrBlank()
 +                ) {
-@@ -402,8 +437,14 @@ class TransactionDetailVM(
+@@ -402,8 +468,14 @@ class TransactionDetailVM(
 -            else -> {
 -                if (data.transaction is SendTransaction) {
 -                    ButtonState(
@@ -96571,17 +96646,17 @@ index 00fe60557..bafd64466 100644
 +            data.recipient is WalletAddress.Transparent && data.repeatCandidate && data.transaction.memoCount == 0 ->
 +                memoState(data).onRetry?.let {
 +                    ButtonState(text = stringRes(R.string.transaction_retry_details), onClick = it)
-@@ -411 +452,2 @@ class TransactionDetailVM(
+@@ -411 +483,2 @@ class TransactionDetailVM(
 -            }
 +
 +            else -> null
-@@ -412,0 +455,5 @@ class TransactionDetailVM(
+@@ -412,0 +486,5 @@ class TransactionDetailVM(
 +
 +    private fun liveDiagnostics(data: DetailedTransactionData): ButtonState? {
 +        val report = data.swap?.status?.takeIf { it.depositAddress.address == data.transaction.recipient }
 +            ?: return null
 +        return getSwapMessage.getButton(report) { onContactSupport(data, report.depositAddress.address) }
-@@ -415,2 +462,7 @@ class TransactionDetailVM(
+@@ -415,2 +493,7 @@ class TransactionDetailVM(
 -    private fun onContactSupport(depositAddress: String) {
 -        navigationRouter.forward(SwapSupportArgs(depositAddress))
 +    private fun onContactSupport(data: DetailedTransactionData, depositAddress: String) {
@@ -96591,7 +96666,7 @@ index 00fe60557..bafd64466 100644
 +        navigationRouter.navigateFromVisit(entry, active) {
 +            NavigationCommand.Forward(listOf(SwapSupportArgs(depositAddress)))
 +        }
-@@ -420,2 +472,10 @@ class TransactionDetailVM(
+@@ -420,2 +503,10 @@ class TransactionDetailVM(
 -        fun createAddNoteButtonState() =
 -            ButtonState(
 +        fun createAddNoteButtonState(): ButtonState? {
@@ -96604,7 +96679,7 @@ index 00fe60557..bafd64466 100644
 +                owner.token,
 +            )
 +            return ButtonState(
-@@ -428 +488,8 @@ class TransactionDetailVM(
+@@ -428 +519,8 @@ class TransactionDetailVM(
 -                onClick = ::onAddOrEditNoteClick
 +                onClick = {
 +                    val current = this.transaction.value
@@ -96614,16 +96689,16 @@ index 00fe60557..bafd64466 100644
 +                        navigationRouter.forward(route)
 +                    }
 +                }
-@@ -429,0 +497 @@ class TransactionDetailVM(
+@@ -429,0 +528 @@ class TransactionDetailVM(
 +        }
-@@ -444,2 +512,4 @@ class TransactionDetailVM(
+@@ -444,2 +543,4 @@ class TransactionDetailVM(
 -        transaction.recipient?.let {
 -            navigationRouter.forward(AddZashiABContactArgs(it.address))
 +        val address = transaction.recipient?.address?.takeIf { it.isNotBlank() } ?: return
 +        val (entry, current) = captureDetailVisit?.invoke() ?: return
 +        navigationRouter.navigateFromVisit(entry, { current() && this.transaction.value === transaction }) {
 +            NavigationCommand.Forward(listOf(AddZashiABContactArgs(address)))
-@@ -449,2 +519,10 @@ class TransactionDetailVM(
+@@ -449,2 +550,10 @@ class TransactionDetailVM(
 -    private fun onSendAgainClick(transaction: DetailedTransactionData) =
 -        viewModelScope.launch { sendTransactionAgain(transaction) }
 +    internal var captureDetailVisit: HistoryVisit? = null
@@ -96636,11 +96711,11 @@ index 00fe60557..bafd64466 100644
 +            }
 +        }
 +    }
-@@ -459 +537,2 @@ class TransactionDetailVM(
+@@ -459 +568,2 @@ class TransactionDetailVM(
 -                when (val transaction = data.transaction) {
 +                data.transaction.rejection?.takeIf { data.metadata.swapMetadata == null }?.failureTitle()
 +                ?: when (val transaction = data.transaction) {
-@@ -520,12 +599,7 @@ class TransactionDetailVM(
+@@ -520,12 +630,7 @@ class TransactionDetailVM(
 -                            if (transaction is SendTransaction.Failed) {
 -                                when (data.metadata.swapMetadata.mode) {
 -                                    EXACT_INPUT -> stringRes(R.string.swapStatus_swapFailed)
@@ -96660,25 +96735,25 @@ index 00fe60557..bafd64466 100644
 +                                    when (swapStatus) {
 +                                        PROCESSING,
 +                                        PENDING -> stringRes(R.string.swapStatus_swapping)
-@@ -533 +607 @@ class TransactionDetailVM(
+@@ -533 +638 @@ class TransactionDetailVM(
 -                                            INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_swapIncomplete)
 +                                        INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_swapIncomplete)
-@@ -535 +609 @@ class TransactionDetailVM(
+@@ -535 +640 @@ class TransactionDetailVM(
 -                                            SUCCESS -> stringRes(R.string.swapStatus_swapped)
 +                                        SUCCESS -> stringRes(R.string.swapStatus_swapped)
-@@ -537 +611 @@ class TransactionDetailVM(
+@@ -537 +642 @@ class TransactionDetailVM(
 -                                            REFUNDED -> stringRes(R.string.swapStatus_swapRefunded)
 +                                        REFUNDED -> stringRes(R.string.private_original_payment)
-@@ -539 +613 @@ class TransactionDetailVM(
+@@ -539 +644 @@ class TransactionDetailVM(
 -                                            FAILED -> stringRes(R.string.swapStatus_swapFailed)
 +                                        FAILED -> stringRes(R.string.swapStatus_swapFailed)
-@@ -541,2 +615 @@ class TransactionDetailVM(
+@@ -541,2 +646 @@ class TransactionDetailVM(
 -                                            EXPIRED -> stringRes(R.string.swapAndPay_expiredTitle)
 -                                        }
 +                                        EXPIRED -> stringRes(R.string.swapAndPay_expiredTitle)
-@@ -543,0 +617 @@ class TransactionDetailVM(
+@@ -543,0 +648 @@ class TransactionDetailVM(
 +                                }
-@@ -545,4 +619,5 @@ class TransactionDetailVM(
+@@ -545,4 +650,5 @@ class TransactionDetailVM(
 -                                    EXACT_OUTPUT -> {
 -                                        when (data.metadata.swapMetadata.status) {
 -                                            PROCESSING,
@@ -96688,31 +96763,31 @@ index 00fe60557..bafd64466 100644
 +                                        PROCESSING,
 +                                        PENDING -> (info as? SendSwapState)?.pendingLabel
 +                                            ?: stringRes(R.string.swapStatus_paying)
-@@ -550 +625 @@ class TransactionDetailVM(
+@@ -550 +656 @@ class TransactionDetailVM(
 -                                            INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_paymentIncomplete)
 +                                        INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_paymentIncomplete)
-@@ -552 +627 @@ class TransactionDetailVM(
+@@ -552 +658 @@ class TransactionDetailVM(
 -                                            SUCCESS -> stringRes(R.string.swapStatus_paid)
 +                                        SUCCESS -> stringRes(R.string.swapStatus_paid)
-@@ -554 +629 @@ class TransactionDetailVM(
+@@ -554 +660 @@ class TransactionDetailVM(
 -                                            REFUNDED -> stringRes(R.string.swapStatus_paymentRefunded)
 +                                        REFUNDED -> stringRes(R.string.private_original_payment)
-@@ -556 +631 @@ class TransactionDetailVM(
+@@ -556 +662 @@ class TransactionDetailVM(
 -                                            FAILED -> stringRes(R.string.swapStatus_paymentFailed)
 +                                        FAILED -> stringRes(R.string.swapStatus_paymentFailed)
-@@ -558,2 +633 @@ class TransactionDetailVM(
+@@ -558,2 +664 @@ class TransactionDetailVM(
 -                                            EXPIRED -> stringRes(R.string.swapStatus_paymentExpired)
 -                                        }
 +                                        EXPIRED -> stringRes(R.string.swapStatus_paymentExpired)
-@@ -560,0 +635 @@ class TransactionDetailVM(
+@@ -560,0 +666 @@ class TransactionDetailVM(
 +                                }
-@@ -562,3 +637,2 @@ class TransactionDetailVM(
+@@ -562,3 +668,2 @@ class TransactionDetailVM(
 -                                    FLEX_INPUT -> {
 -                                        throw UnsupportedOperationException("FLEX_INPUT not supported")
 -                                    }
 +                                FLEX_INPUT -> {
 +                                    throw UnsupportedOperationException("FLEX_INPUT not supported")
-@@ -590 +664,7 @@ class TransactionDetailVM(
+@@ -590 +695,7 @@ class TransactionDetailVM(
 -                                EXACT_OUTPUT -> imageRes(R.drawable.ic_transaction_paid)
 +                                EXACT_OUTPUT -> imageRes(
 +                                    when (info.status) {
@@ -96721,15 +96796,15 @@ index 00fe60557..bafd64466 100644
 +                                        else -> R.drawable.ic_transaction_paying
 +                                    }
 +                                )
-@@ -626 +706 @@ class TransactionDetailVM(
+@@ -626 +737 @@ class TransactionDetailVM(
 -    private fun onBookmarkClick() =
 +    private fun onBookmarkClick(owner: TransactionNoteOwner) =
-@@ -628 +708,3 @@ class TransactionDetailVM(
+@@ -628 +739,3 @@ class TransactionDetailVM(
 -            flipTransactionBookmark(transactionDetailArgs.transactionId)
 +            if (transaction.value?.metadata?.noteOwner == owner) {
 +                flipTransactionBookmark(transactionDetailArgs.transactionId, owner)
 +            }
-@@ -630,0 +713,9 @@ class TransactionDetailVM(
+@@ -630,0 +744,10 @@ class TransactionDetailVM(
 +
 +// A batch lookup can fail independently of the memo read. Missing outputs do not prove a public receipt.
 +private fun DetailedTransactionData.needsReceivedMemoSection(): Boolean {
@@ -96738,6 +96813,7 @@ index 00fe60557..bafd64466 100644
 +    return transaction.memoCount > 0 || !memos.isNullOrEmpty() || memoRetry != null
 +}
 +
++private const val DETAIL_WAIT_MS = 15_000L
 +private const val ZEC_DECIMAL_PLACES = 8
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailView.kt
 index 9c9ef5fc6..861c19513 100644
@@ -117149,7 +117225,7 @@ index b236d1833..f961322e1 100644
 +            simpleSwapAssetProvider = mockk(relaxed = true),
 +            walletWriteAccess = walletWriteAccess
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositorySelectedAccountTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositorySelectedAccountTest.kt
-index 37317f918..a4db41f49 100644
+index 37317f918..83e5f8ded 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositorySelectedAccountTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositorySelectedAccountTest.kt
 @@ -3,0 +4,6 @@ import androidx.compose.ui.graphics.Color
@@ -117183,21 +117259,48 @@ index 37317f918..a4db41f49 100644
 -    private val assets = Collections.synchronizedMap(mutableMapOf<String, SimpleSwapAsset>())
 +    private val assets =
 +        listOf(FIRST_ASSET, SECOND_ASSET, "zec:zec", "usdc:near").associateWith { mockk<SimpleSwapAsset>(name = it) }
-@@ -57,0 +68 @@ class MetadataRepositorySelectedAccountTest {
+@@ -57,0 +68,3 @@ class MetadataRepositorySelectedAccountTest {
 +    private var failConfirmation = false
-@@ -62,0 +74,6 @@ class MetadataRepositorySelectedAccountTest {
++    private var failFirstKey = false
++    private var firstKeyReads = 0
+@@ -62,0 +76,6 @@ class MetadataRepositorySelectedAccountTest {
 +                    every { selectionChecks } returns selection.map { Unit }
 +                    coEvery { confirmSelection(any()) } answers {
 +                        check(!failConfirmation)
 +                        val owner = firstArg<WalletAccount>()
 +                        ConfirmedAccountSelection { selection.value === owner }.takeIf { it.canOperate() }
 +                    }
-@@ -67,2 +84,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -67,2 +86,2 @@ class MetadataRepositorySelectedAccountTest {
 -                    every { observe(firstKey) } returns firstMetadata
 -                    every { observe(secondKey) } returns secondMetadata
 +                    every { observe(firstKey, 0L) } returns firstMetadata
 +                    every { observe(secondKey, 0L) } returns secondMetadata
-@@ -81,0 +99,93 @@ class MetadataRepositorySelectedAccountTest {
+@@ -72 +91,5 @@ class MetadataRepositorySelectedAccountTest {
+-                    coEvery { get(FIRST_UUID) } returns firstKey
++                    coEvery { get(FIRST_UUID) } answers {
++                        firstKeyReads++
++                        check(!failFirstKey) { "Local storage unavailable" }
++                        firstKey
++                    }
+@@ -81,0 +105,111 @@ class MetadataRepositorySelectedAccountTest {
++    @Test
++    fun reopeningDetailsRetriesAFailedKeyWhileAnotherReaderKeepsTheRepositoryAlive() = runTest {
++        val transaction = mockk<SendTransaction.Success> {
++            every { id } returns TransactionId.new(ByteArray(32))
++            every { recipient } returns FIRST_SWAP
++            every { accountUuid } returns FIRST_UUID
++        }
++        failFirstKey = true
++        val active = repository.metadata.dropWhile { SECOND_UUID !in it }.produceIn(backgroundScope)
++        assertEquals(null, active.receive()[FIRST_UUID])
++        assertEquals(1, firstKeyReads)
++        failFirstKey = false
++        val recovered = repository.observeTransactionMetadata(transaction).first()
++        assertEquals(FIRST_SWAP, recovered.swapMetadata?.depositAddress)
++        assertEquals(2, firstKeyReads)
++        assertEquals(firstMetadata.value, active.receive()[FIRST_UUID])
++    }
++
 +    @Test
 +    fun transactionSnapshotDoesNotReadTheNewlySelectedAccountsSwap() = runTest {
 +        val transaction = mockk<SendTransaction.Success> {
@@ -117291,25 +117394,25 @@ index 37317f918..a4db41f49 100644
 +        assertEquals(listOf(asset(SECOND_ASSET), asset(FIRST_ASSET)), seen.receive()?.toList())
 +    }
 +
-@@ -85,2 +195,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -85,2 +219,2 @@ class MetadataRepositorySelectedAccountTest {
 -            val seen = record(repository.observeLastUsedAssetHistory())
 -            assertEquals(setOf(asset(FIRST_ASSET)), repository.observeLastUsedAssetHistory().first { it != null })
 +            val seen = repository.observeLastUsedAssetHistory().dropWhile { it == null }.produceIn(backgroundScope)
 +            assertEquals(setOf(asset(FIRST_ASSET)), seen.receive())
-@@ -92 +202 @@ class MetadataRepositorySelectedAccountTest {
+@@ -92 +226 @@ class MetadataRepositorySelectedAccountTest {
 -            assertEquals(setOf(asset(SECOND_ASSET)), seen.last())
 +            assertEquals(setOf(asset(SECOND_ASSET)), seen.receive())
-@@ -98,2 +208,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -98,2 +232,2 @@ class MetadataRepositorySelectedAccountTest {
 -            val seen = record(repository.observeSwapMetadata())
 -            assertEquals(listOf(FIRST_SWAP), repository.observeSwapMetadata().first { it != null }?.depositAddresses())
 +            val seen = repository.observeActivityMetadata().dropWhile { it == null }.produceIn(backgroundScope)
 +            assertEquals(listOf(FIRST_SWAP), seen.receive()?.swaps?.depositAddresses())
-@@ -104,2 +214,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -104,2 +238,2 @@ class MetadataRepositorySelectedAccountTest {
 -            assertEquals(listOf(SECOND_SWAP), repository.observeSwapMetadata().first()?.depositAddresses())
 -            assertEquals(listOf(SECOND_SWAP), seen.last()?.depositAddresses())
 +            assertEquals(listOf(SECOND_SWAP), repository.observeActivityMetadata().first()?.swaps?.depositAddresses())
 +            assertEquals(listOf(SECOND_SWAP), seen.receive()?.swaps?.depositAddresses())
-@@ -107,0 +218,48 @@ class MetadataRepositorySelectedAccountTest {
+@@ -107,0 +242,48 @@ class MetadataRepositorySelectedAccountTest {
 +    @Test
 +    fun unavailableEngineRetriesOnlyForTheOriginalSelection() = runTest {
 +        every { first.isSelected } answers { selection.value === first }
@@ -117358,19 +117461,19 @@ index 37317f918..a4db41f49 100644
 +        assertEquals(null, repository.trackedSwap(FIRST_SWAP))
 +    }
 +
-@@ -111,2 +269,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -111,2 +293,2 @@ class MetadataRepositorySelectedAccountTest {
 -            val seen = record(repository.observeColor(SECOND_UUID))
 -            repository.observeColor(SECOND_UUID).first { it != null }
 +            val seen = repository.observeColor(SECOND_UUID).dropWhile { it == null }.produceIn(backgroundScope)
 +            assertEquals(Color(SECOND_COLOR), seen.receive())
-@@ -119 +277,2 @@ class MetadataRepositorySelectedAccountTest {
+@@ -119 +301,2 @@ class MetadataRepositorySelectedAccountTest {
 -            assertEquals(listOf(Color(SECOND_COLOR)), seen.filterNotNull())
 +            runCurrent()
 +            assertTrue(seen.tryReceive().isFailure)
-@@ -122 +281 @@ class MetadataRepositorySelectedAccountTest {
+@@ -122 +305 @@ class MetadataRepositorySelectedAccountTest {
 -            repository.observeColor(SECOND_UUID).first { it == Color(OTHER_COLOR) }
 +            assertEquals(Color(OTHER_COLOR), seen.receive())
-@@ -126,7 +285 @@ class MetadataRepositorySelectedAccountTest {
+@@ -126,7 +309 @@ class MetadataRepositorySelectedAccountTest {
 -    private fun <T> TestScope.record(flow: Flow<T>): List<T> {
 -        val seen = Collections.synchronizedList(mutableListOf<T>())
 -        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { flow.collect { seen += it } }
@@ -147650,10 +147753,10 @@ index 000000000..ef7052842
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
 new file mode 100644
-index 000000000..7e3c2f911
+index 000000000..deae88ac3
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
-@@ -0,0 +1,758 @@
+@@ -0,0 +1,790 @@
 +package co.electriccoin.zcash.ui.screen.transactiondetail
 +
 +import androidx.lifecycle.ViewModelStore
@@ -147731,6 +147834,8 @@ index 000000000..7e3c2f911
 +import kotlinx.coroutines.test.StandardTestDispatcher
 +import kotlinx.coroutines.test.resetMain
 +import kotlinx.coroutines.test.runTest
++import kotlinx.coroutines.test.advanceTimeBy
++import kotlinx.coroutines.test.runCurrent
 +import kotlinx.coroutines.test.setMain
 +import kotlinx.coroutines.withTimeout
 +import kotlinx.coroutines.withTimeoutOrNull
@@ -147857,6 +147962,36 @@ index 000000000..7e3c2f911
 +
 +@OptIn(ExperimentalCoroutinesApi::class)
 +class TransactionDetailVMTest : TransactionDetailFixture() {
++    @Test
++    fun missingDetailsOfferOnlyReloadUntilTheLinkedSwapIsKnown() = runTest(dispatcher) {
++        val payment = data(sent, swapMetadata(SwapStatus.INCOMPLETE_DEPOSIT))
++        var attempts = 0
++        val vm = viewModel(payment, kotlinx.coroutines.flow.flow {
++            if (++attempts == 1) kotlinx.coroutines.awaitCancellation()
++            emit(payment)
++        })
++        backgroundScope.launch { vm.state.collect {} }
++        advanceTimeBy(15_001L)
++        val delayed = vm.state.value
++        assertNull(delayed.info)
++        assertNull(delayed.secondaryButton)
++        assertNull(delayed.bookmarkButton)
++        val retry = assertNotNull(delayed.primaryButton)
++        assertEquals(stringRes(R.string.transaction_retry_details), retry.text)
++        vm.captureDetailVisit = { "details" to { false } }
++        retry.onClick()
++        runCurrent()
++        assertEquals(1, attempts)
++        vm.captureDetailVisit = { "details" to { true } }
++        retry.onClick()
++        retry.onClick()
++        runCurrent()
++        assertIs<SendSwapState>(vm.state.value.info)
++        retry.onClick()
++        runCurrent()
++        assertEquals(2, attempts)
++    }
++
 +    @Test
 +    fun disappearingTransactionClearsDetailsAndActions() = runTest(dispatcher) {
 +        val initial = data(sent).copy(memos = listOf("synthetic"))

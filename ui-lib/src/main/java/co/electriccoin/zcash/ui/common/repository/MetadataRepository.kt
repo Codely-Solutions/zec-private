@@ -41,7 +41,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
@@ -133,6 +135,7 @@ class MetadataRepositoryImpl(
     private val settlements = SwapSettlements()
 
     private val keyMutex = Mutex()
+    private val retryReads = MutableSharedFlow<AccountUuid>()
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override val metadata: StateFlow<Map<AccountUuid, MetadataV3>> =
@@ -282,6 +285,7 @@ class MetadataRepositoryImpl(
             accountDataSource.allAccounts,
             walletWriteAccess.admissionChanges,
         ) { _, _, _ -> Unit }
+        retryReads.emit(id)
         val snapshot = combine(metadata, ownershipChecks) { all, _ -> all[id] }
             .first { it != null || !current() }
         return snapshot?.accountMetadata?.swaps?.swapIds
@@ -340,7 +344,12 @@ class MetadataRepositoryImpl(
         val noteOwner = owner?.let { TransactionNoteOwner(it, walletWriteAccess.token()) }
         val snapshots = if (owner == null) selectedMetadata else metadata.map { it[owner] }
 
-        return snapshots.filterNotNull().map { snapshot ->
+        return snapshots.onStart {
+            // A failed shared reader can outlive this screen while Activity is still observing it.
+            val id = owner ?: accountDataSource.allAccounts.value
+                ?.singleOrNull { it.isSelected }?.sdkAccount?.accountUuid
+            if (id != null) retryReads.emit(id)
+        }.filterNotNull().map { snapshot ->
             val accountMetadata = snapshot.accountMetadata
             val swapMetadata =
                 if (depositAddress != null) {
@@ -386,11 +395,16 @@ class MetadataRepositoryImpl(
      * logged and keeps the last content.
      */
     private fun observeMetadata(account: WalletAccount, initial: MetadataV3?, version: Long): Flow<MetadataV3?> =
-        flow {
-            emit(initial)
+        flow<MetadataV3?> {
             val key = getMetadataKey(account, version) ?: return@flow
             emitAll(metadataDataSource.observe(key, version).dropWhile { it == null })
-        }.catch { e -> Twig.error { "Unable to read metadata: ${e.javaClass.simpleName}" } }
+        }.retryWhen { failure, _ ->
+            currentCoroutineContext().ensureActive()
+            if (failure !is Exception) throw failure
+            Twig.error { "Unable to read metadata: ${failure.javaClass.simpleName}" }
+            retryReads.first { it == account.sdkAccount.accountUuid }
+            walletWriteAccess.permits(version)
+        }.onStart { emit(initial) }
 
     override suspend fun setAccountColor(account: WalletAccount, color: Color): Boolean {
         val edit = kotlinx.coroutines.currentCoroutineContext()[AccountEdit]

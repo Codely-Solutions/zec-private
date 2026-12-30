@@ -1076,6 +1076,7 @@
     <string name="filter_title">Filter</string>
     <string name="filter_sent">Sent</string>
     <string name="filter_received">Received</string>
+    <string name="transaction_details_delayed">Payment details are taking longer than expected.</string>
     <string name="transaction_retry_details">Reload details</string>
     <string name="transaction_retry_memo">Try loading the memo again</string>
     <string name="filter_memos">Memos</string>

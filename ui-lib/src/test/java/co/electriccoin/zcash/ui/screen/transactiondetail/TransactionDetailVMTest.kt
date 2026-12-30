@@ -75,6 +75,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -201,6 +203,36 @@ abstract class TransactionDetailFixture {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TransactionDetailVMTest : TransactionDetailFixture() {
+    @Test
+    fun missingDetailsOfferOnlyReloadUntilTheLinkedSwapIsKnown() = runTest(dispatcher) {
+        val payment = data(sent, swapMetadata(SwapStatus.INCOMPLETE_DEPOSIT))
+        var attempts = 0
+        val vm = viewModel(payment, kotlinx.coroutines.flow.flow {
+            if (++attempts == 1) kotlinx.coroutines.awaitCancellation()
+            emit(payment)
+        })
+        backgroundScope.launch { vm.state.collect {} }
+        advanceTimeBy(15_001L)
+        val delayed = vm.state.value
+        assertNull(delayed.info)
+        assertNull(delayed.secondaryButton)
+        assertNull(delayed.bookmarkButton)
+        val retry = assertNotNull(delayed.primaryButton)
+        assertEquals(stringRes(R.string.transaction_retry_details), retry.text)
+        vm.captureDetailVisit = { "details" to { false } }
+        retry.onClick()
+        runCurrent()
+        assertEquals(1, attempts)
+        vm.captureDetailVisit = { "details" to { true } }
+        retry.onClick()
+        retry.onClick()
+        runCurrent()
+        assertIs<SendSwapState>(vm.state.value.info)
+        retry.onClick()
+        runCurrent()
+        assertEquals(2, attempts)
+    }
+
     @Test
     fun disappearingTransactionClearsDetailsAndActions() = runTest(dispatcher) {
         val initial = data(sent).copy(memos = listOf("synthetic"))
