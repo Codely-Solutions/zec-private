@@ -8,6 +8,8 @@ import cash.z.ecc.android.sdk.TransferResult
 import co.electriccoin.zcash.ui.common.model.migration.MigrationTransferFailureState
 import co.electriccoin.zcash.ui.common.model.migration.migrationFailureMessage
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
+import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.design.R as DesignR
 import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -19,6 +21,22 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], qualifiers = "en-w360dp-h780dp")
 class MigrationFailureSheetTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun interruptedSigningOffersBackWithoutReportingASend() {
+        var closed = false
+        val state = MigrationTransferFailureState(
+            message = stringRes(DesignR.string.restartMigration_expired),
+            onRetry = null,
+            onDismiss = { closed = true },
+        )
+        compose.setContent { ZcashTheme { MigrationFailureBottomSheet(state, keystoneSigning = true) } }
+        compose.onNodeWithText("Keystone signing stopped").assertIsDisplayed()
+        compose.onNodeWithText("The plan or account changed", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Retry", ignoreCase = true).assertDoesNotExist()
+        compose.onNodeWithText("Back", ignoreCase = true).performClick()
+        compose.runOnIdle { assertTrue(closed) }
+    }
 
     @Test
     fun terminalFailureOffersOnlyDismissal() {

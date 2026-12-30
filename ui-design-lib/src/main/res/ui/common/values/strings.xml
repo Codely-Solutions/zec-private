@@ -1377,6 +1377,7 @@
     <string name="migrationLockExplainer_bullet3Prefix">A future release will let you </string>
     <string name="migrationLockExplainer_bullet3Bold">unlock this balance.</string>
 
+    <string name="migrationKeystoneSign_stopped">Keystone signing stopped</string>
     <string name="migrationFailureSheet_title">Couldn\'t Send</string>
     <string name="private_migration_check_status">We couldn’t confirm this step. Check your migration status before starting a new plan.</string>
     <string name="migrationFailureMessage_networkError">Couldn\'t reach the network. Check your connection and try again.</string>

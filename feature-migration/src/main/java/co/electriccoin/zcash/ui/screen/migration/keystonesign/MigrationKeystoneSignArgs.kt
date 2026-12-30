@@ -21,7 +21,10 @@ fun MigrationKeystoneSignScreen(args: MigrationKeystoneSignArgs) {
     val vm = koinViewModel<MigrationKeystoneSignVM> { parametersOf(args) }
     val state by vm.state.collectAsStateWithLifecycle()
     val failureSheet by vm.failureSheet.collectAsStateWithLifecycle()
-    BackHandler(state != null) { state?.onBack?.invoke() }
-    state?.let { SignKeystoneTransactionView(it) }
-    MigrationFailureBottomSheet(failureSheet)
+    if (failureSheet == null) {
+        BackHandler(state != null) { state?.onBack?.invoke() }
+        state?.let { SignKeystoneTransactionView(it) }
+    } else {
+        MigrationFailureBottomSheet(failureSheet, keystoneSigning = true)
+    }
 }

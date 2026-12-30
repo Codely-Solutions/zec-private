@@ -54,6 +54,7 @@ class MigrationKeystoneSignVM(
     private var build: Job? = null
     private var dismissed = false
     private val expired = MutableStateFlow(false)
+    private val closed get() = dismissed || expired.value
     private val qrFrameIndex = MutableStateFlow(0)
 
     // (0-based round index, total round count) for the batch currently being signed — null until
@@ -77,17 +78,18 @@ class MigrationKeystoneSignVM(
     // scanned, and so a resumed round never rebuilds (and thereby diverges from) PCZTs an earlier
     // round already got signatures for.
     private fun buildBatch() {
-        if (dismissed || expired.value || build?.isActive == true) return
+        if (closed || build?.isActive == true) return
         build = viewModelScope.launch {
             runCatching {
-                val owner = origin ?: captureOwner().also { origin = it }
-                val schedule = pendingSchedule.peek(owner.accountKey) ?: return@runCatching null
-                val round = SigningRound(owner, schedule, pendingKeystonePczts.get(owner.accountKey))
-                activeRound = round
+                val round = activeRound ?: initialRound() ?: return@runCatching null
+                if (!isCurrent(round)) throw MigrationPlanUnavailable()
                 val caller = coroutineContext.job
-                migrationWrites.mutate(owner) { sdk -> buildRound(sdk, round, caller) }
+                migrationWrites.mutate(round.owner) { sdk -> buildRound(sdk, round, caller) }
             }.onSuccess { result ->
-                if (result != null && !dismissed && !expired.value) {
+                if (closed) return@onSuccess
+                if (result == null) {
+                    if (activeRound != null) expireRound()
+                } else {
                     val (parts, roundIndex, totalRounds) = result
                     qrFrameIndex.value = 0
                     qrParts.value = parts
@@ -95,29 +97,42 @@ class MigrationKeystoneSignVM(
                 }
             }.onFailure { error ->
                 if (error is CancellationException) throw error
-                if (expired.value || dismissed) return@onFailure
-                failureSheet.value = preparationFailure(error)
+                if (!closed) showPreparationFailure(error)
             }
         }
     }
 
-    private fun preparationFailure(error: Throwable) = MigrationTransferFailureState(
-        message = stringRes(
-            when {
-                error is MigrationPlanUnavailable -> DesignR.string.migrationReview_planUnavailable
-                error.isMigrationPausedUntilNetworkUpgrade() -> DesignR.string.migrationUpgradePaused_message
-                error.isMigrationWalletTipUnavailable() -> DesignR.string.migrationTipUnavailable_message
-                else -> DesignR.string.migrationKeystoneSign_prepareErrorMessage
-            }
-        ),
-        onRetry = {
-            if (!expired.value) {
-                failureSheet.value = null
-                buildBatch()
-            }
-        },
-        onDismiss = { if (!expired.value) failureSheet.value = null },
-    )
+    private suspend fun initialRound(): SigningRound? {
+        val accountKey = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
+        val owner = checkNotNull(migrationWrites.captureSelected()?.takeIf { it.accountKey == accountKey })
+        origin = owner
+        viewModelScope.launch {
+            migrationWrites.observeCurrent(owner).collect { if (!it) expireRound() }
+        }
+        val schedule = pendingSchedule.peek(owner.accountKey) ?: return null
+        return SigningRound(owner, schedule, pendingKeystonePczts.get(owner.accountKey)).also { activeRound = it }
+    }
+
+    private fun showPreparationFailure(error: Throwable) {
+        if (error is MigrationPlanUnavailable || activeRound == null) {
+            expireRound()
+            return
+        }
+        lateinit var sheet: MigrationTransferFailureState
+        sheet = MigrationTransferFailureState(
+            message = stringRes(
+                when {
+                    error.isMigrationPausedUntilNetworkUpgrade() -> DesignR.string.migrationUpgradePaused_message
+                    error.isMigrationWalletTipUnavailable() -> DesignR.string.migrationTipUnavailable_message
+                    else -> DesignR.string.migrationKeystoneSign_prepareErrorMessage
+                }
+            ),
+            onRetry = { if (failureSheet.compareAndSet(sheet, null)) buildBatch() },
+            // Leave the failed screen without rejecting signatures from earlier rounds.
+            onDismiss = { if (failureSheet.compareAndSet(sheet, null)) onReject(null) },
+        )
+        failureSheet.value = sheet
+    }
 
     private val combinedState: Flow<SignKeystoneTransactionState?> =
         combine(
@@ -225,7 +240,7 @@ class MigrationKeystoneSignVM(
     }
 
     private fun isCurrent(round: SigningRound): Boolean =
-        !dismissed && !expired.value && activeRound === round && migrationWrites.currentAccount(round.owner) != null &&
+        !closed && activeRound === round && migrationWrites.currentAccount(round.owner) != null &&
             pendingSchedule.peek(round.owner.accountKey) === round.schedule &&
             pendingKeystonePczts.get(round.owner.accountKey) === round.pczts
 
@@ -234,17 +249,6 @@ class MigrationKeystoneSignVM(
         val schedule: MigrationSchedule,
         val pczts: PendingKeystoneMigrationPczts?,
     )
-
-    private suspend fun captureOwner(): MigrationWriteOwner {
-        val accountKeyId = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
-        return checkNotNull(migrationWrites.captureSelected()?.takeIf { it.accountKey == accountKeyId }) {
-            "Migration wallet changed"
-        }.also { owner ->
-            viewModelScope.launch {
-                migrationWrites.observeCurrent(owner).collect { if (!it) expireRound() }
-            }
-        }
-    }
 
     private fun expireRound() {
         if (dismissed || !expired.compareAndSet(false, true)) return
@@ -265,7 +269,8 @@ class MigrationKeystoneSignVM(
         val (owner, sched, existing) = round
         val accountKeyId = owner.accountKey
         fun requireCurrentRound() {
-            if (!caller.isActive || !isCurrent(round)) throw CancellationException("Migration signing round changed")
+            if (!caller.isActive) throw CancellationException("Migration signing cancelled")
+            if (!isCurrent(round)) throw MigrationPlanUnavailable()
         }
         requireCurrentRound()
         if (sdk.hasCommittedMigration()) sdk.requireReviewedMigration(sched)
@@ -288,7 +293,7 @@ class MigrationKeystoneSignVM(
         } else {
             // Only the reviewed split and schedule share the approved SDK plan.
             val splitProposal = pendingSchedule.reviewedSplit(accountKeyId, sched)
-            check(sdk.isNoteSplitNeeded() == (splitProposal != null)) { "Review the migration plan again" }
+            if (sdk.isNoteSplitNeeded() != (splitProposal != null)) throw MigrationPlanUnavailable()
             requireCurrentRound()
             if (splitProposal != null) {
                 splitUnsignedPczt = sdk.createUnsignedNoteSplitPczt(splitProposal).toByteArray()
@@ -347,6 +352,7 @@ class MigrationKeystoneSignVM(
                 maxFragmentLen = MAX_FRAGMENT_LEN,
             )
         requireCurrentRound()
+        check(parts.isNotEmpty() && parts.none { it.isBlank() })
         val pczts = PendingKeystoneMigrationPczts(
             requestId = requestId,
             splitUnsignedPczt = splitUnsignedPczt,

@@ -26,12 +26,18 @@ import co.electriccoin.zcash.ui.design.R as DesignR
 // handling stays visually and behaviorally consistent everywhere a broadcast can fail.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MigrationFailureBottomSheet(state: MigrationTransferFailureState?) {
+fun MigrationFailureBottomSheet(state: MigrationTransferFailureState?, keystoneSigning: Boolean = false) {
     if (state == null) return
+    val title = if (keystoneSigning) {
+        DesignR.string.migrationKeystoneSign_stopped
+    } else {
+        DesignR.string.migrationFailureSheet_title
+    }
+    val dismiss = if (keystoneSigning) DesignR.string.general_back else DesignR.string.migration_common_dismiss
     ZashiModalBottomSheet(onDismissRequest = state.onDismiss) {
         Column(modifier = Modifier.padding(24.dp)) {
             Text(
-                text = stringRes(DesignR.string.migrationFailureSheet_title).getValue(),
+                text = stringRes(title).getValue(),
                 style = ZashiTypography.header6,
                 fontWeight = FontWeight.SemiBold,
                 color = ZashiColors.Text.textPrimary,
@@ -64,7 +70,7 @@ fun MigrationFailureBottomSheet(state: MigrationTransferFailureState?) {
             ZashiButton(
                 state =
                     ButtonState(
-                        text = stringRes(DesignR.string.migration_common_dismiss),
+                        text = stringRes(dismiss),
                         onClick = state.onDismiss
                     ),
                 modifier = Modifier.fillMaxWidth(),

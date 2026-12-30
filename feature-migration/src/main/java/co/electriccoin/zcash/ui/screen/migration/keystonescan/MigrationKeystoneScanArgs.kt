@@ -62,5 +62,5 @@ fun MigrationKeystoneScanScreen(args: MigrationKeystoneScanArgs, entryId: String
         validationResult = validationState,
         state = state,
     )
-    MigrationFailureBottomSheet(failureSheet)
+    MigrationFailureBottomSheet(failureSheet, keystoneSigning = true)
 }

@@ -1254,6 +1254,7 @@
     <string name="migrationLockExplainer_bullet3Prefix">Una futura versión te permitirá </string>
     <string name="migrationLockExplainer_bullet3Bold">desbloquear este saldo.</string>
 
+    <string name="migrationKeystoneSign_stopped">Se detuvo la firma con Keystone</string>
     <string name="migrationFailureSheet_title">No se pudo enviar</string>
     <string name="private_migration_check_status">No se pudo confirmar este paso. Revisa el estado de la migración antes de iniciar otro plan.</string>
     <string name="migrationFailureMessage_networkError">No se pudo conectar a la red. Revisa tu conexión e inténtalo de nuevo.</string>

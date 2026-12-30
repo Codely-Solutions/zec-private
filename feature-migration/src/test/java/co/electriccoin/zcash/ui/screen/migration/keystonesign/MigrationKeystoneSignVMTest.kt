@@ -102,7 +102,7 @@ class MigrationKeystoneSignVMTest {
         val rounds = PendingKeystoneMigrationPcztsRepositoryImpl()
         val vm = vm(sdk, pending, rounds, FakeNavigationRouter())
         advanceUntilIdle()
-        assertNotNull(vm.failureSheet.value)
+        assertNull(assertNotNull(vm.failureSheet.value).onRetry)
         assertNull(rounds.get(testAccountKeyId))
         coVerify(exactly = 0) { sdk.createUnsignedTransferPczts(any()) }
         coVerify(exactly = 0) { sdk.buildKeystoneSignBatchQrParts(any(), any(), any(), any()) }
@@ -301,29 +301,41 @@ class MigrationKeystoneSignVMTest {
 
             advanceUntilIdle()
 
-            // First build failed → sheet visible.
-            assertNotNull(vm.failureSheet.value)
-            // Retry: re-triggers buildBatch with a fresh schedule.
-            pendingSchedule.set(testAccountKeyId, schedule()) // re-arm so second build can read it
-            vm.failureSheet.value!!
-                .onRetry!!
-                .invoke()
+            val failed = assertNotNull(vm.failureSheet.value)
+            val retry = assertNotNull(failed.onRetry)
+            retry()
             advanceUntilIdle()
-
-            // After successful retry the sheet clears.
+            retry()
+            failed.onDismiss()
+            advanceUntilIdle()
             assertNull(vm.failureSheet.value)
-
+            assertEquals(2, callCount)
+            assertEquals("frame0", assertNotNull(vm.state.value).qrData)
+            assertEquals(0, router.backCount)
             collectJob.cancel()
         }
 
     @Test
-    fun failureSheetDismissOnlyHidesSheet() =
+    fun failedPreparationCannotRetryAgainstAReplacementPlan() = runTest {
+        val plans = plan()
+        val sdk = fakeSdk(listOf(""))
+        val rounds = PendingKeystoneMigrationPcztsRepositoryImpl()
+        val vm = vm(sdk, plans, rounds, FakeNavigationRouter())
+        advanceUntilIdle()
+        val failed = assertNotNull(vm.failureSheet.value)
+        assertNull(rounds.get(testAccountKeyId))
+        val replacement = schedule().copy(proposalHandle = 99)
+        plans.set(testAccountKeyId, replacement)
+        assertNotNull(failed.onRetry).invoke()
+        advanceUntilIdle()
+        assertNull(assertNotNull(vm.failureSheet.value).onRetry)
+        assertTrue(plans.peek(testAccountKeyId) === replacement)
+        coVerify(exactly = 1) { sdk.buildKeystoneSignBatchQrParts(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun dismissReturnsWithoutDiscardingEarlierSignatures() =
         runTest {
-            // Simulate a resumed mid-batch round: pendingKeystonePczts already has an earlier
-            // round's accumulated signed PCZTs. When the retry build for the CURRENT round fails
-            // (buildKeystoneSignBatchQrParts throws — the only SDK call the "existing" branch of
-            // buildBatch makes), dismissing the resulting failure sheet must only hide the sheet,
-            // never discard the already-signed rounds by clearing pendingKeystonePczts.
             val existingPczts =
                 PendingKeystoneMigrationPczts(
                     requestId = byteArrayOf(0x01),
@@ -352,16 +364,15 @@ class MigrationKeystoneSignVMTest {
             advanceUntilIdle()
 
             assertNotNull(vm.failureSheet.value)
-            // onDismiss only hides the sheet — it must not discard already-signed rounds by
-            // rejecting the whole batch (that's a separate, explicit user action).
-            vm.failureSheet.value!!
-                .onDismiss
-                .invoke()
-
-            assertEquals(0, router.backCount)
+            val failed = assertNotNull(vm.failureSheet.value)
+            failed.onDismiss()
+            failed.onDismiss()
+            assertNotNull(failed.onRetry).invoke()
+            advanceUntilIdle()
+            assertEquals(1, router.backCount)
             assertNull(vm.failureSheet.value)
             assertNotNull(pendingSchedule.peek(testAccountKeyId))
-            assertNotNull(pendingPczts.get(testAccountKeyId))
+            assertTrue(pendingPczts.get(testAccountKeyId) === existingPczts)
         }
 
     @Test
@@ -394,56 +405,23 @@ class MigrationKeystoneSignVMTest {
     // -------------------------------------------------------------------------
 
     @Test
-    fun onGetSignatureNavigatesForwardToScanScreenWithCorrectArgs() =
-        runTest {
-            val sdk = fakeSdk()
-            val pendingSchedule = plan()
-            val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl()
+    fun scanningKeepsTheReviewedRoundInBothModes() = runTest {
+        for (mode in listOf(MigrationMode.AUTOMATIC, MigrationMode.IMMEDIATE)) {
+            val rounds = PendingKeystoneMigrationPcztsRepositoryImpl()
             val router = FakeNavigationRouter()
-            val mode = MigrationMode.AUTOMATIC
-            val vm = vm(sdk, pendingSchedule, pendingPczts, router, mode = mode)
+            val vm = vm(fakeSdk(), plan(), rounds, router, mode)
             val collectJob = launch { vm.state.collect {} }
-
             advanceUntilIdle()
-
-            assertNotNull(vm.state.value)
-            vm.state.value!!
-                .positiveButton.onClick
-                .invoke()
-
-            assertEquals(1, router.forwardedRoutes.size)
-            val forwarded = router.forwardedRoutes.first()
+            assertNotNull(vm.state.value).positiveButton.onClick()
+            val forwarded = router.forwardedRoutes.single()
             assertTrue(forwarded is MigrationKeystoneScanArgs)
             assertEquals(mode, forwarded.mode)
-            assertEquals(assertNotNull(pendingPczts.get(testAccountKeyId)).scanId, forwarded.scanId)
+            assertEquals(assertNotNull(rounds.get(testAccountKeyId)).scanId, forwarded.scanId)
             assertEquals(0L, forwarded.generation)
             assertEquals(0L, forwarded.revision)
-
             collectJob.cancel()
         }
-
-    @Test
-    fun onGetSignatureWithImmediateModeForwardsImmediateArgs() =
-        runTest {
-            val sdk = fakeSdk()
-            val pendingSchedule = plan()
-            val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl()
-            val router = FakeNavigationRouter()
-            val vm = vm(sdk, pendingSchedule, pendingPczts, router, mode = MigrationMode.IMMEDIATE)
-            val collectJob = launch { vm.state.collect {} }
-
-            advanceUntilIdle()
-
-            vm.state.value!!
-                .positiveButton.onClick
-                .invoke()
-
-            val forwarded = router.forwardedRoutes.firstOrNull()
-            assertTrue(forwarded is MigrationKeystoneScanArgs)
-            assertEquals(MigrationMode.IMMEDIATE, forwarded.mode)
-
-            collectJob.cancel()
-        }
+    }
 
     // -------------------------------------------------------------------------
     // onReject / back / cancel behavior
@@ -708,7 +686,7 @@ class MigrationKeystoneSignVMTest {
 
             advanceUntilIdle()
 
-            assertNotNull(vm.failureSheet.value)
+            assertNull(assertNotNull(vm.failureSheet.value).onRetry)
         }
 
     // -------------------------------------------------------------------------

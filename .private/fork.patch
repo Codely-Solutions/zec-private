@@ -9267,10 +9267,23 @@ index ca5f70e55..4421cf246 100644
 -        }
 -    }
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/component/MigrationFailureBottomSheet.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/component/MigrationFailureBottomSheet.kt
-index fb18a95eb..4bf7ef9d0 100644
+index fb18a95eb..eceebdc8e 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/component/MigrationFailureBottomSheet.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/component/MigrationFailureBottomSheet.kt
-@@ -45,0 +46,10 @@ fun MigrationFailureBottomSheet(state: MigrationTransferFailureState?) {
+@@ -29 +29 @@ import co.electriccoin.zcash.ui.design.R as DesignR
+-fun MigrationFailureBottomSheet(state: MigrationTransferFailureState?) {
++fun MigrationFailureBottomSheet(state: MigrationTransferFailureState?, keystoneSigning: Boolean = false) {
+@@ -30,0 +31,6 @@ fun MigrationFailureBottomSheet(state: MigrationTransferFailureState?) {
++    val title = if (keystoneSigning) {
++        DesignR.string.migrationKeystoneSign_stopped
++    } else {
++        DesignR.string.migrationFailureSheet_title
++    }
++    val dismiss = if (keystoneSigning) DesignR.string.general_back else DesignR.string.migration_common_dismiss
+@@ -34 +40 @@ fun MigrationFailureBottomSheet(state: MigrationTransferFailureState?) {
+-                text = stringRes(DesignR.string.migrationFailureSheet_title).getValue(),
++                text = stringRes(title).getValue(),
+@@ -45,0 +52,10 @@ fun MigrationFailureBottomSheet(state: MigrationTransferFailureState?) {
 +            state.checkActivity?.let { check ->
 +                ZashiButton(
 +                    state = ButtonState(
@@ -9281,6 +9294,9 @@ index fb18a95eb..4bf7ef9d0 100644
 +                )
 +                Spacer(Modifier.height(8.dp))
 +            }
+@@ -57 +73 @@ fun MigrationFailureBottomSheet(state: MigrationTransferFailureState?) {
+-                        text = stringRes(DesignR.string.migration_common_dismiss),
++                        text = stringRes(dismiss),
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/customservertor/MigrationCustomServerTorArgs.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/customservertor/MigrationCustomServerTorArgs.kt
 index b980eb353..62a20cae2 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/customservertor/MigrationCustomServerTorArgs.kt
@@ -9561,7 +9577,7 @@ index f2550b564..9a586ed7d 100644
 +    }
 +
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneScanArgs.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneScanArgs.kt
-index 50c737dbd..4fd779916 100644
+index 50c737dbd..dd57fd5fd 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneScanArgs.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneScanArgs.kt
 @@ -9,0 +10 @@ import androidx.compose.ui.platform.LocalContext
@@ -9578,6 +9594,9 @@ index 50c737dbd..4fd779916 100644
 +        vm.beginVisit(entryId)
 +        onPauseOrDispose { vm.endVisit() }
 +    }
+@@ -57 +65 @@ fun MigrationKeystoneScanScreen(args: MigrationKeystoneScanArgs) {
+-    MigrationFailureBottomSheet(failureSheet)
++    MigrationFailureBottomSheet(failureSheet, keystoneSigning = true)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneScanVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneScanVM.kt
 index 2bf341dca..19e109dba 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneScanVM.kt
@@ -10032,8 +10051,22 @@ index 2bf341dca..19e109dba 100644
 +            if (closing === started) beginVisit(started.entryId)
 +        }
 +    }
+diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonesign/MigrationKeystoneSignArgs.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonesign/MigrationKeystoneSignArgs.kt
+index f18cbdb3f..120713f13 100644
+--- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonesign/MigrationKeystoneSignArgs.kt
++++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonesign/MigrationKeystoneSignArgs.kt
+@@ -24,3 +24,6 @@ fun MigrationKeystoneSignScreen(args: MigrationKeystoneSignArgs) {
+-    BackHandler(state != null) { state?.onBack?.invoke() }
+-    state?.let { SignKeystoneTransactionView(it) }
+-    MigrationFailureBottomSheet(failureSheet)
++    if (failureSheet == null) {
++        BackHandler(state != null) { state?.onBack?.invoke() }
++        state?.let { SignKeystoneTransactionView(it) }
++    } else {
++        MigrationFailureBottomSheet(failureSheet, keystoneSigning = true)
++    }
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonesign/MigrationKeystoneSignVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonesign/MigrationKeystoneSignVM.kt
-index c910e50e2..bdb5dcb34 100644
+index c910e50e2..7d713cc71 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonesign/MigrationKeystoneSignVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonesign/MigrationKeystoneSignVM.kt
 @@ -4,0 +5,2 @@ import androidx.lifecycle.viewModelScope
@@ -10062,20 +10095,21 @@ index c910e50e2..bdb5dcb34 100644
 @@ -38 +46 @@ class MigrationKeystoneSignVM(
 -    private val getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
 +    private val migrationWrites: MigrationWalletWrites,
-@@ -43,0 +52,5 @@ class MigrationKeystoneSignVM(
+@@ -43,0 +52,6 @@ class MigrationKeystoneSignVM(
 +    private var origin: MigrationWriteOwner? = null
 +    private var activeRound: SigningRound? = null
 +    private var build: Job? = null
 +    private var dismissed = false
 +    private val expired = MutableStateFlow(false)
-@@ -61 +74 @@ class MigrationKeystoneSignVM(
++    private val closed get() = dismissed || expired.value
+@@ -61 +75 @@ class MigrationKeystoneSignVM(
 -    // MigrationKeystoneScanVM advances pendingKeystonePczts.roundIndex and replace()s back into a
 +    // MigrationKeystoneScanVM advances pendingKeystonePczts.roundIndex and replaces the round with a
-@@ -67 +80,2 @@ class MigrationKeystoneSignVM(
+@@ -67 +81,2 @@ class MigrationKeystoneSignVM(
 -        viewModelScope.launch {
-+        if (dismissed || expired.value || build?.isActive == true) return
++        if (closed || build?.isActive == true) return
 +        build = viewModelScope.launch {
-@@ -69,104 +83,6 @@ class MigrationKeystoneSignVM(
+@@ -69,104 +84,4 @@ class MigrationKeystoneSignVM(
 -                val accountKeyId = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
 -                val sched = pendingSchedule.get(accountKeyId) ?: return@runCatching null
 -                val sdk = getOrchardMigrationSdk()
@@ -10180,16 +10214,17 @@ index c910e50e2..bdb5dcb34 100644
 -                        budget = roundBudget,
 -                    )
 -                Triple(parts, roundIndex, totalRounds)
-+                val owner = origin ?: captureOwner().also { origin = it }
-+                val schedule = pendingSchedule.peek(owner.accountKey) ?: return@runCatching null
-+                val round = SigningRound(owner, schedule, pendingKeystonePczts.get(owner.accountKey))
-+                activeRound = round
++                val round = activeRound ?: initialRound() ?: return@runCatching null
++                if (!isCurrent(round)) throw MigrationPlanUnavailable()
 +                val caller = coroutineContext.job
-+                migrationWrites.mutate(owner) { sdk -> buildRound(sdk, round, caller) }
-@@ -174 +90 @@ class MigrationKeystoneSignVM(
++                migrationWrites.mutate(round.owner) { sdk -> buildRound(sdk, round, caller) }
+@@ -174 +89,4 @@ class MigrationKeystoneSignVM(
 -                if (result != null) {
-+                if (result != null && !dismissed && !expired.value) {
-@@ -181,23 +97,3 @@ class MigrationKeystoneSignVM(
++                if (closed) return@onSuccess
++                if (result == null) {
++                    if (activeRound != null) expireRound()
++                } else {
+@@ -181,7 +99,5 @@ class MigrationKeystoneSignVM(
 -                failureSheet.update {
 -                    MigrationTransferFailureState(
 -                        message =
@@ -10197,11 +10232,26 @@ index c910e50e2..bdb5dcb34 100644
 -                                error.isMigrationPausedUntilNetworkUpgrade() -> {
 -                                    stringRes(DesignR.string.migrationUpgradePaused_message)
 -                                }
--
++                if (error is CancellationException) throw error
++                if (!closed) showPreparationFailure(error)
++            }
++        }
++    }
+@@ -189,3 +105,10 @@ class MigrationKeystoneSignVM(
 -                                error.isMigrationWalletTipUnavailable() -> {
 -                                    stringRes(DesignR.string.migrationTipUnavailable_message)
 -                                }
--
++    private suspend fun initialRound(): SigningRound? {
++        val accountKey = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
++        val owner = checkNotNull(migrationWrites.captureSelected()?.takeIf { it.accountKey == accountKey })
++        origin = owner
++        viewModelScope.launch {
++            migrationWrites.observeCurrent(owner).collect { if (!it) expireRound() }
++        }
++        val schedule = pendingSchedule.peek(owner.accountKey) ?: return null
++        return SigningRound(owner, schedule, pendingKeystonePczts.get(owner.accountKey)).also { activeRound = it }
++    }
+@@ -193,12 +116,4 @@ class MigrationKeystoneSignVM(
 -                                else -> {
 -                                    stringRes(DesignR.string.migrationKeystoneSign_prepareErrorMessage)
 -                                }
@@ -10213,29 +10263,27 @@ index c910e50e2..bdb5dcb34 100644
 -                        onDismiss = { failureSheet.value = null },
 -                    )
 -                }
-+                if (error is CancellationException) throw error
-+                if (expired.value || dismissed) return@onFailure
-+                failureSheet.value = preparationFailure(error)
-@@ -207,0 +104,18 @@ class MigrationKeystoneSignVM(
-+    private fun preparationFailure(error: Throwable) = MigrationTransferFailureState(
-+        message = stringRes(
-+            when {
-+                error is MigrationPlanUnavailable -> DesignR.string.migrationReview_planUnavailable
-+                error.isMigrationPausedUntilNetworkUpgrade() -> DesignR.string.migrationUpgradePaused_message
-+                error.isMigrationWalletTipUnavailable() -> DesignR.string.migrationTipUnavailable_message
-+                else -> DesignR.string.migrationKeystoneSign_prepareErrorMessage
-+            }
-+        ),
-+        onRetry = {
-+            if (!expired.value) {
-+                failureSheet.value = null
-+                buildBatch()
-+            }
-+        },
-+        onDismiss = { if (!expired.value) failureSheet.value = null },
-+    )
-+
-@@ -213,2 +127,8 @@ class MigrationKeystoneSignVM(
+-            }
++    private fun showPreparationFailure(error: Throwable) {
++        if (error is MigrationPlanUnavailable || activeRound == null) {
++            expireRound()
++            return
+@@ -205,0 +121,14 @@ class MigrationKeystoneSignVM(
++        lateinit var sheet: MigrationTransferFailureState
++        sheet = MigrationTransferFailureState(
++            message = stringRes(
++                when {
++                    error.isMigrationPausedUntilNetworkUpgrade() -> DesignR.string.migrationUpgradePaused_message
++                    error.isMigrationWalletTipUnavailable() -> DesignR.string.migrationTipUnavailable_message
++                    else -> DesignR.string.migrationKeystoneSign_prepareErrorMessage
++                }
++            ),
++            onRetry = { if (failureSheet.compareAndSet(sheet, null)) buildBatch() },
++            // Leave the failed screen without rejecting signatures from earlier rounds.
++            onDismiss = { if (failureSheet.compareAndSet(sheet, null)) onReject(null) },
++        )
++        failureSheet.value = sheet
+@@ -213,2 +142,8 @@ class MigrationKeystoneSignVM(
 -            roundInfo
 -        ) { account, parts, frameIndex, round ->
 +            roundInfo,
@@ -10246,17 +10294,17 @@ index c910e50e2..bdb5dcb34 100644
 +                expireRound()
 +                return@combine null
 +            }
-@@ -237,0 +158 @@ class MigrationKeystoneSignVM(
+@@ -237,0 +173 @@ class MigrationKeystoneSignVM(
 +            val displayed = activeRound?.takeIf { it.owner.accountKey == accountKeyId }
-@@ -250,2 +171,3 @@ class MigrationKeystoneSignVM(
+@@ -250,2 +186,3 @@ class MigrationKeystoneSignVM(
 -                    val size = parts?.size ?: 1
 -                    qrFrameIndex.value = (frameIndex + 1) % size
 +                    if (!parts.isNullOrEmpty() && displayed != null && canUse(displayed)) {
 +                        qrFrameIndex.value = (frameIndex + 1) % parts.size
 +                    }
-@@ -254 +175,0 @@ class MigrationKeystoneSignVM(
+@@ -254 +190,0 @@ class MigrationKeystoneSignVM(
 -                secondaryButton = null,
-@@ -258 +179,12 @@ class MigrationKeystoneSignVM(
+@@ -258 +194,12 @@ class MigrationKeystoneSignVM(
 -                        onClick = ::onGetSignature
 +                        isEnabled = !parts.isNullOrEmpty() && displayed != null,
 +                        onClick = {
@@ -10270,7 +10318,7 @@ index c910e50e2..bdb5dcb34 100644
 +                                )
 +                            }
 +                        }
-@@ -260,3 +192,5 @@ class MigrationKeystoneSignVM(
+@@ -260,3 +207,5 @@ class MigrationKeystoneSignVM(
 -                negativeButton =
 -                    ButtonState(text = stringRes(DesignR.string.migrationKeystoneSign_reject), onClick = ::onReject),
 -                onBack = ::onReject,
@@ -10279,13 +10327,13 @@ index c910e50e2..bdb5dcb34 100644
 +                    onClick = { onReject(displayed) },
 +                ),
 +                onBack = { onReject(displayed) },
-@@ -269 +203,4 @@ class MigrationKeystoneSignVM(
+@@ -269 +218,4 @@ class MigrationKeystoneSignVM(
 -            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT.inWholeMilliseconds),
 +            started = SharingStarted.WhileSubscribed(
 +                stopTimeoutMillis = ANDROID_STATE_FLOW_TIMEOUT.inWholeMilliseconds,
 +                replayExpirationMillis = 0,
 +            ),
-@@ -273,5 +210,7 @@ class MigrationKeystoneSignVM(
+@@ -273,5 +225,7 @@ class MigrationKeystoneSignVM(
 -    private fun onGetSignature() = navigationRouter.forward(MigrationKeystoneScanArgs(mode = args.mode))
 -
 -    private fun onReject() {
@@ -10298,7 +10346,7 @@ index c910e50e2..bdb5dcb34 100644
 +        if (displayed != null && pendingSchedule.clearIfCurrent(displayed.owner.accountKey, displayed.schedule)) {
 +            displayed.pczts?.let { pendingKeystonePczts.clearIfCurrent(displayed.owner.accountKey, it) }
 +        }
-@@ -280,0 +220,152 @@ class MigrationKeystoneSignVM(
+@@ -280,0 +235,143 @@ class MigrationKeystoneSignVM(
 +    private fun canUse(round: SigningRound): Boolean {
 +        if (activeRound !== round) return false
 +        val current = isCurrent(round)
@@ -10307,7 +10355,7 @@ index c910e50e2..bdb5dcb34 100644
 +    }
 +
 +    private fun isCurrent(round: SigningRound): Boolean =
-+        !dismissed && !expired.value && activeRound === round && migrationWrites.currentAccount(round.owner) != null &&
++        !closed && activeRound === round && migrationWrites.currentAccount(round.owner) != null &&
 +            pendingSchedule.peek(round.owner.accountKey) === round.schedule &&
 +            pendingKeystonePczts.get(round.owner.accountKey) === round.pczts
 +
@@ -10316,17 +10364,6 @@ index c910e50e2..bdb5dcb34 100644
 +        val schedule: MigrationSchedule,
 +        val pczts: PendingKeystoneMigrationPczts?,
 +    )
-+
-+    private suspend fun captureOwner(): MigrationWriteOwner {
-+        val accountKeyId = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
-+        return checkNotNull(migrationWrites.captureSelected()?.takeIf { it.accountKey == accountKeyId }) {
-+            "Migration wallet changed"
-+        }.also { owner ->
-+            viewModelScope.launch {
-+                migrationWrites.observeCurrent(owner).collect { if (!it) expireRound() }
-+            }
-+        }
-+    }
 +
 +    private fun expireRound() {
 +        if (dismissed || !expired.compareAndSet(false, true)) return
@@ -10347,7 +10384,8 @@ index c910e50e2..bdb5dcb34 100644
 +        val (owner, sched, existing) = round
 +        val accountKeyId = owner.accountKey
 +        fun requireCurrentRound() {
-+            if (!caller.isActive || !isCurrent(round)) throw CancellationException("Migration signing round changed")
++            if (!caller.isActive) throw CancellationException("Migration signing cancelled")
++            if (!isCurrent(round)) throw MigrationPlanUnavailable()
 +        }
 +        requireCurrentRound()
 +        if (sdk.hasCommittedMigration()) sdk.requireReviewedMigration(sched)
@@ -10370,7 +10408,7 @@ index c910e50e2..bdb5dcb34 100644
 +        } else {
 +            // Only the reviewed split and schedule share the approved SDK plan.
 +            val splitProposal = pendingSchedule.reviewedSplit(accountKeyId, sched)
-+            check(sdk.isNoteSplitNeeded() == (splitProposal != null)) { "Review the migration plan again" }
++            if (sdk.isNoteSplitNeeded() != (splitProposal != null)) throw MigrationPlanUnavailable()
 +            requireCurrentRound()
 +            if (splitProposal != null) {
 +                splitUnsignedPczt = sdk.createUnsignedNoteSplitPczt(splitProposal).toByteArray()
@@ -10429,6 +10467,7 @@ index c910e50e2..bdb5dcb34 100644
 +                maxFragmentLen = MAX_FRAGMENT_LEN,
 +            )
 +        requireCurrentRound()
++        check(parts.isNotEmpty() && parts.none { it.isBlank() })
 +        val pczts = PendingKeystoneMigrationPczts(
 +            requestId = requestId,
 +            splitUnsignedPczt = splitUnsignedPczt,
@@ -17286,10 +17325,10 @@ index 000000000..62da51bb7
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/component/MigrationFailureSheetTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/component/MigrationFailureSheetTest.kt
 new file mode 100644
-index 000000000..bda3ec20e
+index 000000000..7724e7d5b
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/component/MigrationFailureSheetTest.kt
-@@ -0,0 +1,37 @@
+@@ -0,0 +1,55 @@
 +package co.electriccoin.zcash.ui.screen.migration.component
 +
 +import androidx.compose.ui.test.assertIsDisplayed
@@ -17300,6 +17339,8 @@ index 000000000..bda3ec20e
 +import co.electriccoin.zcash.ui.common.model.migration.MigrationTransferFailureState
 +import co.electriccoin.zcash.ui.common.model.migration.migrationFailureMessage
 +import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.design.R as DesignR
 +import kotlin.test.assertTrue
 +import org.junit.Rule
 +import org.junit.Test
@@ -17311,6 +17352,22 @@ index 000000000..bda3ec20e
 +@Config(sdk = [34], qualifiers = "en-w360dp-h780dp")
 +class MigrationFailureSheetTest {
 +    @get:Rule val compose = createComposeRule()
++
++    @Test
++    fun interruptedSigningOffersBackWithoutReportingASend() {
++        var closed = false
++        val state = MigrationTransferFailureState(
++            message = stringRes(DesignR.string.restartMigration_expired),
++            onRetry = null,
++            onDismiss = { closed = true },
++        )
++        compose.setContent { ZcashTheme { MigrationFailureBottomSheet(state, keystoneSigning = true) } }
++        compose.onNodeWithText("Keystone signing stopped").assertIsDisplayed()
++        compose.onNodeWithText("The plan or account changed", substring = true).assertIsDisplayed()
++        compose.onNodeWithText("Retry", ignoreCase = true).assertDoesNotExist()
++        compose.onNodeWithText("Back", ignoreCase = true).performClick()
++        compose.runOnIdle { assertTrue(closed) }
++    }
 +
 +    @Test
 +    fun terminalFailureOffersOnlyDismissal() {
@@ -17976,7 +18033,7 @@ index 7ec2ab46a..7424237d7 100644
 +            }
 +        }
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/keystonesign/MigrationKeystoneSignVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/keystonesign/MigrationKeystoneSignVMTest.kt
-index 9814d24d8..5af70e4e5 100644
+index 9814d24d8..cc31a07d6 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/keystonesign/MigrationKeystoneSignVMTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/keystonesign/MigrationKeystoneSignVMTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.migration.keystonesign
@@ -18027,7 +18084,7 @@ index 9814d24d8..5af70e4e5 100644
 +        val rounds = PendingKeystoneMigrationPcztsRepositoryImpl()
 +        val vm = vm(sdk, pending, rounds, FakeNavigationRouter())
 +        advanceUntilIdle()
-+        assertNotNull(vm.failureSheet.value)
++        assertNull(assertNotNull(vm.failureSheet.value).onRetry)
 +        assertNull(rounds.get(testAccountKeyId))
 +        coVerify(exactly = 0) { sdk.createUnsignedTransferPczts(any()) }
 +        coVerify(exactly = 0) { sdk.buildKeystoneSignBatchQrParts(any(), any(), any(), any()) }
@@ -18081,31 +18138,143 @@ index 9814d24d8..5af70e4e5 100644
 -                PendingMigrationScheduleRepositoryImpl()
 -                    .apply { set(testAccountKeyId, schedule()) }
 +            val pendingSchedule = plan()
-@@ -349,3 +345 @@ class MigrationKeystoneSignVMTest {
+@@ -308,7 +304,6 @@ class MigrationKeystoneSignVMTest {
+-            // First build failed → sheet visible.
+-            assertNotNull(vm.failureSheet.value)
+-            // Retry: re-triggers buildBatch with a fresh schedule.
+-            pendingSchedule.set(testAccountKeyId, schedule()) // re-arm so second build can read it
+-            vm.failureSheet.value!!
+-                .onRetry!!
+-                .invoke()
++            val failed = assertNotNull(vm.failureSheet.value)
++            val retry = assertNotNull(failed.onRetry)
++            retry()
++            advanceUntilIdle()
++            retry()
++            failed.onDismiss()
+@@ -316,2 +310,0 @@ class MigrationKeystoneSignVMTest {
+-
+-            // After successful retry the sheet clears.
+@@ -319 +312,3 @@ class MigrationKeystoneSignVMTest {
+-
++            assertEquals(2, callCount)
++            assertEquals("frame0", assertNotNull(vm.state.value).qrData)
++            assertEquals(0, router.backCount)
+@@ -324 +319,19 @@ class MigrationKeystoneSignVMTest {
+-    fun failureSheetDismissOnlyHidesSheet() =
++    fun failedPreparationCannotRetryAgainstAReplacementPlan() = runTest {
++        val plans = plan()
++        val sdk = fakeSdk(listOf(""))
++        val rounds = PendingKeystoneMigrationPcztsRepositoryImpl()
++        val vm = vm(sdk, plans, rounds, FakeNavigationRouter())
++        advanceUntilIdle()
++        val failed = assertNotNull(vm.failureSheet.value)
++        assertNull(rounds.get(testAccountKeyId))
++        val replacement = schedule().copy(proposalHandle = 99)
++        plans.set(testAccountKeyId, replacement)
++        assertNotNull(failed.onRetry).invoke()
++        advanceUntilIdle()
++        assertNull(assertNotNull(vm.failureSheet.value).onRetry)
++        assertTrue(plans.peek(testAccountKeyId) === replacement)
++        coVerify(exactly = 1) { sdk.buildKeystoneSignBatchQrParts(any(), any(), any(), any()) }
++    }
++
++    @Test
++    fun dismissReturnsWithoutDiscardingEarlierSignatures() =
+@@ -326,5 +338,0 @@ class MigrationKeystoneSignVMTest {
+-            // Simulate a resumed mid-batch round: pendingKeystonePczts already has an earlier
+-            // round's accumulated signed PCZTs. When the retry build for the CURRENT round fails
+-            // (buildKeystoneSignBatchQrParts throws — the only SDK call the "existing" branch of
+-            // buildBatch makes), dismissing the resulting failure sheet must only hide the sheet,
+-            // never discard the already-signed rounds by clearing pendingKeystonePczts.
+@@ -349,3 +357 @@ class MigrationKeystoneSignVMTest {
 -            val pendingSchedule =
 -                PendingMigrationScheduleRepositoryImpl()
 -                    .apply { set(testAccountKeyId, schedule()) }
 +            val pendingSchedule = plan()
-@@ -406,3 +400 @@ class MigrationKeystoneSignVMTest {
+@@ -361,7 +367,6 @@ class MigrationKeystoneSignVMTest {
+-            // onDismiss only hides the sheet — it must not discard already-signed rounds by
+-            // rejecting the whole batch (that's a separate, explicit user action).
+-            vm.failureSheet.value!!
+-                .onDismiss
+-                .invoke()
+-
+-            assertEquals(0, router.backCount)
++            val failed = assertNotNull(vm.failureSheet.value)
++            failed.onDismiss()
++            failed.onDismiss()
++            assertNotNull(failed.onRetry).invoke()
++            advanceUntilIdle()
++            assertEquals(1, router.backCount)
+@@ -370 +375 @@ class MigrationKeystoneSignVMTest {
+-            assertNotNull(pendingPczts.get(testAccountKeyId))
++            assertTrue(pendingPczts.get(testAccountKeyId) === existingPczts)
+@@ -403,7 +408,3 @@ class MigrationKeystoneSignVMTest {
+-    fun onGetSignatureNavigatesForwardToScanScreenWithCorrectArgs() =
+-        runTest {
+-            val sdk = fakeSdk()
 -            val pendingSchedule =
 -                PendingMigrationScheduleRepositoryImpl()
 -                    .apply { set(testAccountKeyId, schedule()) }
-+            val pendingSchedule = plan()
-@@ -425,0 +418,3 @@ class MigrationKeystoneSignVMTest {
-+            assertEquals(assertNotNull(pendingPczts.get(testAccountKeyId)).scanId, forwarded.scanId)
+-            val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl()
++    fun scanningKeepsTheReviewedRoundInBothModes() = runTest {
++        for (mode in listOf(MigrationMode.AUTOMATIC, MigrationMode.IMMEDIATE)) {
++            val rounds = PendingKeystoneMigrationPcztsRepositoryImpl()
+@@ -411,2 +412 @@ class MigrationKeystoneSignVMTest {
+-            val mode = MigrationMode.AUTOMATIC
+-            val vm = vm(sdk, pendingSchedule, pendingPczts, router, mode = mode)
++            val vm = vm(fakeSdk(), plan(), rounds, router, mode)
+@@ -414 +413,0 @@ class MigrationKeystoneSignVMTest {
+-
+@@ -416,8 +415,2 @@ class MigrationKeystoneSignVMTest {
+-
+-            assertNotNull(vm.state.value)
+-            vm.state.value!!
+-                .positiveButton.onClick
+-                .invoke()
+-
+-            assertEquals(1, router.forwardedRoutes.size)
+-            val forwarded = router.forwardedRoutes.first()
++            assertNotNull(vm.state.value).positiveButton.onClick()
++            val forwarded = router.forwardedRoutes.single()
+@@ -426,26 +419,3 @@ class MigrationKeystoneSignVMTest {
+-
+-            collectJob.cancel()
+-        }
+-
+-    @Test
+-    fun onGetSignatureWithImmediateModeForwardsImmediateArgs() =
+-        runTest {
+-            val sdk = fakeSdk()
+-            val pendingSchedule =
+-                PendingMigrationScheduleRepositoryImpl()
+-                    .apply { set(testAccountKeyId, schedule()) }
+-            val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl()
+-            val router = FakeNavigationRouter()
+-            val vm = vm(sdk, pendingSchedule, pendingPczts, router, mode = MigrationMode.IMMEDIATE)
+-            val collectJob = launch { vm.state.collect {} }
+-
+-            advanceUntilIdle()
+-
+-            vm.state.value!!
+-                .positiveButton.onClick
+-                .invoke()
+-
+-            val forwarded = router.forwardedRoutes.firstOrNull()
+-            assertTrue(forwarded is MigrationKeystoneScanArgs)
+-            assertEquals(MigrationMode.IMMEDIATE, forwarded.mode)
+-
++            assertEquals(assertNotNull(rounds.get(testAccountKeyId)).scanId, forwarded.scanId)
 +            assertEquals(0L, forwarded.generation)
 +            assertEquals(0L, forwarded.revision)
-@@ -434,3 +429 @@ class MigrationKeystoneSignVMTest {
+@@ -453,0 +424 @@ class MigrationKeystoneSignVMTest {
++    }
+@@ -463,3 +434 @@ class MigrationKeystoneSignVMTest {
 -            val pendingSchedule =
 -                PendingMigrationScheduleRepositoryImpl()
 -                    .apply { set(testAccountKeyId, schedule()) }
 +            val pendingSchedule = plan()
-@@ -463,3 +456 @@ class MigrationKeystoneSignVMTest {
--            val pendingSchedule =
--                PendingMigrationScheduleRepositoryImpl()
--                    .apply { set(testAccountKeyId, schedule()) }
-+            val pendingSchedule = plan()
-@@ -486,0 +478,112 @@ class MigrationKeystoneSignVMTest {
+@@ -486,0 +456,112 @@ class MigrationKeystoneSignVMTest {
 +    @Test
 +    fun rejectingDuringNativePreparationStopsTheNextSdkOperation() = runTest {
 +        val admitted = CompletableDeferred<Unit>()
@@ -18218,61 +18387,64 @@ index 9814d24d8..5af70e4e5 100644
 +        collectJob.cancel()
 +    }
 +
-@@ -491,3 +594 @@ class MigrationKeystoneSignVMTest {
+@@ -491,3 +572 @@ class MigrationKeystoneSignVMTest {
 -            val pendingSchedule =
 -                PendingMigrationScheduleRepositoryImpl()
 -                    .apply { set(testAccountKeyId, schedule()) }
 +            val pendingSchedule = plan()
-@@ -520,3 +621 @@ class MigrationKeystoneSignVMTest {
+@@ -520,3 +599 @@ class MigrationKeystoneSignVMTest {
 -            val pendingSchedule =
 -                PendingMigrationScheduleRepositoryImpl()
 -                    .apply { set(testAccountKeyId, schedule()) }
 +            val pendingSchedule = plan()
-@@ -559,4 +657,0 @@ class MigrationKeystoneSignVMTest {
+@@ -559,4 +635,0 @@ class MigrationKeystoneSignVMTest {
 -            // When isNoteSplitNeeded() = true, buildBatch calls:
 -            //   prepareNoteSplit() → proposeMigrationTransfersFromSplit(proposal) →
 -            //   createUnsignedNoteSplitPczt(proposal) → createUnsignedTransferPczts(scheduleFromSplit)
 -            // Stub all four so the happy path completes; assert failureSheet == null.
-@@ -576,2 +670,0 @@ class MigrationKeystoneSignVMTest {
+@@ -576,2 +648,0 @@ class MigrationKeystoneSignVMTest {
 -                    coEvery { prepareNoteSplit() } returns fakeProposal
 -                    coEvery { proposeMigrationTransfersFromSplit(fakeProposal) } returns fakeScheduleFromSplit
-@@ -585 +678 @@ class MigrationKeystoneSignVMTest {
+@@ -585 +656 @@ class MigrationKeystoneSignVMTest {
 -                    .apply { set(testAccountKeyId, schedule()) }
 +                    .apply { set(testAccountKeyId, fakeScheduleFromSplit, fakeProposal) }
-@@ -594,0 +688,2 @@ class MigrationKeystoneSignVMTest {
+@@ -594,0 +666,2 @@ class MigrationKeystoneSignVMTest {
 +            coVerify(exactly = 0) { sdk.prepareNoteSplit() }
 +            coVerify(exactly = 1) { sdk.createUnsignedNoteSplitPczt(fakeProposal) }
-@@ -600 +695 @@ class MigrationKeystoneSignVMTest {
+@@ -600 +673 @@ class MigrationKeystoneSignVMTest {
 -    fun whenNoteSplitNeededAndSdkFailsShowsFailureSheet() =
 +    fun missingReviewedSplitRequiresAnotherReview() =
-@@ -608 +702,0 @@ class MigrationKeystoneSignVMTest {
+@@ -608 +680,0 @@ class MigrationKeystoneSignVMTest {
 -                    coEvery { prepareNoteSplit() } throws RuntimeException("split failed")
-@@ -610,3 +704 @@ class MigrationKeystoneSignVMTest {
+@@ -610,3 +682 @@ class MigrationKeystoneSignVMTest {
 -            val pendingSchedule =
 -                PendingMigrationScheduleRepositoryImpl()
 -                    .apply { set(testAccountKeyId, schedule()) }
 +            val pendingSchedule = plan()
-@@ -630,3 +722 @@ class MigrationKeystoneSignVMTest {
+@@ -619 +689 @@ class MigrationKeystoneSignVMTest {
+-            assertNotNull(vm.failureSheet.value)
++            assertNull(assertNotNull(vm.failureSheet.value).onRetry)
+@@ -630,3 +700 @@ class MigrationKeystoneSignVMTest {
 -            val pendingSchedule =
 -                PendingMigrationScheduleRepositoryImpl()
 -                    .apply { set(testAccountKeyId, schedule()) }
 +            val pendingSchedule = plan()
-@@ -639,4 +729 @@ class MigrationKeystoneSignVMTest {
+@@ -639,4 +707 @@ class MigrationKeystoneSignVMTest {
 -                    getOrchardMigrationSdk =
 -                        mockk {
 -                            coEvery { this@mockk() } throws IllegalStateException("no wallet available")
 -                        },
 +                    migrationWrites = migrationWrites { error("no wallet available") },
-@@ -667,0 +755,2 @@ class MigrationKeystoneSignVMTest {
+@@ -667,0 +733,2 @@ class MigrationKeystoneSignVMTest {
 +    private fun plan() = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
 +
-@@ -693,4 +782 @@ class MigrationKeystoneSignVMTest {
+@@ -693,4 +760 @@ class MigrationKeystoneSignVMTest {
 -        getOrchardMigrationSdk =
 -            mockk<GetOrchardMigrationSdkUseCase> {
 -                coEvery { this@mockk() } returns sdk
 -            },
 +        migrationWrites = migrationWrites { sdk },
-@@ -701,0 +788,14 @@ class MigrationKeystoneSignVMTest {
+@@ -701,0 +766,14 @@ class MigrationKeystoneSignVMTest {
 +    private val ownerCurrent = kotlinx.coroutines.flow.MutableStateFlow(true)
 +
 +    private fun migrationWrites(loadSdk: () -> OrchardMigrationSdk): MigrationWalletWrites = mockk {
@@ -44021,7 +44193,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..05f527c9f 100644
+index 7b9af8bf7..f6e2de2ed 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -42 +41,0 @@
@@ -44702,32 +44874,34 @@ index 7b9af8bf7..05f527c9f 100644
 @@ -1215 +1252 @@
 -    <string name="migrationLockExplainer_bullet2Bold">El bloqueo existe solo en esta instancia de Zodl/Keystone.</string>
 +    <string name="migrationLockExplainer_bullet2Bold">El bloqueo existe solo en esta instancia de ZEC Private/Keystone.</string>
-@@ -1220,0 +1258 @@
+@@ -1219,0 +1257 @@
++    <string name="migrationKeystoneSign_stopped">Se detuvo la firma con Keystone</string>
+@@ -1220,0 +1259 @@
 +    <string name="private_migration_check_status">No se pudo confirmar este paso. Revisa el estado de la migración antes de iniciar otro plan.</string>
-@@ -1224 +1261,0 @@
+@@ -1224 +1262,0 @@
 -    <string name="migrationSending_notReady">Esta transferencia todavía no está lista para enviarse. Inténtalo de nuevo en un momento.</string>
-@@ -1232,2 +1269,2 @@
+@@ -1232,2 +1270,2 @@
 -    <string name="migrationTransferInvalid_planUpdateBody">Algunas notas de Orchard se gastaron fuera del flujo de migración, lo que invalidó el plan de transferencias prefirmado. El plan debe volver a crearse para el saldo restante. No se pierden fondos: solo se descartan las transacciones prefirmadas.</string>
 -    <string name="migrationTransferInvalid_planUpdateFirstStep">Se descarta la transferencia invalidada</string>
 +    <string name="migrationTransferInvalid_planUpdateBody">El plan actual ya no se puede usar. Revisa un nuevo plan para el saldo restante de Orchard antes de firmar.</string>
 +    <string name="migrationTransferInvalid_planUpdateFirstStep">Se deja de usar el plan anterior</string>
-@@ -1235,2 +1272,2 @@
+@@ -1235,2 +1273,2 @@
 -    <string name="migrationTransferInvalid_transferExpiredBodyPlural">Las transferencias %1$s caducaron sin enviarse: la app no se abrió a tiempo para transmitirlas. El plan de migración debe volver a crearse para el saldo restante. No se pierden fondos: solo se descartan las transacciones prefirmadas.</string>
 -    <string name="migrationTransferInvalid_transferExpiredBodySingular">La transferencia %1$s caducó sin enviarse: la app no se abrió a tiempo para transmitirla. El plan de migración debe volver a crearse para el saldo restante. No se pierden fondos: solo se descartan las transacciones prefirmadas.</string>
 +    <string name="migrationTransferInvalid_transferExpiredBodyPlural">Las transferencias %1$s han caducado. Revisa un nuevo plan para el saldo restante de Orchard antes de firmar.</string>
 +    <string name="migrationTransferInvalid_transferExpiredBodySingular">La transferencia %1$s ha caducado. Revisa un nuevo plan para el saldo restante de Orchard antes de firmar.</string>
-@@ -1241 +1278 @@
+@@ -1241 +1279 @@
 -    <string name="migrationTransferInvalid_transfersDoneProgress">%1$d de %2$d transferencias completadas; la migración continuará.</string>
 +    <string name="migrationTransferInvalid_transfersDoneProgress">Transferencias enviadas (%1$d de %2$d).</string>
-@@ -1247,2 +1284,2 @@
+@@ -1247,2 +1285,2 @@
 -    <string name="migrationHowItWorks_approveOnceTitle">Aprueba una vez</string>
 -    <string name="migrationHowItWorks_approveOnceDescription">Zodl se encarga del resto, enviando cada transferencia automáticamente en su ventana programada mientras la app se ejecuta en segundo plano.</string>
 +    <string name="migrationHowItWorks_approvePlanTitle">Aprueba el plan</string>
 +    <string name="migrationHowItWorks_approvePlanDescription">Keystone puede requerir varias rondas de firma por QR. Mantén la aplicación en segundo plano para enviar cada transferencia programada.</string>
-@@ -1256 +1293 @@
+@@ -1256 +1294 @@
 -    <string name="migrationReview_immediateBody">Todo tu saldo de Orchard se transferirá a Ironwood en una sola transferencia en cadena. Una vez confirmada, esta transferencia no se puede cancelar.</string>
 +    <string name="migrationReview_immediateBody">El importe indicado pasará de Orchard a Ironwood en una sola transacción. La comisión de red se muestra por separado. Una vez confirmada, esta transferencia no se puede cancelar.</string>
-@@ -1262 +1299,28 @@
+@@ -1262 +1300,28 @@
 -    <string name="migrationReview_privacyBody">Tu saldo se divide en %1$d transferencias a lo largo de %2$s. Apruébalo una vez y nosotros nos encargamos del resto: solo mantén la app ejecutándose en segundo plano. Los montos se aleatorizan por privacidad. Si se pierde una ventana de envío, Zodl te avisará la próxima vez que abras la app.</string>
 +    <string name="migrationTimeline_ready">Listo ahora</string>
 +    <string name="migrationTimeline_done">Listo</string>
@@ -44757,35 +44931,35 @@ index 7b9af8bf7..05f527c9f 100644
 +    <string name="migrationReview_resume">Reanudar migración</string>
 +    <string name="migrationReview_keystoneBody">%1$d transferencias en %2$s. Firma con Keystone en una o varias rondas de QR. Mantén la aplicación abierta para los envíos programados.</string>
 +    <string name="migrationReview_privacyBody">Tu saldo se divide en %1$d transferencias a lo largo de %2$s. Apruébalo una vez y nosotros nos encargamos del resto: solo mantén la app ejecutándose en segundo plano. Los montos se aleatorizan por privacidad. Si se pierde una ventana de envío, ZEC Private te avisará la próxima vez que abras la app.</string>
-@@ -1277 +1341 @@
+@@ -1277 +1342 @@
 -    <string name="migrationBattery_body">Para enviar las transferencias de migración en sus horarios programados, Zodl necesita seguir ejecutándose en segundo plano. Permite la actividad en segundo plano para Zodl en la configuración de tu dispositivo.</string>
 +    <string name="migrationBattery_body">Para enviar las transferencias de migración en sus horarios programados, ZEC Private necesita seguir ejecutándose en segundo plano. Permite la actividad en segundo plano para ZEC Private en la configuración de tu dispositivo.</string>
-@@ -1279 +1343 @@
+@@ -1279 +1344 @@
 -    <string name="migrationBattery_scheduledWindowsBody">Zodl se activa y envía cada transferencia en el horario programado, sin que tengas que hacer nada.</string>
 +    <string name="migrationBattery_scheduledWindowsBody">ZEC Private se activa y envía cada transferencia en el horario programado, sin que tengas que hacer nada.</string>
-@@ -1283,2 +1347,2 @@
+@@ -1283,2 +1348,2 @@
 -    <string name="migrationBattery_fixedScheduleBody">Las transferencias se envían en horarios fijos de la red, por lo que no están vinculadas a cuándo abres Zodl.</string>
 -    <string name="migrationBattery_withoutPermissionHint">Sin este permiso, tendrás que abrir Zodl manualmente en cada horario programado para enviar.</string>
 +    <string name="migrationBattery_fixedScheduleBody">Las transferencias se envían en horarios fijos de la red, por lo que no están vinculadas a cuándo abres ZEC Private.</string>
 +    <string name="migrationBattery_withoutPermissionHint">Sin este permiso, tendrás que abrir ZEC Private manualmente en cada horario programado para enviar.</string>
-@@ -1285,0 +1350,4 @@
+@@ -1285,0 +1351,4 @@
 +    <string name="migrationScheduled_summaryUnavailable">No se pudo cargar tu plan de migración</string>
 +    <string name="migrationScheduled_reload">Vuelve a intentarlo para cargar el resumen. No se programará otra transferencia.</string>
 +    <string name="migrationScheduled_signatureTitle">Falta una firma para la migración</string>
 +    <string name="migrationScheduled_signatureBody">Pulsa Cerrar y abre Configuración avanzada → Reiniciar migración para revisar las opciones. Confirmar el reinicio cancela el plan actual. «Intentar de nuevo» solo consulta el estado.</string>
-@@ -1298,0 +1367,4 @@
+@@ -1298,0 +1368,4 @@
 +    <string name="migrationHome_details">Toca para ver los detalles</string>
 +    <string name="migrationHome_expiredRange">Transferencia caducada (%1$s)</string>
 +    <string name="migrationHome_expired">Revisa el plan de migración</string>
 +    <string name="migrationHome_ready">La transferencia %1$d está lista para enviar</string>
-@@ -1306 +1377,0 @@
+@@ -1306 +1378,0 @@
 -    <string name="coinVote_confirmSubmission_detailExcludedWeight">Excluido de esta votación</string>
-@@ -1312,2 +1383,2 @@
+@@ -1312,2 +1384,2 @@
 -    <string name="migrationTipUnavailable_title">Zodl sigue sincronizando</string>
 -    <string name="migrationTipUnavailable_message">Zodl debe terminar de sincronizar antes de planificar una migración. Inténtalo de nuevo en un momento.</string>
 +    <string name="migrationTipUnavailable_title">ZEC Private sigue sincronizando</string>
 +    <string name="migrationTipUnavailable_message">ZEC Private debe terminar de sincronizar antes de planificar una migración. Inténtalo de nuevo en un momento.</string>
-@@ -1337,0 +1409,25 @@
+@@ -1337,0 +1410,25 @@
 +    <string name="rejected_expired">Transacción rechazada: caducada</string>
 +    <string name="rejected_too_large">Transacción rechazada: demasiado grande</string>
 +    <string name="rejected_invalid">Transacción rechazada: no válida</string>
@@ -44851,7 +45025,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..f6150f59e 100644
+index f41234151..9ec9c413c 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -17 +17 @@
@@ -45744,32 +45918,34 @@ index f41234151..f6150f59e 100644
 @@ -1514 +1375 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationLockExplainer_bullet2Bold">The lock lives on this Zodl/Keystone instance only.</string>
 +    <string name="migrationLockExplainer_bullet2Bold">The lock lives on this ZEC Private/Keystone instance only.</string>
-@@ -1519,0 +1381 @@ Your vote can no longer be submitted.</string>
+@@ -1518,0 +1380 @@ Your vote can no longer be submitted.</string>
++    <string name="migrationKeystoneSign_stopped">Keystone signing stopped</string>
+@@ -1519,0 +1382 @@ Your vote can no longer be submitted.</string>
 +    <string name="private_migration_check_status">We couldn’t confirm this step. Check your migration status before starting a new plan.</string>
-@@ -1523 +1384,0 @@ Your vote can no longer be submitted.</string>
+@@ -1523 +1385,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationSending_notReady">This transfer isn\'t ready to send yet. Please try again in a moment.</string>
-@@ -1531,2 +1392,2 @@ Your vote can no longer be submitted.</string>
+@@ -1531,2 +1393,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationTransferInvalid_planUpdateBody">Some Orchard notes were spent outside the migration flow, which invalidated the pre-signed transfer plan. The plan needs to be re-created for the remaining balance. No funds are lost — only the pre-signed transactions are discarded.</string>
 -    <string name="migrationTransferInvalid_planUpdateFirstStep">The invalidated transfer is discarded</string>
 +    <string name="migrationTransferInvalid_planUpdateBody">The current plan can no longer be used. Review a new plan for the remaining Orchard balance before signing.</string>
 +    <string name="migrationTransferInvalid_planUpdateFirstStep">The old plan is set aside</string>
-@@ -1534,2 +1395,2 @@ Your vote can no longer be submitted.</string>
+@@ -1534,2 +1396,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationTransferInvalid_transferExpiredBodyPlural">Transfer %1$s expired without being sent — the app wasn\'t opened in time to broadcast them. The migration plan needs to be re-created for the remaining balance. No funds are lost — only the pre-signed transactions are discarded.</string>
 -    <string name="migrationTransferInvalid_transferExpiredBodySingular">Transfer %1$s expired without being sent — the app wasn\'t opened in time to broadcast it. The migration plan needs to be re-created for the remaining balance. No funds are lost — only the pre-signed transactions are discarded.</string>
 +    <string name="migrationTransferInvalid_transferExpiredBodyPlural">Transfers %1$s expired. Review a new plan for the remaining Orchard balance before signing.</string>
 +    <string name="migrationTransferInvalid_transferExpiredBodySingular">Transfer %1$s expired. Review a new plan for the remaining Orchard balance before signing.</string>
-@@ -1540 +1401 @@ Your vote can no longer be submitted.</string>
+@@ -1540 +1402 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationTransferInvalid_transfersDoneProgress">%1$d of %2$d transfers done; migration will continue.</string>
 +    <string name="migrationTransferInvalid_transfersDoneProgress">Sent %1$d of %2$d transfers.</string>
-@@ -1546,2 +1407,2 @@ Your vote can no longer be submitted.</string>
+@@ -1546,2 +1408,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationHowItWorks_approveOnceTitle">Approve once</string>
 -    <string name="migrationHowItWorks_approveOnceDescription">Zodl handles the rest, sending each transfer automatically in its scheduled window while the app runs in the background.</string>
 +    <string name="migrationHowItWorks_approvePlanTitle">Approve the plan</string>
 +    <string name="migrationHowItWorks_approvePlanDescription">Keystone may need several QR signing rounds. Keep the app running in the background to send each scheduled transfer.</string>
-@@ -1555 +1416 @@ Your vote can no longer be submitted.</string>
+@@ -1555 +1417 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationReview_immediateBody">Your full Orchard balance will be transferred to Ironwood in a single on-chain transfer. Once confirmed, this transfer cannot be cancelled.</string>
 +    <string name="migrationReview_immediateBody">The amount shown will move from Orchard to Ironwood in one transaction. The network fee is listed separately. Once confirmed, this transfer cannot be cancelled.</string>
-@@ -1561 +1422,28 @@ Your vote can no longer be submitted.</string>
+@@ -1561 +1423,28 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationReview_privacyBody">Your balance splits into %1$d transfers over %2$s. Approve once and we\'ll handle the rest — just keep the app running in the background. Amounts are randomized for privacy. If we miss a window, Zodl will prompt you on next open.</string>
 +    <string name="migrationTimeline_ready">Ready now</string>
 +    <string name="migrationTimeline_done">Done</string>
@@ -45799,28 +45975,28 @@ index f41234151..f6150f59e 100644
 +    <string name="migrationReview_resume">Resume migration</string>
 +    <string name="migrationReview_keystoneBody">%1$d transfers over %2$s. Sign with Keystone in one or more QR rounds. Keep the app running for scheduled transfers.</string>
 +    <string name="migrationReview_privacyBody">Your balance splits into %1$d transfers over %2$s. Approve once and we\'ll handle the rest — just keep the app running in the background. Amounts are randomized for privacy. If we miss a window, ZEC Private will prompt you on next open.</string>
-@@ -1576 +1464 @@ Your vote can no longer be submitted.</string>
+@@ -1576 +1465 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationBattery_body">To send migration transfers at their scheduled times, Zodl needs to keep running in the background. Allow background activity for Zodl in your device settings.</string>
 +    <string name="migrationBattery_body">To send migration transfers at their scheduled times, ZEC Private needs to keep running in the background. Allow background activity for ZEC Private in your device settings.</string>
-@@ -1578 +1466 @@ Your vote can no longer be submitted.</string>
+@@ -1578 +1467 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationBattery_scheduledWindowsBody">Zodl wakes up and sends each transfer at its scheduled time — no action needed.</string>
 +    <string name="migrationBattery_scheduledWindowsBody">ZEC Private wakes up and sends each transfer at its scheduled time — no action needed.</string>
-@@ -1582,2 +1470,2 @@ Your vote can no longer be submitted.</string>
+@@ -1582,2 +1471,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationBattery_fixedScheduleBody">Transfers go out at set network-wide times, so they\'re not linked to when you open Zodl.</string>
 -    <string name="migrationBattery_withoutPermissionHint">Without this permission, you\'ll need to open Zodl manually at each scheduled time to send.</string>
 +    <string name="migrationBattery_fixedScheduleBody">Transfers go out at set network-wide times, so they\'re not linked to when you open ZEC Private.</string>
 +    <string name="migrationBattery_withoutPermissionHint">Without this permission, you\'ll need to open ZEC Private manually at each scheduled time to send.</string>
-@@ -1584,0 +1473,4 @@ Your vote can no longer be submitted.</string>
+@@ -1584,0 +1474,4 @@ Your vote can no longer be submitted.</string>
 +    <string name="migrationScheduled_summaryUnavailable">Couldn’t load your migration plan</string>
 +    <string name="migrationScheduled_reload">Tap Try again to reload the summary. This won’t schedule another transfer.</string>
 +    <string name="migrationScheduled_signatureTitle">Migration needs a signature</string>
 +    <string name="migrationScheduled_signatureBody">Tap Close, then open Advanced Settings → Restart Migration to review your options. Confirming a restart cancels the current plan. “Try again” only checks the status.</string>
-@@ -1597,0 +1490,4 @@ Your vote can no longer be submitted.</string>
+@@ -1597,0 +1491,4 @@ Your vote can no longer be submitted.</string>
 +    <string name="migrationHome_details">Tap to review the details</string>
 +    <string name="migrationHome_expiredRange">Transfer %1$s expired</string>
 +    <string name="migrationHome_expired">A migration plan needs review</string>
 +    <string name="migrationHome_ready">Transfer %1$d is ready to send</string>
-@@ -1629,0 +1526,26 @@ Your vote can no longer be submitted.</string>
+@@ -1629,0 +1527,26 @@ Your vote can no longer be submitted.</string>
 +    <string name="private_refresh_swap">Refresh status</string>
 +    <string name="private_past_deposit">Deposit · Do not reuse</string>
 +    <string name="private_swap_saved_status">Saved status</string>
