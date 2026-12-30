@@ -4,6 +4,8 @@ import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import android.view.View
 import android.view.ViewStructure
+import android.view.ViewGroup
+import co.electriccoin.zcash.ui.common.extension.setContentCompat
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -82,19 +84,29 @@ class WalletAutofillTest {
     @Test
     fun manualAutofillDoesNotIncludeWalletText() {
         val windows = mutableMapOf<String, View>()
-        compose.setContent {
-            ObserveWindow("wallet", windows)
-            ZcashTheme { ZodlViewingKeyTextField(TextFieldState(stringRes("synthetic"), onValueChange = {})) }
+        compose.runOnUiThread {
+            compose.activity.setContentCompat {
+                ObserveWindow("wallet", windows)
+                ZcashTheme { ZodlViewingKeyTextField(TextFieldState(stringRes("synthetic"), onValueChange = {})) }
+            }
         }
+        compose.onNode(hasSetTextAction()).assertExists()
         compose.runOnIdle {
             val host = windows.getValue("wallet")
-            val structure = mockk<ViewStructure>(relaxed = true)
-            every { structure.autofillId } returns host.autofillId
-            every { structure.newChild(any()) } returns structure
-            host.dispatchProvideAutofillStructure(structure, View.AUTOFILL_FLAG_INCLUDE_NOT_IMPORTANT_VIEWS)
-            verify(atLeast = 1) { structure.newChild(any()) }
-            verify(exactly = 0) { structure.setText(match { it.contains("synthetic") }) }
-            verify(exactly = 0) { structure.setAutofillValue(match { it.isText && !it.textValue.isNullOrEmpty() }) }
+            val flags = View.AUTOFILL_FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+            val control = mockk<ViewStructure>(relaxed = true)
+            every { control.autofillId } returns host.autofillId
+            every { control.newChild(any()) } returns control
+            host.dispatchProvideAutofillStructure(control, flags)
+            verify(atLeast = 1) { control.setAutofillValue(match { it.isText && it.textValue == "synthetic" }) }
+
+            val root = compose.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+            val request = mockk<ViewStructure>(relaxed = true)
+            root.dispatchProvideAutofillStructure(request, flags)
+            verify { request.setChildCount(0) }
+            verify(exactly = 0) { request.newChild(any()) }
+            verify(exactly = 0) { request.setAutofillValue(any()) }
+            verify(exactly = 0) { request.setText(any()) }
         }
     }
 

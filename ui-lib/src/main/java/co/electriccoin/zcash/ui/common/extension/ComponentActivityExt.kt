@@ -1,6 +1,8 @@
 package co.electriccoin.zcash.ui.common.extension
 
 import android.view.ViewGroup
+import android.view.ViewStructure
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
@@ -22,10 +24,8 @@ internal fun ComponentActivity.setContentCompat(
     parent: CompositionContext? = null,
     content: @Composable () -> Unit
 ) {
-    val existingComposeView =
-        window.decorView
-            .findViewById<ViewGroup>(android.R.id.content)
-            .getChildAt(0) as? ComposeView
+    val container = window.decorView.findViewById<ViewGroup>(android.R.id.content)
+    val existingComposeView = (container.getChildAt(0) as? WalletContent)?.contentView
 
     if (existingComposeView != null) {
         with(existingComposeView) {
@@ -33,7 +33,8 @@ internal fun ComponentActivity.setContentCompat(
             setContent(content)
         }
     } else {
-        ComposeView(this).apply {
+        val root = WalletContent(this)
+        root.contentView.apply {
             // Set content and parent **before** setContentView
             // to have ComposeView create the composition on attach
             setViewCompositionStrategy(viewCompositionStrategy)
@@ -43,13 +44,22 @@ internal fun ComponentActivity.setContentCompat(
             // and attach listeners will see them already present
             setOwners()
             setContentView(
-                this,
+                root,
                 ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 )
             )
         }
+    }
+}
+
+// A manual autofill request can ignore importantForAutofill. Never export the wallet view tree.
+private class WalletContent(activity: ComponentActivity) : FrameLayout(activity) {
+    val contentView = ComposeView(activity).also { addView(it) }
+
+    override fun dispatchProvideAutofillStructure(structure: ViewStructure, flags: Int) {
+        structure.setChildCount(0)
     }
 }
 

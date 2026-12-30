@@ -52484,6 +52484,37 @@ index aa0c955b7..755c40549 100644
 +        }
 +    }
 +}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/extension/ComponentActivityExt.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/extension/ComponentActivityExt.kt
+index 7dcfb0a20..d02cef8ad 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/extension/ComponentActivityExt.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/extension/ComponentActivityExt.kt
+@@ -3,0 +4,2 @@ import android.view.ViewGroup
++import android.view.ViewStructure
++import android.widget.FrameLayout
+@@ -25,4 +27,2 @@ internal fun ComponentActivity.setContentCompat(
+-    val existingComposeView =
+-        window.decorView
+-            .findViewById<ViewGroup>(android.R.id.content)
+-            .getChildAt(0) as? ComposeView
++    val container = window.decorView.findViewById<ViewGroup>(android.R.id.content)
++    val existingComposeView = (container.getChildAt(0) as? WalletContent)?.contentView
+@@ -36 +36,2 @@ internal fun ComponentActivity.setContentCompat(
+-        ComposeView(this).apply {
++        val root = WalletContent(this)
++        root.contentView.apply {
+@@ -46 +47 @@ internal fun ComponentActivity.setContentCompat(
+-                this,
++                root,
+@@ -55,0 +57,9 @@ internal fun ComponentActivity.setContentCompat(
++// A manual autofill request can ignore importantForAutofill. Never export the wallet view tree.
++private class WalletContent(activity: ComponentActivity) : FrameLayout(activity) {
++    val contentView = ComposeView(activity).also { addView(it) }
++
++    override fun dispatchProvideAutofillStructure(structure: ViewStructure, flags: Int) {
++        structure.setChildCount(0)
++    }
++}
++
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/ledger/LedgerContracts.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/ledger/LedgerContracts.kt
 index 996645a58..0bd478ead 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/ledger/LedgerContracts.kt
@@ -109411,16 +109442,18 @@ index 000000000..a2100fd1b
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/WalletAutofillTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/WalletAutofillTest.kt
 new file mode 100644
-index 000000000..cc7c743a0
+index 000000000..5864aaaed
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/compose/WalletAutofillTest.kt
-@@ -0,0 +1,108 @@
+@@ -0,0 +1,120 @@
 +package co.electriccoin.zcash.ui.common.compose
 +
 +import android.util.TypedValue
 +import android.view.ContextThemeWrapper
 +import android.view.View
 +import android.view.ViewStructure
++import android.view.ViewGroup
++import co.electriccoin.zcash.ui.common.extension.setContentCompat
 +import io.mockk.every
 +import io.mockk.mockk
 +import io.mockk.verify
@@ -109499,19 +109532,29 @@ index 000000000..cc7c743a0
 +    @Test
 +    fun manualAutofillDoesNotIncludeWalletText() {
 +        val windows = mutableMapOf<String, View>()
-+        compose.setContent {
-+            ObserveWindow("wallet", windows)
-+            ZcashTheme { ZodlViewingKeyTextField(TextFieldState(stringRes("synthetic"), onValueChange = {})) }
++        compose.runOnUiThread {
++            compose.activity.setContentCompat {
++                ObserveWindow("wallet", windows)
++                ZcashTheme { ZodlViewingKeyTextField(TextFieldState(stringRes("synthetic"), onValueChange = {})) }
++            }
 +        }
++        compose.onNode(hasSetTextAction()).assertExists()
 +        compose.runOnIdle {
 +            val host = windows.getValue("wallet")
-+            val structure = mockk<ViewStructure>(relaxed = true)
-+            every { structure.autofillId } returns host.autofillId
-+            every { structure.newChild(any()) } returns structure
-+            host.dispatchProvideAutofillStructure(structure, View.AUTOFILL_FLAG_INCLUDE_NOT_IMPORTANT_VIEWS)
-+            verify(atLeast = 1) { structure.newChild(any()) }
-+            verify(exactly = 0) { structure.setText(match { it.contains("synthetic") }) }
-+            verify(exactly = 0) { structure.setAutofillValue(match { it.isText && !it.textValue.isNullOrEmpty() }) }
++            val flags = View.AUTOFILL_FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
++            val control = mockk<ViewStructure>(relaxed = true)
++            every { control.autofillId } returns host.autofillId
++            every { control.newChild(any()) } returns control
++            host.dispatchProvideAutofillStructure(control, flags)
++            verify(atLeast = 1) { control.setAutofillValue(match { it.isText && it.textValue == "synthetic" }) }
++
++            val root = compose.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
++            val request = mockk<ViewStructure>(relaxed = true)
++            root.dispatchProvideAutofillStructure(request, flags)
++            verify { request.setChildCount(0) }
++            verify(exactly = 0) { request.newChild(any()) }
++            verify(exactly = 0) { request.setAutofillValue(any()) }
++            verify(exactly = 0) { request.setText(any()) }
 +        }
 +    }
 +
