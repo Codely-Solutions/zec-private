@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import cash.z.ecc.android.sdk.model.AccountUuid
+import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
 import co.electriccoin.zcash.ui.common.model.SwapStatus
 import co.electriccoin.zcash.ui.common.repository.TrackedSwap
@@ -25,7 +26,12 @@ class SwapActivityPollingTest {
         var attempts = 0
         val requests = mutableListOf<Int>()
         val approved = account
-        val terminal = mockk<SwapQuoteStatus> { every { status } returns SwapStatus.SUCCESS }
+        val terminal = mockk<SwapQuoteStatus> {
+            every { status } returns SwapStatus.SUCCESS
+            every { originAsset } returns SwapAssetTestFixture.asset()
+            every { destinationAsset } returns SwapAssetTestFixture.zecAsset()
+        }
+        val completed = SwapQuoteStatusData(status = terminal, isLoading = false)
         backgroundScope.launch {
             polling.start(account, 0, "deposit") {
                 refreshVisibleSwap(account, { true }, resolve@{
@@ -39,7 +45,7 @@ class SwapActivityPollingTest {
                     ) { attempt != 3 || requests.isEmpty() }
                 }) {
                     requests += attempts
-                    SwapQuoteStatusData(status = terminal, isLoading = false)
+                    completed
                 }
             }
         }

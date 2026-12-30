@@ -128063,13 +128063,14 @@ index 2c3089d4f..53ae7ed04 100644
 -    private inline fun <reified T : WalletAccount> spendable(): T = mockk<T> { every { isSpendable } returns true }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityPollingTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityPollingTest.kt
 new file mode 100644
-index 000000000..0d27297fb
+index 000000000..69da77fd3
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityPollingTest.kt
-@@ -0,0 +1,181 @@
+@@ -0,0 +1,187 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.model.AccountUuid
++import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 +import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
 +import co.electriccoin.zcash.ui.common.model.SwapStatus
 +import co.electriccoin.zcash.ui.common.repository.TrackedSwap
@@ -128094,7 +128095,12 @@ index 000000000..0d27297fb
 +        var attempts = 0
 +        val requests = mutableListOf<Int>()
 +        val approved = account
-+        val terminal = mockk<SwapQuoteStatus> { every { status } returns SwapStatus.SUCCESS }
++        val terminal = mockk<SwapQuoteStatus> {
++            every { status } returns SwapStatus.SUCCESS
++            every { originAsset } returns SwapAssetTestFixture.asset()
++            every { destinationAsset } returns SwapAssetTestFixture.zecAsset()
++        }
++        val completed = SwapQuoteStatusData(status = terminal, isLoading = false)
 +        backgroundScope.launch {
 +            polling.start(account, 0, "deposit") {
 +                refreshVisibleSwap(account, { true }, resolve@{
@@ -128108,7 +128114,7 @@ index 000000000..0d27297fb
 +                    ) { attempt != 3 || requests.isEmpty() }
 +                }) {
 +                    requests += attempts
-+                    SwapQuoteStatusData(status = terminal, isLoading = false)
++                    completed
 +                }
 +            }
 +        }
