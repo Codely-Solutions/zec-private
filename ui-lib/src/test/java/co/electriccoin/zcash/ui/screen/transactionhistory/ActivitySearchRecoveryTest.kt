@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -119,7 +120,7 @@ class ActivitySearchRecoveryTest {
     fun resetClearsSearchAndFiltersAndShowsTheUnfilteredEmptyState() {
         val repository = TransactionFilterRepositoryImpl()
         repository.apply(listOf(TransactionFilter.SWAP))
-        repository.applyFulltext("BTC")
+        repository.applyFulltext(" BT ")
         val reset = ResetTransactionFiltersUseCase(repository)
         compose.setContent {
             val query by repository.fulltextFilter.collectAsState()
@@ -137,6 +138,14 @@ class ActivitySearchRecoveryTest {
                 )
             }
         }
+        val hint = compose.onNodeWithText("Enter at least 3 characters to search.")
+        hint.assertIsDisplayed()
+        compose.onNodeWithContentDescription("Clear search").performClick()
+        hint.assertDoesNotExist()
+        assertEquals("", repository.fulltextFilter.value)
+        assertEquals(listOf(TransactionFilter.SWAP), repository.filters.value)
+        compose.runOnIdle { repository.applyFulltext("BTC") }
+        hint.assertDoesNotExist()
         compose.onNodeWithText("Search incomplete").assertExists()
         compose.onNodeWithText("Try searching memos again").assertDoesNotExist()
         compose.onNodeWithText("Clear search and filters").performScrollTo().performClick()

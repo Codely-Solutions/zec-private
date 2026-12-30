@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -82,11 +83,44 @@ import co.electriccoin.zcash.ui.screen.home.common.CommonShimmerLoadingScreen
 import kotlinx.coroutines.launch
 
 @Composable
+private fun ActivitySearchField(search: TextFieldState, query: String, modifier: Modifier) {
+    ZashiTextField(
+        modifier = modifier,
+        state = search,
+        singleLine = true,
+        maxLines = 1,
+        trailingIcon = if (query.isEmpty()) null else {
+            {
+                IconButton(onClick = { search.onValueChange("") }) {
+                    Image(painterResource(R.drawable.ic_close), stringResource(R.string.addressBook_clearSearch))
+                }
+            }
+        },
+        prefix = {
+            Image(
+                painter = painterResource(R.drawable.ic_transaction_search),
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(ZashiColors.Dropdowns.Default.text)
+            )
+        },
+        placeholder = {
+            Text(
+                text = stringResource(R.string.filter_search),
+                style = ZashiTypography.textMd,
+                color = ZashiColors.Inputs.Default.text,
+                fontWeight = FontWeight.Medium
+            )
+        }
+    )
+}
+
+@Composable
 fun ActivityHistoryView(
     state: ActivityHistoryState,
     search: TextFieldState,
     mainAppBarState: ZashiMainTopAppBarState?,
 ) {
+    val query = search.value.getValue()
     val hazeState = rememberZashiFrostState()
     val lazyListState = rememberLazyListState()
     BlankBgScaffold(
@@ -113,33 +147,21 @@ fun ActivityHistoryView(
                             ),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ZashiTextField(
-                        modifier = Modifier.weight(1f),
-                        state = search,
-                        singleLine = true,
-                        maxLines = 1,
-                        prefix = {
-                            Image(
-                                painter = painterResource(R.drawable.ic_transaction_search),
-                                contentDescription = null,
-                                colorFilter = ColorFilter.tint(ZashiColors.Dropdowns.Default.text)
-                            )
-                        },
-                        placeholder = {
-                            Text(
-                                text = stringRes(stringResource(R.string.filter_search)).getValue(),
-                                style = ZashiTypography.textMd,
-                                color = ZashiColors.Inputs.Default.text,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    )
+                    ActivitySearchField(search, query, Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
                     BadgeIconButton(
                         state = state.filterButton
                     )
                 }
 
+                if (query.trim().length in 1 until MIN_TEXT_FILTER_LENGTH) {
+                    Text(
+                        text = stringResource(R.string.activity_search_minimum, MIN_TEXT_FILTER_LENGTH),
+                        modifier = Modifier.padding(horizontal = ZashiDimensions.Spacing.spacing3xl),
+                        style = ZashiTypography.textSm,
+                        color = ZashiColors.Text.textSecondary,
+                    )
+                }
                 state.retryHistory?.let { retry ->
                     ZashiTextButton(onClick = retry, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.activity_reload_history))
@@ -179,7 +201,7 @@ fun ActivityHistoryView(
                 }
 
                 is ActivityHistoryState.Empty -> {
-                    EmptyActivity(state, search.value.getValue(), Modifier.fillMaxSize().padding(paddingValues))
+                    EmptyActivity(state, query, Modifier.fillMaxSize().padding(paddingValues))
                 }
 
                 is ActivityHistoryState.Loading -> {

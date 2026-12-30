@@ -154,7 +154,8 @@ class GetFilteredActivitiesUseCaseTest {
             filters, repo, mockk(), mockk { every { contacts } returns flowOf(null) },
             RuntimeEnvironment.getApplication(), preferences()
         )
-        for (text in listOf("recipient", "memo", "note", id.txIdString().uppercase(), id.txIdString().take(8))) {
+        val hash = id.txIdString().uppercase()
+        for (text in listOf("recipient", "memo", "note", hash, hash.take(8), hash.takeLast(8), hash.substring(8, 16))) {
             filters.applyFulltext(text)
             assertEquals(listOf(row), useCase.observeRows().filterNotNull().first())
         }

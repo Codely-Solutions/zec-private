@@ -165,7 +165,7 @@ class GetFilteredActivitiesUseCase(
             is ActivityData.ByTransaction -> {
                 val address = row.transaction.recipient
                 row.transaction.id in search.memos.orEmpty() ||
-                    (search.possibleId && row.transaction.id.txIdString().startsWith(text, true)) ||
+                    (search.possibleId && row.transaction.id.txIdString().contains(text, true)) ||
                     address?.contains(text, true) == true ||
                     address?.let { search.names?.get(it) }?.contains(text, true) == true ||
                     row.metadata.note?.contains(text, true) == true ||
@@ -199,9 +199,9 @@ private data class ActivitySearch(
     val names: Map<String, String>?,
     val retry: (() -> Unit)?,
 ) {
-    val possibleId = query.length >= MIN_ID_PREFIX && query.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+    val possibleId = query.length >= MIN_ID_FRAGMENT && query.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
 }
 
 private const val SEARCH_PROGRESS_DELAY_MS = 2_000L
-private const val MIN_ID_PREFIX = 8
+private const val MIN_ID_FRAGMENT = 8
 const val MIN_TEXT_FILTER_LENGTH = 3

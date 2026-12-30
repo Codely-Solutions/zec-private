@@ -416,10 +416,8 @@
         order)</string>
     <string name="smartBanner_help_backup_point2">Wallet Birthday Height (block height at which your wallet was
         created)</string>
-    <string name="smartBanner_help_backup_info3">In case you lose access to the app or to your device, knowing the Secret
-        Recovery Phrase is the only way to recover your funds. We cannot see it and cannot help you recover it.</string>
-    <string name="smartBanner_help_backup_info4">Anyone with access to your Secret Recovery Phrase will have full control
-        of your wallet, so keep it secure and never show it to anyone.</string>
+    <string name="smartBanner_help_backup_info3">If you lose your phone, you need these words to recover your software wallet. We cannot see or recover them.</string>
+    <string name="smartBanner_help_backup_info4">Anyone with these words can spend funds from your software wallet. Never share them. Keep hardware wallet backups and viewing keys separately.</string>
     <string name="smartBanner_help_backup_acknowledge">I read and understand the risks of not backing up my wallet.</string>
     <string name="smartBanner_help_shield_notNow">Not now</string>
     <string name="smartBanner_help_shield_doNotShowAgain">Do not show this message again.</string>
@@ -648,9 +646,7 @@
     <string name="restore_seed_check_order">Check each word and its position.</string>
     <string name="restore_seed_paste_error">Check that you copied a valid phrase with exactly %1$d words.</string>
     <string name="restore_dialog_message_1_bold_part">The Secret Recovery Phrase</string>
-    <string name="restore_dialog_message_1">is a unique set of words, appearing in a
-        precise order. It can be used to gain full control of your funds from any device via any Zcash wallet app.
-        Think of it as the master key to your wallet. It is stored in ZEC Private’s Advanced Settings.</string>
+    <string name="restore_dialog_message_1">restores your software wallet. Anyone with these words in order can spend its funds. Never share them. You can find them in Advanced Settings. Never enter a hardware wallet phrase here.</string>
     <string name="restore_dialog_message_2_bold_part">The Wallet Birthday Height</string>
     <string name="restore_dialog_message_2">is the block height (block # in the
         blockchain) at which your wallet was created. If you ever lose access to your ZEC Private app and need to recover
@@ -1546,6 +1542,7 @@
     <string name="activity_missing_details">Swaps, notes and bookmarks may be missing.</string>
     <string name="activity_retry_memos">Try searching memos again</string>
     <string name="activity_memos_unavailable">Couldn’t check memos. You can retry without changing your search.</string>
+    <string name="activity_search_minimum">Enter at least %1$d characters to search.</string>
     <string name="activity_search_pending">Some contacts or memos are still loading. Matches will appear here. You can also change or clear your search.</string>
     <string name="activity_incomplete_search">Search incomplete</string>
     <string name="activity_clear_filters">Clear search and filters</string>

@@ -396,8 +396,8 @@
     <string name="smartBanner_help_backup_info2">Respalda el acceso a tus fondos guardando:</string>
     <string name="smartBanner_help_backup_point1">Frase Secreta de Recuperación (un conjunto único de palabras en un orden exacto)</string>
     <string name="smartBanner_help_backup_point2">Altura de Bloque de Nacimiento de la Wallet (el bloque en el que se creó tu wallet)</string>
-    <string name="smartBanner_help_backup_info3">En caso de perder acceso a la app o al dispositivo, conocer la Frase Secreta de Recuperación es la única forma de recuperar tus fondos. Nosotros no podemos verla ni ayudarte a recuperarla.</string>
-    <string name="smartBanner_help_backup_info4">Cualquiera con acceso a tu Frase Secreta de Recuperación tendrá control total de tu wallet, así que guárdala de forma segura y nunca la compartas.</string>
+    <string name="smartBanner_help_backup_info3">Si pierdes el teléfono, necesitas estas palabras para recuperar tu billetera de software. No podemos verlas ni recuperarlas.</string>
+    <string name="smartBanner_help_backup_info4">Quien tenga estas palabras puede gastar los fondos de tu billetera de software. Nunca las compartas. Guarda por separado las copias de tus billeteras físicas y las claves de visualización.</string>
     <string name="smartBanner_help_backup_acknowledge">He leído y entiendo los riesgos de no respaldar mi wallet.</string>
     <string name="smartBanner_help_shield_notNow">Ahora no</string>
     <string name="smartBanner_help_shield_doNotShowAgain">No volver a mostrar este mensaje.</string>
@@ -624,7 +624,7 @@
     <string name="restore_seed_check_order">Revisa cada palabra y su posición.</string>
     <string name="restore_seed_paste_error">Comprueba que la frase sea válida y tenga exactamente %1$d palabras.</string>
     <string name="restore_dialog_message_1_bold_part">La Frase Secreta de Recuperación</string>
-    <string name="restore_dialog_message_1">es un conjunto único de palabras que aparecen en un orden preciso. Puede usarse para obtener control total de tus fondos desde cualquier dispositivo a través de cualquier app de billetera Zcash. Piénsala como la llave maestra de tu billetera. Está guardada en la Configuración Avanzada de ZEC Private.</string>
+    <string name="restore_dialog_message_1">recupera tu billetera de software. Quien tenga estas palabras en orden puede gastar sus fondos. Nunca las compartas. Puedes consultarlas en Configuración avanzada. Nunca introduzcas aquí la frase de una billetera física.</string>
     <string name="restore_dialog_message_2_bold_part">La Altura de Cumpleaños de la Billetera</string>
     <string name="restore_dialog_message_2">es la altura de bloque (número de bloque en la cadena de bloques) en la que se creó tu billetera. Si alguna vez pierdes acceso a tu app de ZEC Private y necesitas recuperar tus fondos, proporcionar esta altura junto con tu frase de recuperación puede acelerar significativamente el proceso.</string>
     <string name="restoreWallet_birthday_estimate">Estimar mi altura de bloque</string>
@@ -1423,6 +1423,7 @@
     <string name="activity_missing_details">Pueden faltar intercambios, notas y marcadores.</string>
     <string name="activity_retry_memos">Volver a buscar en mensajes</string>
     <string name="activity_memos_unavailable">No se pudieron consultar los mensajes. Puedes reintentar sin cambiar la búsqueda.</string>
+    <string name="activity_search_minimum">Escribe al menos %1$d caracteres para buscar.</string>
     <string name="activity_search_pending">Todavía se están cargando contactos o mensajes. Los resultados aparecerán aquí. También puedes cambiar o borrar la búsqueda.</string>
     <string name="activity_incomplete_search">Búsqueda incompleta</string>
     <string name="activity_clear_filters">Borrar búsqueda y filtros</string>
