@@ -27,10 +27,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Alignment.Companion.CenterVertically
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import co.electriccoin.zcash.ui.design.util.StringResource
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -63,7 +59,6 @@ import co.electriccoin.zcash.ui.design.component.ZashiChipButton
 import co.electriccoin.zcash.ui.design.component.ZashiHorizontalDivider
 import co.electriccoin.zcash.ui.design.component.ZashiIconButton
 import co.electriccoin.zcash.ui.design.component.ZashiImageButton
-import co.electriccoin.zcash.ui.design.component.ZashiInfoText
 import co.electriccoin.zcash.ui.design.component.ZashiSmallTopAppBar
 import co.electriccoin.zcash.ui.design.component.ZashiTopAppBarBackNavigation
 import co.electriccoin.zcash.ui.design.component.listitem.SimpleListItemState
@@ -176,22 +171,6 @@ internal fun SwapView(
         SideEffect {
             onSideEffect(amountFocusRequester)
         }
-    }
-}
-
-@Composable
-internal fun QuoteFooter(error: SwapErrorFooterState?, info: StringResource?) {
-    if (error != null) {
-        SwapErrorFooter(error)
-        Spacer(36.dp)
-    } else if (info != null) {
-        ZashiInfoText(
-            text = info.getValue(),
-            textModifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-        )
-        Spacer(28.dp)
-    } else {
-        Spacer(4.dp)
     }
 }
 

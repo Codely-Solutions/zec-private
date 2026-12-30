@@ -92331,6 +92331,40 @@ index 5d0042c58..5291d8ba2 100644
 @@ -49,2 +20,0 @@ data class TimeInfo(
 -
 -private fun SimpleDateFormat.formatInstant(instant: Instant) = format(Date(instant.toEpochMilliseconds()))
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/QuoteFooter.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/QuoteFooter.kt
+new file mode 100644
+index 000000000..566375579
+--- /dev/null
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/QuoteFooter.kt
+@@ -0,0 +1,28 @@
++package co.electriccoin.zcash.ui.screen.swap
++
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.semantics.LiveRegionMode
++import androidx.compose.ui.semantics.liveRegion
++import androidx.compose.ui.semantics.semantics
++import androidx.compose.ui.unit.dp
++import co.electriccoin.zcash.ui.design.component.Spacer
++import co.electriccoin.zcash.ui.design.component.ZashiInfoText
++import co.electriccoin.zcash.ui.design.util.StringResource
++import co.electriccoin.zcash.ui.design.util.getValue
++
++@Composable
++internal fun QuoteFooter(error: SwapErrorFooterState?, info: StringResource?) {
++    if (error != null) {
++        SwapErrorFooter(error)
++        Spacer(36.dp)
++    } else if (info != null) {
++        ZashiInfoText(
++            text = info.getValue(),
++            textModifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
++        )
++        Spacer(28.dp)
++    } else {
++        Spacer(4.dp)
++    }
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapReport.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapReport.kt
 new file mode 100644
 index 000000000..c51321f7e
@@ -92994,15 +93028,12 @@ index d7080a80c..19c65d85e 100644
 +    return amount?.divide(price, decimals, RoundingMode.DOWN)
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapView.kt
-index ca1160908..6eca8b352 100644
+index ca1160908..bd74d4934 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapView.kt
-@@ -29,0 +30,4 @@ import androidx.compose.ui.Modifier
-+import androidx.compose.ui.semantics.LiveRegionMode
-+import androidx.compose.ui.semantics.liveRegion
-+import androidx.compose.ui.semantics.semantics
-+import co.electriccoin.zcash.ui.design.util.StringResource
-@@ -159,11 +163 @@ internal fun SwapView(
+@@ -62 +61,0 @@ import co.electriccoin.zcash.ui.design.component.ZashiImageButton
+-import co.electriccoin.zcash.ui.design.component.ZashiInfoText
+@@ -159,11 +158 @@ internal fun SwapView(
 -                if (state.errorFooter != null) {
 -                    SwapErrorFooter(state.errorFooter)
 -                    Spacer(36.dp)
@@ -93015,23 +93046,6 @@ index ca1160908..6eca8b352 100644
 -                    Spacer(4.dp)
 -                }
 +                QuoteFooter(state.errorFooter, state.infoFooter)
-@@ -187,0 +182,16 @@ internal fun SwapView(
-+@Composable
-+internal fun QuoteFooter(error: SwapErrorFooterState?, info: StringResource?) {
-+    if (error != null) {
-+        SwapErrorFooter(error)
-+        Spacer(36.dp)
-+    } else if (info != null) {
-+        ZashiInfoText(
-+            text = info.getValue(),
-+            textModifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-+        )
-+        Spacer(28.dp)
-+    } else {
-+        Spacer(4.dp)
-+    }
-+}
-+
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactScreen.kt
 index b3aed2335..19ad5712e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactScreen.kt
