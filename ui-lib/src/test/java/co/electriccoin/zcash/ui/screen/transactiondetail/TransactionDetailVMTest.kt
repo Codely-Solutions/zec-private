@@ -43,6 +43,7 @@ import co.electriccoin.zcash.ui.design.util.stringResByNumber
 import co.electriccoin.zcash.ui.design.util.stringResByTransactionId
 import co.electriccoin.zcash.ui.screen.contact.AddZashiABContactArgs
 import co.electriccoin.zcash.ui.screen.swap.detail.support.SwapSupportArgs
+import co.electriccoin.zcash.ui.screen.transactiondetail.info.ReceiveShieldedState
 import co.electriccoin.zcash.ui.screen.transactiondetail.info.ReceiveTransparentState
 import co.electriccoin.zcash.ui.screen.transactiondetail.info.SendShieldedState
 import co.electriccoin.zcash.ui.screen.transactiondetail.info.SendSwapState
@@ -209,7 +210,11 @@ class TransactionDetailVMTest {
         assertNull(state(seen).unreadMemoOwner)
         assertNull(state(seen.copy(metadata = unread.copy(noteOwner = other))).unreadMemoOwner)
         assertNull(state(seen.copy(metadata = unread, memos = emptyList())).unreadMemoOwner)
-        assertNull(state(data(received).copy(metadata = unread, memos = listOf("memo"))).unreadMemoOwner)
+        val publicOutput = mockk<cash.z.ecc.android.sdk.model.TransactionOutput> {
+            every { pool } returns cash.z.ecc.android.sdk.model.TransactionPool.TRANSPARENT
+        }
+        val publicData = seen.copy(transaction = received.copy(transactionOutputs = listOf(publicOutput)))
+        assertNull(state(publicData.copy(metadata = unread)).unreadMemoOwner)
         val loaded = seen.copy(metadata = unread)
         val source = MutableStateFlow<DetailedTransactionData?>(loaded.copy(memos = null))
         val vm = viewModel(loaded, source)
@@ -228,6 +233,23 @@ class TransactionDetailVMTest {
         vm.state.first { it.info == null }
         vm.markDisplayedMemo(owner)
         coVerify(exactly = 1) { readMemo(received.id.txIdString(), TransactionNoteOwner(account, 0L)) }
+    }
+
+    @Test
+    fun missingOutputsKeepAnIndependentlyLoadedMemoOrItsRetry() = runTest(dispatcher) {
+        val received = ReceiveTransaction.Success(
+            TransactionId.new(ByteArray(32) { 2 }), Zatoshi(123_000_000), Instant.EPOCH,
+            1, emptyList(), overview, null, AccountUuid.new(ByteArray(16) { 3 })
+        )
+        val detail = data(received)
+        val unread = detail.metadata.copy(isRead = false)
+        val failed = state(detail.copy(metadata = unread, memos = null, memoRetry = reload))
+        assertNotNull(assertIs<ReceiveShieldedState>(failed.info).memo.onRetry)
+        assertNull(failed.unreadMemoOwner)
+        val loaded = state(detail.copy(metadata = unread, memos = listOf("memo")))
+        val messages = assertNotNull(assertIs<ReceiveShieldedState>(loaded.info).memo.memos)
+        assertEquals(stringRes("memo"), messages.single().content)
+        assertEquals(requireNotNull(unread.noteOwner), loaded.unreadMemoOwner)
     }
 
     @Test

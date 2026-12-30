@@ -282,13 +282,19 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
             search = TextFieldState(stringRes("invoice")) {},
             mainAppBarState = appBar,
         )
-        "receipt-identifier" -> TransactionDetailView(
+        "receipt-identifier", "receipt-retry" -> TransactionDetailView(
             state = TransactionDetailState(
                 onBack = onBack, bookmarkButton = null,
                 header = TransactionDetailHeaderState(
                     stringRes("Received"), stringRes("0.01"), listOf(imageRes(R.drawable.ic_transaction_received))
                 ),
-                info = ReceiveTransparentStateFixture.new().copy(
+                info = if (screen == "receipt-retry") {
+                    co.electriccoin.zcash.ui.screen.transactiondetail.info.ReceiveShieldedState(
+                        memo = co.electriccoin.zcash.ui.screen.transactiondetail.info.TransactionDetailMemosState(null, {}),
+                        transactionId = stringRes("0123456789abcdef".repeat(4)), onTransactionIdClick = {},
+                        completedTimestamp = stringRes("8 November 2026, 12:00"), note = null, isPending = false,
+                    )
+                } else ReceiveTransparentStateFixture.new().copy(
                     transactionId = stringRes("0123456789abcdef".repeat(4)), note = null,
                 ),
                 errorFooter = null, infoFooter = null, primaryButton = null, secondaryButton = null,

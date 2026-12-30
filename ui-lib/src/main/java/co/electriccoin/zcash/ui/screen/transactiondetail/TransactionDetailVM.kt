@@ -326,7 +326,7 @@ class TransactionDetailVM(
             }
 
             is ReceiveTransaction -> {
-                if (transaction.transaction.transactionOutputs.all { it.pool == TransactionPool.TRANSPARENT }) {
+                if (!transaction.needsReceivedMemoSection()) {
                     ReceiveTransparentState(
                         transactionId = idLabel,
                         onTransactionIdClick = copyId,
@@ -701,6 +701,13 @@ class TransactionDetailVM(
                 flipTransactionBookmark(transactionDetailArgs.transactionId, owner)
             }
         }
+}
+
+// A batch lookup can fail independently of the memo read. Missing outputs do not prove a public receipt.
+private fun DetailedTransactionData.needsReceivedMemoSection(): Boolean {
+    val outputs = transaction.transactionOutputs
+    if (outputs.isNotEmpty()) return outputs.any { it.pool != TransactionPool.TRANSPARENT }
+    return transaction.memoCount > 0 || !memos.isNullOrEmpty() || memoRetry != null
 }
 
 private const val ZEC_DECIMAL_PLACES = 8
