@@ -20,4 +20,6 @@ Opening a browser or sharing data hands it to the application you select, under 
 
 ## Sharing diagnostics
 
-Exports may contain wallet history, addresses, amounts, notes and device details. Inspect them before sharing. Never include a recovery phrase, viewing key or gift secret. Exports are not sent automatically to Zodl or a support service.
+When you share a sync or app error, the report includes the current error type, code locations, app build, Zcash network and Android version. It leaves out prior crashes, phone model, storage, permissions, locale and Tor settings.
+
+Other exports may contain wallet history, addresses, amounts, notes and device details. Inspect them before sharing. Never include a recovery phrase, viewing key or gift secret. Exports are not sent automatically to Zodl or a support service.

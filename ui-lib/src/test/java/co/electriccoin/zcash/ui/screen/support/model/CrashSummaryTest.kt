@@ -18,7 +18,7 @@ import kotlin.time.Instant
 @Config(sdk = [34])
 class CrashSummaryTest {
     @Test
-    fun onlyPrivateSummariesReachSupport() = runBlocking {
+    fun localCrashSummariesStayOutOfSharedDiagnostics() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         repeat(6) { index ->
             val report = ReportableExceptionFixture.new(
@@ -33,8 +33,12 @@ class CrashSummaryTest {
                 path.readLines()
             )
         }
-        val listed = CrashInfo.all(context)
-        assertEquals((5 downTo 1).map { "Fixture$it" }, listed.map { it.exceptionClassName })
-        assertTrue(listed.all { it.isUncaught })
+        val info = co.electriccoin.zcash.ui.common.usecase.GetSupportUseCase(context)()
+        val report = info.toSupportString()
+        assertEquals(
+            listOf("App version", "Commit", "Network", "Platform", "System API"),
+            report.trimEnd().lines().map { it.substringBefore(':') }
+        )
+        kotlin.test.assertFalse("Fixture" in report)
     }
 }

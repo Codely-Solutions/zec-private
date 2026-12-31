@@ -1,15 +1,15 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import android.content.Context
-import co.electriccoin.zcash.configuration.api.ConfigurationProvider
-import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
+import co.electriccoin.zcash.spackle.getPackageInfoCompatSuspend
+import co.electriccoin.zcash.ui.screen.support.model.AppInfo
+import co.electriccoin.zcash.ui.screen.support.model.OperatingSystemInfo
 import co.electriccoin.zcash.ui.screen.support.model.SupportInfo
 
-class GetSupportUseCase(
-    private val context: Context,
-    private val androidConfigurationProvider: ConfigurationProvider,
-    private val isTorEnabledStorageProvider: IsTorEnabledStorageProvider
-) {
-    suspend operator fun invoke() =
-        SupportInfo.new(context, androidConfigurationProvider, isTorEnabledStorageProvider.get())
+class GetSupportUseCase(private val context: Context) {
+    suspend operator fun invoke(): SupportInfo {
+        val app = context.applicationContext
+        val pkg = app.packageManager.getPackageInfoCompatSuspend(app.packageName, 0L)
+        return SupportInfo(AppInfo.new(pkg, app), OperatingSystemInfo.new())
+    }
 }

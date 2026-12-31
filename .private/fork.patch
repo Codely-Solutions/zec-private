@@ -2227,10 +2227,10 @@ index 000000000..f7accb18e
 +Foundation runtime changes invalidate both real wallet and quote evidence. Fingerprints remain conservative across the complete runtime graph. Unit tests cover precision, flow incompatibility, stale publication, fee calculations and synthetic legacy persistence. Required real testnet and unfunded production quote acceptance remain separate. Production artifacts are promoted after acceptance without rebuilding; signing secrets remain outside build jobs.
 diff --git a/docs/PRIVACY.md b/docs/PRIVACY.md
 new file mode 100644
-index 000000000..81796b46d
+index 000000000..5b950ae0c
 --- /dev/null
 +++ b/docs/PRIVACY.md
-@@ -0,0 +1,23 @@
+@@ -0,0 +1,25 @@
 +# ZEC Private privacy: shielded Zcash and Tor
 +
 +Software-wallet keys and databases are stored on your device. Keep your recovery information secure. The FOSS release does not enable Firebase collection.
@@ -2253,7 +2253,9 @@ index 000000000..81796b46d
 +
 +## Sharing diagnostics
 +
-+Exports may contain wallet history, addresses, amounts, notes and device details. Inspect them before sharing. Never include a recovery phrase, viewing key or gift secret. Exports are not sent automatically to Zodl or a support service.
++When you share a sync or app error, the report includes the current error type, code locations, app build, Zcash network and Android version. It leaves out prior crashes, phone model, storage, permissions, locale and Tor settings.
++
++Other exports may contain wallet history, addresses, amounts, notes and device details. Inspect them before sharing. Never include a recovery phrase, viewing key or gift secret. Exports are not sent automatically to Zodl or a support service.
 diff --git a/docs/Setup.md b/docs/Setup.md
 index d1c645ca4..b5087f5af 100644
 --- a/docs/Setup.md
@@ -47300,6 +47302,167 @@ index 9403fbaf5..3585c6ad4 100644
 @@ -338 +338 @@ class SendViewTest : UiTestPrerequisites() {
 -                SendStage.SendFailure("Test error message"),
 +                SendStage.SendFailure,
+diff --git a/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/support/model/SupportFinancialInfoStateTest.kt b/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/support/model/SupportFinancialInfoStateTest.kt
+index 7afb399c8..c3f1196e0 100644
+--- a/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/support/model/SupportFinancialInfoStateTest.kt
++++ b/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/support/model/SupportFinancialInfoStateTest.kt
+@@ -3 +3 @@ package co.electriccoin.zcash.ui.screen.support.model
+-import co.electriccoin.zcash.configuration.AndroidConfigurationFactory
++import co.electriccoin.zcash.ui.common.usecase.GetSupportUseCase
+@@ -7,2 +7 @@ import org.junit.Test
+-import kotlin.test.assertFalse
+-import kotlin.test.assertTrue
++import kotlin.test.assertEquals
+@@ -12,134 +11,7 @@ class SupportFinancialInfoStateTest {
+-    fun filter_time() =
+-        runTest {
+-            val supportInfo = newSupportInfo()
+-
+-            val individualExpected = supportInfo.timeInfo.toSupportString()
+-
+-            val actualIncluded = supportInfo.toSupportString(setOf(SupportInfoType.Time))
+-            assertTrue(actualIncluded.contains(individualExpected))
+-
+-            val actualExcluded = supportInfo.toSupportString(emptySet())
+-            assertFalse(actualExcluded.contains(individualExpected))
+-        }
+-
+-    @Test
+-    fun filter_app() =
+-        runTest {
+-            val supportInfo = newSupportInfo()
+-
+-            val individualExpected = supportInfo.appInfo.toSupportString()
+-
+-            val actualIncluded = supportInfo.toSupportString(setOf(SupportInfoType.App))
+-            assertTrue(actualIncluded.contains(individualExpected))
+-
+-            val actualExcluded = supportInfo.toSupportString(emptySet())
+-            assertFalse(actualExcluded.contains(individualExpected))
+-        }
+-
+-    @Test
+-    fun filter_os() =
+-        runTest {
+-            val supportInfo = newSupportInfo()
+-
+-            val individualExpected = supportInfo.operatingSystemInfo.toSupportString()
+-
+-            val actualIncluded = supportInfo.toSupportString(setOf(SupportInfoType.Os))
+-            assertTrue(actualIncluded.contains(individualExpected))
+-
+-            val actualExcluded = supportInfo.toSupportString(emptySet())
+-            assertFalse(actualExcluded.contains(individualExpected))
+-        }
+-
+-    @Test
+-    fun filter_device() =
+-        runTest {
+-            val supportInfo = newSupportInfo()
+-
+-            val individualExpected = supportInfo.deviceInfo.toSupportString()
+-
+-            val actualIncluded = supportInfo.toSupportString(setOf(SupportInfoType.Device))
+-            assertTrue(actualIncluded.contains(individualExpected))
+-
+-            val actualExcluded = supportInfo.toSupportString(emptySet())
+-            assertFalse(actualExcluded.contains(individualExpected))
+-        }
+-
+-    @Test
+-    fun filter_crash() =
+-        runTest {
+-            val supportInfo = newSupportInfo()
+-
+-            val individualExpected = supportInfo.crashInfo.toCrashSupportString()
+-
+-            val actualIncluded = supportInfo.toSupportString(setOf(SupportInfoType.Crash))
+-            assertTrue(actualIncluded.contains(individualExpected))
+-        }
+-
+-    @Test
+-    fun filter_environment() =
+-        runTest {
+-            val supportInfo = newSupportInfo()
+-
+-            val individualExpected = supportInfo.environmentInfo.toSupportString()
+-
+-            val actualIncluded = supportInfo.toSupportString(setOf(SupportInfoType.Environment))
+-            assertTrue(actualIncluded.contains(individualExpected))
+-
+-            val actualExcluded = supportInfo.toSupportString(emptySet())
+-            assertFalse(actualExcluded.contains(individualExpected))
+-        }
+-
+-    @Test
+-    fun filter_tor() =
+-        runTest {
+-            val supportInfo = newSupportInfo()
+-
+-            val individualExpected = supportInfo.torInfo.toSupportString()
+-
+-            val actualIncluded = supportInfo.toSupportString(setOf(SupportInfoType.Tor))
+-            assertTrue(actualIncluded.contains(individualExpected))
+-
+-            val actualExcluded = supportInfo.toSupportString(emptySet())
+-            assertFalse(actualExcluded.contains(individualExpected))
+-        }
+-
+-    @Test
+-    fun tor_enabled() =
+-        runTest {
+-            val supportInfo = newSupportInfo(isTorEnabled = true)
+-
+-            val actual = supportInfo.toSupportString(setOf(SupportInfoType.Tor))
+-            assertTrue(actual.contains("Tor enabled: Yes"))
+-        }
+-
+-    @Test
+-    fun tor_disabled() =
+-        runTest {
+-            val supportInfo = newSupportInfo(isTorEnabled = false)
+-
+-            val actual = supportInfo.toSupportString(setOf(SupportInfoType.Tor))
+-            assertTrue(actual.contains("Tor enabled: No"))
+-        }
+-
+-    @Test
+-    fun tor_not_set() =
+-        runTest {
+-            val supportInfo = newSupportInfo(isTorEnabled = null)
+-
+-            val actual = supportInfo.toSupportString(setOf(SupportInfoType.Tor))
+-            assertTrue(actual.contains("Tor enabled: Not set"))
+-        }
+-
+-    @Test
+-    fun filter_permission() =
+-        runTest {
+-            val supportInfo = newSupportInfo()
+-
+-            val individualExpected = supportInfo.permissionInfo.toPermissionSupportString()
+-
+-            val actualIncluded = supportInfo.toSupportString(setOf(SupportInfoType.Permission))
+-            assertTrue(actualIncluded.contains(individualExpected))
+-
+-            val actualExcluded = supportInfo.toSupportString(emptySet())
+-            assertFalse(actualExcluded.contains(individualExpected))
+-        }
++    fun onlyBuildNetworkAndPlatformAccompanyErrors() = runTest {
++        val report = GetSupportUseCase(getAppContext())().toSupportString()
++        assertEquals(
++            listOf("App version", "Commit", "Network", "Platform", "System API"),
++            report.trimEnd().lines().map { it.substringBefore(':') },
++        )
++    }
+@@ -147,7 +18,0 @@ class SupportFinancialInfoStateTest {
+-
+-private suspend fun newSupportInfo(isTorEnabled: Boolean? = true) =
+-    SupportInfo.new(
+-        getAppContext(),
+-        AndroidConfigurationFactory.new(),
+-        isTorEnabled
+-    )
 diff --git a/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/support/util/EmailUtilTest.kt b/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/support/util/EmailUtilTest.kt
 deleted file mode 100644
 index 69a8a613a..000000000
@@ -48053,7 +48216,7 @@ index c9262f680..07fe803cf 100644
 +            factoryOf(::SimulateSeedNotRelevantUseCase)
 +        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/di/ViewModelModule.kt b/ui-lib/src/main/java/co/electriccoin/zcash/di/ViewModelModule.kt
-index 50bcc0da8..baf5c1f85 100644
+index 50bcc0da8..46663fdef 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/di/ViewModelModule.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/di/ViewModelModule.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.di
@@ -48067,20 +48230,23 @@ index 50bcc0da8..baf5c1f85 100644
 -import co.electriccoin.zcash.ui.screen.home.restoring.WalletRestoringInfoViewModel
 @@ -54 +50,0 @@ import co.electriccoin.zcash.ui.screen.insufficientfunds.InsufficientFundsVM
 -import co.electriccoin.zcash.ui.screen.integrations.IntegrationsVM
-@@ -90 +85,0 @@ import co.electriccoin.zcash.ui.screen.swap.info.SwapRefundAddressInfoVM
+@@ -83 +78,0 @@ import co.electriccoin.zcash.ui.screen.signkeystonetransaction.SignKeystoneTrans
+-import co.electriccoin.zcash.ui.screen.support.viewmodel.SupportViewModel
+@@ -90 +84,0 @@ import co.electriccoin.zcash.ui.screen.swap.info.SwapRefundAddressInfoVM
 -import co.electriccoin.zcash.ui.screen.swap.lock.EphemeralLockVM
-@@ -113 +107,0 @@ import co.electriccoin.zcash.ui.screen.warning.viewmodel.StorageCheckViewModel
+@@ -113 +106,0 @@ import co.electriccoin.zcash.ui.screen.warning.viewmodel.StorageCheckViewModel
 -import co.electriccoin.zcash.ui.screen.whatsnew.viewmodel.WhatsNewViewModel
-@@ -128 +121,0 @@ val viewModelModule =
+@@ -127,2 +119,0 @@ val viewModelModule =
+-        viewModelOf(::SupportViewModel)
 -        viewModelOf(::WhatsNewViewModel)
-@@ -137,2 +129,0 @@ val viewModelModule =
+@@ -137,2 +127,0 @@ val viewModelModule =
 -        viewModelOf(::IntegrationsVM)
 -        viewModelOf(::FlexaViewModel)
-@@ -141 +131,0 @@ val viewModelModule =
+@@ -141 +129,0 @@ val viewModelModule =
 -        viewModelOf(::FeedbackVM)
-@@ -177 +166,0 @@ val viewModelModule =
+@@ -177 +164,0 @@ val viewModelModule =
 -        viewModelOf(::WalletRestoringInfoViewModel)
-@@ -214,4 +203,4 @@ val viewModelModule =
+@@ -214,4 +201,4 @@ val viewModelModule =
 -        viewModelOf(::EphemeralLockVM)
 -        viewModelOf(::DebugVM)
 -        viewModelOf(::DebugDBVM)
@@ -64841,6 +65007,30 @@ index 8f5b57f6a..2e5f3a657 100644
 @@ -9,0 +10,2 @@ class GetSelectedWalletAccountUseCase(
 +    fun currentOrNull() = accountDataSource.allAccounts.value?.singleOrNull { it.isSelected }
 +
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSupportUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSupportUseCase.kt
+index f37946f70..d446b2c2b 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSupportUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSupportUseCase.kt
+@@ -4,2 +4,3 @@ import android.content.Context
+-import co.electriccoin.zcash.configuration.api.ConfigurationProvider
+-import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
++import co.electriccoin.zcash.spackle.getPackageInfoCompatSuspend
++import co.electriccoin.zcash.ui.screen.support.model.AppInfo
++import co.electriccoin.zcash.ui.screen.support.model.OperatingSystemInfo
+@@ -8,7 +9,6 @@ import co.electriccoin.zcash.ui.screen.support.model.SupportInfo
+-class GetSupportUseCase(
+-    private val context: Context,
+-    private val androidConfigurationProvider: ConfigurationProvider,
+-    private val isTorEnabledStorageProvider: IsTorEnabledStorageProvider
+-) {
+-    suspend operator fun invoke() =
+-        SupportInfo.new(context, androidConfigurationProvider, isTorEnabledStorageProvider.get())
++class GetSupportUseCase(private val context: Context) {
++    suspend operator fun invoke(): SupportInfo {
++        val app = context.applicationContext
++        val pkg = app.packageManager.getPackageInfoCompatSuspend(app.packageName, 0L)
++        return SupportInfo(AppInfo.new(pkg, app), OperatingSystemInfo.new())
++    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt
 index a33c847ad..d4386ea03 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt
@@ -68969,7 +69159,7 @@ index 78850d5f3..c602fc904 100644
 +    suspend fun selectIfAllowed(account: WalletAccount, generation: Long, canCommit: () -> Boolean) =
 +        accountDataSource.selectAccountIfAllowed(account, generation, canCommit)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SendEmailUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SendEmailUseCase.kt
-index 51caa9e19..636f1f7a8 100644
+index 51caa9e19..056c29102 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SendEmailUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SendEmailUseCase.kt
 @@ -3,0 +4,6 @@ import android.content.Context
@@ -68984,10 +69174,12 @@ index 51caa9e19..636f1f7a8 100644
 +import co.electriccoin.zcash.ui.common.model.SimpleSwapAsset
 @@ -11,0 +18 @@ import co.electriccoin.zcash.ui.common.provider.BlockchainProvider
 +import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
-@@ -23,0 +31,2 @@ class SendEmailUseCase(
+@@ -15 +21,0 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+-import co.electriccoin.zcash.ui.screen.support.model.SupportInfoType
+@@ -23,0 +30,2 @@ class SendEmailUseCase(
 +    private val access: AppAccessSession,
 +    private val selection: SelectedAccountUUIDProvider,
-@@ -24,0 +34,7 @@ class SendEmailUseCase(
+@@ -24,0 +33,7 @@ class SendEmailUseCase(
 +    private fun reportPermission(): (() -> Boolean)? {
 +        val unlocked = access.capture()
 +        val revision = selection.revision
@@ -68995,10 +69187,10 @@ index 51caa9e19..636f1f7a8 100644
 +        return { unlocked() && revision == selection.revision }
 +    }
 +
-@@ -48 +64 @@ class SendEmailUseCase(
+@@ -48 +63 @@ class SendEmailUseCase(
 -     * Sends a support email for an exception with full stack trace and support info.
 +     * Share diagnostic frame names without exception messages or nested provider responses.
-@@ -50,9 +66,8 @@ class SendEmailUseCase(
+@@ -50,9 +65,8 @@ class SendEmailUseCase(
 -    suspend operator fun invoke(exception: Exception) {
 -        sendSupportEmail(
 -            subject = context.getString(R.string.app_name),
@@ -69016,7 +69208,7 @@ index 51caa9e19..636f1f7a8 100644
 +        isAllowed: () -> Boolean = { true },
 +    ): Boolean = shareDiagnostics(isAllowed) {
 +        synchronizerError.cause?.reportFrames() ?: synchronizerError.javaClass.simpleName
-@@ -61,12 +76,12 @@ class SendEmailUseCase(
+@@ -61,12 +75,12 @@ class SendEmailUseCase(
 -    /**
 -     * Sends a support email for a synchronizer error.
 -     */
@@ -69033,7 +69225,7 @@ index 51caa9e19..636f1f7a8 100644
 +        val permitted = if (isAllowed()) reportPermission() else null
 +        if (permitted == null) return false
 +        return runCatchingRecoverable {
-+            val info = getSupport().toSupportString(SupportInfoType.entries.toSet())
++            val info = getSupport().toSupportString()
 +            currentCoroutineContext().ensureActive()
 +            sendSupportEmail(
 +                isAllowed = { permitted() && isAllowed() },
@@ -69041,7 +69233,7 @@ index 51caa9e19..636f1f7a8 100644
 +                messageBody = EmailUtil.formatMessage(body = body(), supportInfo = info),
 +            )
 +        }.getOrDefault(false)
-@@ -75,5 +90,5 @@ class SendEmailUseCase(
+@@ -75,5 +89,5 @@ class SendEmailUseCase(
 -    /**
 -     * Sends a support email for partial transaction submission results.
 -     */
@@ -69052,7 +69244,7 @@ index 51caa9e19..636f1f7a8 100644
 +        currentCoroutineContext().ensureActive()
 +        return sendSupportEmail(
 +            isAllowed = isAllowed,
-@@ -81,10 +96,5 @@ class SendEmailUseCase(
+@@ -81,10 +95,5 @@ class SendEmailUseCase(
 -            messageBody =
 -                EmailUtil.formatMessage(
 -                    prefix = context.getString(R.string.send_confirmation_multiple_report_text),
@@ -69068,7 +69260,7 @@ index 51caa9e19..636f1f7a8 100644
 +                appendLine(context.getString(R.string.send_confirmation_multiple_report_statuses))
 +                append(submitResult.statuses.joinToString())
 +            }
-@@ -94,34 +104,4 @@ class SendEmailUseCase(
+@@ -94,34 +103,4 @@ class SendEmailUseCase(
 -    /**
 -     * Sends a support email for failed transaction submission.
 -     *
@@ -69107,7 +69299,7 @@ index 51caa9e19..636f1f7a8 100644
 +    operator fun invoke(submitResult: SubmitResult.Failure): Boolean {
 +        return shareSubmissionReport(
 +            if (submitResult.txIds.isEmpty()) R.string.report_no_transactions else R.string.report_submission_failed
-@@ -131,18 +111,7 @@ class SendEmailUseCase(
+@@ -131,18 +110,7 @@ class SendEmailUseCase(
 -    /**
 -     * Sends a support email for gRPC failure.
 -     */
@@ -69133,7 +69325,7 @@ index 51caa9e19..636f1f7a8 100644
 +                SubmitResult.GrpcFailure.Reason.SDK_STATE_UNCERTAIN -> R.string.report_sdk_uncertain
 +                null -> R.string.report_submission_unknown
 +            }
-@@ -152,12 +121,6 @@ class SendEmailUseCase(
+@@ -152,12 +120,6 @@ class SendEmailUseCase(
 -    /**
 -     * Sends a support email for a pre-submission transaction error.
 -     *
@@ -69152,10 +69344,10 @@ index 51caa9e19..636f1f7a8 100644
 +
 +    /** A local creation error has no server response code. */
 +    operator fun invoke(submitResult: SubmitResult.Error): Boolean {
-@@ -165 +128 @@ class SendEmailUseCase(
+@@ -165 +127 @@ class SendEmailUseCase(
 -        sendSupportEmail(
 +        return sendSupportEmail(
-@@ -180,7 +143,6 @@ class SendEmailUseCase(
+@@ -180,7 +142,6 @@ class SendEmailUseCase(
 -    /**
 -     * Sends a support email for swap issues.
 -     */
@@ -69169,7 +69361,7 @@ index 51caa9e19..636f1f7a8 100644
 +        currentCoroutineContext().ensureActive()
 +        return sendSupportEmail(
 +            isAllowed = isAllowed,
-@@ -188,20 +150,6 @@ class SendEmailUseCase(
+@@ -188,20 +149,6 @@ class SendEmailUseCase(
 -            messageBody =
 -                EmailUtil.formatMessage(
 -                    body =
@@ -69196,7 +69388,7 @@ index 51caa9e19..636f1f7a8 100644
 +                saved.origin.value(),
 +                saved.destination.value(),
 +            ),
-@@ -211,5 +159,5 @@ class SendEmailUseCase(
+@@ -211,5 +158,5 @@ class SendEmailUseCase(
 -    /**
 -     * Sends a support email for a swap quote that failed the request-vs-response validation (MOB-1340).
 -     */
@@ -69207,7 +69399,7 @@ index 51caa9e19..636f1f7a8 100644
 +        currentCoroutineContext().ensureActive()
 +        return sendSupportEmail(
 +            isAllowed = { current() && permitted() },
-@@ -217,17 +165,3 @@ class SendEmailUseCase(
+@@ -217,17 +164,3 @@ class SendEmailUseCase(
 -            messageBody =
 -                EmailUtil.formatMessage(
 -                    body =
@@ -69228,10 +69420,10 @@ index 51caa9e19..636f1f7a8 100644
 +            messageBody = swapQuoteMismatchReportBody(args) { chainTicker ->
 +                blockchainProvider.getBlockchain(chainTicker).chainName
 +            }.getString(context),
-@@ -238 +172 @@ class SendEmailUseCase(
+@@ -238 +171 @@ class SendEmailUseCase(
 -     * Internal method to send support email with fallback to text sharing.
 +     * Export diagnostics through a user-selected share target; no upstream recipient.
-@@ -242,8 +176,8 @@ class SendEmailUseCase(
+@@ -242,8 +175,8 @@ class SendEmailUseCase(
 -        messageBody: String
 -    ) {
 -        EmailUtil.sendEmailWithTextFallback(
@@ -69248,12 +69440,12 @@ index 51caa9e19..636f1f7a8 100644
 +            null
 +        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
 +        return isAllowed() && runCatching { context.startActivity(shareIntent) }.isSuccess
-@@ -252,3 +186 @@ class SendEmailUseCase(
+@@ -252,3 +185 @@ class SendEmailUseCase(
 -    private fun SwapAsset.value() =
 -        "$tokenTicker - " +
 -            blockchainProvider.getBlockchain(chainTicker).chainName.getString(context)
 +    private fun SimpleSwapAsset.value() = "$tokenTicker - " + chainName.getString(context)
-@@ -257,25 +188,0 @@ class SendEmailUseCase(
+@@ -257,25 +187,0 @@ class SendEmailUseCase(
 -private fun Throwable.stackTraceToLimitedString(limit: Int) =
 -    if (stackTraceToString().isNotEmpty()) {
 -        stackTraceToString()
@@ -69279,7 +69471,7 @@ index 51caa9e19..636f1f7a8 100644
 -        null -> description
 -    }
 -
-@@ -283,39 +190 @@ internal fun grpcFailureReportDescription(
+@@ -283,39 +189 @@ internal fun grpcFailureReportDescription(
 - * Builds the gRPC-failure support email body: a "Grpc failure" header, followed by [reportDescription]
 - * on its own paragraph when it carries non-blank detail.
 - */
@@ -69320,10 +69512,10 @@ index 51caa9e19..636f1f7a8 100644
 -/**
 - * The real exception type and detail behind a [SubmitResult.Error] -- a failure that happened
 + * The exception type and sanitized frames behind a [SubmitResult.Error] -- a failure that happened
-@@ -335 +204 @@ internal fun submitErrorPreSubmissionDetail(cause: Exception): SubmitErrorPreSub
+@@ -335 +203 @@ internal fun submitErrorPreSubmissionDetail(cause: Exception): SubmitErrorPreSub
 -        description = cause.stackTraceToLimitedString(PRE_SUBMISSION_STACK_TRACE_LIMIT) ?: "Unknown error"
 +        description = cause.reportFrames().take(PRE_SUBMISSION_STACK_TRACE_LIMIT)
-@@ -398,0 +268,10 @@ private fun swapQuoteMismatchAssetLabel(
+@@ -398,0 +267,10 @@ private fun swapQuoteMismatchAssetLabel(
 +
 +private const val DIAGNOSTIC_FRAMES = 12
 +private const val DIAGNOSTIC_FRAME_LENGTH = 160
@@ -94412,31 +94604,347 @@ index 3f68e0d3f..bd2ddc132 100644
 -                    qrData = "tralala",
 -                    secondaryButton = ButtonState(stringRes("Share PCZT")),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/CrashInfo.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/CrashInfo.kt
-index d43232372..41025e0ce 100644
+deleted file mode 100644
+index d43232372..000000000
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/CrashInfo.kt
-+++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/CrashInfo.kt
-@@ -26,2 +25,0 @@ data class CrashInfo(
++++ /dev/null
+@@ -1,60 +0,0 @@
+-package co.electriccoin.zcash.ui.screen.support.model
+-
+-import android.content.Context
+-import co.electriccoin.zcash.crash.ExceptionPath
+-import co.electriccoin.zcash.crash.ReportedException
+-import co.electriccoin.zcash.crash.android.getExceptionDirectory
+-import co.electriccoin.zcash.crash.new
+-import co.electriccoin.zcash.spackle.io.listFilesSuspend
+-import java.io.File
+-import kotlin.time.Instant
+-
+-// TODO [#1301]: Localize feedback text content
+-// TODO [#1301]: https://github.com/Electric-Coin-Company/zashi-android/issues/1301
+-
+-data class CrashInfo(
+-    val exceptionClassName: String,
+-    val isUncaught: Boolean,
+-    val timestamp: Instant
+-) {
+-    fun toSupportString() =
+-        buildString {
+-            appendLine("Exception")
+-            appendLine("  Class name: $exceptionClassName")
+-            appendLine("  Is uncaught: $isUncaught")
+-            appendLine("  Timestamp: $timestamp")
 -
 -            // For now, don't include the stacktrace. It'll be too long for the emails we want to generate
+-        }
+-
+-    companion object
+-}
+-
+-fun List<CrashInfo>.toCrashSupportString() =
+-    if (isEmpty()) {
+-        ""
+-    } else {
+-        buildString {
+-            // Using the header "Exceptions" instead of "Crashes" to reduce risk of alarming users
+-            appendLine("Exceptions:")
+-            this@toCrashSupportString.forEach {
+-                appendLine(it.toSupportString())
+-            }
+-        }
+-    }
+-
+-// If you change this, be sure to update the test case under /docs/testing/manual_testing/Contact Support.md
+-private const val MAX_EXCEPTIONS_TO_REPORT = 5
+-
+-suspend fun CrashInfo.Companion.all(context: Context): List<CrashInfo> {
+-    val exceptionDirectory = ExceptionPath.getExceptionDirectory(context) ?: return emptyList()
+-    val filesList: List<File>? = exceptionDirectory.listFilesSuspend()?.toList()
+-    return filesList?.run {
+-        mapNotNull {
+-            ReportedException.new(it)
+-        }.sortedBy { it.time }
+-            .reversed()
+-            .take(MAX_EXCEPTIONS_TO_REPORT)
+-            .map { CrashInfo(it.exceptionClassName, it.isUncaught, it.time) }
+-    } ?: emptyList()
+-}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/DeviceInfo.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/DeviceInfo.kt
+deleted file mode 100644
+index d645c74d6..000000000
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/DeviceInfo.kt
++++ /dev/null
+@@ -1,21 +0,0 @@
+-package co.electriccoin.zcash.ui.screen.support.model
+-
+-import android.os.Build
+-
+-// TODO [#1301]: Localize support text content
+-// TODO [#1301]: https://github.com/Electric-Coin-Company/zashi-android/issues/1301
+-
+-data class DeviceInfo(
+-    val manufacturer: String,
+-    val device: String,
+-    val model: String
+-) {
+-    fun toSupportString() =
+-        buildString {
+-            appendLine("Device: $manufacturer $device $model")
+-        }
+-
+-    companion object {
+-        fun new() = DeviceInfo(Build.MANUFACTURER, Build.DEVICE, Build.MODEL)
+-    }
+-}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/EnvironmentInfo.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/EnvironmentInfo.kt
+deleted file mode 100644
+index 671bd618f..000000000
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/EnvironmentInfo.kt
++++ /dev/null
+@@ -1,48 +0,0 @@
+-package co.electriccoin.zcash.ui.screen.support.model
+-
+-import android.content.Context
+-import cash.z.ecc.android.sdk.model.MonetarySeparators
+-import co.electriccoin.zcash.global.StorageChecker
+-import co.electriccoin.zcash.ui.design.util.getPreferredLocale
+-import java.text.DecimalFormatSymbols
+-import java.util.Locale
+-
+-// TODO [#1301]: Localize support text content
+-// TODO [#1301]: https://github.com/Electric-Coin-Company/zashi-android/issues/1301
+-
+-data class EnvironmentInfo(
+-    val locale: Locale,
+-    val monetarySeparators: MonetarySeparators,
+-    val usableStorageMegabytes: Int
+-) {
+-    fun toSupportString() =
+-        buildString {
+-            appendLine("Locale: ${locale.androidResName()}")
+-            appendLine("Currency grouping separator: ${monetarySeparators.grouping}")
+-            appendLine("Currency decimal separator: ${monetarySeparators.decimal}")
+-            appendLine("Usable storage: $usableStorageMegabytes MB")
+-        }
+-
+-    companion object {
+-        suspend fun new(context: Context): EnvironmentInfo {
+-            val usableStorage = StorageChecker.checkAvailableStorageMegabytes()
+-            val locale = context.resources.configuration.getPreferredLocale()
+-            val symbols = DecimalFormatSymbols(locale)
+-            val separators =
+-                MonetarySeparators(
+-                    grouping = symbols.groupingSeparator,
+-                    decimal = symbols.decimalSeparator
+-                )
+-
+-            return EnvironmentInfo(
+-                context.resources.configuration.locales[0],
+-                // This MonetarySeparators calling reflects the real separators according to device Locale as its
+-                // goal is to represent information about the device, and it's not considered to be used in UI
+-                separators,
+-                usableStorage
+-            )
+-        }
+-    }
+-}
+-
+-private fun Locale.androidResName() = "$language-$country"
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/PermissionInfo.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/PermissionInfo.kt
+deleted file mode 100644
+index 37431e924..000000000
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/PermissionInfo.kt
++++ /dev/null
+@@ -1,75 +0,0 @@
+-package co.electriccoin.zcash.ui.screen.support.model
+-
+-import android.Manifest
+-import android.content.Context
+-import android.content.pm.PackageInfo
+-import android.content.pm.PackageManager
+-import co.electriccoin.zcash.spackle.getPackageInfoCompatSuspend
+-
+-// TODO [#1301]: Localize support text content
+-// TODO [#1301]: https://github.com/Electric-Coin-Company/zashi-android/issues/1301
+-
+-data class PermissionInfo(
+-    val permissionName: String,
+-    val permissionStatus: PermissionStatus
+-) {
+-    fun toSupportString() =
+-        buildString {
+-            appendLine("$permissionName $permissionStatus")
+-        }
+-
+-    companion object {
+-        private val permissionsOfInterest = listOf(Manifest.permission.CAMERA)
+-
+-        suspend fun all(context: Context): List<PermissionInfo> {
+-            val myPackageInfo: PackageInfo =
+-                context.packageManager
+-                    .getPackageInfoCompatSuspend(context.packageName, PackageManager.GET_PERMISSIONS.toLong())
+-
+-            return permissionsOfInterest.map { new(context, myPackageInfo, it) }
+-        }
+-
+-        private fun new(
+-            context: Context,
+-            packageInfo: PackageInfo,
+-            permissionName: String
+-        ): PermissionInfo =
+-            if (isPermissionGrantedByUser(context, permissionName)) {
+-                PermissionInfo(permissionName, PermissionStatus.Granted)
+-            } else if (isPermissionGrantedByManifest(packageInfo, permissionName)) {
+-                PermissionInfo(permissionName, PermissionStatus.NotGrantedByUser)
+-            } else {
+-                PermissionInfo(permissionName, PermissionStatus.NotGrantedByManifest)
+-            }
+-
+-        private fun isPermissionGrantedByUser(
+-            context: Context,
+-            permissionName: String
+-        ): Boolean {
+-            // Note: this is only checking very basic permissions
+-            // Some permissions, such as REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, require different checks
+-            return PackageManager.PERMISSION_GRANTED == context.checkSelfPermission(permissionName)
+-        }
+-
+-        private fun isPermissionGrantedByManifest(
+-            packageInfo: PackageInfo,
+-            permissionName: String
+-        ): Boolean = packageInfo.requestedPermissions?.any { permissionName == it } ?: false
+-    }
+-}
+-
+-fun List<PermissionInfo>.toPermissionSupportString() =
+-    buildString {
+-        if (this@toPermissionSupportString.isNotEmpty()) {
+-            appendLine("Permissions:")
+-            this@toPermissionSupportString.forEach {
+-                appendLine(it.toSupportString())
+-            }
+-        }
+-    }
+-
+-enum class PermissionStatus {
+-    NotGrantedByManifest,
+-    NotGrantedByUser,
+-    Granted
+-}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/SupportInfo.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/SupportInfo.kt
-index 4d5247e44..41b95828c 100644
+index 4d5247e44..1af6c86fb 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/SupportInfo.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/SupportInfo.kt
-@@ -81 +81 @@ data class SupportInfo(
+@@ -3,17 +3 @@ package co.electriccoin.zcash.ui.screen.support.model
+-import android.content.Context
+-import co.electriccoin.zcash.configuration.api.ConfigurationProvider
+-import co.electriccoin.zcash.spackle.getPackageInfoCompatSuspend
+-import kotlinx.collections.immutable.PersistentList
+-import kotlinx.collections.immutable.toPersistentList
+-
+-enum class SupportInfoType {
+-    Time,
+-    App,
+-    Os,
+-    Device,
+-    Environment,
+-    Tor,
+-    Permission,
+-    Crash
+-}
+-
++/** Only version and network details belong alongside the current error. */
+@@ -21 +4,0 @@ data class SupportInfo(
+-    val timeInfo: TimeInfo,
+@@ -23 +5,0 @@ data class SupportInfo(
+-    val configInfo: ConfigInfo,
+@@ -25,5 +6,0 @@ data class SupportInfo(
+-    val deviceInfo: DeviceInfo,
+-    val environmentInfo: EnvironmentInfo,
+-    val torInfo: TorInfo,
+-    val permissionInfo: PersistentList<PermissionInfo>,
+-    val crashInfo: PersistentList<CrashInfo>
+@@ -31,62 +8 @@ data class SupportInfo(
+-    // The set of enum values is to allow optional filtering of different types of information
+-    // by users in the future.  This would mostly be useful for using a web service request to post
+-    // instead of email (where users can edit the auto generated message)
+-    fun toSupportString(set: Set<SupportInfoType>) =
+-        buildString {
+-            if (set.contains(SupportInfoType.Time)) {
+-                append(timeInfo.toSupportString())
+-            }
+-
+-            if (set.contains(SupportInfoType.App)) {
+-                append(appInfo.toSupportString())
+-            }
+-
+-            if (set.contains(SupportInfoType.Os)) {
+-                append(operatingSystemInfo.toSupportString())
+-            }
+-
+-            if (set.contains(SupportInfoType.Device)) {
+-                append(deviceInfo.toSupportString())
+-            }
+-
+-            if (set.contains(SupportInfoType.Environment)) {
+-                append(environmentInfo.toSupportString())
+-            }
+-
+-            if (set.contains(SupportInfoType.Tor)) {
+-                append(torInfo.toSupportString())
+-            }
+-
+-            if (set.contains(SupportInfoType.Permission)) {
+-                append(permissionInfo.toPermissionSupportString())
+-            }
+-
+-            if (set.contains(SupportInfoType.Crash)) {
+-                append(crashInfo.toCrashSupportString())
+-            }
+-        }
+-
+-    companion object {
+-        // Although most of our calls now are non-blocking, we expect more of them to be blocking
+-        // in the future.
+-        suspend fun new(
+-            context: Context,
+-            androidConfigurationProvider: ConfigurationProvider,
+-            isTorEnabled: Boolean?
+-        ): SupportInfo {
+-            val applicationContext = context.applicationContext
+-            val packageInfo = applicationContext.packageManager.getPackageInfoCompatSuspend(context.packageName, 0L)
+-
+-            return SupportInfo(
 -                TimeInfo.new(packageInfo),
-+                TimeInfo.new(),
+-                AppInfo.new(packageInfo, applicationContext),
+-                ConfigInfo.new(androidConfigurationProvider),
+-                OperatingSystemInfo.new(),
+-                DeviceInfo.new(),
+-                EnvironmentInfo.new(applicationContext),
+-                TorInfo(isTorEnabled),
+-                PermissionInfo.all(applicationContext).toPersistentList(),
+-                CrashInfo.all(context).toPersistentList()
+-            )
+-        }
+-    }
++    fun toSupportString() = appInfo.toSupportString() + operatingSystemInfo.toSupportString()
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/TimeInfo.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/TimeInfo.kt
-index 5d0042c58..5291d8ba2 100644
+deleted file mode 100644
+index 5d0042c58..000000000
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/TimeInfo.kt
-+++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/TimeInfo.kt
-@@ -3,2 +2,0 @@ package co.electriccoin.zcash.ui.screen.support.model
++++ /dev/null
+@@ -1,50 +0,0 @@
+-package co.electriccoin.zcash.ui.screen.support.model
+-
 -import android.content.pm.PackageInfo
 -import android.os.SystemClock
-@@ -7,0 +6 @@ import java.util.Locale
-+import java.util.TimeZone
-@@ -9 +7,0 @@ import kotlin.time.Clock
+-import java.text.SimpleDateFormat
+-import java.util.Date
+-import java.util.Locale
+-import kotlin.time.Clock
 -import kotlin.time.Duration.Companion.milliseconds
-@@ -12,22 +10,6 @@ import kotlin.time.Instant
+-import kotlin.time.Instant
+-
 -// TODO [#1301]: Localize support text content
 -// TODO [#1301]: https://github.com/Electric-Coin-Company/zashi-android/issues/1301
 -
@@ -94459,13 +94967,8 @@ index 5d0042c58..5291d8ba2 100644
 -            appendLine("Install time: ${dateFormat.formatInstant(installTime)}")
 -            appendLine("Update time: ${dateFormat.formatInstant(updateTime)}")
 -        }
-+/** Report date helps correlate diagnostics without collecting installation or device uptime history. */
-+data class TimeInfo(val currentTime: Instant) {
-+    fun toSupportString(): String {
-+        val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
-+        return "Report date (UTC): ${dateFormat.format(Date(currentTime.toEpochMilliseconds()))}\n"
-+    }
-@@ -36,11 +18 @@ data class TimeInfo(
+-
+-    companion object {
 -        fun new(packageInfo: PackageInfo): TimeInfo {
 -            val currentTime = Clock.System.now()
 -            val elapsedRealtime = SystemClock.elapsedRealtime().milliseconds
@@ -94477,10 +94980,69 @@ index 5d0042c58..5291d8ba2 100644
 -                updateTime = Instant.fromEpochMilliseconds(packageInfo.lastUpdateTime)
 -            )
 -        }
-+        fun new() = TimeInfo(Clock.System.now())
-@@ -49,2 +20,0 @@ data class TimeInfo(
+-    }
+-}
 -
 -private fun SimpleDateFormat.formatInstant(instant: Instant) = format(Date(instant.toEpochMilliseconds()))
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/TorInfo.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/TorInfo.kt
+deleted file mode 100644
+index 6fa8fa148..000000000
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/model/TorInfo.kt
++++ /dev/null
+@@ -1,17 +0,0 @@
+-package co.electriccoin.zcash.ui.screen.support.model
+-
+-data class TorInfo(
+-    val isTorEnabled: Boolean?
+-) {
+-    fun toSupportString() =
+-        buildString {
+-            appendLine("Tor enabled: ${isTorEnabled.toSupportValue()}")
+-        }
+-}
+-
+-private fun Boolean?.toSupportValue() =
+-    when (this) {
+-        true -> "Yes"
+-        false -> "No"
+-        null -> "Not set"
+-    }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/viewmodel/SupportViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/viewmodel/SupportViewModel.kt
+deleted file mode 100644
+index 24312816b..000000000
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/support/viewmodel/SupportViewModel.kt
++++ /dev/null
+@@ -1,30 +0,0 @@
+-package co.electriccoin.zcash.ui.screen.support.viewmodel
+-
+-import android.app.Application
+-import androidx.lifecycle.AndroidViewModel
+-import androidx.lifecycle.viewModelScope
+-import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+-import co.electriccoin.zcash.configuration.api.ConfigurationProvider
+-import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
+-import co.electriccoin.zcash.ui.screen.support.model.SupportInfo
+-import kotlinx.coroutines.flow.SharingStarted
+-import kotlinx.coroutines.flow.StateFlow
+-import kotlinx.coroutines.flow.WhileSubscribed
+-import kotlinx.coroutines.flow.flow
+-import kotlinx.coroutines.flow.stateIn
+-import kotlin.time.Duration
+-
+-class SupportViewModel(
+-    application: Application,
+-    androidConfigurationProvider: ConfigurationProvider,
+-    isTorEnabledStorageProvider: IsTorEnabledStorageProvider
+-) : AndroidViewModel(application) {
+-    // Technically, some of the support info could be invalidated after a configuration change,
+-    // such as the user's current locale. However it really doesn't matter here since all we
+-    // care about is capturing a snapshot of the app, OS, and device state.
+-    val supportInfo: StateFlow<SupportInfo?> =
+-        flow<SupportInfo?> {
+-            val isTorEnabled = isTorEnabledStorageProvider.get()
+-            emit(SupportInfo.new(application, androidConfigurationProvider, isTorEnabled))
+-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, Duration.ZERO), null)
+-}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/QuoteFooter.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/QuoteFooter.kt
 new file mode 100644
 index 000000000..5e20fa517
@@ -125423,10 +125985,10 @@ index 000000000..64cd58f71
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/DiagnosticShareTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/DiagnosticShareTest.kt
 new file mode 100644
-index 000000000..27e4870f3
+index 000000000..e1dd59c15
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/DiagnosticShareTest.kt
-@@ -0,0 +1,344 @@
+@@ -0,0 +1,364 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import android.content.Intent
@@ -125749,6 +126311,26 @@ index 000000000..27e4870f3
 +        assertEquals(1, restarted)
 +        coVerify(exactly = 3) { reports(cause, any()) }
 +        reset.pause()
++    }
++
++    @Test
++    fun chooserIncludesOnlyTheCurrentErrorAndBuildContext() = runTest {
++        val context = RuntimeEnvironment.getApplication()
++        val access = AppAccessSession().apply { unlock() }
++        val diagnostics = GetSupportUseCase(context)
++        val reports = SendEmailUseCase(context, diagnostics, mockk(), access, mockk(relaxed = true))
++        val cause = IllegalStateException("hidden").apply {
++            stackTrace = arrayOf(StackTraceElement("Sync", "load", "secret", 12))
++        }
++        assertEquals(true, reports(cause))
++        val chooser = shadowOf(context).nextStartedActivity
++        val intent = checkNotNull(chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java))
++        val body = checkNotNull(intent.getStringExtra(Intent.EXTRA_TEXT))
++        assertEquals(
++            listOf("java.lang.IllegalStateException", "Sync.load:12") + diagnostics().toSupportString().lines()
++                .filter(String::isNotBlank),
++            body.lines().filter(String::isNotBlank),
++        )
 +    }
 +
 +    @Test(timeout = 30_000)
@@ -148310,10 +148892,10 @@ index 000000000..0c716de28
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/support/model/CrashSummaryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/support/model/CrashSummaryTest.kt
 new file mode 100644
-index 000000000..714278f07
+index 000000000..f1d0e34e3
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/support/model/CrashSummaryTest.kt
-@@ -0,0 +1,40 @@
+@@ -0,0 +1,44 @@
 +package co.electriccoin.zcash.ui.screen.support.model
 +
 +import co.electriccoin.zcash.crash.ExceptionPath
@@ -148334,7 +148916,7 @@ index 000000000..714278f07
 +@Config(sdk = [34])
 +class CrashSummaryTest {
 +    @Test
-+    fun onlyPrivateSummariesReachSupport() = runBlocking {
++    fun localCrashSummariesStayOutOfSharedDiagnostics() = runBlocking {
 +        val context = RuntimeEnvironment.getApplication()
 +        repeat(6) { index ->
 +            val report = ReportableExceptionFixture.new(
@@ -148349,28 +148931,13 @@ index 000000000..714278f07
 +                path.readLines()
 +            )
 +        }
-+        val listed = CrashInfo.all(context)
-+        assertEquals((5 downTo 1).map { "Fixture$it" }, listed.map { it.exceptionClassName })
-+        assertTrue(listed.all { it.isUncaught })
-+    }
-+}
-diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/support/model/TimeInfoTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/support/model/TimeInfoTest.kt
-new file mode 100644
-index 000000000..5ea41a2da
---- /dev/null
-+++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/support/model/TimeInfoTest.kt
-@@ -0,0 +1,13 @@
-+package co.electriccoin.zcash.ui.screen.support.model
-+
-+import kotlin.test.Test
-+import kotlin.test.assertEquals
-+import kotlin.time.Instant
-+
-+class TimeInfoTest {
-+    @Test
-+    fun support_report_includes_only_calendar_date() {
-+        val report = TimeInfo(Instant.parse("2026-11-10T12:34:56.789Z")).toSupportString()
-+        assertEquals("Report date (UTC): 2026-11-10\n", report)
++        val info = co.electriccoin.zcash.ui.common.usecase.GetSupportUseCase(context)()
++        val report = info.toSupportString()
++        assertEquals(
++            listOf("App version", "Commit", "Network", "Platform", "System API"),
++            report.trimEnd().lines().map { it.substringBefore(':') }
++        )
++        kotlin.test.assertFalse("Fixture" in report)
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapAmountLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapAmountLayoutTest.kt

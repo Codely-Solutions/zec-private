@@ -322,6 +322,26 @@ class DiagnosticShareTest {
         reset.pause()
     }
 
+    @Test
+    fun chooserIncludesOnlyTheCurrentErrorAndBuildContext() = runTest {
+        val context = RuntimeEnvironment.getApplication()
+        val access = AppAccessSession().apply { unlock() }
+        val diagnostics = GetSupportUseCase(context)
+        val reports = SendEmailUseCase(context, diagnostics, mockk(), access, mockk(relaxed = true))
+        val cause = IllegalStateException("hidden").apply {
+            stackTrace = arrayOf(StackTraceElement("Sync", "load", "secret", 12))
+        }
+        assertEquals(true, reports(cause))
+        val chooser = shadowOf(context).nextStartedActivity
+        val intent = checkNotNull(chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java))
+        val body = checkNotNull(intent.getStringExtra(Intent.EXTRA_TEXT))
+        assertEquals(
+            listOf("java.lang.IllegalStateException", "Sync.load:12") + diagnostics().toSupportString().lines()
+                .filter(String::isNotBlank),
+            body.lines().filter(String::isNotBlank),
+        )
+    }
+
     @Test(timeout = 30_000)
     fun diagnosticsRequireRecipientSelectionAndContainNoUpstreamAddress() {
         val context = RuntimeEnvironment.getApplication()

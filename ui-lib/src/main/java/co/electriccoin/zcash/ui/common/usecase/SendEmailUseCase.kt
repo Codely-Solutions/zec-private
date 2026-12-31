@@ -19,7 +19,6 @@ import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.getString
 import co.electriccoin.zcash.ui.design.util.stringRes
-import co.electriccoin.zcash.ui.screen.support.model.SupportInfoType
 import co.electriccoin.zcash.ui.screen.swap.mismatch.SwapQuoteMismatchArgs
 import co.electriccoin.zcash.ui.util.EmailUtil
 
@@ -77,7 +76,7 @@ class SendEmailUseCase(
         val permitted = if (isAllowed()) reportPermission() else null
         if (permitted == null) return false
         return runCatchingRecoverable {
-            val info = getSupport().toSupportString(SupportInfoType.entries.toSet())
+            val info = getSupport().toSupportString()
             currentCoroutineContext().ensureActive()
             sendSupportEmail(
                 isAllowed = { permitted() && isAllowed() },
