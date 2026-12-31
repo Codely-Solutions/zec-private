@@ -256,7 +256,7 @@ class MigrationScheduledVMTest {
             coVerify(exactly = 1) {
                 finalize.finalizeCommittedSchedule(any(), sdk, testAccountKeyId, any(), any())
             }
-            assertNull(pendingSchedule.get(testAccountKeyId))
+            assertNull(pendingSchedule.peek(testAccountKeyId))
             assertNull(pendingPczts.get(testAccountKeyId))
         }
 
@@ -362,7 +362,7 @@ class MigrationScheduledVMTest {
             coVerify(exactly = 1) { sdk.storeSignedNoteSplitPczt(any(), any()) }
             coVerify(exactly = 0) { finalize.finalizeCommittedSchedule(any(), any(), any(), any(), any()) }
             // Still pending — a retry should be able to pick this back up.
-            assertNotNull(pendingSchedule.get(testAccountKeyId))
+            assertNotNull(pendingSchedule.peek(testAccountKeyId))
             assertNotNull(pendingPczts.get(testAccountKeyId))
             coEvery { sdk.storeSignedNoteSplitPczt(any(), any()) } returns terminal
             assertNotNull(assertNotNull(vm.failureSheet.value).onRetry).invoke()
@@ -428,7 +428,7 @@ class MigrationScheduledVMTest {
             assertTrue(vm.isFinalizing.value)
             coVerify(exactly = 0) { finalize.finalizeCommittedSchedule(any(), any(), any(), any(), any()) }
             // Still pending — a retry should be able to pick this back up.
-            assertNotNull(pendingSchedule.get(testAccountKeyId))
+            assertNotNull(pendingSchedule.peek(testAccountKeyId))
             assertNotNull(pendingPczts.get(testAccountKeyId))
         }
 

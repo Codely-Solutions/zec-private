@@ -17,6 +17,7 @@ import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPczts
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepositoryImpl
+import co.electriccoin.zcash.ui.common.repository.approveKeystonePlan
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
 import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
 import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
@@ -86,7 +87,7 @@ class MigrationKeystoneScanVMTest {
 
             assertNotNull(vm.failureSheet.value)
             assertTrue(router.replacedRoutes.isEmpty())
-            assertNotNull(pendingSchedule.get(testAccountKeyId))
+            assertNotNull(pendingSchedule.peek(testAccountKeyId))
             assertNotNull(pendingPczts.get(testAccountKeyId))
             assertEquals(0, pendingPczts.get(testAccountKeyId)?.roundIndex)
 
@@ -117,7 +118,7 @@ class MigrationKeystoneScanVMTest {
             assertEquals(listOf<Any>(MigrationScheduledArgs), router.replacedRoutes)
             // The final accumulated batch stays in the repositories — MigrationScheduledVM (the
             // navigation target) is what applies/stores/finalizes and clears them.
-            assertNotNull(pendingSchedule.get(testAccountKeyId))
+            assertNotNull(pendingSchedule.peek(testAccountKeyId))
             assertEquals(1, pendingPczts.get(testAccountKeyId)?.roundIndex)
         }
 
@@ -176,6 +177,28 @@ class MigrationKeystoneScanVMTest {
         assertEquals(1, router.backCount)
         assertEquals(0, batch.get(testAccountKeyId)?.roundIndex)
         assertTrue(router.replacedRoutes.isEmpty())
+    }
+
+    @Test
+    fun lateSignatureCannotReplaceANewPlanForTheSameAccount() = runTest {
+        val sdk = fakeSdk(byteArrayOf(3, 0, 2))
+        val plans = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
+        val batch = PendingKeystoneMigrationPcztsRepositoryImpl().apply { set(testAccountKeyId, pending(0)) }
+        val router = FakeNavigationRouter()
+        val scan = vm(sdk, plans, batch, router)
+        val replacement = schedule()
+        val unsigned = pending(0)
+        router.beforeDelivery = {
+            plans.approveKeystonePlan(testAccountKeyId, replacement, null, batch)
+            batch.set(testAccountKeyId, unsigned)
+        }
+        scan.onScanned("late")
+        advanceUntilIdle()
+        assertTrue(router.replacedRoutes.isEmpty())
+        assertTrue(plans.peek(testAccountKeyId) === replacement)
+        assertTrue(batch.get(testAccountKeyId) === unsigned)
+        assertNotNull(scan.failureSheet.value)
+        assertNull(scan.failureSheet.value?.onRetry)
     }
 
     @Test

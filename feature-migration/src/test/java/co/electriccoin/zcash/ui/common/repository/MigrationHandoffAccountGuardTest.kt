@@ -9,11 +9,13 @@ import kotlin.test.assertSame
 
 class MigrationHandoffAccountGuardTest {
     @Test
-    fun pendingScheduleReturnsNullForDifferentAccount() {
+    fun onlyTheOwnerCanReadThePlanAcrossRounds() {
         val repo = PendingMigrationScheduleRepositoryImpl()
         val schedule = mockk<cash.z.ecc.android.sdk.MigrationSchedule>()
         repo.set("accountA", schedule)
-        assertNull(repo.get("accountB"))
+        assertSame(schedule, repo.peek("accountA"))
+        assertNull(repo.peek("accountB"))
+        assertSame(schedule, repo.peek("accountA"))
     }
 
     @Test
@@ -50,7 +52,7 @@ class MigrationHandoffAccountGuardTest {
         assertSame(signed, rounds.get("A"))
         plans.approveKeystonePlan("A", replacement, null, rounds)
         assertNull(rounds.get("A"))
-        assertSame(replacement, plans.get("A"))
+        assertSame(replacement, plans.peek("A"))
     }
 
     @Test
@@ -62,14 +64,6 @@ class MigrationHandoffAccountGuardTest {
         rounds.set("A", replacement)
         kotlin.test.assertFalse(rounds.clearIfCurrent("A", first))
         assertSame(replacement, rounds.get("A"))
-    }
-
-    @Test
-    fun pendingScheduleReturnsValueForSameAccount() {
-        val repo = PendingMigrationScheduleRepositoryImpl()
-        val schedule = mockk<cash.z.ecc.android.sdk.MigrationSchedule>()
-        repo.set("accountA", schedule)
-        assertSame(schedule, repo.get("accountA"))
     }
 
     @Test
@@ -107,33 +101,9 @@ class MigrationHandoffAccountGuardTest {
                 transferUnsignedPczts = emptyList(),
             )
         repo.set("accountA", pczts)
-        assertNull(repo.get("accountB"))
-        assertSame(pczts, repo.get("accountA"))
-    }
-
-    // ---- peek() tests ----
-
-    @Test
-    fun pendingSchedulePeekMatchReturnsValueWithoutClearing() {
-        val repo = PendingMigrationScheduleRepositoryImpl()
-        val schedule = mockk<cash.z.ecc.android.sdk.MigrationSchedule>()
-        repo.set("accountA", schedule)
-        // peek must return the value without clearing it
         assertSame(schedule, repo.peek("accountA"))
-        // a second peek on the same account still returns the value (not consumed)
-        assertSame(schedule, repo.peek("accountA"))
-        // get() also still finds it — confirming peek never mutated pending
-        assertSame(schedule, repo.get("accountA"))
-    }
-
-    @Test
-    fun pendingSchedulePeekMismatchReturnsNullWithoutClearing() {
-        val repo = PendingMigrationScheduleRepositoryImpl()
-        val schedule = mockk<cash.z.ecc.android.sdk.MigrationSchedule>()
-        repo.set("accountA", schedule)
-        // peek for a different account must return null …
         assertNull(repo.peek("accountB"))
-        // … but must NOT clear the stored value — the right account can still retrieve it
-        assertSame(schedule, repo.get("accountA"))
+        assertSame(schedule, repo.peek("accountA"))
+        assertSame(pczts, repo.get("accountA"))
     }
 }

@@ -82,7 +82,12 @@ If the wallet won’t open, close and reopen it first. Before resetting, clearin
 
 **Restoring a software wallet.** Choose the number of words in your backup (12, 18 or 24). Enter them in order. At **Block Height**, enter the birthday number from your backup. It tells the wallet where to start looking for payments.
 
-If you lost that number, tap **Estimate my block height** and choose the month of your first transaction or an earlier month. If you’re unsure, tap **Use earliest supported height**. Scanning takes longer, but starting too late can leave payments out of your balance. Let the scan finish before checking the total.
+Without that number, choose one of these options on **Block Height**.
+
+- Know when you first used the wallet? Tap **Estimate my block height** and choose the month of your first transaction or an earlier month.
+- Unsure? Tap **Use earliest supported height**. Scanning takes longer, but starting too late can leave payments out of your balance.
+
+Let the scan finish before checking the total.
 
 Your words alone can’t restore contacts, notes or swap details. Read the reset confirmation carefully. Deleting local backups affects every wallet on this device.
 
