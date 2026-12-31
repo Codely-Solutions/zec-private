@@ -111304,7 +111304,7 @@ index 000000000..c7aabf0cd
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt
-index b983bc0a2..bc3269c06 100644
+index b983bc0a2..88551a590 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt
 @@ -5,0 +6,6 @@ import co.electriccoin.zcash.ui.screen.exportvk.detail.VKDetailArgs
@@ -111359,7 +111359,7 @@ index b983bc0a2..bc3269c06 100644
 +        val commands = collectedCommands(router)
 +        val entry = io.mockk.mockk<androidx.navigation.NavBackStackEntry>()
 +        io.mockk.every { entry.id } returns "enroll"
-+        for (replace in listOf(false, true)) {
++        for ((index, replace) in listOf(false, true).withIndex()) {
 +            visits.value = NavigationOrigin("enroll") { true }
 +            val result = EnrollmentReturn(router)
 +            visits.value = null
@@ -111367,15 +111367,15 @@ index b983bc0a2..bc3269c06 100644
 +            runCurrent()
 +            visits.value = NavigationOrigin("scanner") { true }
 +            runCurrent()
-+            assertEquals(0, commands.size)
++            assertEquals(index, commands.size)
 +            visits.value = NavigationOrigin("enroll") { true }
 +            runCurrent()
-+            val delivery = (commands.single() as CustomNavigationCommand).block(entry) as NavigationCommand.FromEntry
++            assertEquals(index + 1, commands.size)
++            val delivery = (commands.last() as CustomNavigationCommand).block(entry) as NavigationCommand.FromEntry
 +            val expected = if (replace) NavigationCommand.ReplaceAll(listOf("result"))
 +                else NavigationCommand.Forward(listOf("result"))
 +            assertEquals(expected, delivery.resolve(entry))
 +            completion.join()
-+            commands.clear()
 +        }
 +    }
 +
