@@ -22,15 +22,15 @@ import co.electriccoin.zcash.ui.common.model.UnconfirmedPayout
 import co.electriccoin.zcash.ui.common.model.ProcessingNotice
 import co.electriccoin.zcash.ui.common.model.processingNotice
 
-class SwapSupportMapper {
-    internal fun payoutFeedback(receipt: SwapQuoteStatusData) = when {
-        receipt.checkingPayout -> stringRes(R.string.private_swap_refreshing)
-        receipt.error != null -> null
-        else -> receipt.payoutCheckedAt?.let {
-            stringRes(R.string.private_payout_checked, stringResByDateTime(it.atZone(ZoneId.systemDefault()), true))
-        }
+internal fun SwapQuoteStatusData.payoutFeedback() = when {
+    checkingPayout -> stringRes(R.string.private_swap_refreshing)
+    error != null -> null
+    else -> payoutCheckedAt?.let {
+        stringRes(R.string.private_payout_checked, stringResByDateTime(it.atZone(ZoneId.systemDefault()), true))
     }
+}
 
+class SwapSupportMapper {
     fun getMessage(
         quoteStatus: SwapQuoteStatus?,
         refreshFailed: Boolean = false,

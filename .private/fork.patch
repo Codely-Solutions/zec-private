@@ -53607,7 +53607,7 @@ index b7227e48f..30d6b74e7 100644
 +    else -> defaultTitle
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
-index befe3b652..d6de52be4 100644
+index befe3b652..7e1b6ed42 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
 @@ -2,0 +3,5 @@ package co.electriccoin.zcash.ui.common.mapper
@@ -53620,7 +53620,7 @@ index befe3b652..d6de52be4 100644
 -import co.electriccoin.zcash.ui.design.util.stringResByDateTime
 -import co.electriccoin.zcash.ui.design.util.stringResByDynamicCurrencyNumber
 +import co.electriccoin.zcash.ui.design.util.stringResByCurrencyNumber
-@@ -17,5 +21,3 @@ import co.electriccoin.zcash.ui.design.util.withStyle
+@@ -17,5 +21,11 @@ import co.electriccoin.zcash.ui.design.util.withStyle
 -import java.math.BigDecimal
 -import java.time.Duration
 -import java.time.Instant
@@ -53629,16 +53629,16 @@ index befe3b652..d6de52be4 100644
 +import co.electriccoin.zcash.ui.common.model.UnconfirmedPayout
 +import co.electriccoin.zcash.ui.common.model.ProcessingNotice
 +import co.electriccoin.zcash.ui.common.model.processingNotice
-@@ -24 +26,15 @@ class SwapSupportMapper {
--    fun getMessage(quoteStatus: SwapQuoteStatus?): ZashiMessageState? =
-+    internal fun payoutFeedback(receipt: SwapQuoteStatusData) = when {
-+        receipt.checkingPayout -> stringRes(R.string.private_swap_refreshing)
-+        receipt.error != null -> null
-+        else -> receipt.payoutCheckedAt?.let {
-+            stringRes(R.string.private_payout_checked, stringResByDateTime(it.atZone(ZoneId.systemDefault()), true))
-+        }
-+    }
 +
++internal fun SwapQuoteStatusData.payoutFeedback() = when {
++    checkingPayout -> stringRes(R.string.private_swap_refreshing)
++    error != null -> null
++    else -> payoutCheckedAt?.let {
++        stringRes(R.string.private_payout_checked, stringResByDateTime(it.atZone(ZoneId.systemDefault()), true))
++    }
++}
+@@ -24 +34,7 @@ class SwapSupportMapper {
+-    fun getMessage(quoteStatus: SwapQuoteStatus?): ZashiMessageState? =
 +    fun getMessage(
 +        quoteStatus: SwapQuoteStatus?,
 +        refreshFailed: Boolean = false,
@@ -96919,7 +96919,7 @@ index 22fac8c3b..bacc20083 100644
 +    val showExchangePreview get() = showLiveDetails && !status.status.quoteInDetails
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
-index a874453ef..ea0774bd8 100644
+index a874453ef..f0e912c58 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 @@ -3,0 +4 @@ import androidx.lifecycle.ViewModel
@@ -96931,28 +96931,30 @@ index a874453ef..ea0774bd8 100644
 @@ -7,0 +11,2 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 +import co.electriccoin.zcash.ui.common.repository.paymentRecipientHash
-@@ -15,0 +21 @@ import co.electriccoin.zcash.ui.common.model.SwapStatus.SUCCESS
+@@ -8,0 +14 @@ import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
++import co.electriccoin.zcash.ui.common.mapper.payoutFeedback
+@@ -15,0 +22 @@ import co.electriccoin.zcash.ui.common.model.SwapStatus.SUCCESS
 +import co.electriccoin.zcash.ui.common.model.ZecSimpleSwapAsset
-@@ -20,0 +27,3 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
+@@ -20,0 +28,3 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
 +import co.electriccoin.zcash.ui.design.component.ButtonStyle
 +import co.electriccoin.zcash.ui.design.util.Ellipsize
 +import co.electriccoin.zcash.ui.design.util.StringResource
-@@ -30,0 +40 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.CommonTransactionDetail
+@@ -30,0 +41 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.CommonTransactionDetail
 +import co.electriccoin.zcash.ui.screen.transactiondetail.HistoryVisit
-@@ -34 +44,2 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
+@@ -34 +45,2 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
 -import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailSwapStatusRowState.Mode.SWAP_INTO_ZEC
 +import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailSwapStatusRowState.Mode
 +import java.time.ZoneId
-@@ -40 +51 @@ import kotlinx.coroutines.flow.stateIn
+@@ -40 +52 @@ import kotlinx.coroutines.flow.stateIn
 -import java.time.ZoneId
 +import kotlinx.coroutines.isActive
-@@ -53,0 +65,5 @@ class SwapDetailVM(
+@@ -53,0 +66,5 @@ class SwapDetailVM(
 +                val hasDetails = swapData.status != null || swapData.savedMetadata != null
 +                val incoming = swapData.savedMetadata?.takeIf {
 +                    it.destination is ZecSimpleSwapAsset && !it.hasFundingReservation &&
 +                        it.depositAddress == args.depositAddress
 +                }
-@@ -65,3 +81,10 @@ class SwapDetailVM(
+@@ -65,3 +82,10 @@ class SwapDetailVM(
 -                            title = stringRes(R.string.swapAndPay_status),
 -                            status = swapData.status?.status,
 -                            mode = SWAP_INTO_ZEC
@@ -96966,15 +96968,15 @@ index a874453ef..ea0774bd8 100644
 +                            status = swapData.status?.status ?: swapData.savedMetadata?.status,
 +                            mode = if (swapData.isOutgoingAttempt()) Mode.SWAP_FROM_ZEC else Mode.SWAP_INTO_ZEC,
 +                            pendingLabel = swapData.savedPendingLabel(),
-@@ -69 +92 @@ class SwapDetailVM(
+@@ -69 +93 @@ class SwapDetailVM(
 -                    depositTo =
 +                    depositTo = incoming?.let { saved ->
-@@ -71,2 +94,2 @@ class SwapDetailVM(
+@@ -71,2 +95,2 @@ class SwapDetailVM(
 -                            title = stringRes(R.string.swapToZec_depositTo),
 -                            message = stringResByAddress(args.depositAddress),
 +                            title = stringRes(R.string.private_past_deposit),
 +                            message = stringResByAddress(saved.depositAddress, Ellipsize.NONE),
-@@ -74,2 +97,29 @@ class SwapDetailVM(
+@@ -74,2 +98,29 @@ class SwapDetailVM(
 -                            onClick = ::onCopyDepositAddressClick
 -                        ),
 +                            onClick = copyDisplayed(saved.depositAddress),
@@ -97006,10 +97008,10 @@ index a874453ef..ea0774bd8 100644
 +                            onClick = { swapData.handle.requestReload() },
 +                        )
 +                    } else null,
-@@ -77 +127 @@ class SwapDetailVM(
+@@ -77 +128 @@ class SwapDetailVM(
 -                    totalFees = createTotalFeesState(swapData),
 +                    outputDetail = createOutputDetail(swapData),
-@@ -79,19 +129,18 @@ class SwapDetailVM(
+@@ -79,19 +130,18 @@ class SwapDetailVM(
 -                    timestamp =
 -                        TransactionDetailInfoRowState(
 -                            title = stringRes(R.string.transactionHistory_timestamp),
@@ -97039,7 +97041,7 @@ index a874453ef..ea0774bd8 100644
 +                            ?.takeIf { it.depositAddress == args.depositAddress }?.status,
 +                    ),
 +                    errorFooter = mapper.createTransactionDetailErrorFooter(swapData.error).takeUnless { hasDetails },
-+                    infoFooter = getSwapMessage.payoutFeedback(swapData.data) ?: when {
++                    infoFooter = swapData.data.payoutFeedback() ?: when {
 +                        hasDetails && swapData.error != null -> stringRes(R.string.private_swap_refresh_unavailable)
 +                        hasDetails && swapData.isLoading -> stringRes(R.string.private_swap_refreshing)
 +                        swapData.savedMetadata?.hasFundingReservation == true -> null
@@ -97047,7 +97049,7 @@ index a874453ef..ea0774bd8 100644
 +                        else -> null
 +                    },
 +                    offlineSupport = offlineSupport(swapData),
-@@ -99,0 +149,24 @@ class SwapDetailVM(
+@@ -99,0 +150,24 @@ class SwapDetailVM(
 +                    showLiveDetails = swapData.status != null || !hasDetails && swapData.error == null,
 +                    explorerLinks = swapData.status?.let { status ->
 +                        val testnet = co.electriccoin.zcash.ui.common.model.VersionInfo.NETWORK ==
@@ -97072,10 +97074,10 @@ index a874453ef..ea0774bd8 100644
 +                    donationBasisZec = swapData.status?.takeIf {
 +                        it.status == SUCCESS && it.destinationAsset.tokenTicker == "ZEC"
 +                    }?.executedAmountOut?.takeIf { it.signum() > 0 }?.toPlainString(),
-@@ -103 +176 @@ class SwapDetailVM(
+@@ -103 +177 @@ class SwapDetailVM(
 -                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 +                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, kotlin.time.Duration.ZERO),
-@@ -107,2 +180,12 @@ class SwapDetailVM(
+@@ -107,2 +181,12 @@ class SwapDetailVM(
 -    private fun onContactSupport(depositAddress: String) {
 -        navigationRouter.forward(SwapSupportArgs(depositAddress))
 +    private fun supportAction(): () -> Unit = object : () -> Unit {
@@ -97090,7 +97092,7 @@ index a874453ef..ea0774bd8 100644
 +                NavigationCommand.Forward(listOf(SwapSupportArgs(args.depositAddress)))
 +            }
 +        }
-@@ -111,18 +194,17 @@ class SwapDetailVM(
+@@ -111,18 +195,17 @@ class SwapDetailVM(
 -    private fun createTotalFeesState(swapData: SwapData): TransactionDetailInfoRowState =
 -        TransactionDetailInfoRowState(
 -            title = stringRes(R.string.swapAndPay_totalFees),
@@ -97126,15 +97128,15 @@ index a874453ef..ea0774bd8 100644
 +            } else {
 +                null
 +            }
-@@ -129,0 +212 @@ class SwapDetailVM(
+@@ -129,0 +213 @@ class SwapDetailVM(
 +    }
-@@ -132,4 +215 @@ class SwapDetailVM(
+@@ -132,4 +216 @@ class SwapDetailVM(
 -        val destinationAddress =
 -            swapData.status
 -                ?.destinationAddress
 -                ?.address
 +        val destinationAddress = swapData.data.recipientAddress
-@@ -138,8 +218,3 @@ class SwapDetailVM(
+@@ -138,8 +219,3 @@ class SwapDetailVM(
 -            message = destinationAddress?.let { stringResByAddress(it) },
 -            trailingIcon = R.drawable.ic_transaction_detail_info_copy,
 -            onClick =
@@ -97146,7 +97148,7 @@ index a874453ef..ea0774bd8 100644
 +            message = destinationAddress?.let { stringResByAddress(it, Ellipsize.NONE) },
 +            trailingIcon = destinationAddress?.let { R.drawable.ic_transaction_detail_info_copy },
 +            onClick = destinationAddress?.let { address -> copyDisplayed(address) }
-@@ -164,0 +240,10 @@ class SwapDetailVM(
+@@ -164,0 +241,10 @@ class SwapDetailVM(
 +    private fun offlineSupport(data: SwapData): ButtonState? {
 +        val live = data.status
 +        val saved = data.savedMetadata?.takeIf {
@@ -97157,7 +97159,7 @@ index a874453ef..ea0774bd8 100644
 +        return getSwapMessage.savedButton(saved.status, live, saved.payoutUnconfirmed, supportAction())
 +    }
 +
-@@ -168,0 +254,15 @@ class SwapDetailVM(
+@@ -168,0 +255,15 @@ class SwapDetailVM(
 +        if (swapData.error != null && (swapData.status != null || swapData.savedMetadata != null)) {
 +            return ButtonState(
 +                text = stringRes(
@@ -97173,15 +97175,15 @@ index a874453ef..ea0774bd8 100644
 +                style = ButtonStyle.SECONDARY,
 +            )
 +        }
-@@ -170,2 +270,2 @@ class SwapDetailVM(
+@@ -170,2 +271,2 @@ class SwapDetailVM(
 -            getSwapMessage.getButton(swapData.status) {
 -                onContactSupport(it)
 +            swapData.status?.takeIf { it.depositAddress.address == args.depositAddress }?.let {
 +                getSwapMessage.getButton(it, supportAction())
-@@ -179 +279 @@ class SwapDetailVM(
+@@ -179 +280 @@ class SwapDetailVM(
 -                return mapper.createTransactionDetailErrorButtonState(
 +                mapper.createTransactionDetailErrorButtonState(
-@@ -193,15 +293,3 @@ class SwapDetailVM(
+@@ -193,15 +294,3 @@ class SwapDetailVM(
 -            title =
 -                when (swapData.status?.status) {
 -                    EXPIRED -> stringRes(R.string.swapStatus_swapExpired)
@@ -97200,7 +97202,7 @@ index a874453ef..ea0774bd8 100644
 +            title = createHeaderTitle(swapData),
 +            ticker = swapData.headlineTicker(),
 +            amount = swapData.headlineAmount(),
-@@ -212,3 +300,8 @@ class SwapDetailVM(
+@@ -212,3 +301,8 @@ class SwapDetailVM(
 -                        ?.tokenIcon ?: loadingImageRes(),
 -                    imageRes(R.drawable.ic_transaction_received),
 -                    imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_zec),
@@ -97212,7 +97214,7 @@ index a874453ef..ea0774bd8 100644
 +                    }),
 +                    swapData.status?.destinationAsset?.tokenIcon ?: swapData.savedMetadata?.destination?.tokenIcon
 +                        ?: imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_zec),
-@@ -217,0 +311,24 @@ class SwapDetailVM(
+@@ -217,0 +312,24 @@ class SwapDetailVM(
 +    private fun createHeaderTitle(swapData: SwapData): StringResource? =
 +        when (swapData.status?.status ?: swapData.savedMetadata?.status) {
 +            EXPIRED -> stringRes(R.string.swapStatus_swapExpired)
@@ -97237,7 +97239,7 @@ index a874453ef..ea0774bd8 100644
 +            null -> null
 +        }
 +
-@@ -220 +337,91 @@ class SwapDetailVM(
+@@ -220 +338,91 @@ class SwapDetailVM(
 -    private fun onCopyDepositAddressClick() = copyToClipboard(args.depositAddress)
 +    internal var captureDetailVisit: HistoryVisit? = null
 +
@@ -97330,7 +97332,7 @@ index a874453ef..ea0774bd8 100644
 +    else -> (status?.amountOutFormatted ?: savedMetadata?.amountOutFormatted?.takeIf { it.signum() > 0 })
 +        ?.let { stringResByNumber(it) }
 +}
-@@ -222 +429,8 @@ class SwapDetailVM(
+@@ -222 +430,8 @@ class SwapDetailVM(
 -    private fun onCopyRecipientAddressClick(recipient: String) = copyToClipboard(recipient)
 +private fun SwapData.refundRow(): TransactionDetailInfoRowState? {
 +    val amount = data.refund
@@ -100778,7 +100780,7 @@ index a7daa6d5b..d519324aa 100644
 +    primaryButton = ButtonState(text = stringRes(R.string.transaction_retry_details), onClick = retry),
 +)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
-index 00fe60557..eb5bd6aaa 100644
+index 00fe60557..83e787466 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
 @@ -6 +6 @@ import androidx.lifecycle.viewModelScope
@@ -100788,38 +100790,39 @@ index 00fe60557..eb5bd6aaa 100644
 -import cash.z.ecc.android.sdk.model.Zip318Kind
 -import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -13,6 +11,0 @@ import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
+@@ -13,6 +12 @@ import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
 -import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_INPUT
 -import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_OUTPUT
 -import co.electriccoin.zcash.ui.common.model.SwapMode.FLEX_INPUT
 -import co.electriccoin.zcash.ui.common.model.SwapStatus.EXPIRED
 -import co.electriccoin.zcash.ui.common.model.SwapStatus.FAILED
 -import co.electriccoin.zcash.ui.common.model.SwapStatus.INCOMPLETE_DEPOSIT
-@@ -20,2 +12,0 @@ import co.electriccoin.zcash.ui.common.model.SwapStatus.PENDING
++import co.electriccoin.zcash.ui.common.mapper.payoutFeedback
+@@ -20,2 +13,0 @@ import co.electriccoin.zcash.ui.common.model.SwapStatus.PENDING
 -import co.electriccoin.zcash.ui.common.model.SwapStatus.PROCESSING
 -import co.electriccoin.zcash.ui.common.model.SwapStatus.REFUNDED
-@@ -22,0 +14 @@ import co.electriccoin.zcash.ui.common.model.SwapStatus.SUCCESS
+@@ -22,0 +15 @@ import co.electriccoin.zcash.ui.common.model.SwapStatus.SUCCESS
 +import co.electriccoin.zcash.ui.common.model.toStorageKeyId
-@@ -23,0 +16 @@ import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
+@@ -23,0 +17 @@ import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
 +import co.electriccoin.zcash.ui.common.repository.RecipientKind
-@@ -25,0 +19 @@ import co.electriccoin.zcash.ui.common.repository.ShieldTransaction
+@@ -25,0 +20 @@ import co.electriccoin.zcash.ui.common.repository.ShieldTransaction
 +import co.electriccoin.zcash.ui.common.repository.TransactionNoteOwner
-@@ -28 +21,0 @@ import co.electriccoin.zcash.ui.common.usecase.DetailedTransactionData
+@@ -28 +22,0 @@ import co.electriccoin.zcash.ui.common.usecase.DetailedTransactionData
 -import co.electriccoin.zcash.ui.common.usecase.FlipTransactionBookmarkUseCase
-@@ -31,0 +25,2 @@ import co.electriccoin.zcash.ui.common.usecase.SendTransactionAgainUseCase
+@@ -31,0 +26,2 @@ import co.electriccoin.zcash.ui.common.usecase.SendTransactionAgainUseCase
 +import co.electriccoin.zcash.ui.common.usecase.SetTransactionBookmarkUseCase
 +import co.electriccoin.zcash.ui.common.usecase.SwapQuoteStatusData
-@@ -33,0 +29 @@ import co.electriccoin.zcash.ui.design.component.IconButtonState
+@@ -33,0 +30 @@ import co.electriccoin.zcash.ui.design.component.IconButtonState
 +import co.electriccoin.zcash.ui.design.util.Ellipsize
-@@ -35,2 +30,0 @@ import co.electriccoin.zcash.ui.design.util.StringResource
+@@ -35,2 +31,0 @@ import co.electriccoin.zcash.ui.design.util.StringResource
 -import co.electriccoin.zcash.ui.design.util.TickerLocation.HIDDEN
 -import co.electriccoin.zcash.ui.design.util.imageRes
-@@ -42,0 +37 @@ import co.electriccoin.zcash.ui.design.util.stringResByTransactionId
+@@ -42,0 +38 @@ import co.electriccoin.zcash.ui.design.util.stringResByTransactionId
 +import co.electriccoin.zcash.ui.navigateFromVisit
-@@ -56,2 +50,0 @@ import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
+@@ -56,2 +51,0 @@ import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 -import co.electriccoin.zcash.ui.util.loggableNot
 -import kotlinx.coroutines.Dispatchers
-@@ -60,4 +53,5 @@ import kotlinx.coroutines.flow.SharingStarted
+@@ -60,4 +54,5 @@ import kotlinx.coroutines.flow.SharingStarted
 -import kotlinx.coroutines.flow.WhileSubscribed
 -import kotlinx.coroutines.flow.filterNotNull
 -import kotlinx.coroutines.flow.first
@@ -100829,27 +100832,27 @@ index 00fe60557..eb5bd6aaa 100644
 +import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.flow.flatMapLatest
 +import kotlinx.coroutines.flow.transformLatest
-@@ -64,0 +59 @@ import kotlinx.coroutines.flow.stateIn
+@@ -64,0 +60 @@ import kotlinx.coroutines.flow.stateIn
 +import kotlinx.coroutines.isActive
-@@ -66 +60,0 @@ import kotlinx.coroutines.launch
+@@ -66 +61,0 @@ import kotlinx.coroutines.launch
 -import kotlinx.coroutines.withContext
-@@ -76 +70 @@ class TransactionDetailVM(
+@@ -76 +71 @@ class TransactionDetailVM(
 -    private val flipTransactionBookmark: FlipTransactionBookmarkUseCase,
 +    private val setTransactionBookmark: SetTransactionBookmarkUseCase,
-@@ -80 +74,3 @@ class TransactionDetailVM(
+@@ -80 +75,3 @@ class TransactionDetailVM(
 -    val log = loggableNot("TransactionDetailVM")
 +    private val reload = MutableStateFlow(0L)
 +
 +    @OptIn(ExperimentalCoroutinesApi::class)
-@@ -82,2 +78,2 @@ class TransactionDetailVM(
+@@ -82,2 +79,2 @@ class TransactionDetailVM(
 -        getTransactionDetailById
 -            .observe(transactionDetailArgs.transactionId)
 +        reload
 +            .flatMapLatest { getTransactionDetailById.observe(transactionDetailArgs.transactionId) }
-@@ -86 +82 @@ class TransactionDetailVM(
+@@ -86 +83 @@ class TransactionDetailVM(
 -                started = SharingStarted.WhileSubscribed(),
 +                started = SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
-@@ -93,30 +89,11 @@ class TransactionDetailVM(
+@@ -93,30 +90,11 @@ class TransactionDetailVM(
 -            .filterNotNull()
 -            .mapLatest { transaction ->
 -                var info = createTransactionInfoState(transaction)
@@ -100891,10 +100894,10 @@ index 00fe60557..eb5bd6aaa 100644
 +                } else {
 +                    emit(loadedState(data))
 +                }
-@@ -125 +102 @@ class TransactionDetailVM(
+@@ -125 +103 @@ class TransactionDetailVM(
 -                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 +                started = SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
-@@ -129,7 +106,56 @@ class TransactionDetailVM(
+@@ -129,7 +107,56 @@ class TransactionDetailVM(
 -    init {
 -        viewModelScope.launch {
 -            withContext(Dispatchers.Default) {
@@ -100952,13 +100955,13 @@ index 00fe60557..eb5bd6aaa 100644
 +            infoFooter = when {
 +                info !is SendSwapState -> null
 +                transaction.swap?.status is co.electriccoin.zcash.ui.common.model.UnconfirmedPayout ->
-+                    getSwapMessage.payoutFeedback(transaction.swap)
++                    transaction.swap.payoutFeedback()
 +                transaction.swap?.isLoading == true -> stringRes(R.string.private_swap_refreshing)
 +                transaction.swap?.status?.status == PENDING && info.status == PENDING &&
 +                    transaction.metadata.swapMetadata?.fundingNotSubmitted != true ->
 +                    stringRes(R.string.deposits_info)
 +                else -> null
-@@ -136,0 +163,14 @@ class TransactionDetailVM(
+@@ -136,0 +164,14 @@ class TransactionDetailVM(
 +        )
 +    }
 +
@@ -100973,7 +100976,7 @@ index 00fe60557..eb5bd6aaa 100644
 +            state.value.unreadMemoOwner == owner && transaction.value?.unreadMemoOwner() == owner
 +        ) {
 +            markTxMemoAsRead(transactionDetailArgs.transactionId, owner)
-@@ -162,2 +202,21 @@ class TransactionDetailVM(
+@@ -162,2 +203,21 @@ class TransactionDetailVM(
 -    private fun onAddOrEditNoteClick() {
 -        navigationRouter.forward(TransactionNote(transactionDetailArgs.transactionId))
 +    private fun memoState(detail: DetailedTransactionData) =
@@ -100997,7 +101000,7 @@ index 00fe60557..eb5bd6aaa 100644
 +        if (viewModelScope.isActive && this.transaction.value === transaction && text.isNotEmpty()) {
 +            copyToClipboard(text)
 +        }
-@@ -168 +227,6 @@ class TransactionDetailVM(
+@@ -168 +228,6 @@ class TransactionDetailVM(
 -        log("createTransactionInfoState ${transaction.transaction}")
 +        fun onCopyToClipboard(text: String) = copyCurrent(transaction, text)
 +
@@ -101005,11 +101008,11 @@ index 00fe60557..eb5bd6aaa 100644
 +        val idLabel = stringResByTransactionId(value = id, abbreviated = false)
 +        val copyId = { onCopyToClipboard(id) }
 +        val address = transaction.recipient?.address?.takeIf { it.isNotBlank() && !transaction.unknownDeposit }
-@@ -170,0 +235,3 @@ class TransactionDetailVM(
+@@ -170,0 +236,3 @@ class TransactionDetailVM(
 +                val swap = transaction.swap ?: transaction.metadata.swapMetadata?.let {
 +                    SwapQuoteStatusData(isLoading = false)
 +                }
-@@ -172,5 +239,16 @@ class TransactionDetailVM(
+@@ -172,5 +240,16 @@ class TransactionDetailVM(
 -                    transaction.swap != null -> {
 -                        val recipient =
 -                            transaction.swap.status
@@ -101031,7 +101034,7 @@ index 00fe60557..eb5bd6aaa 100644
 +                            live ?: transaction.offlineDeposit()
 +                                ?: saved?.recordedStatus?.takeIf { it.isTerminal || saved.payoutUnconfirmed }
 +                        }
-@@ -178,2 +256,11 @@ class TransactionDetailVM(
+@@ -178,2 +257,11 @@ class TransactionDetailVM(
 -                            status = transaction.swap.status?.status,
 -                            message = getSwapMessage.getMessage(transaction.swap.status),
 +                            status = outcome,
@@ -101045,7 +101048,7 @@ index 00fe60557..eb5bd6aaa 100644
 +                                savedStatus = transaction.offlineDeposit(),
 +                            ),
 +                            diagnostics = expandedDiagnostics(transaction, swap),
-@@ -182,17 +269,4 @@ class TransactionDetailVM(
+@@ -182,17 +270,4 @@ class TransactionDetailVM(
 -                                    swap = transaction.swap.status,
 -                                    originAsset = transaction.swap.originAsset,
 -                                    destinationAsset = transaction.swap.destinationAsset
@@ -101067,19 +101070,19 @@ index 00fe60557..eb5bd6aaa 100644
 +                                    originAsset = swap.originAsset,
 +                                    destinationAsset = swap.destinationAsset,
 +                                    funding = funding,
-@@ -199,0 +274,4 @@ class TransactionDetailVM(
+@@ -199,0 +275,4 @@ class TransactionDetailVM(
 +                            depositAddress = address?.let { stringResByAddress(it, Ellipsize.NONE) },
 +                            totalFees = createFeeStringRes(transaction),
 +                            recipientAddress = recipient?.let { stringResByAddress(it, Ellipsize.NONE) },
 +                            transactionId = idLabel,
-@@ -201,2 +279 @@ class TransactionDetailVM(
+@@ -201,2 +280 @@ class TransactionDetailVM(
 -                                transaction.swap.status
 -                                    ?.refundedFormatted
 +                                swap.refund
-@@ -205,2 +281,0 @@ class TransactionDetailVM(
+@@ -205,2 +282,0 @@ class TransactionDetailVM(
 -                                    }?.takeIf {
 -                                        transaction.swap.status.status == REFUNDED
-@@ -208,6 +283 @@ class TransactionDetailVM(
+@@ -208,6 +284 @@ class TransactionDetailVM(
 -                            onTransactionIdClick = {
 -                                onCopyToClipboard(transaction.transaction.id.txIdString())
 -                            },
@@ -101087,10 +101090,10 @@ index 00fe60557..eb5bd6aaa 100644
 -                                onCopyToClipboard(transaction.recipient?.address.orEmpty())
 -                            },
 +                            onTransactionIdClick = copyId,
-@@ -221 +291 @@ class TransactionDetailVM(
+@@ -221 +292 @@ class TransactionDetailVM(
 -                                transaction.swap.status?.maxSlippage?.let {
 +                                swap.status?.maxSlippage?.let {
-@@ -225,3 +295,20 @@ class TransactionDetailVM(
+@@ -225,3 +296,20 @@ class TransactionDetailVM(
 -                            isSlippageRealized = transaction.swap.status?.isSlippageRealized == true,
 -                            isPending = isPending(transaction),
 -                            completedTimestamp = createTimestampStringRes(transaction),
@@ -101114,12 +101117,12 @@ index 00fe60557..eb5bd6aaa 100644
 +                                            co.electriccoin.zcash.ui.common.model.SwapStatus.SUCCESS
 +                                    }?.toPlainString()
 +                            },
-@@ -231 +318 @@ class TransactionDetailVM(
+@@ -231 +319 @@ class TransactionDetailVM(
 -                    transaction.recipient is WalletAddress.Transparent -> {
 +                    transaction.recipient is WalletAddress.Transparent && !transaction.unknownDeposit -> {
-@@ -232,0 +320 @@ class TransactionDetailVM(
+@@ -232,0 +321 @@ class TransactionDetailVM(
 +                            recipientKind = transaction.transaction.recipientKind,
-@@ -234,10 +322,3 @@ class TransactionDetailVM(
+@@ -234,10 +323,3 @@ class TransactionDetailVM(
 -                            address = stringRes(transaction.recipient.address),
 -                            addressAbbreviated = stringResByAddress(transaction.recipient.address),
 -                            transactionId =
@@ -101133,7 +101136,7 @@ index 00fe60557..eb5bd6aaa 100644
 +                            address = transaction.recipient.address,
 +                            transactionId = idLabel,
 +                            onTransactionIdClick = copyId,
-@@ -254,16 +335,7 @@ class TransactionDetailVM(
+@@ -254,16 +336,7 @@ class TransactionDetailVM(
 -                            contact = transaction.contact?.let { stringRes(it.name) },
 -                            address =
 -                                stringResByAddress(
@@ -101157,7 +101160,7 @@ index 00fe60557..eb5bd6aaa 100644
 +                            transactionId = idLabel,
 +                            onTransactionIdClick = copyId,
 +                            onTransactionAddressClick = address?.let { { onCopyToClipboard(it) } },
-@@ -272,9 +344 @@ class TransactionDetailVM(
+@@ -272,9 +345 @@ class TransactionDetailVM(
 -                            memo =
 -                                TransactionDetailMemosState(
 -                                    transaction.memos.orEmpty().map { memo ->
@@ -101168,10 +101171,10 @@ index 00fe60557..eb5bd6aaa 100644
 -                                    }
 -                                ),
 +                            memo = memoState(transaction),
-@@ -289 +353 @@ class TransactionDetailVM(
+@@ -289 +354 @@ class TransactionDetailVM(
 -                if (transaction.transaction.transactionOutputs.all { it.pool == TransactionPool.TRANSPARENT }) {
 +                if (!transaction.needsReceivedMemoSection()) {
-@@ -291,8 +355,2 @@ class TransactionDetailVM(
+@@ -291,8 +356,2 @@ class TransactionDetailVM(
 -                        transactionId =
 -                            stringResByTransactionId(
 -                                value = transaction.transaction.id.txIdString(),
@@ -101182,7 +101185,7 @@ index 00fe60557..eb5bd6aaa 100644
 -                        },
 +                        transactionId = idLabel,
 +                        onTransactionIdClick = copyId,
-@@ -305,8 +363,2 @@ class TransactionDetailVM(
+@@ -305,8 +364,2 @@ class TransactionDetailVM(
 -                        transactionId =
 -                            stringResByTransactionId(
 -                                value = transaction.transaction.id.txIdString(),
@@ -101193,7 +101196,7 @@ index 00fe60557..eb5bd6aaa 100644
 -                        },
 +                        transactionId = idLabel,
 +                        onTransactionIdClick = copyId,
-@@ -314,9 +366 @@ class TransactionDetailVM(
+@@ -314,9 +367 @@ class TransactionDetailVM(
 -                        memo =
 -                            TransactionDetailMemosState(
 -                                transaction.memos?.map { memo ->
@@ -101204,7 +101207,7 @@ index 00fe60557..eb5bd6aaa 100644
 -                                }
 -                            ),
 +                        memo = memoState(transaction),
-@@ -331,8 +375,2 @@ class TransactionDetailVM(
+@@ -331,8 +376,2 @@ class TransactionDetailVM(
 -                    transactionId =
 -                        stringResByTransactionId(
 -                            value = transaction.transaction.id.txIdString(),
@@ -101215,7 +101218,7 @@ index 00fe60557..eb5bd6aaa 100644
 -                    },
 +                    transactionId = idLabel,
 +                    onTransactionIdClick = copyId,
-@@ -348,7 +386,2 @@ class TransactionDetailVM(
+@@ -348,7 +387,2 @@ class TransactionDetailVM(
 -    private fun createFeeStringRes(data: DetailedTransactionData): StringResource {
 -        val feePaid =
 -            data.transaction.fee.takeIf { data.transaction !is ReceiveTransaction }
@@ -101225,12 +101228,12 @@ index 00fe60557..eb5bd6aaa 100644
 -    }
 +    private fun createFeeStringRes(data: DetailedTransactionData): StringResource =
 +        data.transaction.fee?.let { stringRes(it) } ?: stringRes(R.string.transaction_detail_fee_unavailable)
-@@ -357 +390 @@ class TransactionDetailVM(
+@@ -357 +391 @@ class TransactionDetailVM(
 -        mapper.createTransactionDetailTimestamp(data.transaction.timestamp)
 +        mapper.createLocalTransactionTiming(data.transaction)
-@@ -358,0 +392 @@ class TransactionDetailVM(
+@@ -358,0 +393 @@ class TransactionDetailVM(
 +    // Ordinary rows use this flag to label the missing timestamp as a status.
-@@ -361,4 +395,13 @@ class TransactionDetailVM(
+@@ -361,4 +396,13 @@ class TransactionDetailVM(
 -    private fun onCopyToClipboard(text: String) {
 -        copyToClipboard(
 -            value = text
@@ -101248,7 +101251,7 @@ index 00fe60557..eb5bd6aaa 100644
 +                onContactSupport(data, saved.depositAddress)
 +            }
 +        }
-@@ -369,0 +413,15 @@ class TransactionDetailVM(
+@@ -369,0 +414,15 @@ class TransactionDetailVM(
 +    private fun DetailedTransactionData.offlineDeposit() =
 +        swap?.offlineDeposit(transaction.recipient, metadata.swapMetadata)
 +
@@ -101264,7 +101267,7 @@ index 00fe60557..eb5bd6aaa 100644
 +            getSwapMessage.canRefreshReport(swap?.status, savedWarning()) ||
 +            swap?.hasIdleRefund(transaction.recipient) == true
 +
-@@ -371,4 +429,8 @@ class TransactionDetailVM(
+@@ -371,4 +430,8 @@ class TransactionDetailVM(
 -        val supportButton =
 -            getSwapMessage.getButton(data.swap?.status) {
 -                onContactSupport(it)
@@ -101277,16 +101280,16 @@ index 00fe60557..eb5bd6aaa 100644
 +            )
 +        }
 +        val supportButton = liveDiagnostics(data)
-@@ -387 +449 @@ class TransactionDetailVM(
+@@ -387 +450 @@ class TransactionDetailVM(
 -            data.swap != null -> {
 +            data.swap != null || data.metadata.swapMetadata != null || !data.contactLoaded -> {
-@@ -392 +454,4 @@ class TransactionDetailVM(
+@@ -392 +455,4 @@ class TransactionDetailVM(
 -                if (data.transaction is SendTransaction) {
 +                if (data.transaction is SendTransaction &&
 +                    data.transaction.recipientKind == RecipientKind.PAYMENT &&
 +                    !data.recipient?.address.isNullOrBlank()
 +                ) {
-@@ -402,8 +467,14 @@ class TransactionDetailVM(
+@@ -402,8 +468,14 @@ class TransactionDetailVM(
 -            else -> {
 -                if (data.transaction is SendTransaction) {
 -                    ButtonState(
@@ -101309,17 +101312,17 @@ index 00fe60557..eb5bd6aaa 100644
 +            data.recipient is WalletAddress.Transparent && data.repeatCandidate && data.transaction.memoCount == 0 ->
 +                memoState(data).onRetry?.let {
 +                    ButtonState(text = stringRes(R.string.transaction_retry_details), onClick = it)
-@@ -411 +482,2 @@ class TransactionDetailVM(
+@@ -411 +483,2 @@ class TransactionDetailVM(
 -            }
 +
 +            else -> null
-@@ -412,0 +485,5 @@ class TransactionDetailVM(
+@@ -412,0 +486,5 @@ class TransactionDetailVM(
 +
 +    private fun liveDiagnostics(data: DetailedTransactionData): ButtonState? {
 +        val report = data.swap?.status?.takeIf { it.depositAddress.address == data.transaction.recipient }
 +            ?: return null
 +        return getSwapMessage.getButton(report) { onContactSupport(data, report.depositAddress.address) }
-@@ -415,2 +492,7 @@ class TransactionDetailVM(
+@@ -415,2 +493,7 @@ class TransactionDetailVM(
 -    private fun onContactSupport(depositAddress: String) {
 -        navigationRouter.forward(SwapSupportArgs(depositAddress))
 +    private fun onContactSupport(data: DetailedTransactionData, depositAddress: String) {
@@ -101329,7 +101332,7 @@ index 00fe60557..eb5bd6aaa 100644
 +        navigationRouter.navigateFromVisit(entry, active) {
 +            NavigationCommand.Forward(listOf(SwapSupportArgs(depositAddress)))
 +        }
-@@ -420,2 +502,10 @@ class TransactionDetailVM(
+@@ -420,2 +503,10 @@ class TransactionDetailVM(
 -        fun createAddNoteButtonState() =
 -            ButtonState(
 +        fun createAddNoteButtonState(): ButtonState? {
@@ -101342,7 +101345,7 @@ index 00fe60557..eb5bd6aaa 100644
 +                owner.token,
 +            )
 +            return ButtonState(
-@@ -428 +518,8 @@ class TransactionDetailVM(
+@@ -428 +519,8 @@ class TransactionDetailVM(
 -                onClick = ::onAddOrEditNoteClick
 +                onClick = {
 +                    val current = this.transaction.value
@@ -101352,9 +101355,9 @@ index 00fe60557..eb5bd6aaa 100644
 +                        navigationRouter.forward(route)
 +                    }
 +                }
-@@ -429,0 +527 @@ class TransactionDetailVM(
+@@ -429,0 +528 @@ class TransactionDetailVM(
 +        }
-@@ -444,2 +542,5 @@ class TransactionDetailVM(
+@@ -444,2 +543,5 @@ class TransactionDetailVM(
 -        transaction.recipient?.let {
 -            navigationRouter.forward(AddZashiABContactArgs(it.address))
 +        val address = transaction.recipient?.address
@@ -101362,7 +101365,7 @@ index 00fe60557..eb5bd6aaa 100644
 +        val (entry, current) = captureDetailVisit?.invoke() ?: return
 +        navigationRouter.navigateFromVisit(entry, { current() && this.transaction.value === transaction }) {
 +            NavigationCommand.Forward(listOf(AddZashiABContactArgs(address)))
-@@ -449,100 +550 @@ class TransactionDetailVM(
+@@ -449,100 +551 @@ class TransactionDetailVM(
 -    private fun onSendAgainClick(transaction: DetailedTransactionData) =
 -        viewModelScope.launch { sendTransactionAgain(transaction) }
 -
@@ -101464,7 +101467,7 @@ index 00fe60557..eb5bd6aaa 100644
 -                                            PROCESSING,
 -                                            PENDING -> stringRes(R.string.swapStatus_paying)
 +    internal var captureDetailVisit: HistoryVisit? = null
-@@ -550,73 +552,8 @@ class TransactionDetailVM(
+@@ -550,73 +553,8 @@ class TransactionDetailVM(
 -                                            INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_paymentIncomplete)
 -
 -                                            SUCCESS -> stringRes(R.string.swapStatus_paid)
@@ -101546,15 +101549,15 @@ index 00fe60557..eb5bd6aaa 100644
 +            }
 +        }
 +    }
-@@ -626 +563 @@ class TransactionDetailVM(
+@@ -626 +564 @@ class TransactionDetailVM(
 -    private fun onBookmarkClick() =
 +    private fun onBookmarkClick(owner: TransactionNoteOwner, bookmarked: Boolean) =
-@@ -628 +565,3 @@ class TransactionDetailVM(
+@@ -628 +566,3 @@ class TransactionDetailVM(
 -            flipTransactionBookmark(transactionDetailArgs.transactionId)
 +            if (transaction.value?.metadata?.noteOwner == owner) {
 +                setTransactionBookmark(transactionDetailArgs.transactionId, owner, bookmarked)
 +            }
-@@ -630,0 +570,10 @@ class TransactionDetailVM(
+@@ -630,0 +571,10 @@ class TransactionDetailVM(
 +
 +// A batch lookup can fail independently of the memo read. Missing outputs do not prove a public receipt.
 +private fun DetailedTransactionData.needsReceivedMemoSection(): Boolean {

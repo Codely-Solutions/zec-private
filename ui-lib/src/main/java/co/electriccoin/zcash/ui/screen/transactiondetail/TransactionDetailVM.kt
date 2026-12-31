@@ -9,6 +9,7 @@ import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
+import co.electriccoin.zcash.ui.common.mapper.payoutFeedback
 import co.electriccoin.zcash.ui.common.model.SwapStatus.PENDING
 import co.electriccoin.zcash.ui.common.model.SwapStatus.SUCCESS
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
@@ -153,7 +154,7 @@ class TransactionDetailVM(
             infoFooter = when {
                 info !is SendSwapState -> null
                 transaction.swap?.status is co.electriccoin.zcash.ui.common.model.UnconfirmedPayout ->
-                    getSwapMessage.payoutFeedback(transaction.swap)
+                    transaction.swap.payoutFeedback()
                 transaction.swap?.isLoading == true -> stringRes(R.string.private_swap_refreshing)
                 transaction.swap?.status?.status == PENDING && info.status == PENDING &&
                     transaction.metadata.swapMetadata?.fundingNotSubmitted != true ->

@@ -11,6 +11,7 @@ import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 import co.electriccoin.zcash.ui.common.repository.paymentRecipientHash
 import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
+import co.electriccoin.zcash.ui.common.mapper.payoutFeedback
 import co.electriccoin.zcash.ui.common.model.SwapStatus.EXPIRED
 import co.electriccoin.zcash.ui.common.model.SwapStatus.FAILED
 import co.electriccoin.zcash.ui.common.model.SwapStatus.INCOMPLETE_DEPOSIT
@@ -136,7 +137,7 @@ class SwapDetailVM(
                             ?.takeIf { it.depositAddress == args.depositAddress }?.status,
                     ),
                     errorFooter = mapper.createTransactionDetailErrorFooter(swapData.error).takeUnless { hasDetails },
-                    infoFooter = getSwapMessage.payoutFeedback(swapData.data) ?: when {
+                    infoFooter = swapData.data.payoutFeedback() ?: when {
                         hasDetails && swapData.error != null -> stringRes(R.string.private_swap_refresh_unavailable)
                         hasDetails && swapData.isLoading -> stringRes(R.string.private_swap_refreshing)
                         swapData.savedMetadata?.hasFundingReservation == true -> null
