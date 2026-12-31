@@ -5,6 +5,13 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
@@ -152,6 +159,36 @@ class ScanWarningTest {
         val app = RuntimeEnvironment.getApplication()
         compose.onNodeWithContentDescription(app.getString(R.string.scan_keystone_torch_content_description))
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun identicalRetriesRevealAnOffscreenWarning() {
+        val attempts = mutableListOf<String>()
+        compose.setContent {
+            ZcashTheme {
+                Column(Modifier.height(124.dp).verticalScroll(rememberScrollState())) {
+                    ScanBottomItems(
+                        validationResult = ScanValidationState.INVALID_IMAGE,
+                        scanState = ScanScreenState.Permission,
+                        onOpenSettings = {},
+                        onBack = {},
+                        onImport = { attempts += "photo" },
+                        onPaste = { attempts += "paste" },
+                    )
+                }
+            }
+        }
+        val app = RuntimeEnvironment.getApplication()
+        val warning = compose.onNodeWithText(app.getString(R.string.scan_invalidImage))
+        for (label in listOf(R.string.scan_open_qr_image, R.string.scan_pasteLink)) {
+            compose.onNodeWithText(app.getString(R.string.scan_openSettings)).performScrollTo()
+            val action = compose.onNodeWithText(app.getString(label)).performScrollTo().assertIsDisplayed()
+            warning.assertIsNotDisplayed()
+            action.performClick()
+            compose.waitForIdle()
+            warning.assertIsDisplayed()
+        }
+        assertEquals(listOf("photo", "paste"), attempts)
     }
 
     @Test
