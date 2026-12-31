@@ -9,6 +9,8 @@ import co.electriccoin.zcash.ui.common.provider.IsExchangeRateEnabledStorageProv
 import co.electriccoin.zcash.ui.common.provider.PreferredFiatProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
+import co.electriccoin.zcash.ui.common.wallet.usableConversion
+import co.electriccoin.zcash.ui.common.model.VersionInfo
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -49,6 +51,7 @@ class ExchangeRateRepositoryTest {
     fun anExplicitRefreshCanRecoverAfterTheFirstSdkLookupFails() = runTest {
         val enabled = MutableStateFlow<Boolean?>(null)
         val recovered = FiatCurrencyConversion(Clock.System.now(), 100.0, FiatCurrency.USD)
+        val saved = if (VersionInfo.IS_CMC_AVAILABLE) FiatCurrency.USD else FiatCurrency("EUR")
         val sdk = mockk<Synchronizer>(relaxed = true)
         val source = mockk<ExchangeRateDataSource> {
             coEvery { getExchangeRate(any()) } throws ExchangeRateUnavailable()
@@ -59,7 +62,7 @@ class ExchangeRateRepositoryTest {
         }
         val repository = ExchangeRateRepositoryImpl(
             mockk<IsExchangeRateEnabledStorageProvider> { every { observe() } returns enabled },
-            mockk<PreferredFiatProvider> { every { observe() } returns flowOf(FiatCurrency.USD) },
+            mockk<PreferredFiatProvider> { every { observe() } returns flowOf(saved) },
             source,
             mockk<SynchronizerProvider> { coEvery { getSynchronizer() } returns sdk },
             scope = backgroundScope,
@@ -77,40 +80,22 @@ class ExchangeRateRepositoryTest {
             assertNull(missing.currencyConversion)
             assertTrue(missing.isRefreshEnabled)
             missing.onRefresh()
-            rates.first { it.currencyConversion == recovered && !it.isRefreshEnabled }
+            val ready = rates.first { it.currencyConversion == recovered && !it.isRefreshEnabled }
+            assertEquals(FiatCurrency.USD, ready.expectedCurrency)
+            assertEquals(recovered, ready.usableConversion())
             coVerify(exactly = 2) { source.getExchangeRate(FiatCurrency.USD) }
         }
     }
 
     @Test
-    fun fallsBackWhenCmcUnavailableAndFiatIsUsd() {
-        assertTrue(
-            shouldFallBackToSynchronizerRoute(isCmcAvailable = false, fiat = FiatCurrency.USD)
-        )
-    }
-
-    @Test
-    fun fallsBackWhenCmcUnavailableAndFiatIsNonUsd() {
-        // CMC is the only rate source when unavailable, so the USD-only synchronizer route is used
-        // regardless of the preferred fiat (e.g. a stale non-USD preference from a prior build).
-        assertTrue(
-            shouldFallBackToSynchronizerRoute(isCmcAvailable = false, fiat = FiatCurrency("EUR"))
-        )
-    }
-
-    @Test
-    fun fallsBackWhenCmcAvailableAndFiatIsUsd() {
-        assertTrue(
-            shouldFallBackToSynchronizerRoute(isCmcAvailable = true, fiat = FiatCurrency.USD)
-        )
-    }
-
-    @Test
-    fun doesNotFallBackWhenCmcAvailableAndFiatIsNonUsd() {
-        // The synchronizer route only provides a USD rate, so it cannot serve a non-USD fiat.
-        assertFalse(
-            shouldFallBackToSynchronizerRoute(isCmcAvailable = true, fiat = FiatCurrency("EUR"))
-        )
+    fun onlyConfiguredProvidersCanUseAnotherCurrency() {
+        val euro = FiatCurrency("EUR")
+        assertEquals(euro, supportedFiat(euro, isCmcAvailable = true))
+        assertEquals(FiatCurrency.USD, supportedFiat(euro, isCmcAvailable = false))
+        for (configured in listOf(false, true)) {
+            assertEquals(FiatCurrency.USD, supportedFiat(null, configured))
+            assertEquals(FiatCurrency.USD, supportedFiat(FiatCurrency.USD, configured))
+        }
     }
 
     // region classifyExchangeRateError

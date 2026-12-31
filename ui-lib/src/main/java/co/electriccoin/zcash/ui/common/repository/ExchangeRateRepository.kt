@@ -68,7 +68,7 @@ class ExchangeRateRepositoryImpl(
     private val preferredFiat =
         preferredFiatProvider
             .observe()
-            .map { it ?: FiatCurrency.USD }
+            .map { supportedFiat(it, VersionInfo.IS_CMC_AVAILABLE) }
             .distinctUntilChanged()
             .stateIn(
                 scope = scope,
@@ -102,7 +102,7 @@ class ExchangeRateRepositoryImpl(
                                             )
                                         )
                                     }.catch { error ->
-                                        if (shouldFallBackToSynchronizerRoute(VersionInfo.IS_CMC_AVAILABLE, fiat)) {
+                                        if (fiat == FiatCurrency.USD) {
                                             synchronizerProvider.getSynchronizer().refreshExchangeRateUsd()
                                             emitAll(
                                                 exchangeRateDataSource
@@ -224,18 +224,10 @@ class ExchangeRateRepositoryImpl(
     }
 }
 
-/**
- * Decides whether to fall back to the SDK synchronizer route when the CMC exchange-rate lookup
- * fails or is unavailable. The synchronizer route only provides a USD rate.
- *
- * - When CMC is not available it is the only rate source, so always fall back regardless of [fiat].
- * - When CMC is available, only fall back for USD; for any other fiat the synchronizer route
- *   cannot provide a matching rate.
- */
-internal fun shouldFallBackToSynchronizerRoute(
-    isCmcAvailable: Boolean,
-    fiat: FiatCurrency,
-): Boolean = !isCmcAvailable || fiat == FiatCurrency.USD
+// A USD-only build can inherit a currency from a build with a provider key.
+// Keep the stored preference intact and label the SDK rate in its actual currency.
+internal fun supportedFiat(preferred: FiatCurrency?, isCmcAvailable: Boolean): FiatCurrency =
+    preferred?.takeIf { isCmcAvailable } ?: FiatCurrency.USD
 
 /**
  * Maps a CMC exchange-rate failure to the user-facing [ExchangeRateError], or `null` when the
