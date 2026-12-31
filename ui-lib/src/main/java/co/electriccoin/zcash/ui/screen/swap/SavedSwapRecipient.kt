@@ -22,6 +22,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
+import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.design.component.ChipButtonState
@@ -64,6 +65,7 @@ internal fun SwapRecipientField(
     scanner: IconButtonState,
     bookTag: String,
     scanTag: String,
+    isRefund: Boolean = false,
 ) {
     ZashiAddressTextField(
         state = address,
@@ -106,7 +108,10 @@ internal fun SwapRecipientField(
                     ) {
                         ZashiChipButton(
                             saved.chip,
-                            onClickLabel = stringRes(co.electriccoin.zcash.ui.R.string.swap_clear_recipient).getValue(),
+                            onClickLabel =
+                                stringRes(
+                                    if (isRefund) R.string.swap_clear_refund_address else R.string.swap_clear_recipient
+                                ).getValue(),
                             contentPadding = PaddingValues(start = 10.dp, top = 4.5.dp, end = 4.5.dp, bottom = 4.5.dp),
                             useTint = false,
                             shape = RoundedCornerShape(6.dp),

@@ -344,6 +344,7 @@ private fun ColumnScope.AddressTextField(state: SwapState) {
         address = state.address,
         placeholder = state.addressPlaceholder,
         saved = state.addressContact,
+        isRefund = state.addressLocation == TOP,
         book = state.addressBookButton,
         scanner = state.qrScannerButton,
         bookTag = SwapTag.SWAP_ADDRESS_BOOK_BUTTON,

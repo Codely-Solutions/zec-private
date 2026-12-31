@@ -65,15 +65,20 @@ class SwapUnitLayoutTest {
             ),
             blockchain = SwapAssetTestFixture.blockchain("btc")
         )
+        val location = mutableStateOf(SwapState.AddressLocation.TOP)
         val saved = mutableStateOf(true)
         compose.setContent {
             val chip = if (saved.value) contact.savedRecipient(true) { saved.value = false } else null
             ZcashTheme {
-                SwapView(SwapState.previewViewOnly.copy(addressContact = chip), ZashiMainTopAppBarStateFixture.new())
+                val state = SwapState.previewViewOnly.copy(addressContact = chip, addressLocation = location.value)
+                SwapView(state, ZashiMainTopAppBarStateFixture.new())
             }
         }
         val destination = compose.onNodeWithText("BTC\n$address")
         destination.performScrollTo().assertIsDisplayed()
+        val refund = compose.onNodeWithText("Alice").performScrollTo()
+        assertEquals("Quitar dirección de reembolso", refund.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
+        compose.runOnIdle { location.value = SwapState.AddressLocation.BOTTOM }
         val selected = compose.onNodeWithText("Alice").performScrollTo()
         assertEquals("Quitar destinatario", selected.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
         selected.performClick()

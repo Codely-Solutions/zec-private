@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="swap_clear_refund_address">Clear refund address</string>
     <string name="swap_clear_recipient">Clear recipient</string>
     <string name="swap_enter_usd">Enter amount in USD</string>
     <string name="swap_enter_token">Enter amount in tokens</string>

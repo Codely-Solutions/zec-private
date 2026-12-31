@@ -96877,10 +96877,10 @@ index 000000000..5e20fa517
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SavedSwapRecipient.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SavedSwapRecipient.kt
 new file mode 100644
-index 000000000..ca7c13bd3
+index 000000000..98d4a6473
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SavedSwapRecipient.kt
-@@ -0,0 +1,159 @@
+@@ -0,0 +1,164 @@
 +package co.electriccoin.zcash.ui.screen.swap
 +
 +import androidx.compose.foundation.BorderStroke
@@ -96905,6 +96905,7 @@ index 000000000..ca7c13bd3
 +import androidx.compose.ui.text.input.KeyboardType
 +import androidx.compose.ui.text.style.TextDirection
 +import androidx.compose.ui.unit.dp
++import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
 +import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 +import co.electriccoin.zcash.ui.design.component.ChipButtonState
@@ -96947,6 +96948,7 @@ index 000000000..ca7c13bd3
 +    scanner: IconButtonState,
 +    bookTag: String,
 +    scanTag: String,
++    isRefund: Boolean = false,
 +) {
 +    ZashiAddressTextField(
 +        state = address,
@@ -96989,7 +96991,10 @@ index 000000000..ca7c13bd3
 +                    ) {
 +                        ZashiChipButton(
 +                            saved.chip,
-+                            onClickLabel = stringRes(co.electriccoin.zcash.ui.R.string.swap_clear_recipient).getValue(),
++                            onClickLabel =
++                                stringRes(
++                                    if (isRefund) R.string.swap_clear_refund_address else R.string.swap_clear_recipient
++                                ).getValue(),
 +                            contentPadding = PaddingValues(start = 10.dp, top = 4.5.dp, end = 4.5.dp, bottom = 4.5.dp),
 +                            useTint = false,
 +                            shape = RoundedCornerShape(6.dp),
@@ -97763,7 +97768,7 @@ index d7080a80c..876853962 100644
 +    return amount?.divide(price, decimals, RoundingMode.DOWN)
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapView.kt
-index ca1160908..ed1419370 100644
+index ca1160908..b68d97ebd 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapView.kt
 @@ -3 +2,0 @@ package co.electriccoin.zcash.ui.screen.swap
@@ -97800,7 +97805,7 @@ index ca1160908..ed1419370 100644
 -                    Spacer(4.dp)
 -                }
 +                QuoteFooter(state.errorFooter, state.infoFooter)
-@@ -365,79 +343,8 @@ private fun ColumnScope.AddressTextField(state: SwapState) {
+@@ -365,79 +343,9 @@ private fun ColumnScope.AddressTextField(state: SwapState) {
 -    ZashiAddressTextField(
 -        state = state.address,
 -        modifier =
@@ -97884,11 +97889,12 @@ index ca1160908..ed1419370 100644
 +        address = state.address,
 +        placeholder = state.addressPlaceholder,
 +        saved = state.addressContact,
++        isRefund = state.addressLocation == TOP,
 +        book = state.addressBookButton,
 +        scanner = state.qrScannerButton,
 +        bookTag = SwapTag.SWAP_ADDRESS_BOOK_BUTTON,
 +        scanTag = SwapTag.SWAP_SCAN_BUTTON,
-@@ -503,6 +410,5 @@ private fun Preview() {
+@@ -503,6 +411,5 @@ private fun Preview() {
 -                    addressContact =
 -                        ChipButtonState(
 -                            text = stringRes("Contact"),
@@ -110050,12 +110056,13 @@ index 000000000..f760b1099
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values-es/swap_action_strings.xml b/ui-lib/src/main/res/ui/common/values-es/swap_action_strings.xml
 new file mode 100644
-index 000000000..f31e293a1
+index 000000000..7ca4f158c
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values-es/swap_action_strings.xml
-@@ -0,0 +1,10 @@
+@@ -0,0 +1,11 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
++    <string name="swap_clear_refund_address">Quitar dirección de reembolso</string>
 +    <string name="swap_clear_recipient">Quitar destinatario</string>
 +    <string name="swap_enter_usd">Introducir el importe en USD</string>
 +    <string name="swap_enter_token">Introducir el importe en tokens</string>
@@ -110269,12 +110276,13 @@ index 000000000..eda14af18
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/swap_action_strings.xml b/ui-lib/src/main/res/ui/common/values/swap_action_strings.xml
 new file mode 100644
-index 000000000..4759477c7
+index 000000000..035edbb8b
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values/swap_action_strings.xml
-@@ -0,0 +1,10 @@
+@@ -0,0 +1,11 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
++    <string name="swap_clear_refund_address">Clear refund address</string>
 +    <string name="swap_clear_recipient">Clear recipient</string>
 +    <string name="swap_enter_usd">Enter amount in USD</string>
 +    <string name="swap_enter_token">Enter amount in tokens</string>
@@ -152478,10 +152486,10 @@ index 000000000..d9d89fcba
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapUnitLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapUnitLayoutTest.kt
 new file mode 100644
-index 000000000..8658f5eb0
+index 000000000..427e8a062
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapUnitLayoutTest.kt
-@@ -0,0 +1,147 @@
+@@ -0,0 +1,152 @@
 +package co.electriccoin.zcash.ui.screen.swap
 +
 +import co.electriccoin.zcash.ui.common.model.AddressBookContact
@@ -152549,15 +152557,20 @@ index 000000000..8658f5eb0
 +            ),
 +            blockchain = SwapAssetTestFixture.blockchain("btc")
 +        )
++        val location = mutableStateOf(SwapState.AddressLocation.TOP)
 +        val saved = mutableStateOf(true)
 +        compose.setContent {
 +            val chip = if (saved.value) contact.savedRecipient(true) { saved.value = false } else null
 +            ZcashTheme {
-+                SwapView(SwapState.previewViewOnly.copy(addressContact = chip), ZashiMainTopAppBarStateFixture.new())
++                val state = SwapState.previewViewOnly.copy(addressContact = chip, addressLocation = location.value)
++                SwapView(state, ZashiMainTopAppBarStateFixture.new())
 +            }
 +        }
 +        val destination = compose.onNodeWithText("BTC\n$address")
 +        destination.performScrollTo().assertIsDisplayed()
++        val refund = compose.onNodeWithText("Alice").performScrollTo()
++        assertEquals("Quitar dirección de reembolso", refund.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
++        compose.runOnIdle { location.value = SwapState.AddressLocation.BOTTOM }
 +        val selected = compose.onNodeWithText("Alice").performScrollTo()
 +        assertEquals("Quitar destinatario", selected.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
 +        selected.performClick()
