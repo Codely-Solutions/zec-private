@@ -3150,15 +3150,19 @@ index e8193931b..000000000
 -    }
 -}
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateLedgerAccountUseCase.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateLedgerAccountUseCase.kt
-index 291d24903..91e05018e 100644
+index 291d24903..d594e212e 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateLedgerAccountUseCase.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateLedgerAccountUseCase.kt
-@@ -31,2 +31,2 @@ class CreateLedgerAccountUseCase(
+@@ -4,0 +5 @@ import cash.z.ecc.android.sdk.model.BlockHeight
++import co.electriccoin.zcash.ui.EnrollmentReturn
+@@ -31,2 +32,4 @@ class CreateLedgerAccountUseCase(
 -    suspend operator fun invoke(birthday: BlockHeight? = null) {
 -        val pairing = ledgerPairingRepository.get() ?: throw LedgerPairingMissingException()
 +    suspend operator fun invoke(pairingId: String, birthday: BlockHeight? = null) {
 +        val pairing = ledgerPairingRepository.get(pairingId) ?: throw LedgerPairingMissingException()
-@@ -34,8 +34,9 @@ class CreateLedgerAccountUseCase(
++        val result = EnrollmentReturn(navigationRouter)
++        if (!result.isCurrent()) return
+@@ -34,8 +37,9 @@ class CreateLedgerAccountUseCase(
 -        accountDataSource.selectAccount(createdAccount)
 -        ledgerPairingRepository.clear()
 -        synchronizerProvider.resetSynchronizer()
@@ -3171,7 +3175,7 @@ index 291d24903..91e05018e 100644
 +        accountDataSource.finishHardwareImport(
 +            createdAccount,
 +            synchronizerProvider,
-+            navigationRouter,
++            result,
 +            success,
 +            ownsImport = { ledgerPairingRepository.get(pairingId) === pairing },
 +            retireImport = { ledgerPairingRepository.clearIfCurrent(pairingId) },
@@ -4443,7 +4447,7 @@ index 7aa2b041f..000000000
 -    }
 -}
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/CreateLedgerAccountUseCaseTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/CreateLedgerAccountUseCaseTest.kt
-index bed02742e..f3b0b1bca 100644
+index bed02742e..61e6d0d8a 100644
 --- a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/CreateLedgerAccountUseCaseTest.kt
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/CreateLedgerAccountUseCaseTest.kt
 @@ -12,0 +13,2 @@ import co.electriccoin.zcash.ui.common.repository.LedgerPairingRepository
@@ -4466,6 +4470,9 @@ index bed02742e..f3b0b1bca 100644
 +        assertTrue(repository.get(current) === pairing)
 +    }
 +
+@@ -36 +53 @@ class CreateLedgerAccountUseCaseTest {
+-            val navigationRouter = mockk<NavigationRouter>(relaxed = true)
++            val navigationRouter = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
 @@ -41 +58 @@ class CreateLedgerAccountUseCaseTest {
 -            useCase(birthday = null)
 +            useCase("pair", birthday = null)
@@ -4476,6 +4483,9 @@ index bed02742e..f3b0b1bca 100644
 +            coVerify(exactly = 1) { accountDataSource.selectImportedAccount(createdAccount, any()) }
 +            verify(exactly = 1) { ledgerPairingRepository.clearIfCurrent(any()) }
 +            verify(exactly = 1) { navigationRouter.replaceAll(LedgerConnectedArgs) }
+@@ -52 +69 @@ class CreateLedgerAccountUseCaseTest {
+-            val navigationRouter = mockk<NavigationRouter>(relaxed = true)
++            val navigationRouter = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
 @@ -57 +74 @@ class CreateLedgerAccountUseCaseTest {
 -            useCase(birthday = birthday)
 +            useCase("pair", birthday = birthday)
@@ -4488,6 +4498,9 @@ index bed02742e..f3b0b1bca 100644
 @@ -73 +90 @@ class CreateLedgerAccountUseCaseTest {
 -            val thrown = assertFailsWith<LedgerPairingMissingException> { useCase(birthday = null) }
 +            val thrown = assertFailsWith<LedgerPairingMissingException> { useCase("pair", birthday = null) }
+@@ -82 +99 @@ class CreateLedgerAccountUseCaseTest {
+-            val navigationRouter = mockk<NavigationRouter>(relaxed = true)
++            val navigationRouter = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
 @@ -91 +108,25 @@ class CreateLedgerAccountUseCaseTest {
 -            assertFailsWith<InitializeException.ImportAccountCollisionException> { useCase(birthday = null) }
 +            assertFailsWith<InitializeException.ImportAccountCollisionException> { useCase("pair", birthday = null) }
@@ -4499,7 +4512,7 @@ index bed02742e..f3b0b1bca 100644
 +
 +    @Test
 +    fun aNewPairingSurvivesThePreviousImport() = runTest {
-+        val router = mockk<NavigationRouter>(relaxed = true)
++        val router = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
 +        val data = accountDataSource()
 +        val repository = LedgerPairingRepositoryImpl()
 +        val replacement = mockk<LedgerAccountPairing>()
@@ -4521,7 +4534,7 @@ index bed02742e..f3b0b1bca 100644
 -            verify(exactly = 0) { navigationRouter.forward(*anyVararg()) }
 +    @Test
 +    fun pairingReplacedDuringSelectionKeepsTheNewEnrollmentOpen() = runTest {
-+        val router = mockk<NavigationRouter>(relaxed = true)
++        val router = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
 +        val data = accountDataSource()
 +        val repository = LedgerPairingRepositoryImpl()
 +        val id = repository.set(mockk())
@@ -4538,7 +4551,7 @@ index bed02742e..f3b0b1bca 100644
 +
 +    @Test
 +    fun selectionFailureAfterImportOpensAccountsAndRestartsSync() = runTest {
-+        val router = mockk<NavigationRouter>(relaxed = true)
++        val router = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
 +        val data = accountDataSource()
 +        val repository = LedgerPairingRepositoryImpl()
 +        val id = repository.set(mockk())
@@ -22481,16 +22494,18 @@ index 791f5fb3d..615829025 100644
 -        getWalletAccounts.require().map { it.findViewOnly(accountKeyId) }
 +        getWalletAccounts.resolvedRows(accountKeyId).map { it.findViewOnly(accountKeyId) }
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCase.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCase.kt
-index 373ecf3ca..abef99f0a 100644
+index 373ecf3ca..e798b287a 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCase.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCase.kt
 @@ -5 +4,0 @@ import cash.z.ecc.android.sdk.model.Account
 -import cash.z.ecc.android.sdk.model.BlockHeight
-@@ -18,0 +18 @@ import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.AlreadyImporte
+@@ -6,0 +6 @@ import co.electriccoin.zcash.spackle.Twig
++import co.electriccoin.zcash.ui.EnrollmentReturn
+@@ -18,0 +19 @@ import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.AlreadyImporte
 +import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.SelectionFailedVKArgs
-@@ -28,0 +29 @@ import kotlinx.coroutines.withTimeoutOrNull
+@@ -28,0 +30 @@ import kotlinx.coroutines.withTimeoutOrNull
 +import java.io.IOException
-@@ -32,13 +33,2 @@ import kotlin.time.Duration.Companion.seconds
+@@ -32,13 +34,2 @@ import kotlin.time.Duration.Companion.seconds
 - * Imports the pending viewing key under its name at its birthday, selects the new account,
 - * forgets the key and restarts the synchronizer, then moves on: straight to the success screen when
 - * the account imports from the chain tip, through the keep-open screen when it has history to scan.
@@ -22506,38 +22521,47 @@ index 373ecf3ca..abef99f0a 100644
 - * picked for the account is stored in its metadata on the way, best-effort.
 + * Serialize imports. After SDK success retire only that request, even if selection fails.
 + * Finish the restart on cancellation but navigate only for the original, still active flow.
-@@ -61 +51,4 @@ internal class ImportViewOnlyAccountUseCase(
+@@ -61,4 +52 @@ internal class ImportViewOnlyAccountUseCase(
 -        val requested = pendingImportRepository.get() ?: throw ViewOnlyPendingImportMissingException()
-+        invoke(pendingImportRepository.get() ?: throw ViewOnlyPendingImportMissingException())
-+    }
-+
-+    suspend operator fun invoke(requested: PendingViewOnlyImport) {
-@@ -63 +56,2 @@ internal class ImportViewOnlyAccountUseCase(
+-        mutex.withLock {
 -            if (pendingImportRepository.get() === requested) import(requested)
-+            val snapshot = pendingImportRepository.snapshot()
-+            if (snapshot.value === requested) import(requested, snapshot.id)
-@@ -67,2 +61,2 @@ internal class ImportViewOnlyAccountUseCase(
+-        }
++        invoke(pendingImportRepository.get() ?: throw ViewOnlyPendingImportMissingException())
+@@ -67,2 +55,8 @@ internal class ImportViewOnlyAccountUseCase(
 -    private suspend fun import(pending: PendingViewOnlyImport) {
 -        val route = withContext(NonCancellable) { importAndSelect(pending, pending.birthday) }
-+    private suspend fun import(pending: PendingViewOnlyImport, requestId: String) {
-+        val route = withContext(NonCancellable) { importAndSelect(pending, requestId) }
-@@ -70 +64,2 @@ internal class ImportViewOnlyAccountUseCase(
++    suspend operator fun invoke(requested: PendingViewOnlyImport) {
++        val result = EnrollmentReturn(navigationRouter)
++        val (requestId, route) = mutex.withLock {
++            val snapshot = pendingImportRepository.snapshot()
++            if (snapshot.value !== requested || !result.isCurrent()) return
++            val route = withContext(NonCancellable) { importAndSelect(requested, snapshot.id) } ?: return
++            snapshot.id to route
++        }
+@@ -70 +64,4 @@ internal class ImportViewOnlyAccountUseCase(
 -        navigationRouter.forward(route)
-+        val current = pendingImportRepository.snapshot()
-+        if (route != null && current.id == requestId && current.value == null) navigationRouter.forward(route)
-@@ -79,2 +74,2 @@ internal class ImportViewOnlyAccountUseCase(
++        result.show(route, replace = false) {
++            val current = pendingImportRepository.snapshot()
++            current.id == requestId && current.value == null
++        }
+@@ -79,2 +76,2 @@ internal class ImportViewOnlyAccountUseCase(
 -        birthday: BlockHeight?,
 -    ): Any {
 +        requestId: String,
 +    ): Any? {
-@@ -86 +81 @@ internal class ImportViewOnlyAccountUseCase(
+@@ -86 +83 @@ internal class ImportViewOnlyAccountUseCase(
 -                    birthday = birthday,
 +                    birthday = pending.birthday,
-@@ -89,2 +84,22 @@ internal class ImportViewOnlyAccountUseCase(
+@@ -89,2 +86 @@ internal class ImportViewOnlyAccountUseCase(
 -                pendingImportRepository.clear()
 -                return AlreadyImportedVKArgs
 +                return AlreadyImportedVKArgs.takeIf { pendingImportRepository.replace(pending, null) }
-+            }
+@@ -92,5 +88,31 @@ internal class ImportViewOnlyAccountUseCase(
+-        accountDataSource.selectAccount(created)
+-        pending.color?.let { storeColor(created, it) }
+-        pendingImportRepository.clear()
+-        synchronizerProvider.resetSynchronizer()
+-        return if (birthday != null) KeepOpenArgs(KeepOpenFlow.VIEW_ONLY) else ImportedVKArgs
 +        return try {
 +            if (pendingImportRepository.replace(pending, null)) {
 +                selectImportedAccount(created, pending, requestId)
@@ -22558,12 +22582,7 @@ index 373ecf3ca..abef99f0a 100644
 +            accountDataSource.selectImportedAccount(created) {
 +                val current = pendingImportRepository.snapshot()
 +                current.id == requestId && current.value == null
-@@ -92,5 +107,10 @@ internal class ImportViewOnlyAccountUseCase(
--        accountDataSource.selectAccount(created)
--        pending.color?.let { storeColor(created, it) }
--        pendingImportRepository.clear()
--        synchronizerProvider.resetSynchronizer()
--        return if (birthday != null) KeepOpenArgs(KeepOpenFlow.VIEW_ONLY) else ImportedVKArgs
++            }
 +        } catch (_: IOException) {
 +            // The account exists, but the selected account may change on restart.
 +            false
@@ -22910,17 +22929,19 @@ index 2e49e9a37..8b65d8941 100644
 +        pasteOwner = null
 +        clearClipboard(owner)
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/name/NameVKVM.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/name/NameVKVM.kt
-index a958b4ec7..08ef2e635 100644
+index a958b4ec7..79d2df94f 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/name/NameVKVM.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/name/NameVKVM.kt
-@@ -46 +46,2 @@ internal class NameVKVM(
+@@ -5,0 +6 @@ import androidx.lifecycle.viewModelScope
++import co.electriccoin.zcash.ui.EnrollmentReturn
+@@ -46 +47,2 @@ internal class NameVKVM(
 -    private val name = MutableStateFlow(pendingImportRepository.get()?.name.orEmpty())
 +    private var original = pendingImportRepository.get()
 +    private val name = MutableStateFlow(original?.name.orEmpty())
-@@ -48 +49 @@ internal class NameVKVM(
+@@ -48 +50 @@ internal class NameVKVM(
 -    private val color = MutableStateFlow(pendingImportRepository.get()?.color)
 +    private val color = MutableStateFlow(original?.color)
-@@ -116,0 +118,7 @@ internal class NameVKVM(
+@@ -116,0 +119,8 @@ internal class NameVKVM(
 +            val pending = pendingImportRepository.get()
 +            if (pending == null || pending === original && pending.birthday == null) {
 +                navigationRouter.backToRoot()
@@ -22928,7 +22949,8 @@ index a958b4ec7..08ef2e635 100644
 +            }
 +            if (pending !== original) return@guardLoading
 +            val chosenColor = color.value
-@@ -120,6 +128,5 @@ internal class NameVKVM(
++            val owner = EnrollmentReturn(navigationRouter)
+@@ -120,6 +130,5 @@ internal class NameVKVM(
 -                    val pending = pendingImportRepository.get()
 -                    if (pending?.birthday == null) {
 -                        navigationRouter.backToRoot()
@@ -22936,11 +22958,11 @@ index a958b4ec7..08ef2e635 100644
 -                    }
 -                    pendingImportRepository.set(pending.copy(name = normalized, color = color.value))
 +                    val unchanged = AccountNameLimit.normalize(name.value) == normalized && color.value == chosenColor
-+                    if (!unchanged) return@launch
++                    if (!unchanged || !owner.isCurrent()) return@launch
 +                    val named = pending.copy(name = normalized, color = chosenColor)
 +                    if (!pendingImportRepository.replace(pending, named)) return@launch
 +                    original = named
-@@ -128 +135 @@ internal class NameVKVM(
+@@ -128 +137 @@ internal class NameVKVM(
 -                            importViewOnlyAccount()
 +                            importViewOnlyAccount(named)
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountState.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountState.kt
@@ -23246,7 +23268,7 @@ index bab9de9e3..8a84aa52b 100644
 +        koin.koin.get<ImportVKVM> { parametersOf("import-source") }
 +        koin.koin.get<ScanVKVM> { parametersOf("import-source") }
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCaseTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCaseTest.kt
-index e528212fd..d9bcc5294 100644
+index e528212fd..fcaa312f4 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCaseTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCaseTest.kt
 @@ -17,0 +18 @@ import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.AlreadyImporte
@@ -23255,6 +23277,9 @@ index e528212fd..d9bcc5294 100644
 +import java.io.IOException
 @@ -61,0 +64 @@ class ImportViewOnlyAccountUseCaseTest {
 +            coEvery { selectImportedAccount(any(), any()) } returns true
+@@ -66 +69 @@ class ImportViewOnlyAccountUseCaseTest {
+-    private val navigationRouter = mockk<NavigationRouter>(relaxed = true)
++    private val navigationRouter = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
 @@ -78,0 +82,69 @@ class ImportViewOnlyAccountUseCaseTest {
 +    @Test
 +    fun replacementAtSelectionTimeDoesNotChangeAccountsOrOpenTheOldResult() = runTest {
@@ -23842,16 +23867,36 @@ index 88e642863..44adb3ecf 100644
 @@ -337,0 +501 @@ class ImportVKVMTest {
 +            entryId = "import-source",
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKViewTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKViewTest.kt
-index 3b9ca0b94..7607fb041 100644
+index 3b9ca0b94..6d14c6f1d 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKViewTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKViewTest.kt
-@@ -10 +10 @@ import androidx.compose.ui.test.assertIsNotEnabled
+@@ -7,0 +8 @@ import androidx.compose.ui.test.SemanticsMatcher
++import androidx.compose.ui.test.assertIsDisplayed
+@@ -8,0 +10,3 @@ import androidx.compose.ui.test.assertIsEnabled
++import androidx.compose.ui.test.onNodeWithText
++import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.AlreadyImportedVKState
++import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.AlreadyImportedVKView
+@@ -10 +14 @@ import androidx.compose.ui.test.assertIsNotEnabled
 -import androidx.compose.ui.test.junit4.createComposeRule
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
+@@ -61,0 +66,10 @@ class ImportVKViewTest {
++    @Test
++    fun afterImportSelectionFailsTheSheetOffersAccountsInsteadOfAnotherImport() {
++        var opened = 0
++        val state = AlreadyImportedVKState.create(selectionFailed = true) { opened++ }
++        composeTestRule.setContent { ZcashTheme { AlreadyImportedVKView(state) } }
++        composeTestRule.onNodeWithText("View-only account added").assertIsDisplayed()
++        composeTestRule.onNodeWithText("Choose account").assertIsDisplayed().performClick()
++        composeTestRule.waitUntil { opened == 1 }
++    }
++
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/NameVKVMTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/NameVKVMTest.kt
-index 5faf35c95..0ab885ffd 100644
+index 5faf35c95..459b778fd 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/NameVKVMTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/NameVKVMTest.kt
+@@ -66 +66 @@ class NameVKVMTest {
+-    private val navigationRouter = mockk<NavigationRouter>(relaxed = true)
++    private val navigationRouter = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
 @@ -92 +92 @@ class NameVKVMTest {
 -            coEvery { this@mockk.invoke() } coAnswers { importAnswer() }
 +            coEvery { this@mockk.invoke(any()) } coAnswers { importAnswer() }
@@ -48658,6 +48703,43 @@ index dadb429fd..f62bd80e1 100644
 @@ -78 +95 @@ internal fun Int.toBiometricResult(requestCode: String): BiometricResult =
 -        else -> BiometricResult.Failure(requestCode)
 +        else -> BiometricResult.Failure(requestCode, this)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/EnrollmentReturn.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/EnrollmentReturn.kt
+new file mode 100644
+index 000000000..909ddbbf1
+--- /dev/null
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/EnrollmentReturn.kt
+@@ -0,0 +1,31 @@
++package co.electriccoin.zcash.ui
++
++import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.flow.first
++import kotlinx.coroutines.isActive
++
++/** Only the entry that started an import can show its result, even after unlocking or scanning a link. */
++class EnrollmentReturn(private val router: NavigationRouter) {
++    private val visits = router.origins?.enrollmentVisits
++    private val entryId = visits?.value?.entryId
++
++    fun isCurrent(): Boolean = visits == null ||
++        visits.value?.let { it.entryId == entryId && it.isCurrent() } == true
++
++    suspend fun show(route: Any, replace: Boolean, owns: () -> Boolean = { true }) {
++        if (!owns()) return
++        if (visits == null) {
++            if (replace) router.replaceAll(route) else router.forward(route)
++            return
++        }
++        val owner = entryId ?: return
++        val caller = currentCoroutineContext()
++        val command = if (replace) NavigationCommand.ReplaceAll(listOf(route)) else NavigationCommand.Forward(listOf(route))
++        var previous: NavigationOrigin? = null
++        while (caller.isActive && owns()) {
++            val visit = visits.first { it != null && it !== previous && it.entryId == owner && it.isCurrent() }
++            if (router.deliverFromVisit(owner, { caller.isActive && owns() && isCurrent() }) { command }) return
++            previous = visit
++        }
++    }
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/ExternalPaymentScanRequest.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/ExternalPaymentScanRequest.kt
 new file mode 100644
 index 000000000..e61e0729f
@@ -48848,17 +48930,19 @@ index d3bb1ef01..7441e84b5 100644
 @@ -24 +23,0 @@ object NavigationTargets {
 -    const val WHATS_NEW = "whats_new"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
-index 67c1e883c..b2d83bbae 100644
+index 67c1e883c..be65c933f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
 @@ -3,0 +4 @@ import androidx.navigation.NavBackStackEntry
 +import androidx.navigation.NavController
 @@ -11,0 +13 @@ import kotlinx.coroutines.flow.receiveAsFlow
 +import kotlinx.coroutines.job
-@@ -15,0 +18,39 @@ import kotlin.time.Duration.Companion.seconds
+@@ -15,0 +18,41 @@ import kotlin.time.Duration.Companion.seconds
 +class NavigationOrigin(val entryId: String, val isCurrent: () -> Boolean)
 +
 +class NavigationOrigins {
++    internal val enrollmentVisits = kotlinx.coroutines.flow.MutableStateFlow<NavigationOrigin?>(null)
++
 +    private val pending = mutableMapOf<Any, () -> Unit>()
 +
 +    internal fun observe(controller: NavController): () -> Unit {
@@ -48895,52 +48979,52 @@ index 67c1e883c..b2d83bbae 100644
 +    }
 +}
 +
-@@ -16,0 +58,2 @@ interface NavigationRouter {
+@@ -16,0 +60,2 @@ interface NavigationRouter {
 +    val origins: NavigationOrigins? get() = null
 +
-@@ -46,0 +90,2 @@ interface NavigationRouter {
+@@ -46,0 +92,2 @@ interface NavigationRouter {
 +    suspend fun sendVisit(block: (NavBackStackEntry?) -> NavigationCommand?) = custom(block)
 +
-@@ -56,3 +101 @@ class NavigationRouterImpl : NavigationRouter {
+@@ -56 +103 @@ class NavigationRouterImpl : NavigationRouter {
 -    private var job: Job? = null
--
--    private var lastNavCommand: BaseNavigationCommand? = null
 +    override val origins = NavigationOrigins()
-@@ -60,3 +103 @@ class NavigationRouterImpl : NavigationRouter {
--    private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
--
--    private val channel = Channel<BaseNavigationCommand>()
+@@ -58 +105 @@ class NavigationRouterImpl : NavigationRouter {
+-    private var lastNavCommand: BaseNavigationCommand? = null
 +    private val pipeline = NavigationPipeline()
-@@ -64 +105 @@ class NavigationRouterImpl : NavigationRouter {
--    override fun forward(vararg routes: Any) = navigateWithBackoff(NavigationCommand.Forward(routes.toList()))
+@@ -60 +107 @@ class NavigationRouterImpl : NavigationRouter {
+-    private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
 +    override fun forward(vararg routes: Any) = pipeline.offer(NavigationCommand.Forward(routes.toList()))
-@@ -66 +107 @@ class NavigationRouterImpl : NavigationRouter {
+@@ -62,5 +109 @@ class NavigationRouterImpl : NavigationRouter {
+-    private val channel = Channel<BaseNavigationCommand>()
+-
+-    override fun forward(vararg routes: Any) = navigateWithBackoff(NavigationCommand.Forward(routes.toList()))
+-
 -    override fun replace(vararg routes: Any) = navigateWithBackoff(NavigationCommand.Replace(routes.toList()))
 +    override fun replace(vararg routes: Any) = pipeline.offer(NavigationCommand.Replace(routes.toList()))
-@@ -68 +109 @@ class NavigationRouterImpl : NavigationRouter {
+@@ -68 +111 @@ class NavigationRouterImpl : NavigationRouter {
 -    override fun replaceAll(vararg routes: Any) = navigateWithBackoff(NavigationCommand.ReplaceAll(routes.toList()))
 +    override fun replaceAll(vararg routes: Any) = pipeline.offer(NavigationCommand.ReplaceAll(routes.toList()))
-@@ -71 +112 @@ class NavigationRouterImpl : NavigationRouter {
+@@ -71 +114 @@ class NavigationRouterImpl : NavigationRouter {
 -        navigateWithBackoff(NavigationCommand.ReplaceFrom(route, routes.toList()))
 +        pipeline.offer(NavigationCommand.ReplaceFrom(route, routes.toList()))
-@@ -73 +114 @@ class NavigationRouterImpl : NavigationRouter {
+@@ -73 +116 @@ class NavigationRouterImpl : NavigationRouter {
 -    override fun back() = navigateWithBackoff(NavigationCommand.Back)
 +    override fun back() = pipeline.offer(NavigationCommand.Back)
-@@ -75 +116 @@ class NavigationRouterImpl : NavigationRouter {
+@@ -75 +118 @@ class NavigationRouterImpl : NavigationRouter {
 -    override fun backTo(route: KClass<*>) = navigateWithBackoff(NavigationCommand.BackTo(route))
 +    override fun backTo(route: KClass<*>) = pipeline.offer(NavigationCommand.BackTo(route))
-@@ -78 +119 @@ class NavigationRouterImpl : NavigationRouter {
+@@ -78 +121 @@ class NavigationRouterImpl : NavigationRouter {
 -        navigateWithBackoff(CustomNavigationCommand(block))
 +        pipeline.offer(CustomNavigationCommand(block))
-@@ -80 +121,3 @@ class NavigationRouterImpl : NavigationRouter {
+@@ -80 +123,3 @@ class NavigationRouterImpl : NavigationRouter {
 -    override fun backToRoot() = navigateWithBackoff(NavigationCommand.BackToRoot)
 +    override suspend fun sendVisit(block: (NavBackStackEntry?) -> NavigationCommand?) {
 +        pipeline.sendVisit(block)
 +    }
-@@ -82 +125 @@ class NavigationRouterImpl : NavigationRouter {
+@@ -82 +127 @@ class NavigationRouterImpl : NavigationRouter {
 -    override fun observePipeline() = channel.receiveAsFlow()
 +    override fun backToRoot() = pipeline.offer(NavigationCommand.BackToRoot)
-@@ -84,9 +127,31 @@ class NavigationRouterImpl : NavigationRouter {
+@@ -84,9 +129,31 @@ class NavigationRouterImpl : NavigationRouter {
 -    private fun navigateWithBackoff(command: BaseNavigationCommand) {
 -        if (job?.isActive == true && command == lastNavCommand) {
 -            return // skip if already running
@@ -48981,9 +49065,9 @@ index 67c1e883c..b2d83bbae 100644
 +            if (job === coroutineContext.job) {
 +                lastNavCommand = null
 +                job = null
-@@ -93,0 +159 @@ class NavigationRouterImpl : NavigationRouter {
+@@ -93,0 +161 @@ class NavigationRouterImpl : NavigationRouter {
 +        }
-@@ -103,0 +170,4 @@ sealed interface NavigationCommand : BaseNavigationCommand {
+@@ -103,0 +172,4 @@ sealed interface NavigationCommand : BaseNavigationCommand {
 +    class FromEntry internal constructor(
 +        val resolve: (NavBackStackEntry?) -> NavigationCommand?,
 +    ) : NavigationCommand
@@ -49334,7 +49418,7 @@ index 36840dcc5..28d5a612a 100644
 +
 +        SecretState.LOADING, SecretState.UNAVAILABLE, SecretState.READY -> Unit
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
-index a93926c57..36065ad8e 100644
+index a93926c57..2fc60797c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
 @@ -4,0 +5,3 @@ import androidx.compose.runtime.Composable
@@ -49414,7 +49498,7 @@ index a93926c57..36065ad8e 100644
 -                isOledEnabledStorageProvider = isOledEnabledStorageProvider
 +                isOledEnabledStorageProvider = isOledEnabledStorageProvider,
 +                origins = navigationRouter.origins,
-@@ -75,0 +114,23 @@ fun RootNavGraph(
+@@ -75,0 +114,34 @@ fun RootNavGraph(
 +    val access = koinInject<AppAccessSession>()
 +    DisposableEffect(navController, navigationRouter) {
 +        val stop = navigationRouter.origins?.observe(navController)
@@ -49422,6 +49506,17 @@ index a93926c57..36065ad8e 100644
 +    }
 +    navController.currentBackStackEntryAsState().value?.let { entry ->
 +        val visit = rememberScreenVisitState(entry)
++        val active = visit.value
++        DisposableEffect(navigationRouter, entry, active) {
++            val visits = navigationRouter.origins?.enrollmentVisits
++            val owner = active?.let {
++                NavigationOrigin(entry.id) {
++                    it.isCurrent() && currentAccess.value() && navController.currentBackStackEntry === entry
++                }
++            }
++            visits?.value = owner
++            onDispose { visits?.compareAndSet(owner, null) }
++        }
 +        DisposableEffect(navigationRouter, entry) {
 +            val detach = navigationRouter.origins?.bindOrigin { target ->
 +                val resumed = visit.value ?: return@bindOrigin null
@@ -49438,17 +49533,17 @@ index a93926c57..36065ad8e 100644
 +        }
 +    }
 +
-@@ -77,0 +139 @@ fun RootNavGraph(
+@@ -77,0 +150 @@ fun RootNavGraph(
 +            if (!currentAccess.value()) return@collect
-@@ -97 +159,2 @@ fun RootNavGraph(
+@@ -97 +170,2 @@ fun RootNavGraph(
 -            walletViewModel = walletViewModel
 +            walletViewModel = walletViewModel,
 +            hasAppAccess = { currentAccess.value() },
-@@ -103 +166,2 @@ fun RootNavGraph(
+@@ -103 +177,2 @@ fun RootNavGraph(
 -            navigationRouter = navigationRouter
 +            navigationRouter = navigationRouter,
 +            navController = navController,
-@@ -108,25 +172,2 @@ fun RootNavGraph(
+@@ -108,25 +183,2 @@ fun RootNavGraph(
 -        if (secretState == SecretState.READY &&
 -            navController.currentDestination?.parent?.route != MainAppGraph::class.qualifiedName
 -        ) {
@@ -49476,11 +49571,11 @@ index a93926c57..36065ad8e 100644
 -        }
 +        if (!currentAccess.value()) return@LaunchedEffect
 +        navController.showWalletRoot(secretState) { keyboardManager.close() }
-@@ -134,0 +176,3 @@ fun RootNavGraph(
+@@ -134,0 +187,3 @@ fun RootNavGraph(
 +    ObserveForegroundMigration(secretState, migrationAppHooks, navigator, currentAccess.value)
 +    ObserveExternalPaymentScan(secretState, navigator, currentAccess.value)
 +
-@@ -141 +185,70 @@ fun RootNavGraph(
+@@ -141 +196,70 @@ fun RootNavGraph(
 -            navigateToRedeemGiftCard.openRequestedInAppScan()
 +            if (currentAccess.value()) navigateToRedeemGiftCard.openRequestedInAppScan()
 +        }
@@ -60635,7 +60730,7 @@ index 000000000..15ea036e2
 +class UnsupportedSwapRecoveryException :
 +    IllegalArgumentException("This swap provider is not supported for recovery; the saved record has been preserved")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/SwapRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/SwapRepository.kt
-index 36d947b49..5a724bfb8 100644
+index 36d947b49..1e2cfceea 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/SwapRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/SwapRepository.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.repository
@@ -60727,7 +60822,7 @@ index 36d947b49..5a724bfb8 100644
 +    }
 @@ -112,0 +168 @@ data class SwapAssetsData(
 +    internal val statusOnly: List<SwapAsset> = emptyList(),
-@@ -113,0 +170,21 @@ data class SwapAssetsData(
+@@ -113,0 +170,22 @@ data class SwapAssetsData(
 +    internal fun matchesDraft(rendered: SwapAssetsData, selected: SwapAsset?) =
 +        zecAsset == rendered.zecAsset && (selected == null || data?.resolveSelection(selected) == selected)
 +
@@ -60737,8 +60832,9 @@ index 36d947b49..5a724bfb8 100644
 +    }
 +
 +    internal fun statusAssets(metadata: TransactionSwapMetadata): List<SwapAsset>? {
-+        if (data == null || zecAsset == null) return null
-+        val available = data + statusOnly + zecAsset
++        if (data == null) return null
++        val available = data + statusOnly + listOfNotNull(zecAsset)
++        if (available.none { it.hasNativeZecUnits }) return null
 +        return available.takeIf {
 +            available.any {
 +                metadata.origin.isSame(it.tokenTicker, it.chainTicker) && metadata.approvedOrigin?.matches(it) != false
@@ -60749,13 +60845,13 @@ index 36d947b49..5a724bfb8 100644
 +        }
 +    }
 +
-@@ -142,0 +220,5 @@ class SwapRepositoryImpl(
+@@ -142,0 +221,5 @@ class SwapRepositoryImpl(
 +    private var reviewPermitted: () -> Boolean = { true }
 +
 +    private val quoteGeneration = RequestGeneration()
 +    private var readyReview: SwapQuoteData? = null
 +    private var consumedReview: SwapQuoteData? = null
-@@ -213,12 +294,0 @@ class SwapRepositoryImpl(
+@@ -213,12 +295,0 @@ class SwapRepositoryImpl(
 -        fun findZecSwapAsset(assets: List<SwapAsset>) = assets.find { asset -> asset.isZCashAsset }
 -
 -        fun filterSwapAssets(assets: List<SwapAsset>) =
@@ -60768,7 +60864,7 @@ index 36d947b49..5a724bfb8 100644
 -                    }
 -                }.toList()
 -
-@@ -228,2 +298,7 @@ class SwapRepositoryImpl(
+@@ -228,2 +299,9 @@ class SwapRepositoryImpl(
 -            val filtered = filterSwapAssets(tokens)
 -            val zecAsset = findZecSwapAsset(tokens)
 +            currentCoroutineContext().ensureActive()
@@ -60777,15 +60873,17 @@ index 36d947b49..5a724bfb8 100644
 +                it.usdPrice?.signum() == 1
 +            }
 +            val zecAsset = tokens.singleOrNull(SwapAsset::isZCashAsset)?.takeIf { it.hasNativeZecUnits }
-+            val live = SwapAssetsData(data = filtered, zecAsset = zecAsset, statusOnly = statusOnly)
-@@ -234,3 +309,3 @@ class SwapRepositoryImpl(
++            // Ambiguous native IDs cannot fund a quote. A receipt can still resolve its exact ID.
++            val nativeReceipts = tokens.filter { it !== zecAsset && it.hasNativeZecUnits }
++            val live = SwapAssetsData(data = filtered, zecAsset = zecAsset, statusOnly = statusOnly + nativeReceipts)
+@@ -234,3 +312,3 @@ class SwapRepositoryImpl(
 -                swapAssetCacheProvider.store(tokens.filter { it.isZCashAsset || it in filtered })
 -            } catch (e: CancellationException) {
 -                throw e
 +                swapAssetCacheProvider.store(tokens.filter { it === zecAsset || it in filtered })
 +            } catch (_: CancellationException) {
 +                currentCoroutineContext().ensureActive()
-@@ -240,7 +315,5 @@ class SwapRepositoryImpl(
+@@ -240,7 +318,5 @@ class SwapRepositoryImpl(
 -            assets.update {
 -                it.copy(
 -                    data = filtered,
@@ -60798,13 +60896,13 @@ index 36d947b49..5a724bfb8 100644
 +                live
 +            } else {
 +                live.copy(error = SwapAssetsUnavailableException())
-@@ -248,2 +321,3 @@ class SwapRepositoryImpl(
+@@ -248,2 +324,3 @@ class SwapRepositoryImpl(
 -        } catch (e: CancellationException) {
 -            throw e
 +        } catch (_: CancellationException) {
 +            // Only a cancelled session should restart its waiters. Let the next poll retry a client failure.
 +            finishFailedRefresh(SwapAssetsUnavailableException())
-@@ -251,8 +325,9 @@ class SwapRepositoryImpl(
+@@ -251,8 +328,9 @@ class SwapRepositoryImpl(
 -            assets.update { assets ->
 -                assets.copy(
 -                    isLoading = false,
@@ -60822,7 +60920,7 @@ index 36d947b49..5a724bfb8 100644
 +        assets.update { assets ->
 +            // Without prices the picker needs an error to offer Retry.
 +            assets.copy(isLoading = false, error = failure.takeUnless { assets.hasUsableLivePrices })
-@@ -264 +339,6 @@ class SwapRepositoryImpl(
+@@ -264 +342,6 @@ class SwapRepositoryImpl(
 -        val cachedAssets = swapAssetCacheProvider.get()
 +        val cachedAssets = try {
 +            swapAssetCacheProvider.get()
@@ -60830,30 +60928,30 @@ index 36d947b49..5a724bfb8 100644
 +            emptyList()
 +        }
 +        currentCoroutineContext().ensureActive()
-@@ -269 +349 @@ class SwapRepositoryImpl(
+@@ -269 +352 @@ class SwapRepositoryImpl(
 -                zecAsset = cachedAssets.find(SwapAsset::isZCashAsset),
 +                zecAsset = cachedAssets.singleOrNull(SwapAsset::isZCashAsset)?.takeIf { it.hasNativeZecUnits },
-@@ -281 +361,2 @@ class SwapRepositoryImpl(
+@@ -281 +364,2 @@ class SwapRepositoryImpl(
 -        slippage: BigDecimal
 +        slippage: BigDecimal,
 +        permitsWallet: () -> Boolean,
-@@ -289 +370,2 @@ class SwapRepositoryImpl(
+@@ -289 +373,2 @@ class SwapRepositoryImpl(
 -            slippage = slippage
 +            slippage = slippage,
 +            permitsWallet = permitsWallet,
-@@ -298 +380,2 @@ class SwapRepositoryImpl(
+@@ -298 +383,2 @@ class SwapRepositoryImpl(
 -        slippage: BigDecimal
 +        slippage: BigDecimal,
 +        permitsWallet: () -> Boolean,
-@@ -306 +389,2 @@ class SwapRepositoryImpl(
+@@ -306 +392,2 @@ class SwapRepositoryImpl(
 -            slippage = slippage
 +            slippage = slippage,
 +            permitsWallet = permitsWallet,
-@@ -316 +400,2 @@ class SwapRepositoryImpl(
+@@ -316 +403,2 @@ class SwapRepositoryImpl(
 -        slippage: BigDecimal
 +        slippage: BigDecimal,
 +        owner: IncomingOwner?,
-@@ -318,42 +403,18 @@ class SwapRepositoryImpl(
+@@ -318,42 +406,18 @@ class SwapRepositoryImpl(
 -        requestQuoteJob?.cancel()
 -        requestQuoteJob =
 -            scope.launch {
@@ -60914,7 +61012,7 @@ index 36d947b49..5a724bfb8 100644
 +                        destinationAddress = destinationAddress,
 +                        destinationAsset = destinationAsset,
 +                        slippage = slippage
-@@ -361,5 +422,41 @@ class SwapRepositoryImpl(
+@@ -361,5 +425,41 @@ class SwapRepositoryImpl(
 -                    requireMatchingAddress(
 -                        name = "destinationAddress",
 -                        type = SwapQuoteMismatchType.RECIPIENT_ADDRESS,
@@ -60961,7 +61059,7 @@ index 36d947b49..5a724bfb8 100644
 +                    SwapQuoteData.Error(
 +                        mode = FLEX_INPUT,
 +                        exception = e.withQuoteReportContext(receivedQuote, originAsset, destinationAsset)
-@@ -367,14 +464,4 @@ class SwapRepositoryImpl(
+@@ -367,14 +467,4 @@ class SwapRepositoryImpl(
 -                    quote.update { SwapQuoteData.Success(quote = result) }
 -                } catch (e: SwapQuoteMismatchException) {
 -                    GlobalCrashReporter.reportCaughtException(swapQuoteMismatchSignal(e))
@@ -60980,13 +61078,13 @@ index 36d947b49..5a724bfb8 100644
 +            } catch (e: Exception) {
 +                currentCoroutineContext().ensureActive()
 +                publishQuote(generation, SwapQuoteData.Error(FLEX_INPUT, e))
-@@ -381,0 +469 @@ class SwapRepositoryImpl(
+@@ -381,0 +472 @@ class SwapRepositoryImpl(
 +        }
-@@ -391 +479,2 @@ class SwapRepositoryImpl(
+@@ -391 +482,2 @@ class SwapRepositoryImpl(
 -        slippage: BigDecimal
 +        slippage: BigDecimal,
 +        permitsWallet: () -> Boolean,
-@@ -393,17 +482,28 @@ class SwapRepositoryImpl(
+@@ -393,17 +485,28 @@ class SwapRepositoryImpl(
 -        requestQuoteJob?.cancel()
 -        requestQuoteJob =
 -            scope.launch {
@@ -61032,7 +61130,7 @@ index 36d947b49..5a724bfb8 100644
 +                            quoted = result.amountInFormatted,
 +                            requested = amount,
 +                            decimals = result.originAsset.decimals
-@@ -411,18 +510,0 @@ class SwapRepositoryImpl(
+@@ -411,18 +513,0 @@ class SwapRepositoryImpl(
 -                    receivedQuote = result
 -                    when (mode) {
 -                        EXACT_INPUT,
@@ -61051,7 +61149,7 @@ index 36d947b49..5a724bfb8 100644
 -                                decimals = result.destinationAsset.decimals
 -                            )
 -                        }
-@@ -430,32 +512,6 @@ class SwapRepositoryImpl(
+@@ -430,32 +515,6 @@ class SwapRepositoryImpl(
 -                    requireExpectedAsset(
 -                        name = "originAsset",
 -                        type = SwapQuoteMismatchType.ORIGIN_ASSET,
@@ -61090,12 +61188,12 @@ index 36d947b49..5a724bfb8 100644
 +                            quoted = result.amountOutFormatted,
 +                            requested = amount,
 +                            decimals = result.destinationAsset.decimals
-@@ -464,4 +519,0 @@ class SwapRepositoryImpl(
+@@ -464,4 +522,0 @@ class SwapRepositoryImpl(
 -                } catch (e: CancellationException) {
 -                    throw e
 -                } catch (e: Exception) {
 -                    quote.update { SwapQuoteData.Error(mode, e) }
-@@ -468,0 +521,39 @@ class SwapRepositoryImpl(
+@@ -468,0 +524,39 @@ class SwapRepositoryImpl(
 +                requireExpectedAsset(
 +                    name = "originAsset",
 +                    type = SwapQuoteMismatchType.ORIGIN_ASSET,
@@ -61135,16 +61233,16 @@ index 36d947b49..5a724bfb8 100644
 +            } catch (e: Exception) {
 +                currentCoroutineContext().ensureActive()
 +                publishQuote(generation, SwapQuoteData.Error(mode, e))
-@@ -469,0 +561 @@ class SwapRepositoryImpl(
+@@ -469,0 +564 @@ class SwapRepositoryImpl(
 +        }
-@@ -479,0 +572 @@ class SwapRepositoryImpl(
+@@ -479,0 +575 @@ class SwapRepositoryImpl(
 +        val recovery = swapMetadata.requireNearRecovery()
-@@ -482,2 +575,2 @@ class SwapRepositoryImpl(
+@@ -482,2 +578,2 @@ class SwapRepositoryImpl(
 -                depositAddress = swapMetadata.depositAddress,
 -                supportedTokens = getSupportedTokensForStatus()
 +                depositAddress = recovery.reference,
 +                supportedTokens = getSupportedTokensForStatus(swapMetadata)
-@@ -499 +592,7 @@ class SwapRepositoryImpl(
+@@ -499 +595,7 @@ class SwapRepositoryImpl(
 -        return result
 +        require(
 +            swapMetadata.approvedOrigin?.matches(result.originAsset) != false &&
@@ -61153,7 +61251,7 @@ index 36d947b49..5a724bfb8 100644
 +            "Swap asset identity changed"
 +        }
 +        return swapMetadata.verifySettlement(result)
-@@ -502,11 +601,3 @@ class SwapRepositoryImpl(
+@@ -502,11 +604,3 @@ class SwapRepositoryImpl(
 -    /**
 -     * Resolves the supported-token list the status lookup needs to map asset ids back to [SwapAsset]s.
 -     * Uses the already-loaded [assets] when present, otherwise refreshes once on demand. The ZEC asset
@@ -61168,12 +61266,12 @@ index 36d947b49..5a724bfb8 100644
 +    private suspend fun getSupportedTokensForStatus(metadata: TransactionSwapMetadata): List<SwapAsset> {
 +        // The picker cache can omit a deposit token. Refresh once before resolving provider IDs.
 +        assets.value.statusAssets(metadata)?.let { return it }
-@@ -515,3 +606 @@ class SwapRepositoryImpl(
+@@ -515,3 +609 @@ class SwapRepositoryImpl(
 -        if (refreshed?.data != null && refreshed.zecAsset != null) {
 -            return refreshed.data + refreshed.zecAsset
 -        }
 +        refreshed?.statusAssets(metadata)?.let { return it }
-@@ -532,0 +622,68 @@ class SwapRepositoryImpl(
+@@ -532,0 +625,68 @@ class SwapRepositoryImpl(
 +    override fun clearIfCurrent(expected: SwapQuoteData.Success): Boolean = synchronized(this) {
 +        if (quote.value !== expected) return@synchronized false
 +        clear()
@@ -61242,7 +61340,7 @@ index 36d947b49..5a724bfb8 100644
 +        }
 +    }
 +
-@@ -534,3 +691,9 @@ class SwapRepositoryImpl(
+@@ -534,3 +694,9 @@ class SwapRepositoryImpl(
 -        requestQuoteJob?.cancel()
 -        requestQuoteJob = null
 -        quote.update { null }
@@ -61255,16 +61353,16 @@ index 36d947b49..5a724bfb8 100644
 +            consumedReview = null
 +            quote.value = null
 +        }
-@@ -544,5 +706,0 @@ private val ASSET_REFRESH_INTERVAL = 30.seconds
+@@ -544,5 +709,0 @@ private val ASSET_REFRESH_INTERVAL = 30.seconds
 -/**
 - * Asserts the quote's ZEC-side asset matches `expected` — an independent snapshot of the repository's
 - * ZEC asset — a cross-check that the right ZEC asset was used. The user-selected side is validated more
 - * strictly by [requireSupportedSelectedAsset].
 - */
-@@ -552 +710 @@ private fun requireExpectedAsset(
+@@ -552 +713 @@ private fun requireExpectedAsset(
 -    expected: SwapAsset?,
 +    expected: SwapAsset,
-@@ -555,8 +713,3 @@ private fun requireExpectedAsset(
+@@ -555,8 +716,3 @@ private fun requireExpectedAsset(
 -    if (expected == null) return
 -    requireMatchingAsset(
 -        name = name,
@@ -61276,10 +61374,10 @@ index 36d947b49..5a724bfb8 100644
 +    if (!actual.matchesSelection(expected)) {
 +        throw SwapQuoteMismatchException.Rejected(type, "Swap quote $name identity or units changed")
 +    }
-@@ -580 +733 @@ private fun requireSupportedSelectedAsset(
+@@ -580 +736 @@ private fun requireSupportedSelectedAsset(
 -    val supported = supportedAssets?.firstOrNull { it.assetId == selectedAsset.assetId }
 +    val supported = supportedAssets?.resolveSelection(selectedAsset)
-@@ -584,7 +737 @@ private fun requireSupportedSelectedAsset(
+@@ -584,7 +740 @@ private fun requireSupportedSelectedAsset(
 -    requireMatchingAsset(
 -        name = name,
 -        type = type,
@@ -63054,25 +63152,27 @@ index 572bbb6b4..000000000
 -        is SubmitResult.Error -> null
 -    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCase.kt
-index a2a749ea9..131ce6bae 100644
+index a2a749ea9..ed1b3383a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCase.kt
 @@ -3,0 +4 @@ import cash.z.ecc.android.sdk.exception.InitializeException
 +import cash.z.ecc.android.sdk.model.Account
-@@ -5,0 +7 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -4,0 +6 @@ import cash.z.ecc.android.sdk.model.BlockHeight
++import co.electriccoin.zcash.ui.EnrollmentReturn
+@@ -5,0 +8 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
-@@ -8,0 +11 @@ import co.electriccoin.zcash.ui.common.model.ViewOnlyPendingImportMissingExcepti
+@@ -8,0 +12 @@ import co.electriccoin.zcash.ui.common.model.ViewOnlyPendingImportMissingExcepti
 +import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
-@@ -9,0 +13 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyAccountImporter
+@@ -9,0 +14 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyAccountImporter
 +import co.electriccoin.zcash.ui.screen.accountlist.AccountListArgs
-@@ -10,0 +15,3 @@ import co.electriccoin.zcash.ui.screen.connecthw.HWWalletEnrollment
+@@ -10,0 +16,3 @@ import co.electriccoin.zcash.ui.screen.connecthw.HWWalletEnrollment
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
 +import java.io.IOException
-@@ -17 +24 @@ class CreateHWWalletAccountUseCase(
+@@ -17 +25 @@ class CreateHWWalletAccountUseCase(
 -    private val parseKeystoneUrToZashiAccounts: ParseKeystoneUrToZashiAccountsUseCase,
 +    private val pending: PendingKeystoneAccounts,
-@@ -23,6 +30 @@ class CreateHWWalletAccountUseCase(
+@@ -23,6 +31 @@ class CreateHWWalletAccountUseCase(
 -    /**
 -     * Whether [enrollment] still carries what the import needs. A Ledger pairing and a pending
 -     * view-only key live in memory only and are gone after process death; a Keystone UR travels in
@@ -63080,7 +63180,7 @@ index a2a749ea9..131ce6bae 100644
 -     * instead of a form that cannot be submitted.
 -     */
 +    /** Expire enrollment after process death or a replacement scan. */
-@@ -31,7 +33 @@ class CreateHWWalletAccountUseCase(
+@@ -31,7 +34 @@ class CreateHWWalletAccountUseCase(
 -            is HWWalletEnrollment.Keystone -> {
 -                try {
 -                    parseKeystoneUrToZashiAccounts(enrollment.ur).accounts.isNotEmpty()
@@ -63089,31 +63189,31 @@ index a2a749ea9..131ce6bae 100644
 -                }
 -            }
 +            is HWWalletEnrollment.Keystone -> !pending.get(enrollment.scanId)?.accounts.isNullOrEmpty()
-@@ -40 +36 @@ class CreateHWWalletAccountUseCase(
+@@ -40 +37 @@ class CreateHWWalletAccountUseCase(
 -                ledgerAccountImporter.hasPendingPairing()
 +                ledgerAccountImporter.hasPendingPairing(enrollment.pairingId)
-@@ -44 +40 @@ class CreateHWWalletAccountUseCase(
+@@ -44 +41 @@ class CreateHWWalletAccountUseCase(
 -                viewOnlyAccountImporter.hasPendingImport()
 +                viewOnlyAccountImporter.hasPendingImport(enrollment.importId)
-@@ -61 +57 @@ class CreateHWWalletAccountUseCase(
+@@ -61 +58 @@ class CreateHWWalletAccountUseCase(
 -                val accounts = parseKeystoneUrToZashiAccounts(enrollment.ur)
 +                val accounts = pending.get(enrollment.scanId) ?: return navigationRouter.backToRoot()
-@@ -63 +59 @@ class CreateHWWalletAccountUseCase(
+@@ -63 +60 @@ class CreateHWWalletAccountUseCase(
 -                createKeystoneAccount(accounts, account, birthday)
 +                createKeystoneAccount(accounts, account, birthday, enrollment.scanId)
-@@ -68 +64 @@ class CreateHWWalletAccountUseCase(
+@@ -68 +65 @@ class CreateHWWalletAccountUseCase(
 -                    ledgerAccountImporter.importAccount(birthday)
 +                    ledgerAccountImporter.importAccount(enrollment.pairingId, birthday)
-@@ -76 +72 @@ class CreateHWWalletAccountUseCase(
+@@ -76 +73 @@ class CreateHWWalletAccountUseCase(
 -                    viewOnlyAccountImporter.continueWithBirthday(birthday)
 +                    viewOnlyAccountImporter.continueWithBirthday(enrollment.importId, birthday)
-@@ -83,0 +80,23 @@ class CreateHWWalletAccountUseCase(
+@@ -83,0 +81,23 @@ class CreateHWWalletAccountUseCase(
 +
 +/** Once the SDK has imported an account, a selection failure must never offer a second import. */
 +suspend fun AccountDataSource.finishHardwareImport(
 +    created: Account,
 +    synchronizer: SynchronizerProvider,
-+    router: NavigationRouter,
++    result: EnrollmentReturn,
 +    success: Any,
 +    ownsImport: () -> Boolean,
 +    retireImport: () -> Boolean,
@@ -63129,7 +63229,7 @@ index a2a749ea9..131ce6bae 100644
 +        synchronizer.resetSynchronizer()
 +    }
 +    currentCoroutineContext().ensureActive()
-+    if (retired) router.replaceAll(if (selected) success else AccountListArgs)
++    if (retired) result.show(if (selected) success else AccountListArgs, replace = true)
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateIncreaseEphemeralGapLimitProposalUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateIncreaseEphemeralGapLimitProposalUseCase.kt
 deleted file mode 100644
@@ -63198,16 +63298,21 @@ index ca4d4226b..000000000
 -    }
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateKeystoneAccountUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateKeystoneAccountUseCase.kt
-index 27977ac75..c1f007fbb 100644
+index 27977ac75..a25062247 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateKeystoneAccountUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateKeystoneAccountUseCase.kt
-@@ -17,0 +18 @@ class CreateKeystoneAccountUseCase(
+@@ -4,0 +5 @@ import cash.z.ecc.android.sdk.model.BlockHeight
++import co.electriccoin.zcash.ui.EnrollmentReturn
+@@ -17,0 +19 @@ class CreateKeystoneAccountUseCase(
 +    private val pending: PendingKeystoneAccounts,
-@@ -31 +32,2 @@ class CreateKeystoneAccountUseCase(
+@@ -31 +33,2 @@ class CreateKeystoneAccountUseCase(
 -        birthday: BlockHeight? = null,
 +        birthday: BlockHeight?,
 +        scanId: String,
-@@ -40,7 +42,9 @@ class CreateKeystoneAccountUseCase(
+@@ -32,0 +36,2 @@ class CreateKeystoneAccountUseCase(
++        val result = EnrollmentReturn(navigationRouter)
++        if (!result.isCurrent()) return
+@@ -40,7 +45,9 @@ class CreateKeystoneAccountUseCase(
 -        accountDataSource.selectAccount(createdAccount)
 -        synchronizerProvider.resetSynchronizer()
 -        if (birthday != null) {
@@ -63219,7 +63324,7 @@ index 27977ac75..c1f007fbb 100644
 +        accountDataSource.finishHardwareImport(
 +            createdAccount,
 +            synchronizerProvider,
-+            navigationRouter,
++            result,
 +            success,
 +            ownsImport = { pending.get(scanId) === accounts },
 +            retireImport = { pending.clear(scanId) },
@@ -76057,7 +76162,7 @@ index 32493930f..b0ccbbfe0 100644
 +                }
 +            }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/estimation/HWEstimationVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/estimation/HWEstimationVM.kt
-index caf69fa83..c778cc921 100644
+index caf69fa83..e986633e1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/estimation/HWEstimationVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/estimation/HWEstimationVM.kt
 @@ -18 +18 @@ import co.electriccoin.zcash.ui.design.component.IconButtonState
@@ -76075,6 +76180,9 @@ index caf69fa83..c778cc921 100644
 -                onClick = {},
 -            ),
 +        copyButton = copyHeightButton(args.blockHeight, copyToClipboard::invoke),
+@@ -91 +88 @@ class HWEstimationVM(
+-    private fun onInfoClick() = navigationRouter.forward(HeightInfoArgs)
++    private fun onInfoClick() = createAccountLce.guardLoading { navigationRouter.forward(HeightInfoArgs) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/height/HWHeightVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/height/HWHeightVM.kt
 index 5c54cac5d..552f804c3 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/height/HWHeightVM.kt
@@ -111166,7 +111274,7 @@ index 000000000..c7aabf0cd
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt
-index b983bc0a2..99f08dda8 100644
+index b983bc0a2..bc3269c06 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt
 @@ -5,0 +6,6 @@ import co.electriccoin.zcash.ui.screen.exportvk.detail.VKDetailArgs
@@ -111183,7 +111291,7 @@ index b983bc0a2..99f08dda8 100644
 -import kotlin.test.BeforeTest
 -import kotlin.test.Test
 -import kotlin.test.assertEquals
-@@ -78,0 +82,30 @@ class NavigationRouterImplTest {
+@@ -78,0 +82,57 @@ class NavigationRouterImplTest {
 +    @Test
 +    fun releasesCapturedScreensAfterBackoffWithoutExpiringANewerRepeat() =
 +        runTest(dispatcher) {
@@ -111213,6 +111321,33 @@ index b983bc0a2..99f08dda8 100644
 +            runCurrent()
 +            assertEquals(4, delivered.size)
 +        }
++
++    @Test
++    fun enrollmentResultWaitsThroughLockAndScannerAndReturnsOnlyToItsEntry() = runTest(dispatcher) {
++        val router = NavigationRouterImpl()
++        val visits = router.origins.enrollmentVisits
++        val commands = collectedCommands(router)
++        val entry = io.mockk.mockk<androidx.navigation.NavBackStackEntry>()
++        io.mockk.every { entry.id } returns "enroll"
++        for (replace in listOf(false, true)) {
++            visits.value = NavigationOrigin("enroll") { true }
++            val result = EnrollmentReturn(router)
++            visits.value = null
++            val completion = launch { result.show("result", replace) }
++            runCurrent()
++            visits.value = NavigationOrigin("scanner") { true }
++            runCurrent()
++            assertEquals(0, commands.size)
++            visits.value = NavigationOrigin("enroll") { true }
++            runCurrent()
++            val delivery = (commands.single() as CustomNavigationCommand).block(entry) as NavigationCommand.FromEntry
++            val expected = if (replace) NavigationCommand.ReplaceAll(listOf("result"))
++                else NavigationCommand.Forward(listOf("result"))
++            assertEquals(expected, delivery.resolve(entry))
++            completion.join()
++            commands.clear()
++        }
++    }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt
 new file mode 100644
@@ -123806,7 +123941,7 @@ index 000000000..69474c58c
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/SwapRepositoryAssetRefreshTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/SwapRepositoryAssetRefreshTest.kt
-index fb0bd4b18..0c2c235a9 100644
+index fb0bd4b18..840de3627 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/SwapRepositoryAssetRefreshTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/SwapRepositoryAssetRefreshTest.kt
 @@ -5,0 +6,2 @@ import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
@@ -123822,7 +123957,7 @@ index fb0bd4b18..0c2c235a9 100644
 +import kotlin.test.assertIs
 @@ -21,0 +30 @@ import kotlin.test.assertFalse
 +import kotlin.test.assertFailsWith
-@@ -28,0 +38,130 @@ class SwapRepositoryAssetRefreshTest {
+@@ -28,0 +38,158 @@ class SwapRepositoryAssetRefreshTest {
 +    private fun incomingDeposit() = mockk<TransactionSwapMetadata> {
 +        every { provider } returns "near"
 +        every { approvedOutput } returns null
@@ -123929,6 +124064,34 @@ index fb0bd4b18..0c2c235a9 100644
 +            assertFailsWith<IllegalArgumentException> { repository.checkSwapStatus(metadata) }
 +        }
 +        coVerify(exactly = 1) { source.getSupportedTokens() }
++    }
++
++    @Test
++    fun duplicateNativeIdsKeepReceiptsInBothDirectionsWithoutEnablingNewQuotes() = runTest {
++        val alias = (zec as NearSwapAsset).copy(assetId = "test:other-zec", usdPrice = null)
++        val tokens = listOf(btc, zec, alias)
++        val report = mockk<SwapQuoteStatus> {
++            every { originAsset } returns btc
++            every { destinationAsset } returns zec
++        }
++        val source = mockk<SwapDataSource> {
++            coEvery { getSupportedTokens() } returns tokens
++            coEvery { checkSwapStatus("deposit", tokens) } returns report
++        }
++        val repository = repository(source)
++        val metadata = incomingDeposit()
++        val approved = ApprovedSwapAsset(zec.assetId, zec.decimals, zec.contractAddress)
++        every { metadata.approvedDestination } returns approved
++        assertEquals(report, repository.checkSwapStatus(metadata))
++        val catalog = repository.assets.value
++        assertNull(catalog.zecAsset)
++        assertFalse(catalog.hasUsableLivePrices)
++        assertEquals(tokens, catalog.statusAssets(incomingDeposit()))
++        every { metadata.origin } returns SwapAssetTestFixture.zecSimpleAsset()
++        every { metadata.destination } returns SwapAssetTestFixture.simpleAsset()
++        every { metadata.approvedDestination } returns null
++        every { metadata.approvedOrigin } returns ApprovedSwapAsset(alias.assetId, alias.decimals, alias.contractAddress)
++        assertEquals(tokens, catalog.statusAssets(metadata))
 +    }
 +
 +    @Test
@@ -126159,7 +126322,7 @@ index 0a57ab991..000000000
 -    }
 -}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCaseTest.kt
-index 1a8bb1b8b..8bc68fda6 100644
+index 1a8bb1b8b..106cb1ff0 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCaseTest.kt
 @@ -3,0 +4 @@ import cash.z.ecc.android.sdk.exception.InitializeException
@@ -126177,7 +126340,7 @@ index 1a8bb1b8b..8bc68fda6 100644
 +        val account = mockk<ZcashAccount>(relaxed = true)
 +        val scan = mockk<ZcashAccounts>(relaxed = true) { every { accounts } returns listOf(account) }
 +        val old = pending.begin(scan)
-+        val router = mockk<NavigationRouter>(relaxed = true)
++        val router = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
 +        val sync = mockk<SynchronizerProvider>(relaxed = true)
 +        val data = mockk<AccountDataSource>(relaxed = true)
 +        lateinit var replacement: String
@@ -126196,7 +126359,7 @@ index 1a8bb1b8b..8bc68fda6 100644
 +
 +    @Test
 +    fun expiredScanReturnsHomeWithoutImporting() = runTest {
-+        val router = mockk<NavigationRouter>(relaxed = true)
++        val router = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
 +        val create = mockk<CreateKeystoneAccountUseCase>(relaxed = true)
 +        useCase(expired = true, navigationRouter = router, createKeystoneAccount = create)(
 +            HWWalletEnrollment.Keystone(SCAN),
@@ -126228,12 +126391,21 @@ index 1a8bb1b8b..8bc68fda6 100644
 @@ -77 +115 @@ class CreateHWWalletAccountUseCaseTest {
 -                    coEvery { importAccount(any()) } throws LedgerPairingMissingException()
 +                    coEvery { importAccount(any(), any()) } throws LedgerPairingMissingException()
+@@ -79 +117 @@ class CreateHWWalletAccountUseCaseTest {
+-            val navigationRouter = mockk<NavigationRouter>(relaxed = true)
++            val navigationRouter = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
 @@ -82 +120 @@ class CreateHWWalletAccountUseCaseTest {
 -            useCase(HWWalletEnrollment.Ledger, birthday)
 +            useCase(HWWalletEnrollment.Ledger("pair"), birthday)
+@@ -90 +128 @@ class CreateHWWalletAccountUseCaseTest {
+-            val navigationRouter = mockk<NavigationRouter>(relaxed = true)
++            val navigationRouter = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
 @@ -92 +130 @@ class CreateHWWalletAccountUseCaseTest {
 -            useCase(navigationRouter = navigationRouter)(HWWalletEnrollment.Ledger, birthday)
 +            useCase(navigationRouter = navigationRouter)(HWWalletEnrollment.Ledger("pair"), birthday)
+@@ -103 +141 @@ class CreateHWWalletAccountUseCaseTest {
+-            val navigationRouter = mockk<NavigationRouter>(relaxed = true)
++            val navigationRouter = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
 @@ -112 +150 @@ class CreateHWWalletAccountUseCaseTest {
 -            useCase(HWWalletEnrollment.ViewOnly, birthday)
 +            useCase(HWWalletEnrollment.ViewOnly("test"), birthday)
@@ -126247,6 +126419,9 @@ index 1a8bb1b8b..8bc68fda6 100644
 @@ -125 +163 @@ class CreateHWWalletAccountUseCaseTest {
 -                    every { continueWithBirthday(any()) } throws ViewOnlyPendingImportMissingException()
 +                    every { continueWithBirthday(any(), any()) } throws ViewOnlyPendingImportMissingException()
+@@ -127 +165 @@ class CreateHWWalletAccountUseCaseTest {
+-            val navigationRouter = mockk<NavigationRouter>(relaxed = true)
++            val navigationRouter = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
 @@ -131 +169 @@ class CreateHWWalletAccountUseCaseTest {
 -            useCase(HWWalletEnrollment.ViewOnly, birthday = null)
 +            useCase(HWWalletEnrollment.ViewOnly("test"), birthday = null)

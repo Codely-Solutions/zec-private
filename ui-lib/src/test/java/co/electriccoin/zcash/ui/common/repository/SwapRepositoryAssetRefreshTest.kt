@@ -144,6 +144,34 @@ class SwapRepositoryAssetRefreshTest {
     }
 
     @Test
+    fun duplicateNativeIdsKeepReceiptsInBothDirectionsWithoutEnablingNewQuotes() = runTest {
+        val alias = (zec as NearSwapAsset).copy(assetId = "test:other-zec", usdPrice = null)
+        val tokens = listOf(btc, zec, alias)
+        val report = mockk<SwapQuoteStatus> {
+            every { originAsset } returns btc
+            every { destinationAsset } returns zec
+        }
+        val source = mockk<SwapDataSource> {
+            coEvery { getSupportedTokens() } returns tokens
+            coEvery { checkSwapStatus("deposit", tokens) } returns report
+        }
+        val repository = repository(source)
+        val metadata = incomingDeposit()
+        val approved = ApprovedSwapAsset(zec.assetId, zec.decimals, zec.contractAddress)
+        every { metadata.approvedDestination } returns approved
+        assertEquals(report, repository.checkSwapStatus(metadata))
+        val catalog = repository.assets.value
+        assertNull(catalog.zecAsset)
+        assertFalse(catalog.hasUsableLivePrices)
+        assertEquals(tokens, catalog.statusAssets(incomingDeposit()))
+        every { metadata.origin } returns SwapAssetTestFixture.zecSimpleAsset()
+        every { metadata.destination } returns SwapAssetTestFixture.simpleAsset()
+        every { metadata.approvedDestination } returns null
+        every { metadata.approvedOrigin } returns ApprovedSwapAsset(alias.assetId, alias.decimals, alias.contractAddress)
+        assertEquals(tokens, catalog.statusAssets(metadata))
+    }
+
+    @Test
     fun missingPricesBlockTradingButKeepExistingDepositsTrackable() = runTest {
         val unpriced = SwapAssetTestFixture.asset(usdPrice = BigDecimal("0.00"))
         val negative = SwapAssetTestFixture.asset("eth", "eth", usdPrice = BigDecimal("-1"))

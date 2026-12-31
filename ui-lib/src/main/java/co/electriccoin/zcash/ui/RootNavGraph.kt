@@ -118,6 +118,17 @@ private fun WalletNavHost(
     }
     navController.currentBackStackEntryAsState().value?.let { entry ->
         val visit = rememberScreenVisitState(entry)
+        val active = visit.value
+        DisposableEffect(navigationRouter, entry, active) {
+            val visits = navigationRouter.origins?.enrollmentVisits
+            val owner = active?.let {
+                NavigationOrigin(entry.id) {
+                    it.isCurrent() && currentAccess.value() && navController.currentBackStackEntry === entry
+                }
+            }
+            visits?.value = owner
+            onDispose { visits?.compareAndSet(owner, null) }
+        }
         DisposableEffect(navigationRouter, entry) {
             val detach = navigationRouter.origins?.bindOrigin { target ->
                 val resumed = visit.value ?: return@bindOrigin null

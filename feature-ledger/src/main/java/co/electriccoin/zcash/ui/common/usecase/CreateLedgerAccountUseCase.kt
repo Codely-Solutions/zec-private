@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.common.usecase
 
 import cash.z.ecc.android.sdk.exception.InitializeException
 import cash.z.ecc.android.sdk.model.BlockHeight
+import co.electriccoin.zcash.ui.EnrollmentReturn
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.LedgerPairingMissingException
@@ -30,12 +31,14 @@ class CreateLedgerAccountUseCase(
     )
     suspend operator fun invoke(pairingId: String, birthday: BlockHeight? = null) {
         val pairing = ledgerPairingRepository.get(pairingId) ?: throw LedgerPairingMissingException()
+        val result = EnrollmentReturn(navigationRouter)
+        if (!result.isCurrent()) return
         val createdAccount = accountDataSource.importLedgerAccount(pairing, birthday)
         val success: Any = if (birthday != null) KeepOpenArgs(KeepOpenFlow.LEDGER) else LedgerConnectedArgs
         accountDataSource.finishHardwareImport(
             createdAccount,
             synchronizerProvider,
-            navigationRouter,
+            result,
             success,
             ownsImport = { ledgerPairingRepository.get(pairingId) === pairing },
             retireImport = { ledgerPairingRepository.clearIfCurrent(pairingId) },

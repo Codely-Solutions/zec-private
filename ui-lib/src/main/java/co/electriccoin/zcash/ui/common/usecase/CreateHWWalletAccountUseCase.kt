@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.common.usecase
 import cash.z.ecc.android.sdk.exception.InitializeException
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.BlockHeight
+import co.electriccoin.zcash.ui.EnrollmentReturn
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.ledger.LedgerAccountImporter
@@ -82,7 +83,7 @@ class CreateHWWalletAccountUseCase(
 suspend fun AccountDataSource.finishHardwareImport(
     created: Account,
     synchronizer: SynchronizerProvider,
-    router: NavigationRouter,
+    result: EnrollmentReturn,
     success: Any,
     ownsImport: () -> Boolean,
     retireImport: () -> Boolean,
@@ -98,5 +99,5 @@ suspend fun AccountDataSource.finishHardwareImport(
         synchronizer.resetSynchronizer()
     }
     currentCoroutineContext().ensureActive()
-    if (retired) router.replaceAll(if (selected) success else AccountListArgs)
+    if (retired) result.show(if (selected) success else AccountListArgs, replace = true)
 }

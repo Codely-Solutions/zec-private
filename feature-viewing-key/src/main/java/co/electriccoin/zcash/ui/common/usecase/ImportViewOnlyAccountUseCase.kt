@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.common.usecase
 import androidx.compose.ui.graphics.Color
 import cash.z.ecc.android.sdk.model.Account
 import co.electriccoin.zcash.spackle.Twig
+import co.electriccoin.zcash.ui.EnrollmentReturn
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccountAlreadyExistsException
@@ -52,17 +53,18 @@ internal class ImportViewOnlyAccountUseCase(
     }
 
     suspend operator fun invoke(requested: PendingViewOnlyImport) {
-        mutex.withLock {
+        val result = EnrollmentReturn(navigationRouter)
+        val (requestId, route) = mutex.withLock {
             val snapshot = pendingImportRepository.snapshot()
-            if (snapshot.value === requested) import(requested, snapshot.id)
+            if (snapshot.value !== requested || !result.isCurrent()) return
+            val route = withContext(NonCancellable) { importAndSelect(requested, snapshot.id) } ?: return
+            snapshot.id to route
         }
-    }
-
-    private suspend fun import(pending: PendingViewOnlyImport, requestId: String) {
-        val route = withContext(NonCancellable) { importAndSelect(pending, requestId) }
         currentCoroutineContext().ensureActive()
-        val current = pendingImportRepository.snapshot()
-        if (route != null && current.id == requestId && current.value == null) navigationRouter.forward(route)
+        result.show(route, replace = false) {
+            val current = pendingImportRepository.snapshot()
+            current.id == requestId && current.value == null
+        }
     }
 
     /**

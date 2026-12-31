@@ -66,7 +66,7 @@ class ImportViewOnlyAccountUseCaseTest {
 
     private val synchronizerProvider = mockk<SynchronizerProvider>(relaxed = true)
 
-    private val navigationRouter = mockk<NavigationRouter>(relaxed = true)
+    private val navigationRouter = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
 
     private val metadataRepository = mockk<MetadataRepository>(relaxed = true)
 

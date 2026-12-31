@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.screen.viewingkey.name
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import co.electriccoin.zcash.ui.EnrollmentReturn
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.AccountNameLimit
 import co.electriccoin.zcash.ui.common.model.LceState
@@ -122,11 +123,12 @@ internal class NameVKVM(
             }
             if (pending !== original) return@guardLoading
             val chosenColor = color.value
+            val owner = EnrollmentReturn(navigationRouter)
             continueJob =
                 viewModelScope.launch {
                     if (isAccountNameTaken(normalized)) return@launch
                     val unchanged = AccountNameLimit.normalize(name.value) == normalized && color.value == chosenColor
-                    if (!unchanged) return@launch
+                    if (!unchanged || !owner.isCurrent()) return@launch
                     val named = pending.copy(name = normalized, color = chosenColor)
                     if (!pendingImportRepository.replace(pending, named)) return@launch
                     original = named

@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.common.usecase
 
 import cash.z.ecc.android.sdk.exception.InitializeException
 import cash.z.ecc.android.sdk.model.BlockHeight
+import co.electriccoin.zcash.ui.EnrollmentReturn
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
@@ -32,6 +33,8 @@ class CreateKeystoneAccountUseCase(
         birthday: BlockHeight?,
         scanId: String,
     ) {
+        val result = EnrollmentReturn(navigationRouter)
+        if (!result.isCurrent()) return
         val createdAccount =
             accountDataSource.importKeystoneAccount(
                 ufvk = account.ufvk,
@@ -43,7 +46,7 @@ class CreateKeystoneAccountUseCase(
         accountDataSource.finishHardwareImport(
             createdAccount,
             synchronizerProvider,
-            navigationRouter,
+            result,
             success,
             ownsImport = { pending.get(scanId) === accounts },
             retireImport = { pending.clear(scanId) },

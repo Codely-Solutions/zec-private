@@ -109,6 +109,33 @@ class NavigationRouterImplTest {
             assertEquals(4, delivered.size)
         }
 
+    @Test
+    fun enrollmentResultWaitsThroughLockAndScannerAndReturnsOnlyToItsEntry() = runTest(dispatcher) {
+        val router = NavigationRouterImpl()
+        val visits = router.origins.enrollmentVisits
+        val commands = collectedCommands(router)
+        val entry = io.mockk.mockk<androidx.navigation.NavBackStackEntry>()
+        io.mockk.every { entry.id } returns "enroll"
+        for (replace in listOf(false, true)) {
+            visits.value = NavigationOrigin("enroll") { true }
+            val result = EnrollmentReturn(router)
+            visits.value = null
+            val completion = launch { result.show("result", replace) }
+            runCurrent()
+            visits.value = NavigationOrigin("scanner") { true }
+            runCurrent()
+            assertEquals(0, commands.size)
+            visits.value = NavigationOrigin("enroll") { true }
+            runCurrent()
+            val delivery = (commands.single() as CustomNavigationCommand).block(entry) as NavigationCommand.FromEntry
+            val expected = if (replace) NavigationCommand.ReplaceAll(listOf("result"))
+                else NavigationCommand.Forward(listOf("result"))
+            assertEquals(expected, delivery.resolve(entry))
+            completion.join()
+            commands.clear()
+        }
+    }
+
     private fun TestScope.collectedCommands(router: NavigationRouter): List<BaseNavigationCommand> {
         val commands = mutableListOf<BaseNavigationCommand>()
         backgroundScope.launch { router.observePipeline().collect { commands += it } }

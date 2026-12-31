@@ -50,7 +50,7 @@ class CreateLedgerAccountUseCaseTest {
     @Test
     fun aNewDeviceImportsFromTheTipAndGoesStraightToTheSuccessScreen() =
         runTest {
-            val navigationRouter = mockk<NavigationRouter>(relaxed = true)
+            val navigationRouter = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
             val accountDataSource = accountDataSource()
             val ledgerPairingRepository = pairingRepository()
             val useCase = useCase(accountDataSource, ledgerPairingRepository, navigationRouter)
@@ -66,7 +66,7 @@ class CreateLedgerAccountUseCaseTest {
     @Test
     fun anActiveDeviceImportsFromItsBirthdayAndDetoursThroughKeepOpen() =
         runTest {
-            val navigationRouter = mockk<NavigationRouter>(relaxed = true)
+            val navigationRouter = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
             val accountDataSource = accountDataSource()
             val birthday = BlockHeight.new(2_500_000L)
             val useCase = useCase(accountDataSource, pairingRepository(), navigationRouter)
@@ -96,7 +96,7 @@ class CreateLedgerAccountUseCaseTest {
     @Test
     fun aReImportCollisionPropagatesWithoutSelectingOrMovingOn() =
         runTest {
-            val navigationRouter = mockk<NavigationRouter>(relaxed = true)
+            val navigationRouter = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
             val accountDataSource =
                 mockk<AccountDataSource>(relaxed = true) {
                     coEvery { importLedgerAccount(any(), any()) } throws
@@ -114,7 +114,7 @@ class CreateLedgerAccountUseCaseTest {
 
     @Test
     fun aNewPairingSurvivesThePreviousImport() = runTest {
-        val router = mockk<NavigationRouter>(relaxed = true)
+        val router = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
         val data = accountDataSource()
         val repository = LedgerPairingRepositoryImpl()
         val replacement = mockk<LedgerAccountPairing>()
@@ -133,7 +133,7 @@ class CreateLedgerAccountUseCaseTest {
 
     @Test
     fun pairingReplacedDuringSelectionKeepsTheNewEnrollmentOpen() = runTest {
-        val router = mockk<NavigationRouter>(relaxed = true)
+        val router = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
         val data = accountDataSource()
         val repository = LedgerPairingRepositoryImpl()
         val id = repository.set(mockk())
@@ -151,7 +151,7 @@ class CreateLedgerAccountUseCaseTest {
 
     @Test
     fun selectionFailureAfterImportOpensAccountsAndRestartsSync() = runTest {
-        val router = mockk<NavigationRouter>(relaxed = true)
+        val router = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
         val data = accountDataSource()
         val repository = LedgerPairingRepositoryImpl()
         val id = repository.set(mockk())

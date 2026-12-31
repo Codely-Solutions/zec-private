@@ -5,7 +5,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.onNodeWithText
+import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.AlreadyImportedVKState
+import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.AlreadyImportedVKView
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -57,6 +61,16 @@ class ImportVKViewTest {
         composeTestRule.onNodeWithTag(ImportVKTag.SCAN_BUTTON).performClick()
 
         assertEquals(1, scans)
+    }
+
+    @Test
+    fun afterImportSelectionFailsTheSheetOffersAccountsInsteadOfAnotherImport() {
+        var opened = 0
+        val state = AlreadyImportedVKState.create(selectionFailed = true) { opened++ }
+        composeTestRule.setContent { ZcashTheme { AlreadyImportedVKView(state) } }
+        composeTestRule.onNodeWithText("View-only account added").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Choose account").assertIsDisplayed().performClick()
+        composeTestRule.waitUntil { opened == 1 }
     }
 
     private fun show() {

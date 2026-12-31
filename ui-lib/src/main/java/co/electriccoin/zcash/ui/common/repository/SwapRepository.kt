@@ -176,8 +176,9 @@ data class SwapAssetsData(
     }
 
     internal fun statusAssets(metadata: TransactionSwapMetadata): List<SwapAsset>? {
-        if (data == null || zecAsset == null) return null
-        val available = data + statusOnly + zecAsset
+        if (data == null) return null
+        val available = data + statusOnly + listOfNotNull(zecAsset)
+        if (available.none { it.hasNativeZecUnits }) return null
         return available.takeIf {
             available.any {
                 metadata.origin.isSame(it.tokenTicker, it.chainTicker) && metadata.approvedOrigin?.matches(it) != false
@@ -301,7 +302,9 @@ class SwapRepositoryImpl(
                 it.usdPrice?.signum() == 1
             }
             val zecAsset = tokens.singleOrNull(SwapAsset::isZCashAsset)?.takeIf { it.hasNativeZecUnits }
-            val live = SwapAssetsData(data = filtered, zecAsset = zecAsset, statusOnly = statusOnly)
+            // Ambiguous native IDs cannot fund a quote. A receipt can still resolve its exact ID.
+            val nativeReceipts = tokens.filter { it !== zecAsset && it.hasNativeZecUnits }
+            val live = SwapAssetsData(data = filtered, zecAsset = zecAsset, statusOnly = statusOnly + nativeReceipts)
             try {
                 // Persist only assets that the live path can actually offer. Prices themselves are
                 // stripped by the cache provider, but a cached selection will still exist in the

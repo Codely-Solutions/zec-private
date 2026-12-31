@@ -18,6 +18,8 @@ import kotlin.time.Duration.Companion.seconds
 class NavigationOrigin(val entryId: String, val isCurrent: () -> Boolean)
 
 class NavigationOrigins {
+    internal val enrollmentVisits = kotlinx.coroutines.flow.MutableStateFlow<NavigationOrigin?>(null)
+
     private val pending = mutableMapOf<Any, () -> Unit>()
 
     internal fun observe(controller: NavController): () -> Unit {

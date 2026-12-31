@@ -41,7 +41,7 @@ class CreateHWWalletAccountUseCaseTest {
         val account = mockk<ZcashAccount>(relaxed = true)
         val scan = mockk<ZcashAccounts>(relaxed = true) { every { accounts } returns listOf(account) }
         val old = pending.begin(scan)
-        val router = mockk<NavigationRouter>(relaxed = true)
+        val router = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
         val sync = mockk<SynchronizerProvider>(relaxed = true)
         val data = mockk<AccountDataSource>(relaxed = true)
         lateinit var replacement: String
@@ -60,7 +60,7 @@ class CreateHWWalletAccountUseCaseTest {
 
     @Test
     fun expiredScanReturnsHomeWithoutImporting() = runTest {
-        val router = mockk<NavigationRouter>(relaxed = true)
+        val router = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
         val create = mockk<CreateKeystoneAccountUseCase>(relaxed = true)
         useCase(expired = true, navigationRouter = router, createKeystoneAccount = create)(
             HWWalletEnrollment.Keystone(SCAN),
@@ -114,7 +114,7 @@ class CreateHWWalletAccountUseCaseTest {
                 mockk<LedgerAccountImporter>(relaxed = true) {
                     coEvery { importAccount(any(), any()) } throws LedgerPairingMissingException()
                 }
-            val navigationRouter = mockk<NavigationRouter>(relaxed = true)
+            val navigationRouter = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
             val useCase = useCase(ledgerAccountImporter = ledgerAccountImporter, navigationRouter = navigationRouter)
 
             useCase(HWWalletEnrollment.Ledger("pair"), birthday)
@@ -125,7 +125,7 @@ class CreateHWWalletAccountUseCaseTest {
     @Test
     fun aSuccessfulLedgerImportStaysOnTheFlow() =
         runTest {
-            val navigationRouter = mockk<NavigationRouter>(relaxed = true)
+            val navigationRouter = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
 
             useCase(navigationRouter = navigationRouter)(HWWalletEnrollment.Ledger("pair"), birthday)
 
@@ -138,7 +138,7 @@ class CreateHWWalletAccountUseCaseTest {
             val createKeystoneAccount = mockk<CreateKeystoneAccountUseCase>(relaxed = true)
             val ledgerAccountImporter = mockk<LedgerAccountImporter>(relaxed = true)
             val viewOnlyAccountImporter = mockk<ViewOnlyAccountImporter>(relaxed = true)
-            val navigationRouter = mockk<NavigationRouter>(relaxed = true)
+            val navigationRouter = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
             val useCase =
                 useCase(
                     createKeystoneAccount = createKeystoneAccount,
@@ -162,7 +162,7 @@ class CreateHWWalletAccountUseCaseTest {
                 mockk<ViewOnlyAccountImporter>(relaxed = true) {
                     every { continueWithBirthday(any(), any()) } throws ViewOnlyPendingImportMissingException()
                 }
-            val navigationRouter = mockk<NavigationRouter>(relaxed = true)
+            val navigationRouter = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
             val useCase =
                 useCase(viewOnlyAccountImporter = viewOnlyAccountImporter, navigationRouter = navigationRouter)
 

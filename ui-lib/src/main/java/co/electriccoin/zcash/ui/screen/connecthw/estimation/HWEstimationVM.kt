@@ -85,7 +85,7 @@ class HWEstimationVM(
             }
         }
 
-    private fun onInfoClick() = navigationRouter.forward(HeightInfoArgs)
+    private fun onInfoClick() = createAccountLce.guardLoading { navigationRouter.forward(HeightInfoArgs) }
 
     private fun onBack() = createAccountLce.guardLoading { navigationRouter.back() }
 }
