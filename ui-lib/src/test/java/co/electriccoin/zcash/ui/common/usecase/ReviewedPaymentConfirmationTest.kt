@@ -56,6 +56,7 @@ class ReviewedPaymentConfirmationTest {
         val accounts = mockk<AccountDataSource> {
             every { allAccounts } returns MutableStateFlow(listOf(account))
             every { selectionRevision } returns 1L
+            every { selectionChecks } returns kotlinx.coroutines.flow.flowOf(Unit)
         }
         val store = SubmissionProgressStore(accounts, WalletWriteAccess())
         val queue = QueueReviewedPaymentUseCase(store, mockk(), mockk())

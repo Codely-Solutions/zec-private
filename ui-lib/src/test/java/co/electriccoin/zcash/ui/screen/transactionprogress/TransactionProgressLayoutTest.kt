@@ -36,14 +36,14 @@ class TransactionProgressLayoutTest {
     @Test
     fun incompletePaymentKeepsActivityPrimary() = checkPartial(
         "Submission incomplete", "Your wallet may still send this payment.",
-        "Copy transaction IDs", "Export diagnostics", "Open Activity",
+        "Copy transaction IDs", "Share diagnostics", "Open Activity",
     )
 
     @Test
     @Config(qualifiers = "es-w320dp-h640dp")
     fun incompletePaymentScrollsToAllIdsAtLargeType() = checkPartial(
         "Envío incompleto", "La billetera aún podría enviar este pago.",
-        "Copiar IDs de transacción", "Exportar diagnóstico", "Ver actividad",
+        "Copiar IDs de transacción", "Compartir diagnóstico", "Ver actividad",
     )
 
     private fun checkPartial(
@@ -60,7 +60,7 @@ class TransactionProgressLayoutTest {
             bound = true,
             close = { actions += activity },
             copy = { actions += copy },
-            report = { actions += report },
+            report = co.electriccoin.zcash.ui.screen.error.ReportStatus.READY.button { actions += report },
         )
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {

@@ -1,7 +1,8 @@
 package co.electriccoin.zcash.ui.screen.transactionprogress
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
+import co.electriccoin.zcash.ui.screen.error.DiagnosticReport
+import co.electriccoin.zcash.ui.screen.error.ReportStatus
 import cash.z.ecc.android.sdk.exception.TransactionEncoderException
 import cash.z.ecc.android.sdk.model.SubmitRejection
 import cash.z.ecc.android.sdk.model.TransactionId
@@ -46,7 +47,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.onCompletion
 
 class TransactionProgressVM(
     private val sendEmail: SendEmailUseCase,
@@ -64,11 +65,15 @@ class TransactionProgressVM(
         engine?.rejectedTransactions?.onStart { emit(emptyMap()) } ?: flowOf(emptyMap())
     }
 
-    internal fun state(visit: ScreenVisit, entryId: String): Flow<TransactionProgressState?> =
-        combine(displayed, rejections, access.grant) { (proposal, submitState), rejected, grant ->
+    internal fun state(visit: ScreenVisit, entryId: String): Flow<TransactionProgressState?> {
+        val report = DiagnosticReport(this)
+        return combine(displayed, rejections, access.grant, report.status) { data, rejected, grant, status ->
+            val (proposal, submitState) = data
             val current = { visit.isCurrent() && access.permits(grant) }
             if (!current()) return@combine null
-            if (proposal == null) return@combine unavailablePaymentProgress(Exit(entryId, current)::activity)
+            if (proposal == null) {
+                return@combine unavailablePaymentProgress(Exit(entryId, current, report, status)::activity)
+            }
             when (submitState) {
                 null, SubmitProposalState.Submitting -> {
                     createSendingState(proposal)
@@ -79,7 +84,7 @@ class TransactionProgressVM(
                         val id = args.submissionId
                         current() && id != null && submissions.ownsResult(id, submitState.submitResult)
                     }
-                    val exit = Exit(entryId, permits)
+                    val exit = Exit(entryId, permits, report, status)
                     when (submitState.submitResult) {
                         is SubmitResult.Success -> {
                             createSuccessState(proposal, submitState.submitResult, exit)
@@ -101,15 +106,26 @@ class TransactionProgressVM(
                     }
                 }
             }
-        }
+        }.onCompletion { report.cancel() }
+    }
 
-    private inner class Exit(private val entryId: String, val permits: () -> Boolean) {
+    private inner class Exit(
+        private val entryId: String,
+        val permits: () -> Boolean,
+        private val report: DiagnosticReport,
+        private val status: ReportStatus,
+    ) {
+        fun diagnostics(share: suspend () -> Boolean) = status.button {
+            report.open(permits, share) {}
+        }.copy(style = ButtonStyle.TERTIARY)
+
         fun activity() = leave(ActivityHistoryArgs)
 
         fun detail(id: String) = leave(TransactionDetailArgs(id))
 
         private fun leave(route: Any) {
             if (!permits()) return
+            report.cancel()
             navigationRouter.navigateFromVisit(entryId, permits) {
                 submissions.discard(args.submissionId)
                 NavigationCommand.ReplaceAll(listOf(route))
@@ -125,7 +141,7 @@ class TransactionProgressVM(
         bound = true,
         close = exit::activity,
         copy = { if (exit.permits()) copyToClipboard(value = result.txIds.joinToString()) },
-        report = { viewModelScope.launch { if (exit.permits()) sendEmail(result, exit.permits) } },
+        report = exit.diagnostics { sendEmail(result, exit.permits) },
     )
 
     private fun createSendingState(proposal: TransactionProposal?) =
@@ -298,20 +314,12 @@ class TransactionProgressVM(
                     }
                 }.withStyle(),
             middleButton = null,
-            secondaryButton =
-                ButtonState(
-                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.send_report),
-                    onClick = {
-                        viewModelScope.launch {
-                            if (!exit.permits()) return@launch
-                            when (result) {
-                                is SubmitResult.Error -> sendEmail(result)
-                                is SubmitResult.Failure -> sendEmail(result)
-                            }
-                        }
-                    },
-                    style = ButtonStyle.TERTIARY
-                ),
+            secondaryButton = exit.diagnostics {
+                when (result) {
+                    is SubmitResult.Error -> sendEmail(result)
+                    is SubmitResult.Failure -> sendEmail(result)
+                }
+            },
             primaryButton =
                 ButtonState(
                     text = stringRes(R.string.general_close),
@@ -353,7 +361,7 @@ internal fun incompletePaymentProgress(
     bound: Boolean,
     close: () -> Unit,
     copy: () -> Unit,
-    report: () -> Unit,
+    report: ButtonState,
 ) = TransactionProgressState(
     onBack = close,
     background = ERROR,
@@ -365,11 +373,7 @@ internal fun incompletePaymentProgress(
         style = ButtonStyle.TERTIARY,
         icon = R.drawable.ic_copy,
     ),
-    secondaryButton = ButtonState(
-        text = stringRes(R.string.errorPage_action_contactSupport),
-        onClick = report,
-        style = ButtonStyle.TERTIARY,
-    ),
+    secondaryButton = report,
     primaryButton = ButtonState(
         text = stringRes(if (bound) R.string.private_progress_open_activity else R.string.general_close),
         onClick = close,

@@ -35,7 +35,9 @@ class SubmissionProgressStore(
     internal fun observe(id: String?): Flow<Pair<TransactionProposal?, SubmitProposalState?>> =
         current.flatMapLatest { submission ->
             if (id != null && submission?.id == id) {
-                combine(submission.state, accounts.allAccounts, walletWriteAccess.version) { result, _, _ ->
+                combine(
+                    submission.state, accounts.allAccounts, accounts.selectionChecks, walletWriteAccess.version
+                ) { result, _, _, _ ->
                     if (canShow(id)) submission.proposal to result else null to null
                 }
             } else {

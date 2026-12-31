@@ -38,6 +38,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -57,6 +58,7 @@ class TransactionProgressAccessTest {
         val owner = account(1)
         every { accounts.allAccounts } returns MutableStateFlow(listOf(owner))
         every { accounts.selectionRevision } returns 1L
+        every { accounts.selectionChecks } returns kotlinx.coroutines.flow.flowOf(Unit)
         val submissions = SubmissionProgressStore(accounts, WalletWriteAccess())
         val current = assertNotNull(submissions.begin(mockk<ShieldTransactionProposal>()))
         val result = SubmitResult.Partial(listOf("another payment"), listOf("pending"))
@@ -79,6 +81,7 @@ class TransactionProgressAccessTest {
         val accounts = mockk<AccountDataSource>()
         every { accounts.allAccounts } returns MutableStateFlow(listOf(account(1)))
         every { accounts.selectionRevision } returns 1L
+        every { accounts.selectionChecks } returns kotlinx.coroutines.flow.flowOf(Unit)
         val submissions = SubmissionProgressStore(accounts, WalletWriteAccess())
         val send = mockk<RegularTransactionProposal> { every { destination.address } returns "u1fixture" }
         val progress = assertNotNull(submissions.begin(send))
@@ -103,10 +106,49 @@ class TransactionProgressAccessTest {
     }
 
     @Test
+    fun failedSelectionWithUnchangedRowsRetiresTheResultAndLeavesAnActivityExit() = runTest {
+        val accounts = mockk<AccountDataSource>()
+        every { accounts.allAccounts } returns MutableStateFlow(listOf(account(1)))
+        val revision = MutableStateFlow(1L)
+        every { accounts.selectionRevision } answers { revision.value }
+        every { accounts.selectionChecks } returns revision.map { Unit }
+        val submissions = SubmissionProgressStore(accounts, WalletWriteAccess())
+        val send = mockk<RegularTransactionProposal> { every { destination.address } returns "u1fixture" }
+        val progress = assertNotNull(submissions.begin(send))
+        progress.record(SubmitResult.Success(listOf("payment-id")))
+        val entry = mockk<NavBackStackEntry> { every { id } returns "progress" }
+        val commands = mutableListOf<(NavBackStackEntry?) -> NavigationCommand?>()
+        val router = mockk<NavigationRouter>()
+        every { router.custom(capture(commands)) } returns Unit
+        val vm = TransactionProgressVM(
+            mockk(), mockk(), submissions, BoundTransactionProgressArgs(progress.id), router,
+            synchronizerProvider = mockk { every { synchronizer } returns MutableStateFlow(null) },
+            access = AppAccessSession().apply { unlock() },
+        )
+        var state: TransactionProgressState? = null
+        backgroundScope.launch { vm.state(ScreenVisit(), entry.id).collect { state = it } }
+        testScheduler.runCurrent()
+        val shown = assertNotNull(state)
+        assertNotNull(shown.middleButton)
+        revision.value++
+        testScheduler.runCurrent()
+        shown.onBack()
+        assertTrue(commands.isEmpty())
+        val unavailable = assertNotNull(state)
+        assertNull(unavailable.middleButton)
+        assertTrue(assertNotNull(unavailable.transactionIds).isEmpty())
+        unavailable.onBack()
+        val command = commands.single()(entry) as NavigationCommand.FromEntry
+        val exit = command.resolve(entry) as NavigationCommand.ReplaceAll
+        assertEquals(ActivityHistoryArgs, exit.routes.single())
+    }
+
+    @Test
     fun pendingSwapHasOneActivityExitAndQueuedDetailsExpireOnLockOrPause() = runTest {
         val accounts = mockk<AccountDataSource>()
         every { accounts.allAccounts } returns MutableStateFlow(listOf(account(1)))
         every { accounts.selectionRevision } returns 1L
+        every { accounts.selectionChecks } returns kotlinx.coroutines.flow.flowOf(Unit)
         val submissions = SubmissionProgressStore(accounts, WalletWriteAccess())
         val access = AppAccessSession().apply { unlock() }
         val entry = mockk<NavBackStackEntry> { every { id } returns "progress" }
@@ -156,6 +198,7 @@ class TransactionProgressAccessTest {
         val accounts = mockk<AccountDataSource> {
             every { allAccounts } returns selected
             every { selectionRevision } answers { revision }
+            every { selectionChecks } returns kotlinx.coroutines.flow.flowOf(Unit)
         }
         val access = AppAccessSession().apply { unlock() }
         val writes = WalletWriteAccess()
@@ -167,8 +210,9 @@ class TransactionProgressAccessTest {
         val share = mockk<SendEmailUseCase>()
         var permits: (() -> Boolean)? = null
         coEvery { share(result, any()) } answers {
+            val retry = permits != null
             permits = secondArg()
-            true
+            retry
         }
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
@@ -188,6 +232,11 @@ class TransactionProgressAccessTest {
                 copyIds()
                 report()
                 testScheduler.runCurrent()
+                val retry = assertNotNull(state?.secondaryButton)
+                assertEquals(stringRes(R.string.error_retry_share), retry.text)
+                retry.onClick()
+                testScheduler.runCurrent()
+                assertEquals(stringRes(R.string.error_share_diagnostics), state?.secondaryButton?.text)
                 assertTrue(assertNotNull(permits).invoke())
 
                 selected.value = listOf(account(2))
@@ -205,7 +254,7 @@ class TransactionProgressAccessTest {
                 report()
                 testScheduler.runCurrent()
                 verify(exactly = 1) { copy("example") }
-                coVerify(exactly = 1) { share(result, any()) }
+                coVerify(exactly = 2) { share(result, any()) }
 
                 val beforeLeaving = assertNotNull(state?.middleButton)
                 visit.end()
