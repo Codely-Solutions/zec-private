@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.repository
 
+import co.electriccoin.zcash.ui.common.datasource.AssetNotFoundException
 import co.electriccoin.zcash.ui.common.datasource.SwapDataSource
 import co.electriccoin.zcash.ui.common.model.SwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
@@ -140,6 +141,30 @@ class SwapRepositoryAssetRefreshTest {
             every { report.originAsset } returns changed
             assertFailsWith<IllegalArgumentException> { repository.checkSwapStatus(metadata) }
         }
+        coVerify(exactly = 1) { source.getSupportedTokens() }
+    }
+
+    @Test
+    fun missingProviderIdRefreshesLegacyLabelsOnceWithoutReplayingTheDepositLookup() = runTest {
+        val alias = (zec as NearSwapAsset).copy(assetId = "test:new-zec")
+        val report = mockk<SwapQuoteStatus> {
+            every { originAsset } returns btc
+            every { destinationAsset } returns alias
+        }
+        val stale = listOf(btc, zec)
+        val source = mockk<SwapDataSource> {
+            coEvery { getSupportedTokens() } returns listOf(btc, alias)
+            coEvery { checkSwapStatus("deposit", stale) } throws AssetNotFoundException(alias.assetId)
+            coEvery { checkSwapStatus("deposit", listOf(btc, alias)) } returns report
+        }
+        val repository = repository(source)
+        val metadata = incomingDeposit()
+        repository.assets.value = SwapAssetsData(data = listOf(btc), zecAsset = zec)
+        assertFailsWith<AssetNotFoundException> { repository.checkSwapStatus(metadata) }
+        coVerify(exactly = 1) { source.checkSwapStatus(any(), any()) }
+        assertEquals(report, repository.checkSwapStatus(metadata))
+        coEvery { source.checkSwapStatus(any(), any()) } throws AssetNotFoundException("unknown")
+        assertFailsWith<AssetNotFoundException> { repository.checkSwapStatus(metadata) }
         coVerify(exactly = 1) { source.getSupportedTokens() }
     }
 

@@ -214,6 +214,7 @@ class SwapRepositoryImpl(
 
     override val quote = MutableStateFlow<SwapQuoteData?>(null)
 
+    private var lastMissingAssetRefresh: kotlin.time.TimeMark? = null
     private var refreshSession: AssetsRefreshSession? = null
 
     private var requestQuoteJob: Job? = null
@@ -572,11 +573,17 @@ class SwapRepositoryImpl(
 
     override suspend fun checkSwapStatus(swapMetadata: TransactionSwapMetadata): SwapQuoteStatus {
         val recovery = swapMetadata.requireNearRecovery()
-        val result =
+        val cached = assets.value.statusAssets(swapMetadata)
+        val result = try {
             swapDataSource.checkSwapStatus(
                 depositAddress = recovery.reference,
-                supportedTokens = getSupportedTokensForStatus(swapMetadata)
+                supportedTokens = cached ?: getSupportedTokensForStatus(swapMetadata)
             )
+        } catch (missing: AssetNotFoundException) {
+            // Older receipts record labels only. Repair the catalog for the next poll without replaying the request.
+            if (cached != null && reserveMissingAssetRefresh()) requestRefreshAssetsOnce()
+            throw missing
+        }
         requireMatchingAsset(
             name = "origin",
             type = SwapQuoteMismatchType.ORIGIN_ASSET,
@@ -600,9 +607,18 @@ class SwapRepositoryImpl(
         return swapMetadata.verifySettlement(result)
     }
 
+    private fun reserveMissingAssetRefresh(): Boolean =
+        synchronized(this) {
+            if (lastMissingAssetRefresh?.elapsedNow()?.let { it < ASSET_REFRESH_INTERVAL } == true) {
+                false
+            } else {
+                lastMissingAssetRefresh = TimeSource.Monotonic.markNow()
+                true
+            }
+        }
+
     private suspend fun getSupportedTokensForStatus(metadata: TransactionSwapMetadata): List<SwapAsset> {
         // The picker cache can omit a deposit token. Refresh once before resolving provider IDs.
-        assets.value.statusAssets(metadata)?.let { return it }
         requestRefreshAssetsOnce()
         val refreshed = assets.firstOrNull { !it.isLoading }
         refreshed?.statusAssets(metadata)?.let { return it }
