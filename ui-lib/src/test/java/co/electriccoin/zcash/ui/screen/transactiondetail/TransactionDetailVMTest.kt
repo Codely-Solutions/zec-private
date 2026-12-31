@@ -714,6 +714,20 @@ class SwapTransactionDetailVMTest : TransactionDetailFixture() {
     }
 
     @Test
+    fun aFailedPollLetsUsersRefreshTheLastPendingReport() = runTest(dispatcher) {
+        val report = status(SwapStatus.PENDING, SwapAssetTestFixture.zecAsset(), SwapAssetTestFixture.asset())
+        val fresh = SwapQuoteStatusData(report, isLoading = false)
+        val initial = data(sent, swapMetadata(SwapStatus.PENDING), fresh)
+        assertNull(state(initial).primaryButton)
+        val stale = state(initial.copy(swap = fresh.copy(error = java.io.IOException())))
+        assertNotNull(stale.errorFooter)
+        val refresh = assertNotNull(stale.primaryButton)
+        assertEquals(stringRes(R.string.private_refresh_swap), refresh.text)
+        refresh.onClick()
+        verify(exactly = 1) { reload.requestReload() }
+    }
+
+    @Test
     fun incompleteOutgoingDepositCanRefreshAfterPollingFails() = runTest(dispatcher) {
         val report = status(
             SwapStatus.INCOMPLETE_DEPOSIT, SwapAssetTestFixture.zecAsset(), SwapAssetTestFixture.asset()

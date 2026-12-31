@@ -52,10 +52,15 @@ class CommonTransactionDetailMapper {
         ?.let { stringResByDateTime(zonedDateTime = it, useFullFormat = true) }
         ?: stringRes(missingTime)
 
+    private fun providerUnavailable(error: Exception?) =
+        error is ResponseException && error.response.status.isServiceUnavailable()
+
+    internal fun canRetryStatus(error: Exception?) = error != null && !providerUnavailable(error)
+
     fun createTransactionDetailErrorFooter(error: Exception?): ErrorFooter? {
         if (error == null) return null
 
-        val isServiceUnavailableError = error is ResponseException && error.response.status.isServiceUnavailable()
+        val isServiceUnavailableError = providerUnavailable(error)
 
         return ErrorFooter(
             title =
@@ -74,7 +79,7 @@ class CommonTransactionDetailMapper {
     }
 
     fun createTransactionDetailErrorButtonState(error: Exception?, reloadHandle: ReloadHandle): ButtonState? {
-        val isServiceUnavailableError = error is ResponseException && error.response.status.isServiceUnavailable()
+        val isServiceUnavailableError = providerUnavailable(error)
 
         return if (isServiceUnavailableError) {
             null
