@@ -143,11 +143,8 @@ internal class SwapVM(
             getSelectedWalletAccount.observe(),
         ) { state, swapAssets, account ->
             createState(
-                state.copy(
-                    swapAssets = swapAssets,
-                    account = account,
-                    swapDirection = state.swapDirection.coerceFor(account?.isSpendable)
-                )
+                state.forDirection(state.swapDirection.coerceFor(account?.isSpendable))
+                    .copy(swapAssets = swapAssets, account = account)
             )
         }.stateIn(
             scope = viewModelScope,
@@ -165,7 +162,7 @@ internal class SwapVM(
                 .distinctUntilChanged()
                 .collect { isSpendable ->
                     isSelectedAccountSpendable.update { isSpendable }
-                    internalState.update { it.copy(swapDirection = it.swapDirection.coerceFor(isSpendable)) }
+                    internalState.update { it.forDirection(it.swapDirection.coerceFor(isSpendable)) }
                 }
         }
         preselection = SwapPreselection(viewModelScope, getPreselectedSwapAsset, swapRepository) { asset ->
@@ -188,7 +185,6 @@ internal class SwapVM(
         }
     }
 
-    // Only the quote and unit switch depend on the amounts computed for a particular render.
     private val callbacks =
         SwapStateCallbacks(
             onBack = ::onBack,
@@ -218,9 +214,16 @@ internal class SwapVM(
                 swapRepository.assets.value.matchesDraft(rendered.swapAssets, rendered.swapAsset) &&
                 current == rendered.copy(account = current.account, swapAssets = current.swapAssets)
         }
+        fun sameDirection() = internalState.value.directionVersion == rendered.directionVersion
         val form = swapVMMapper.createState(
             internalState = rendered,
             callbacks = callbacks.copy(
+                onChangeButtonClick = { if (sameDirection()) onChangeButtonClick() },
+                onAddressChange = { if (sameDirection()) onAddressChange(it) },
+                onTextFieldChange = { if (sameDirection()) onTextFieldChange(it) },
+                onDeleteSelectedContactClick = { if (sameDirection()) onDeleteSelectedContactClick() },
+                onAddressBookClick = { if (sameDirection()) onAddressBookClick() },
+                onQrCodeScannerClick = { if (sameDirection()) onQrCodeScannerClick() },
                 onSwapCurrencyTypeClick = { amount ->
                     if (currentDraft()) onSwapCurrencyTypeClick(amount)
                 },
@@ -249,14 +252,8 @@ internal class SwapVM(
     private fun onChangeButtonClick() {
         if (isSelectedAccountSpendable.value != true) return
         internalState.update {
-            it.copy(
-                quoteChanged = false,
-                swapDirection =
-                    when (it.swapDirection) {
-                        SWAP_FROM_ZEC -> SWAP_INTO_ZEC
-                        SWAP_INTO_ZEC -> SWAP_FROM_ZEC
-                    }
-            )
+            if (it.isRequestingQuote) it
+            else it.forDirection(if (it.swapDirection == SWAP_FROM_ZEC) SWAP_INTO_ZEC else SWAP_FROM_ZEC)
         }
     }
 
@@ -274,7 +271,8 @@ internal class SwapVM(
 
     private fun onAddressBookClick() =
         viewModelScope.launch {
-            val network = internalState.value.swapAsset?.chainTicker
+            val opened = internalState.value
+            val network = opened.swapAsset?.chainTicker
             val selected = preselection.pick<EnhancedABContact>({ it.blockchain != null }) {
                 navigateToSelectSwapRecipient(network = network)
             } ?: return@launch
@@ -285,6 +283,7 @@ internal class SwapVM(
                 null
             }
             internalState.update {
+                if (it.directionVersion != opened.directionVersion) return@update it
                 it.copy(
                     selectedContact = selected,
                     addressText = "",
@@ -296,8 +295,9 @@ internal class SwapVM(
 
     private fun onQrCodeScannerClick() =
         viewModelScope.launch {
+            val version = internalState.value.directionVersion
             val result = navigateToScanAddress()
-            if (result != null) {
+            if (result != null && internalState.value.directionVersion == version) {
                 onAddressChange(result.rawInput ?: result.address)
             }
         }
@@ -398,7 +398,8 @@ internal class SwapVM(
         if (snapshot.isRequestingQuote || quoteActionInProgress) return@launch
         val asset = snapshot.swapAsset ?: return@launch
         val slippage = snapshot.slippage
-        val direction = snapshot.swapDirection.coerceFor(isSelectedAccountSpendable.value)
+        val direction = snapshot.swapDirection
+        if (direction != direction.coerceFor(account.isSpendable)) return@launch
         val origin = if (direction == SWAP_FROM_ZEC) swapRepository.assets.value.zecAsset else asset
         if (origin == null || !amount.fitsAsset(origin)) return@launch
         val contactNetwork = snapshot.selectedContact?.blockchain?.chainTicker
@@ -529,4 +530,16 @@ internal data class InternalStateImpl(
     override val swapDirection: SwapDirection,
     override val isEphemeralAddressLocked: Boolean,
     val quoteChanged: Boolean = false,
-) : InternalState
+    val directionVersion: Long = 0,
+) : InternalState {
+    // A refund address is not a payment recipient. Token amounts also change units on reversal.
+    fun forDirection(direction: SwapDirection): InternalStateImpl =
+        if (direction == swapDirection) this else copy(
+            swapDirection = direction,
+            directionVersion = directionVersion + 1,
+            addressText = "",
+            selectedContact = null,
+            amountTextState = if (currencyType == CurrencyType.TOKEN) NumberTextFieldInnerState() else amountTextState,
+            quoteChanged = false,
+        )
+}

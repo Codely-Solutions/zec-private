@@ -221,6 +221,39 @@ class SwapVMTest {
         }
 
     @Test
+    fun reversingNeverReusesARefundAddressOrTokenAmountAsPayment() = runTest {
+        val harness = harness(recipient = contactOnChain("btc"))
+        harness.collectState(this)
+        harness.onAddressChange(BTC_ADDRESS)
+        harness.onTextFieldChange(NumberTextFieldInnerState.fromAmount(BigDecimal.ONE))
+        val old = assertNotNull(harness.vm.state.value)
+        assertNotNull(old.changeModeButton).onClick()
+        old.address.onValueChange(BTC_ADDRESS)
+        assertEquals("", harness.capturedState.addressText)
+        assertNull(harness.capturedState.amountTextState.amount)
+        harness.onAddressBookClick()
+        assertNotNull(harness.capturedState.selectedContact)
+        harness.onChangeButtonClick()
+        assertNull(harness.capturedState.selectedContact)
+        old.address.onValueChange(BTC_ADDRESS)
+        assertEquals("", harness.capturedState.addressText)
+    }
+
+    @Test
+    fun selectionReturningAfterTwoReversalsCannotFillTheNewForm() = runTest {
+        val result = CompletableDeferred<EnhancedABContact>()
+        val harness = harness()
+        coEvery { harness.navigateToSelectSwapRecipient(any()) } coAnswers { result.await() }
+        harness.collectState(this)
+        harness.onAddressBookClick()
+        harness.onChangeButtonClick()
+        harness.onChangeButtonClick()
+        result.complete(contactOnChain("btc"))
+        assertNull(harness.capturedState.selectedContact)
+        coVerify(exactly = 1) { harness.navigateToSelectSwapRecipient(any()) }
+    }
+
+    @Test
     fun changeButtonIgnoredForViewOnlyAccount() =
         runTest {
             val harness = harness(account = account(isSpendable = false))
@@ -251,9 +284,11 @@ class SwapVMTest {
             harness.onChangeButtonClick()
             assertEquals(SwapDirection.SWAP_FROM_ZEC, harness.capturedState.swapDirection)
 
+            harness.onAddressChange(BTC_ADDRESS)
             harness.selectedAccount.value = account(isSpendable = false)
 
             assertEquals(SwapDirection.SWAP_INTO_ZEC, harness.capturedState.swapDirection)
+            assertEquals("", harness.capturedState.addressText)
             harness.onAddressChange(BTC_ADDRESS)
             harness.onRequestSwapQuoteClick(BigDecimal("1"), null, BTC_ADDRESS)
             coVerify(exactly = 0) { harness.requestSwapQuote.requestExactInput(any(), any(), any(), any(), any(),
@@ -519,6 +554,8 @@ class SwapVMTest {
         harness.onChangeButtonClick()
         assertNull(harness.vm.state.value?.infoFooter)
         harness.onChangeButtonClick()
+        assertEquals("", harness.capturedState.addressText)
+        harness.onAddressChange(BTC_ADDRESS)
         assertNotNull(harness.vm.state.value?.primaryButton).onClick()
         coVerify(exactly = 1) {
             harness.requestSwapQuote.requestExactInput(
