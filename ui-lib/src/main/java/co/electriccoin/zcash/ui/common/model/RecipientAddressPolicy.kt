@@ -38,7 +38,8 @@ object RecipientAddressPolicy {
         val asset: String? = null,
         /** Decimal native-asset units, never base units. */
         val amount: BigDecimal? = null,
-        val routing: Map<String, String> = emptyMap()
+        val routing: Map<String, String> = emptyMap(),
+        val requiresEvm: Boolean = false
     )
 
     sealed interface ParseResult {
@@ -96,6 +97,24 @@ object RecipientAddressPolicy {
         else Validation.Invalid(Reason.INVALID_ADDRESS)
     }
 
+    // Compare only. Preserve payment text and keep Base58 case-sensitive.
+    internal fun equivalentRecipient(left: String, right: String, network: String): Boolean {
+        if (left == right) return true
+        val sameSpelling = if (network == "bch") {
+            left.substringAfter(':').equals(right.substringAfter(':'), ignoreCase = true)
+        } else left.equals(right, ignoreCase = true)
+        return sameSpelling && allowsCaseVariants(left, network) && allowsCaseVariants(right, network)
+    }
+
+    private fun allowsCaseVariants(address: String, network: String): Boolean = when (network) {
+        in evmNetworks -> evm(address)
+        "btc" -> witness(address, "bc")
+        "ltc" -> witness(address, "ltc")
+        "bch" -> cashAddress(address)
+        "zec" -> (address.startsWith("u1", true) || address.startsWith("zs1", true)) && zcash(address)
+        else -> false
+    }
+
     /** Canonical equivalent for a selected network; keep the original text in the editable form.
      * Sui's SDK accepts short hex via normalizeSuiAddress. Provider requests use its full 32 bytes.
      * https://github.com/MystenLabs/ts-sdks/blob/main/packages/sui/src/utils/sui-types.ts
@@ -147,7 +166,7 @@ object RecipientAddressPolicy {
     private fun parseEthereumUri(target: String, params: Map<String, String>): ParseResult {
         if (params.keys.any { it != "value" } || target.contains('/')) return unsupported()
         val destination = target.removePrefix("pay-")
-        if (destination.count { it == '@' } > 1) return unsupported()
+        if (destination.endsWith('@') || destination.count { it == '@' } > 1) return unsupported()
         val explicitChain = destination.substringAfter('@', "")
         // ERC681 defaults to the current chain when absent; retain this ambiguity for the selected network.
         val network = if (explicitChain.isEmpty()) null else chainIds[explicitChain] ?: return unsupported()
@@ -166,9 +185,15 @@ object RecipientAddressPolicy {
             ) return unsupported()
             baseUnits.movePointLeft(EVM_DECIMAL_PLACES)
         }
-        // Polygon's native asset differs; all other curated EVM chains use ETH/BNB/AVAX.
-        val asset = when (network) { "pol" -> "pol"; "bsc" -> "bnb"; "avax" -> "avax"; else -> "eth" }
-        return ParseResult.Parsed(RecipientInput(address, network, asset, amount))
+        val asset = network?.let(::nativeEvmAsset)
+        return ParseResult.Parsed(RecipientInput(address, network, asset, amount, requiresEvm = true))
+    }
+
+    internal fun nativeEvmAsset(network: String) = when (network) {
+        "pol" -> "pol"
+        "bsc" -> "bnb"
+        "avax" -> "avax"
+        else -> "eth"
     }
 
     // Keep native URI rejection gates beside the field each validates.

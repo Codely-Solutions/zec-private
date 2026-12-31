@@ -60,7 +60,10 @@ class AddZashiABContactVM(
                 value = stringRes(address),
                 error = contactAddressError,
                 onValueChange = { newValue ->
-                    if (!isSavingContact.value) contactAddress.update { newValue }
+                    if (!isSavingContact.value) {
+                        refusedGiftCardLink.storageError.value = null
+                        contactAddress.update { newValue }
+                    }
                 }
             )
         }

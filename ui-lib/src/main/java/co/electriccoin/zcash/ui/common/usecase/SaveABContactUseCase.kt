@@ -6,6 +6,7 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
+import co.electriccoin.zcash.ui.common.datasource.DuplicateContactRecipient
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.ContactMutationExpired
 import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
@@ -49,6 +50,8 @@ class SaveABContactUseCase(
 
 /** What [SaveABContactUseCase] or [UpdateABContactUseCase] did with a contact. */
 sealed interface ABContactSaveResult {
+    data object DuplicateRecipient : ABContactSaveResult
+
     data object InvalidAddress : ABContactSaveResult
 
     data object StorageFailure : ABContactSaveResult
@@ -89,6 +92,7 @@ internal inline fun persistABContact(
     return when {
         failure is ContactMutationExpired -> ABContactSaveResult.ActionEnded
         failure != null && !canWrite() -> ABContactSaveResult.ActionEnded
+        failure is DuplicateContactRecipient -> ABContactSaveResult.DuplicateRecipient
         failure != null -> ABContactSaveResult.StorageFailure
         else -> {
             if (origin == null) {

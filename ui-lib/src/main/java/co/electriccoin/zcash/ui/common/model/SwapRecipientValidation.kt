@@ -28,7 +28,8 @@ fun validateSwapRecipient(
     if (parsed !is RecipientAddressPolicy.ParseResult.Parsed) {
         return SwapRecipientValidation(error = SwapRecipientError.URI)
     }
-    val input = parsed.input
+    val input = parsed.input.forNetwork(network.lowercase())
+        ?: return SwapRecipientValidation(error = SwapRecipientError.NETWORK)
     return validateParsedRecipient(input, network, token, contactNetwork, allowPaymentAmount)
 }
 
@@ -56,6 +57,13 @@ private fun validateParsedRecipient(
     return SwapRecipientValidation(
         input = input.copy(address = RecipientAddressPolicy.normalize(input.address, network.lowercase()))
     )
+}
+
+// A chainless ethereum: link inherits only a supported EVM network. Bare addresses remain independent.
+private fun RecipientAddressPolicy.RecipientInput.forNetwork(selected: String) = when {
+    !requiresEvm || network != null -> this
+    !RecipientAddressPolicy.isEvmNetwork(selected) -> null
+    else -> copy(network = selected, asset = RecipientAddressPolicy.nativeEvmAsset(selected))
 }
 
 private fun String?.matchesNetwork(network: String): Boolean = this == null || equals(network, ignoreCase = true)

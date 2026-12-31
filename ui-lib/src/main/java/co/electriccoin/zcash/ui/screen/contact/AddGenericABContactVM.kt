@@ -201,6 +201,7 @@ class AddGenericABContactVM(
             val result = navigateToSelectSwapBlockchain()
             if (result != null && !isSavingContact.value) {
                 explicitBlockchain.value = true
+                refusedGiftCardLink.storageError.value = null
                 selectedBlockchain.value = result
             }
         }
@@ -210,7 +211,10 @@ class AddGenericABContactVM(
     }
 
     private fun onAddressChange(newValue: String) {
-        if (!isSavingContact.value) contactAddress.value = newValue.trim()
+        if (!isSavingContact.value) {
+            refusedGiftCardLink.storageError.value = null
+            contactAddress.value = newValue.trim()
+        }
     }
 
     internal fun onSaveButtonClick(origin: ContactSaveOrigin? = null) =

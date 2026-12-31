@@ -215,6 +215,13 @@ class ContactGiftCardLinkRefusalTest {
             assertEquals(stringRes("synthetic-destination"), state().walletAddress.value)
             verify(exactly = 0) { navigationRouter.back() }
 
+            coEvery { addressBookRepository.saveContact(any(), any(), any(), any()) } throws
+                co.electriccoin.zcash.ui.common.datasource.DuplicateContactRecipient()
+            state().positiveButton.onClick()
+            runCurrent()
+            assertEquals(stringRes(R.string.contact_address_error_not_unique), state().operationError)
+            verify(exactly = 0) { navigationRouter.back() }
+
             coEvery { addressBookRepository.saveContact(any(), any(), any(), any()) } returns Unit
             state().positiveButton.onClick()
             runCurrent()

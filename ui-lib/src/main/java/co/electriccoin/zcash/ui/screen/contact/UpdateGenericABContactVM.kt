@@ -280,6 +280,7 @@ class UpdateGenericABContactVM(
         if (!canEditDraft() || address == contactAddress.value) return
         val keepsExplicitZec = explicitBlockchain.value && selectedBlockchain.value == zcashBlockchain
         pendingClassification.value = address.takeUnless { pickedBlockchain || keepsExplicitZec }
+        refusedGiftCardLink.storageError.value = null
         contactAddress.value = address
     }
 
@@ -386,6 +387,7 @@ class UpdateGenericABContactVM(
             if (result != null && canEditDraft()) {
                 pickedBlockchain = true
                 explicitBlockchain.value = true
+                refusedGiftCardLink.storageError.value = null
                 selectedBlockchain.value = result
                 pendingClassification.value = null
             }

@@ -31,9 +31,6 @@ internal val AddressBookContact.isZcashContact: Boolean
 internal fun AddressBookContact.matchesRecipient(otherAddress: String, otherChain: String?): Boolean {
     val network = chain?.lowercase() ?: "zec"
     if (!network.equals(otherChain ?: "zec", ignoreCase = true)) return false
-    return when {
-        network == "sui" -> matchesSuiRecipient(otherAddress, otherChain)
-        RecipientAddressPolicy.isEvmNetwork(network) -> address.equals(otherAddress, ignoreCase = true)
-        else -> address == otherAddress
-    }
+    return if (network == "sui") matchesSuiRecipient(otherAddress, otherChain)
+    else RecipientAddressPolicy.equivalentRecipient(address, otherAddress, network)
 }

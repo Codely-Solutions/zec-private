@@ -190,7 +190,7 @@ class RecipientAddressPolicyTest {
         assertEquals("base", parsed.network)
         assertEquals("eth", parsed.asset)
         assertEquals(0, BigDecimal("2.014").compareTo(parsed.amount))
-        for (suffix in listOf("@11155111", "@1/transfer?address=$address&uint256=1", "@1?value=1.2",
+        for (suffix in listOf("@", "@?value=1", "@11155111", "@1/transfer?address=$address&uint256=1", "@1?value=1.2",
             "@1?value=1e99999999", "@1?gas=21000", "@1?value=1&value=2")) {
             assertIs<RecipientAddressPolicy.ParseResult.Invalid>(policy.parse("ethereum:$address$suffix"))
         }

@@ -172,6 +172,7 @@ class AddSwapABContactVM(
             if (isSavingContact.value || args.network != null) return@launch
             val result = navigateToSelectSwapBlockchain()
             if (result != null && !isSavingContact.value) {
+                refusedGiftCardLink.storageError.value = null
                 selectedBlockchain.update { result }
             }
         }
@@ -181,7 +182,10 @@ class AddSwapABContactVM(
     }
 
     private fun onAddressChange(newValue: String) {
-        if (!isSavingContact.value) contactAddress.update { newValue.trim() }
+        if (!isSavingContact.value) {
+            refusedGiftCardLink.storageError.value = null
+            contactAddress.update { newValue.trim() }
+        }
     }
 
     internal fun onSaveButtonClick(origin: ContactSaveOrigin? = null) =

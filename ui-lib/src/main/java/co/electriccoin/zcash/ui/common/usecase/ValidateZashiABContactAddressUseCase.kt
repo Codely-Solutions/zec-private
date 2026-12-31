@@ -1,6 +1,6 @@
 package co.electriccoin.zcash.ui.common.usecase
 
-import co.electriccoin.zcash.ui.common.model.isZcashContact
+import co.electriccoin.zcash.ui.common.model.matchesRecipient
 import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
@@ -44,16 +44,14 @@ class ValidateZashiABContactAddressUseCase(
 
             validation.getOrNull() == null -> ContactAddressValidationResult.Invalid
 
-            exclude?.contact?.isZcashContact == true && exclude.address == address.trim() ->
+            exclude?.contact?.matchesRecipient(address.trim(), null) == true ->
                 ContactAddressValidationResult.Valid
 
             addressBookRepository.contacts
                 .filterNotNull()
                 .first()
-                .filter { it.contact.isZcashContact }
-                .filter {
-                    if (exclude == null) true else it != exclude
-                }.any { it.address == address.trim() } -> ContactAddressValidationResult.NotUnique
+                .any { it != exclude && it.contact.matchesRecipient(address.trim(), null) } ->
+                ContactAddressValidationResult.NotUnique
 
             else -> ContactAddressValidationResult.Valid
         }

@@ -34,12 +34,19 @@ class AddressBookRecipientUniquenessTest {
         val (source, key, file) = encryptedBook()
         val btc = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
         val evm = "0x" + "a".repeat(40)
+        val witness = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
+        val cash = "qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a"
         source.saveContact("Bitcoin", btc, "btc", key)
+        source.saveContact("Witness", witness, "btc", key)
+        source.saveContact("Cash", "bitcoincash:$cash", "bch", key)
         source.saveContact("Ethereum", evm, "eth", key)
         source.saveContact("Base", evm, "base", key)
         val base = source.observe(key).filterNotNull().first().contacts.single { it.name == "Base" }
         val before = file.readBytes()
-        for ((address, network) in listOf(btc to "BTC", ("0x" + "A".repeat(40)) to "eth")) {
+        val duplicates = listOf(
+            btc to "BTC", ("0x" + "A".repeat(40)) to "eth", witness.uppercase() to "btc", cash.uppercase() to "bch"
+        )
+        for ((address, network) in duplicates) {
             assertFailsWith<IllegalStateException> { source.saveContact("Duplicate", address, network, key) }
             assertFailsWith<IllegalStateException> { source.updateContact(base, "Changed", address, network, key) }
         }

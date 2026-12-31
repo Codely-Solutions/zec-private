@@ -112,9 +112,7 @@ class AddressBookDataSourceImpl(
             contacts
         } else {
             contacts.checkNewName(replacement.name)
-            check(contacts.none { it.matchesRecipient(replacement.address, replacement.chain) }) {
-                "Contact recipient already exists"
-            }
+            contacts.requireNewRecipient(replacement)
             contacts + replacement
         }
     }
@@ -132,9 +130,7 @@ class AddressBookDataSourceImpl(
         if (index >= 0) {
             if (replacement.name != contact.name) contacts.checkNewName(replacement.name)
             if (!contact.matchesRecipient(replacement.address, replacement.chain)) {
-                check(contacts.none { it.matchesRecipient(replacement.address, replacement.chain) }) {
-                    "Contact recipient already exists"
-                }
+                contacts.requireNewRecipient(replacement)
             }
             contacts[index] = replacement
         } else {
@@ -246,4 +242,10 @@ private fun getTimestampNow(): Instant =
 
 private fun List<AddressBookContact>.checkNewName(name: String) {
     check(name.length in 1..CONTACT_NAME_MAX_LENGTH && none { it.name == name }) { "Invalid or duplicate contact name" }
+}
+
+internal class DuplicateContactRecipient : IllegalStateException("Contact recipient already exists")
+
+private fun List<AddressBookContact>.requireNewRecipient(replacement: AddressBookContact) {
+    if (any { it.matchesRecipient(replacement.address, replacement.chain) }) throw DuplicateContactRecipient()
 }

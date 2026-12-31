@@ -49,6 +49,19 @@ class SwapCatalogRecipientTest {
     }
 
     @Test
+    fun ethereumLinksWithoutChainIdsStayOnEvmNetworksAndUseTheSelectedNativeAsset() {
+        val address = "0x" + "1".repeat(40)
+        val uri = "ethereum:$address"
+        for (ticker in listOf("sui", "near")) {
+            assertEquals(SwapRecipientError.NETWORK, validateSwapRecipient(uri, ticker).error)
+            assertEquals(null, validateSwapRecipient(address, ticker).error)
+        }
+        assertEquals("base", validateSwapRecipient(uri, "BASE", "ETH").input?.network)
+        assertEquals("bnb", validateSwapRecipient(uri, "bsc", "BNB").input?.asset)
+        assertEquals(SwapRecipientError.ASSET, validateSwapRecipient(uri, "bsc", "ETH").error)
+    }
+
+    @Test
     fun explicitEthereumQrNetworkCannotBeReinterpretedForAnotherSelectedNetwork() {
         val uri = "ethereum:${SwapCatalogTestFixture.address("eth")}@1"
         for (asset in SwapCatalogTestFixture.assets.filter { it.chainTicker != "eth" }) {

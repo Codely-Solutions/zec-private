@@ -84,6 +84,19 @@ class ValidateSwapABContactAddressUseCaseTest {
     }
 
     @Test
+    fun alternateSpellingsOfWitnessAndCashAddressesAreAlreadyInTheBook() = runTest {
+        val witness = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
+        val cash = "qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a"
+        val bch = SwapAssetTestFixture.blockchain("bch")
+        val first = existing.copy(contact = existing.contact.copy(address = witness))
+        val second = existing.copy(contact = existing.contact.copy(address = cash, chain = "bch"), blockchain = bch)
+        every { addressBookRepository.contacts } returns MutableStateFlow(listOf(first, second))
+        assertEquals(ContactAddressValidationResult.NotUnique, validate(witness.uppercase(), btc))
+        assertEquals(ContactAddressValidationResult.NotUnique, validate("bitcoincash:$cash", bch))
+        assertEquals(ContactAddressValidationResult.Valid, validate(cash.uppercase(), bch, exclude = second))
+    }
+
+    @Test
     fun evmCaseDoesNotCreateAnotherRecipientOnTheSameNetwork() = runTest {
         val eth = SwapAssetTestFixture.blockchain("eth")
         val address = "0x" + "a".repeat(40)
@@ -93,6 +106,22 @@ class ValidateSwapABContactAddressUseCaseTest {
         assertEquals(ContactAddressValidationResult.NotUnique, validate(upper, eth))
         assertEquals(ContactAddressValidationResult.Valid, validate(upper, SwapAssetTestFixture.blockchain("base")))
         assertEquals(ContactAddressValidationResult.Valid, validate(upper, eth, exclude = saved))
+    }
+
+    @Test
+    fun ethereumLinkCannotBecomeASuiOrNearContactEvenWhenSaveBeatsValidation() = runTest {
+        val navigation = mockk<NavigationRouter>()
+        val save = SaveABContactUseCase(addressBookRepository, navigation, sdk)
+        val update = UpdateABContactUseCase(addressBookRepository, navigation, sdk)
+        val uri = "ethereum:0x" + "1".repeat(40)
+        for (network in listOf("sui", "near")) {
+            assertEquals(ContactAddressValidationResult.Invalid, validate(uri, SwapAssetTestFixture.blockchain(network)))
+            assertEquals(ABContactSaveResult.InvalidAddress, save("New", uri, network))
+            assertEquals(ABContactSaveResult.InvalidAddress, update(existing, "Change", uri, network))
+        }
+        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { navigation.back() }
     }
 
     @Test
