@@ -15111,7 +15111,7 @@ index 0f4dd1930..6b148eacc 100644
 -    override suspend fun requestNextShieldedAddress(): String = error("unsupported")
 +    override suspend fun requestNextShieldedAddress(requireFresh: Boolean): String = error("unsupported")
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/repository/MigrationHandoffAccountGuardTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/repository/MigrationHandoffAccountGuardTest.kt
-index e2be5482b..c0f57bd4a 100644
+index e2be5482b..73d20460e 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/repository/MigrationHandoffAccountGuardTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/repository/MigrationHandoffAccountGuardTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.repository
@@ -15197,10 +15197,7 @@ index e2be5482b..c0f57bd4a 100644
 +        assertSame(schedule, repo.consume("accountA"))
 +    }
 +
-@@ -46,14 +103,0 @@ class MigrationHandoffAccountGuardTest {
--        assertNull(repo.get("accountB"))
--        assertSame(pczts, repo.get("accountA"))
--    }
+@@ -49,39 +106,0 @@ class MigrationHandoffAccountGuardTest {
 -
 -    // ---- peek() tests ----
 -
@@ -15212,7 +15209,7 @@ index e2be5482b..c0f57bd4a 100644
 -        // peek must return the value without clearing it
 -        assertSame(schedule, repo.peek("accountA"))
 -        // a second peek on the same account still returns the value (not consumed)
-@@ -61,10 +104,0 @@ class MigrationHandoffAccountGuardTest {
+-        assertSame(schedule, repo.peek("accountA"))
 -        // get() also still finds it — confirming peek never mutated pending
 -        assertSame(schedule, repo.get("accountA"))
 -    }
@@ -15223,7 +15220,7 @@ index e2be5482b..c0f57bd4a 100644
 -        val schedule = mockk<cash.z.ecc.android.sdk.MigrationSchedule>()
 -        repo.set("accountA", schedule)
 -        // peek for a different account must return null …
-@@ -72,15 +106,2 @@ class MigrationHandoffAccountGuardTest {
+-        assertNull(repo.peek("accountB"))
 -        // … but must NOT clear the stored value — the right account can still retrieve it
 -        assertSame(schedule, repo.get("accountA"))
 -    }
@@ -15239,8 +15236,7 @@ index e2be5482b..c0f57bd4a 100644
 -        // account's set overwrites the observable value. Documented here so the gap is tracked.
 -        repo.set("accountB", true)
 -        assertEquals(true, repo.decision.value)
-+        assertSame(schedule, repo.peek("accountA"))
-+        assertSame(pczts, repo.get("accountA"))
+-    }
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/CheckMigrationRecoveryUseCaseTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/CheckMigrationRecoveryUseCaseTest.kt
 index 05231840e..449efab9f 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/CheckMigrationRecoveryUseCaseTest.kt

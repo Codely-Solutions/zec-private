@@ -101,9 +101,7 @@ class MigrationHandoffAccountGuardTest {
                 transferUnsignedPczts = emptyList(),
             )
         repo.set("accountA", pczts)
-        assertSame(schedule, repo.peek("accountA"))
-        assertNull(repo.peek("accountB"))
-        assertSame(schedule, repo.peek("accountA"))
+        assertNull(repo.get("accountB"))
         assertSame(pczts, repo.get("accountA"))
     }
 }
