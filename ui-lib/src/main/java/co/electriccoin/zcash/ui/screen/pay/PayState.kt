@@ -2,12 +2,12 @@ package co.electriccoin.zcash.ui.screen.pay
 
 import co.electriccoin.zcash.ui.design.component.AssetCardState
 import co.electriccoin.zcash.ui.design.component.ButtonState
-import co.electriccoin.zcash.ui.design.component.ChipButtonState
 import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.component.NumberTextFieldState
 import co.electriccoin.zcash.ui.design.component.TextFieldState
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.StyledStringResource
+import co.electriccoin.zcash.ui.screen.swap.SavedSwapRecipient
 import co.electriccoin.zcash.ui.screen.swap.SwapErrorFooterState
 
 internal data class PayState(
@@ -15,7 +15,7 @@ internal data class PayState(
     val address: TextFieldState,
     val addressPlaceholder: StringResource,
     val asset: AssetCardState,
-    val abContact: ChipButtonState? = null,
+    val abContact: SavedSwapRecipient? = null,
     val abButton: IconButtonState,
     val qrButton: IconButtonState,
     val amount: NumberTextFieldState,

@@ -1,5 +1,9 @@
 package co.electriccoin.zcash.ui.screen.swap
 
+import co.electriccoin.zcash.ui.common.model.AddressBookContact
+import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
+import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
+import kotlin.time.Instant
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -45,6 +49,32 @@ class SwapUnitLayoutTest {
         )
         kotlin.test.assertTrue("0.5 BTC" in caption && "0.49999 BTC" in caption)
         kotlin.test.assertTrue("2027-01-01 00:00:00 UTC" in caption && "Bitcoin" in caption)
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun savedRecipientShowsItsNetworkAndOnlyThePaymentAddressUntilRemoved() {
+        val address = "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu"
+        val contact = EnhancedABContact(
+            contact = AddressBookContact(
+                name = "Alice",
+                address = "bitcoin:$address",
+                lastUpdated = Instant.fromEpochMilliseconds(0),
+                chain = "btc"
+            ),
+            blockchain = SwapAssetTestFixture.blockchain("btc")
+        )
+        val saved = mutableStateOf(true)
+        compose.setContent {
+            val chip = if (saved.value) contact.savedRecipient(true) { saved.value = false } else null
+            ZcashTheme {
+                SwapView(SwapState.previewViewOnly.copy(addressContact = chip), ZashiMainTopAppBarStateFixture.new())
+            }
+        }
+        val destination = compose.onNodeWithText("BTC\n$address")
+        destination.performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Alice").performScrollTo().performClick()
+        destination.assertDoesNotExist()
     }
 
     @Test

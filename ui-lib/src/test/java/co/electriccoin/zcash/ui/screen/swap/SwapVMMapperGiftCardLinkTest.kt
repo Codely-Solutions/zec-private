@@ -106,6 +106,7 @@ class SwapVMMapperGiftCardLinkTest {
                 )
 
             val state = mapper.createState(internalState(addressText = "", selectedContact = contact), callbacks)
+            assertNull(state.addressContact?.address, name)
 
             assertFalse(state.primaryButton?.isEnabled ?: true, name)
         }

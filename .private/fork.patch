@@ -84925,15 +84925,19 @@ index fc469c300..bf276aed9 100644
 +                }
 +            ),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/ExactOutputVMMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/ExactOutputVMMapper.kt
-index b6549dd8b..e696fbca1 100644
+index b6549dd8b..70620c813 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/ExactOutputVMMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/ExactOutputVMMapper.kt
-@@ -4,0 +5,3 @@ import co.electriccoin.zcash.ui.R
+@@ -6,0 +7,3 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 +import co.electriccoin.zcash.ui.common.model.errorText
 +import co.electriccoin.zcash.ui.common.model.fitsAsset
 +import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
 @@ -8 +10,0 @@ import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 -import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector.mayContainGiftCardSecret
+@@ -13 +14,0 @@ import co.electriccoin.zcash.ui.design.component.ButtonStyle
+-import co.electriccoin.zcash.ui.design.component.ChipButtonState
+@@ -29,0 +31 @@ import co.electriccoin.zcash.ui.screen.swap.convertZecToZatoshi
++import co.electriccoin.zcash.ui.screen.swap.savedRecipient
 @@ -34,0 +37,7 @@ import java.math.MathContext
 +import java.math.RoundingMode
 +
@@ -84944,9 +84948,13 @@ index b6549dd8b..e696fbca1 100644
 +) -> Unit
 @@ -47,0 +57 @@ internal class ExactOutputVMMapper {
 +                    contentDescription = stringRes(R.string.crosspay_help_action),
-@@ -80 +89,0 @@ internal class ExactOutputVMMapper {
+@@ -52 +62,2 @@ internal class ExactOutputVMMapper {
+-            abContact = createAddressContactState(state, callbacks.onDeleteSelectedContactClick),
++            abContact =
++                state.selectedABContact?.savedRecipient(!state.isRequestingQuote, callbacks.onDeleteSelectedContactClick),
+@@ -80 +90,0 @@ internal class ExactOutputVMMapper {
 -            isABHintVisible = state.isABHintVisible,
-@@ -102,11 +111,11 @@ internal class ExactOutputVMMapper {
+@@ -102,11 +112,11 @@ internal class ExactOutputVMMapper {
 -    private fun createZecAmount(state: ExactOutputInternalState): StyledStringResource =
 -        stringResByDynamicCurrencyNumber(state.getZec() ?: BigDecimal(0), CURRENCY_TICKER).withStyle(
 -            StyledStringStyle(
@@ -84969,15 +84977,15 @@ index b6549dd8b..e696fbca1 100644
 +        return stringResByDynamicCurrencyNumber(estimate ?: BigDecimal.ZERO, CURRENCY_TICKER)
 +            .withStyle(StyledStringStyle(color = color))
 +    }
-@@ -124 +133 @@ internal class ExactOutputVMMapper {
+@@ -124 +134 @@ internal class ExactOutputVMMapper {
 -                amount.multiply(asset.usdPrice, MathContext.DECIMAL128)
 +                amount.multiply(asset.usdPrice)
-@@ -129 +138,3 @@ internal class ExactOutputVMMapper {
+@@ -129 +139,3 @@ internal class ExactOutputVMMapper {
 -                    value = fiat?.let { stringResByDynamicNumber(it) } ?: stringRes(""),
 +                    value = fiat?.let {
 +                        stringResByDynamicNumber(it, includeGroupingSeparator = false)
 +                    } ?: stringRes(""),
-@@ -145,4 +156,4 @@ internal class ExactOutputVMMapper {
+@@ -145,4 +157,4 @@ internal class ExactOutputVMMapper {
 -            if (fiat == null || asset?.usdPrice == null) {
 -                null
 -            } else {
@@ -84986,20 +84994,20 @@ index b6549dd8b..e696fbca1 100644
 +                selected.usdPrice?.takeIf { it.signum() > 0 }?.let { price ->
 +                    fiat?.divide(price, selected.decimals, RoundingMode.DOWN)
 +                }
-@@ -155 +166 @@ internal class ExactOutputVMMapper {
+@@ -155 +167 @@ internal class ExactOutputVMMapper {
 -                            ?.let { stringResByDynamicNumber(it, includeGroupingSeparator = false) }
 +                            ?.let { stringResByNumber(it, minDecimals = 0, includeGroupingSeparator = false) }
-@@ -165 +176,5 @@ internal class ExactOutputVMMapper {
+@@ -165 +177,5 @@ internal class ExactOutputVMMapper {
 -        if (state.isInsufficientFunds) {
 +        if (state.precisionError != null) {
 +            state.precisionError
 +        } else if (state.account is co.electriccoin.zcash.ui.common.model.ViewOnlyAccount) {
 +            stringRes(R.string.balance_spending_unavailable)
 +        } else if (state.isInsufficientFunds) {
-@@ -173 +188 @@ internal class ExactOutputVMMapper {
+@@ -173 +189 @@ internal class ExactOutputVMMapper {
 -        onTextFieldChange: (amount: NumberTextFieldInnerState, fiat: NumberTextFieldInnerState) -> Unit,
 +        onTextFieldChange: PayAmountChange,
-@@ -178,26 +193,6 @@ internal class ExactOutputVMMapper {
+@@ -178,26 +194,6 @@ internal class ExactOutputVMMapper {
 -                val amount = amountInnerState.amount
 -                val asset = state.asset
 -                val fiat =
@@ -85032,13 +85040,13 @@ index b6549dd8b..e696fbca1 100644
 +                    createFiatAmountInnerState(amountInnerState, state.fiatAmount, state.asset)
 +                }
 +                onTextFieldChange(amountInnerState, fiat, false)
-@@ -207 +202 @@ internal class ExactOutputVMMapper {
+@@ -207 +203 @@ internal class ExactOutputVMMapper {
 -                if (state.isInsufficientFunds) {
 +                if (state.precisionError != null || state.isInsufficientFunds) {
-@@ -216 +211 @@ internal class ExactOutputVMMapper {
+@@ -216 +212 @@ internal class ExactOutputVMMapper {
 -        onTextFieldChange: (amount: NumberTextFieldInnerState, fiat: NumberTextFieldInnerState) -> Unit,
 +        onTextFieldChange: PayAmountChange,
-@@ -221,23 +216,6 @@ internal class ExactOutputVMMapper {
+@@ -221,23 +217,6 @@ internal class ExactOutputVMMapper {
 -                val fiat = fiatInnerState.amount
 -                val asset = state.asset
 -                val amount =
@@ -85068,15 +85076,30 @@ index b6549dd8b..e696fbca1 100644
 +                    createAmountInnerState(fiatInnerState, state.amount, state.asset)
 +                }
 +                onTextFieldChange(amount, fiatInnerState, true)
-@@ -369 +347 @@ internal class ExactOutputVMMapper {
+@@ -275,14 +253,0 @@ internal class ExactOutputVMMapper {
+-    private fun createAddressContactState(
+-        state: ExactOutputInternalState,
+-        onDeleteSelectedContactClick: () -> Unit
+-    ): ChipButtonState? {
+-        if (state.selectedABContact == null) return null
+-
+-        return ChipButtonState(
+-            text = stringRes(state.selectedABContact.contact.name),
+-            onClick = onDeleteSelectedContactClick,
+-            endIcon = co.electriccoin.zcash.ui.design.R.drawable.ic_chip_close,
+-            isEnabled = !state.isRequestingQuote,
+-        )
+-    }
+-
+@@ -369 +334 @@ internal class ExactOutputVMMapper {
 -                    state.getOriginTokenAmount()?.let {
 +                    amount?.takeIf { it.signum() > 0 && state.precisionError == null }?.let {
-@@ -387,2 +365,2 @@ internal class ExactOutputVMMapper {
+@@ -387,2 +352,2 @@ internal class ExactOutputVMMapper {
 -                            state.asset.usdPrice != null &&
 -                            state.swapAssets.zecAsset?.usdPrice != null &&
 +                            state.asset.usdPrice?.signum() == 1 &&
 +                            state.swapAssets.zecAsset?.usdPrice?.signum() == 1 &&
-@@ -393 +371,6 @@ internal class ExactOutputVMMapper {
+@@ -393 +358,6 @@ internal class ExactOutputVMMapper {
 -                            !mayContainGiftCardSecret(state.selectedABContact?.address ?: state.address) &&
 +                            validateSwapRecipient(
 +                                state.selectedABContact?.address ?: state.address,
@@ -85084,7 +85107,7 @@ index b6549dd8b..e696fbca1 100644
 +                                state.asset.tokenTicker,
 +                                state.selectedABContact?.blockchain?.chainTicker
 +                            ).isValid &&
-@@ -411,6 +394,6 @@ internal class ExactOutputVMMapper {
+@@ -411,6 +381,6 @@ internal class ExactOutputVMMapper {
 -                when {
 -                    text.isEmpty() -> null
 -                    text.isBlank() -> stringRes("")
@@ -85097,16 +85120,16 @@ index b6549dd8b..e696fbca1 100644
 +                    state.asset?.tokenTicker,
 +                    state.selectedABContact?.blockchain?.chainTicker
 +                ).errorText(state.asset?.chainTicker),
-@@ -434 +416,0 @@ private data class ExactOutputInternalState(
+@@ -434 +403,0 @@ private data class ExactOutputInternalState(
 -    override val isABHintVisible: Boolean,
-@@ -447 +428,0 @@ private data class ExactOutputInternalState(
+@@ -447 +415,0 @@ private data class ExactOutputInternalState(
 -        isABHintVisible = original.isABHintVisible,
-@@ -457,0 +439,4 @@ private data class ExactOutputInternalState(
+@@ -457,0 +426,4 @@ private data class ExactOutputInternalState(
 +    val precisionError = asset?.takeIf { amount.amount?.fitsAsset(it) == false }?.let {
 +        stringRes(R.string.private_pay_precision, it.tokenTicker, it.decimals)
 +    }
 +
-@@ -459,7 +444,2 @@ private data class ExactOutputInternalState(
+@@ -459,7 +431,2 @@ private data class ExactOutputInternalState(
 -        val tokenAmount = amount.amount
 -        val usdPrice = asset?.usdPrice
 -        return if (tokenAmount == null || usdPrice == null) {
@@ -85116,7 +85139,7 @@ index b6549dd8b..e696fbca1 100644
 -        }
 +        val price = asset?.usdPrice?.takeIf { it.signum() > 0 } ?: return null
 +        return getOriginTokenAmount()?.multiply(price, MathContext.DECIMAL128)
-@@ -470,11 +450 @@ private data class ExactOutputInternalState(
+@@ -470,11 +437 @@ private data class ExactOutputInternalState(
 -    fun getZatoshi(): Zatoshi? {
 -        val amountToken = getOriginTokenAmount()
 -        return if (swapAssets.zecAsset?.usdPrice == null || asset?.usdPrice == null || amountToken == null) {
@@ -85129,7 +85152,7 @@ index b6549dd8b..e696fbca1 100644
 -        }
 -    }
 +    fun getZatoshi(): Zatoshi? = getZec()?.convertZecToZatoshi()
-@@ -483,8 +453,2 @@ private data class ExactOutputInternalState(
+@@ -483,8 +440,2 @@ private data class ExactOutputInternalState(
 -        val amountToken = getOriginTokenAmount()
 -        return if (swapAssets.zecAsset?.usdPrice == null || asset?.usdPrice == null || amountToken == null) {
 -            null
@@ -85140,17 +85163,24 @@ index b6549dd8b..e696fbca1 100644
 -        }
 +        val price = swapAssets.zecAsset?.usdPrice?.takeIf { it.signum() > 0 } ?: return null
 +        return getOriginFiatAmount()?.divide(price, MathContext.DECIMAL128)
-@@ -507 +471 @@ internal data class ExactOutputStateCallbacks(
+@@ -507 +458 @@ internal data class ExactOutputStateCallbacks(
 -    val onTextFieldChange: (amount: NumberTextFieldInnerState, fiat: NumberTextFieldInnerState) -> Unit,
 +    val onTextFieldChange: PayAmountChange,
-@@ -511,0 +476,3 @@ internal data class ExactOutputStateCallbacks(
+@@ -511,0 +463,3 @@ internal data class ExactOutputStateCallbacks(
 +
 +internal fun NumberTextFieldInnerState.sameInputAs(other: NumberTextFieldInnerState): Boolean =
 +    amount == other.amount && innerTextFieldState.value == other.innerTextFieldState.value
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayState.kt
-index c2f3bd73f..35a84e0f6 100644
+index c2f3bd73f..dbfc84c0c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayState.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayState.kt
+@@ -5 +4,0 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
+-import co.electriccoin.zcash.ui.design.component.ChipButtonState
+@@ -10,0 +10 @@ import co.electriccoin.zcash.ui.design.util.StyledStringResource
++import co.electriccoin.zcash.ui.screen.swap.SavedSwapRecipient
+@@ -18 +18 @@ internal data class PayState(
+-    val abContact: ChipButtonState? = null,
++    val abContact: SavedSwapRecipient? = null,
 @@ -29 +28,0 @@ internal data class PayState(
 -    val isABHintVisible: Boolean,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayVM.kt
@@ -85515,30 +85545,54 @@ index 5cf20b207..7a3d652e0 100644
 +    val requestAmount: RequestAmount = RequestAmount.PENDING,
 +    val enteredFiat: Boolean = false,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayView.kt
-index 1ea05937b..4accf8a9d 100644
+index 1ea05937b..85c4ee764 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/PayView.kt
-@@ -3 +2,0 @@ package co.electriccoin.zcash.ui.screen.pay
+@@ -3,2 +2,0 @@ package co.electriccoin.zcash.ui.screen.pay
 -import androidx.compose.animation.AnimatedVisibility
-@@ -17 +15,0 @@ import androidx.compose.foundation.layout.height
+-import androidx.compose.foundation.BorderStroke
+@@ -10 +7,0 @@ import androidx.compose.foundation.layout.Column
+-import androidx.compose.foundation.layout.PaddingValues
+@@ -13 +9,0 @@ import androidx.compose.foundation.layout.Spacer
+-import androidx.compose.foundation.layout.fillMaxHeight
+@@ -17,2 +12,0 @@ import androidx.compose.foundation.layout.height
 -import androidx.compose.foundation.layout.offset
-@@ -29 +26,0 @@ import androidx.compose.ui.Alignment
+-import androidx.compose.foundation.layout.padding
+@@ -21,2 +14,0 @@ import androidx.compose.foundation.rememberScrollState
+-import androidx.compose.foundation.shape.RoundedCornerShape
+-import androidx.compose.foundation.text.KeyboardOptions
+@@ -28,2 +19,0 @@ import androidx.compose.runtime.remember
+-import androidx.compose.ui.Alignment
 -import androidx.compose.ui.Alignment.Companion.BottomEnd
-@@ -63 +59,0 @@ import co.electriccoin.zcash.ui.design.component.ZashiImageButton
+@@ -35,2 +24,0 @@ import androidx.compose.ui.graphics.ColorFilter
+-import androidx.compose.ui.input.key.NativeKeyEvent
+-import androidx.compose.ui.input.key.onKeyEvent
+@@ -41,2 +28,0 @@ import androidx.compose.ui.text.font.FontWeight
+-import androidx.compose.ui.text.input.ImeAction
+-import androidx.compose.ui.text.input.KeyboardType
+@@ -56 +41,0 @@ import co.electriccoin.zcash.ui.design.component.TextFieldState
+-import co.electriccoin.zcash.ui.design.component.ZashiAddressTextField
+@@ -60 +44,0 @@ import co.electriccoin.zcash.ui.design.component.ZashiButton
+-import co.electriccoin.zcash.ui.design.component.ZashiChipButton
+@@ -62,2 +45,0 @@ import co.electriccoin.zcash.ui.design.component.ZashiIconButton
+-import co.electriccoin.zcash.ui.design.component.ZashiImageButton
 -import co.electriccoin.zcash.ui.design.component.ZashiInfoText
-@@ -84 +79,0 @@ import co.electriccoin.zcash.ui.screen.balances.BalanceWidgetState
+@@ -84 +66,2 @@ import co.electriccoin.zcash.ui.screen.balances.BalanceWidgetState
 -import co.electriccoin.zcash.ui.screen.send.view.SendAddressBookHint
-@@ -86 +81 @@ import co.electriccoin.zcash.ui.screen.swap.SlippageButton
--import co.electriccoin.zcash.ui.screen.swap.SwapErrorFooter
 +import co.electriccoin.zcash.ui.screen.swap.QuoteFooter
-@@ -139,6 +133,0 @@ internal fun PayView(
++import co.electriccoin.zcash.ui.screen.swap.SavedSwapRecipient
+@@ -86 +68,0 @@ import co.electriccoin.zcash.ui.screen.swap.SlippageButton
+-import co.electriccoin.zcash.ui.screen.swap.SwapErrorFooter
+@@ -87,0 +70 @@ import co.electriccoin.zcash.ui.screen.swap.SwapErrorFooterState
++import co.electriccoin.zcash.ui.screen.swap.SwapRecipientField
+@@ -139,6 +121,0 @@ internal fun PayView(
 -                AnimatedVisibility(visible = state.isABHintVisible) {
 -                    Column {
 -                        Spacer(8.dp)
 -                        SendAddressBookHint(Modifier.fillMaxWidth())
 -                    }
 -                }
-@@ -168,9 +157 @@ internal fun PayView(
+@@ -168,9 +145 @@ internal fun PayView(
 -                if (state.errorFooter != null) {
 -                    SwapErrorFooter(state.errorFooter)
 -                    Spacer(36.dp)
@@ -85549,7 +85603,7 @@ index 1ea05937b..4accf8a9d 100644
 -                    Spacer(4.dp)
 -                }
 +                QuoteFooter(state.errorFooter, state.infoFooter)
-@@ -196,16 +177,5 @@ private fun ZecAmountText(state: PayState) {
+@@ -196,16 +165,5 @@ private fun ZecAmountText(state: PayState) {
 -        Box {
 -            Image(
 -                modifier = Modifier.size(24.dp),
@@ -85571,9 +85625,125 @@ index 1ea05937b..4accf8a9d 100644
 +            painter = painterResource(R.drawable.ic_zec_round_full),
 +            contentDescription = null
 +        )
-@@ -485 +454,0 @@ private fun Preview() {
+@@ -351,2 +309 @@ private fun AddressTextField(
+-    state: PayState,
+-    modifier: Modifier = Modifier
++    state: PayState
+@@ -354,79 +311,8 @@ private fun AddressTextField(
+-    ZashiAddressTextField(
+-        state = state.address,
+-        modifier =
+-            modifier
+-                .fillMaxWidth()
+-                .onKeyEvent {
+-                    if (state.abContact != null && it.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DEL) {
+-                        state.abContact.onClick()
+-                        true
+-                    } else {
+-                        false
+-                    }
+-                },
+-        placeholder =
+-            if (state.abContact == null) {
+-                {
+-                    Text(
+-                        text = state.addressPlaceholder.getValue(),
+-                        style = ZashiTypography.textMd,
+-                        color = ZashiColors.Inputs.Default.text
+-                    )
+-                }
+-            } else {
+-                null
+-            },
+-        prefix =
+-            if (state.abContact == null) {
+-                null
+-            } else {
+-                {
+-                    Box(
+-                        modifier =
+-                            Modifier
+-                                .fillMaxHeight()
+-                                .padding(top = 3.5.dp),
+-                        contentAlignment = Alignment.CenterStart
+-                    ) {
+-                        ZashiChipButton(
+-                            state.abContact,
+-                            contentPadding = PaddingValues(start = 10.dp, top = 4.5.dp, end = 4.5.dp, bottom = 4.5.dp),
+-                            useTint = false,
+-                            shape = RoundedCornerShape(6.dp),
+-                            color = ZashiColors.Tags.surfacePrimary,
+-                            border = BorderStroke(1.dp, ZashiColors.Tags.surfaceStroke),
+-                            textStyle =
+-                                ZashiTypography.textSm.copy(
+-                                    color = ZashiColors.Text.textPrimary,
+-                                    fontWeight = FontWeight.Medium
+-                                )
+-                        )
+-                    }
+-                }
+-            },
+-        suffix = {
+-            Row(
+-                verticalAlignment = Alignment.Top
+-            ) {
+-                ZashiImageButton(
+-                    modifier =
+-                        Modifier
+-                            .size(36.dp)
+-                            .testTag(PayTag.PAY_ADDRESS_BOOK_BUTTON),
+-                    state = state.abButton
+-                )
+-                Spacer(4.dp)
+-                ZashiImageButton(
+-                    modifier =
+-                        Modifier
+-                            .size(36.dp)
+-                            .testTag(PayTag.PAY_SCAN_BUTTON),
+-                    state = state.qrButton
+-                )
+-            }
+-        },
+-        keyboardOptions =
+-            KeyboardOptions(
+-                keyboardType = KeyboardType.Text,
+-                imeAction = ImeAction.Done
+-            ),
++    SwapRecipientField(
++        address = state.address,
++        placeholder = state.addressPlaceholder,
++        saved = state.abContact,
++        book = state.abButton,
++        scanner = state.qrButton,
++        bookTag = PayTag.PAY_ADDRESS_BOOK_BUTTON,
++        scanTag = PayTag.PAY_SCAN_BUTTON,
+@@ -463,6 +349,5 @@ private fun Preview() {
+-                    abContact =
+-                        ChipButtonState(
+-                            text = stringRes("Contact"),
+-                            onClick = {},
+-                            endIcon = co.electriccoin.zcash.ui.design.R.drawable.ic_chip_close
+-                        ),
++                    abContact = SavedSwapRecipient(
++                        ChipButtonState(text = stringRes("Contact"), onClick = {}),
++                        stringRes("Bitcoin"),
++                        "bc1qexample"
++                    ),
+@@ -485 +369,0 @@ private fun Preview() {
 -                    isABHintVisible = true,
-@@ -543 +511,0 @@ private fun ErrorPreview() {
+@@ -520,6 +404,5 @@ private fun ErrorPreview() {
+-                    abContact =
+-                        ChipButtonState(
+-                            text = stringRes("Contact"),
+-                            onClick = {},
+-                            endIcon = co.electriccoin.zcash.ui.design.R.drawable.ic_chip_close
+-                        ),
++                    abContact = SavedSwapRecipient(
++                        ChipButtonState(text = stringRes("Contact"), onClick = {}),
++                        stringRes("Bitcoin"),
++                        "bc1qexample"
++                    ),
+@@ -543 +425,0 @@ private fun ErrorPreview() {
 -                    isABHintVisible = true,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/info/PayInfoScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/info/PayInfoScreen.kt
 index 330d59e33..2de22f527 100644
@@ -96472,6 +96642,170 @@ index 000000000..5e20fa517
 +        Spacer(4.dp)
 +    }
 +}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapRecipientField.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapRecipientField.kt
+new file mode 100644
+index 000000000..63017a451
+--- /dev/null
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapRecipientField.kt
+@@ -0,0 +1,158 @@
++package co.electriccoin.zcash.ui.screen.swap
++
++import androidx.compose.foundation.BorderStroke
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.PaddingValues
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxHeight
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.foundation.text.KeyboardOptions
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.input.key.NativeKeyEvent
++import androidx.compose.ui.input.key.onKeyEvent
++import androidx.compose.ui.platform.testTag
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.text.input.ImeAction
++import androidx.compose.ui.text.input.KeyboardType
++import androidx.compose.ui.text.style.TextDirection
++import androidx.compose.ui.unit.dp
++import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
++import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
++import co.electriccoin.zcash.ui.design.component.ChipButtonState
++import co.electriccoin.zcash.ui.design.component.IconButtonState
++import co.electriccoin.zcash.ui.design.component.Spacer
++import co.electriccoin.zcash.ui.design.component.TextFieldState
++import co.electriccoin.zcash.ui.design.component.ZashiAddressTextField
++import co.electriccoin.zcash.ui.design.component.ZashiChipButton
++import co.electriccoin.zcash.ui.design.component.ZashiImageButton
++import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
++import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
++import co.electriccoin.zcash.ui.design.util.StringResource
++import co.electriccoin.zcash.ui.design.util.getValue
++import co.electriccoin.zcash.ui.design.util.stringRes
++
++internal data class SavedSwapRecipient(
++    val chip: ChipButtonState,
++    val network: StringResource?,
++    val address: String?
++)
++
++internal fun EnhancedABContact.savedRecipient(enabled: Boolean, onRemove: () -> Unit) =
++    SavedSwapRecipient(
++        chip = ChipButtonState(
++            text = stringRes(contact.name),
++            onClick = onRemove,
++            endIcon = co.electriccoin.zcash.ui.design.R.drawable.ic_chip_close,
++            isEnabled = enabled
++        ),
++        network = blockchain?.chainName,
++        address = validateSwapRecipient(address, blockchain?.chainTicker).input?.address
++    )
++
++@Composable
++internal fun SwapRecipientField(
++    address: TextFieldState,
++    placeholder: StringResource,
++    saved: SavedSwapRecipient?,
++    book: IconButtonState,
++    scanner: IconButtonState,
++    bookTag: String,
++    scanTag: String,
++) {
++    ZashiAddressTextField(
++        state = address,
++        modifier =
++            Modifier
++                .fillMaxWidth()
++                .onKeyEvent {
++                    if (saved?.chip?.isEnabled == true && it.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DEL) {
++                        if (it.nativeKeyEvent.action == NativeKeyEvent.ACTION_DOWN) {
++                            saved.chip.onClick()
++                        }
++                        true
++                    } else {
++                        false
++                    }
++                },
++        placeholder =
++            if (saved == null) {
++                {
++                    Text(
++                        text = placeholder.getValue(),
++                        style = ZashiTypography.textMd,
++                        color = ZashiColors.Inputs.Default.text
++                    )
++                }
++            } else {
++                null
++            },
++        prefix =
++            if (saved == null) {
++                null
++            } else {
++                {
++                    Box(
++                        modifier =
++                            Modifier
++                                .fillMaxHeight()
++                                .padding(top = 3.5.dp),
++                        contentAlignment = Alignment.CenterStart
++                    ) {
++                        ZashiChipButton(
++                            saved.chip,
++                            contentPadding = PaddingValues(start = 10.dp, top = 4.5.dp, end = 4.5.dp, bottom = 4.5.dp),
++                            useTint = false,
++                            shape = RoundedCornerShape(6.dp),
++                            color = ZashiColors.Tags.surfacePrimary,
++                            border = BorderStroke(1.dp, ZashiColors.Tags.surfaceStroke),
++                            textStyle =
++                                ZashiTypography.textSm.copy(
++                                    color = ZashiColors.Text.textPrimary,
++                                    fontWeight = FontWeight.Medium
++                                )
++                        )
++                    }
++                }
++            },
++        suffix = {
++            Row(
++                verticalAlignment = Alignment.Top
++            ) {
++                ZashiImageButton(
++                    modifier =
++                        Modifier
++                            .size(36.dp)
++                            .testTag(bookTag),
++                    state = book
++                )
++                Spacer(4.dp)
++                ZashiImageButton(
++                    modifier =
++                        Modifier
++                            .size(36.dp)
++                            .testTag(scanTag),
++                    state = scanner
++                )
++            }
++        },
++        keyboardOptions =
++            KeyboardOptions(
++                keyboardType = KeyboardType.Text,
++                imeAction = ImeAction.Done
++            ),
++    )
++    if (saved?.address != null) {
++        Text(
++            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
++            text = listOfNotNull(saved.network?.getValue(), saved.address).joinToString("\n"),
++            style = ZashiTypography.textSm.copy(textDirection = TextDirection.Ltr),
++            color = ZashiColors.Text.textSecondary
++        )
++    }
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapReport.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapReport.kt
 new file mode 100644
 index 000000000..c51321f7e
@@ -96517,6 +96851,15 @@ index 000000000..c51321f7e
 +
 +    data class Actions(val button: ButtonState, val dismiss: () -> Unit)
 +}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapState.kt
+index ff07866df..cf2e4bec5 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapState.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapState.kt
+@@ -6 +5,0 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
+-import co.electriccoin.zcash.ui.design.component.ChipButtonState
+@@ -25 +24 @@ internal data class SwapState(
+-    val addressContact: ChipButtonState? = null,
++    val addressContact: SavedSwapRecipient? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVM.kt
 index 79f574053..df03603c6 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVM.kt
@@ -96835,26 +97178,49 @@ index 79f574053..df03603c6 100644
 @@ -452,0 +531 @@ internal data class InternalStateImpl(
 +    val quoteChanged: Boolean = false,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapper.kt
-index d7080a80c..19c65d85e 100644
+index d7080a80c..415985dd4 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapper.kt
 @@ -4 +3,0 @@ import cash.z.ecc.android.sdk.ext.Conversions
 -import cash.z.ecc.android.sdk.ext.Conversions.ZEC_FORMATTER
-@@ -7,0 +7,3 @@ import co.electriccoin.zcash.ui.R
+@@ -12,0 +12,3 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 +import co.electriccoin.zcash.ui.common.model.errorText
 +import co.electriccoin.zcash.ui.common.model.fitsAsset
 +import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
 @@ -14 +15,0 @@ import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 -import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector.mayContainGiftCardSecret
-@@ -40,0 +42 @@ import java.math.MathContext
+@@ -19 +19,0 @@ import co.electriccoin.zcash.ui.design.component.ButtonStyle
+-import co.electriccoin.zcash.ui.design.component.ChipButtonState
+@@ -40,0 +41 @@ import java.math.MathContext
 +import java.math.RoundingMode
-@@ -83,0 +86 @@ internal class SwapVMMapper {
+@@ -71,4 +72 @@ internal class SwapVMMapper {
+-                createAddressContactState(
+-                    state = state,
+-                    onDeleteSelectedContactClick = callbacks.onDeleteSelectedContactClick
+-                ),
++                state.selectedContact?.savedRecipient(!state.isRequestingQuote, callbacks.onDeleteSelectedContactClick),
+@@ -83,0 +82 @@ internal class SwapVMMapper {
 +                    contentDescription = stringRes(R.string.swap_help_action),
-@@ -117,0 +121,3 @@ internal class SwapVMMapper {
+@@ -117,0 +117,3 @@ internal class SwapVMMapper {
 +                    contentDescription = stringRes(
 +                        if (state.swapDirection == SWAP_FROM_ZEC) R.string.swap_receive_zec else R.string.swap_send_zec
 +                    ),
-@@ -160,0 +167,8 @@ internal class SwapVMMapper {
+@@ -137,14 +138,0 @@ internal class SwapVMMapper {
+-    private fun createAddressContactState(
+-        state: SwapInternalState,
+-        onDeleteSelectedContactClick: () -> Unit
+-    ): ChipButtonState? {
+-        if (state.selectedContact == null) return null
+-
+-        return ChipButtonState(
+-            text = stringRes(state.selectedContact.contact.name),
+-            onClick = onDeleteSelectedContactClick,
+-            endIcon = co.electriccoin.zcash.ui.design.R.drawable.ic_chip_close,
+-            isEnabled = !state.isRequestingQuote
+-        )
+-    }
+-
+@@ -160,0 +149,8 @@ internal class SwapVMMapper {
 +        val converted = if (state.currencyType == TOKEN) amountFiat else originAmount
 +        val positiveInput = state.amountTextState.amount?.signum() == 1
 +        val unavailable = positiveInput && converted == null
@@ -96863,12 +97229,12 @@ index d7080a80c..19c65d85e 100644
 +        }
 +        val canSwitch = precisionError == null && !state.isRequestingQuote &&
 +            (!positiveInput || converted?.signum() == 1)
-@@ -163 +177 @@ internal class SwapVMMapper {
+@@ -163 +159 @@ internal class SwapVMMapper {
 -            error =
 +            error = precisionError ?:
-@@ -183 +196,0 @@ internal class SwapVMMapper {
+@@ -183 +178,0 @@ internal class SwapVMMapper {
 -                            smallIcon = imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_shielded),
-@@ -189,15 +202 @@ internal class SwapVMMapper {
+@@ -189,15 +184 @@ internal class SwapVMMapper {
 -                        if (state.swapAsset == null) {
 -                            AssetCardState.Loading(
 -                                onClick = onSwapAssetPickerClick,
@@ -96885,12 +97251,12 @@ index d7080a80c..19c65d85e 100644
 -                            )
 -                        }
 +                        assetCard(state, onSwapAssetPickerClick)
-@@ -229 +228,3 @@ internal class SwapVMMapper {
+@@ -229 +210,3 @@ internal class SwapVMMapper {
 -                when (state.currencyType) {
 +                if (unavailable) {
 +                    stringRes(co.electriccoin.zcash.ui.design.R.string.fiat_currency_conversion_rate_unavailable)
 +                } else when (state.currencyType) {
-@@ -250,21 +251 @@ internal class SwapVMMapper {
+@@ -250,21 +233 @@ internal class SwapVMMapper {
 -                when (state.currencyType) {
 -                    TOKEN -> {
 -                        onSwapCurrencyTypeClick(amountFiat.takeIf { it != BigDecimal.ZERO })
@@ -96913,11 +97279,11 @@ index d7080a80c..19c65d85e 100644
 -                    }
 -                }
 +                if (canSwitch) onSwapCurrencyTypeClick(converted?.takeIf { it.signum() > 0 })
-@@ -272 +253,2 @@ internal class SwapVMMapper {
+@@ -272 +235,2 @@ internal class SwapVMMapper {
 -            isSwapChangeEnabled = !state.isRequestingQuote
 +            enterFiat = state.currencyType == TOKEN,
 +            isSwapChangeEnabled = canSwitch
-@@ -290,37 +272,5 @@ internal class SwapVMMapper {
+@@ -290,37 +254,5 @@ internal class SwapVMMapper {
 -        return when {
 -            b.totalBalance > b.spendableShieldedBalance &&
 -                b.isShieldedPending &&
@@ -96960,7 +97326,7 @@ index d7080a80c..19c65d85e 100644
 +            FIAT -> state.getTotalSpendableFiatBalance(b.paymentBalance)?.let {
 +                stringResByDynamicCurrencyNumber(it, FiatCurrency.USD.symbol)
 +            } ?: stringRes(b.paymentBalance)
-@@ -327,0 +278,20 @@ internal class SwapVMMapper {
+@@ -327,0 +260,20 @@ internal class SwapVMMapper {
 +        return ButtonState(
 +            text = stringRes(R.string.swapAndPay_max, amount.asPrivacySensitive()),
 +            isEnabled = !state.isRequestingQuote,
@@ -96981,7 +97347,7 @@ index d7080a80c..19c65d85e 100644
 +            onClick = onClick,
 +            isEnabled = !state.isRequestingQuote
 +        )
-@@ -334,5 +304,4 @@ internal class SwapVMMapper {
+@@ -334,5 +286,4 @@ internal class SwapVMMapper {
 -        val fiatText =
 -            stringResByDynamicCurrencyNumber(
 -                amount = state.getOriginFiatAmount() ?: 0,
@@ -96991,7 +97357,7 @@ index d7080a80c..19c65d85e 100644
 +        val unavailable = destination == null && state.amountTextState.amount?.signum() == 1
 +        val displayAmount = destination ?: BigDecimal.ZERO
 +        val fiatText = stringResByDynamicCurrencyNumber(state.getOriginFiatAmount() ?: 0, FiatCurrency.USD.symbol)
-@@ -344,15 +313 @@ internal class SwapVMMapper {
+@@ -344,15 +295 @@ internal class SwapVMMapper {
 -                        if (state.swapAsset == null) {
 -                            AssetCardState.Loading(
 -                                onClick = onSwapAssetPickerClick,
@@ -97008,7 +97374,7 @@ index d7080a80c..19c65d85e 100644
 -                            )
 -                        }
 +                        assetCard(state, onSwapAssetPickerClick)
-@@ -372,22 +327,14 @@ internal class SwapVMMapper {
+@@ -372,22 +309,14 @@ internal class SwapVMMapper {
 -            text =
 -                when (state.currencyType) {
 -                    TOKEN -> stringResByDynamicNumber(state.getDestinationAssetAmount() ?: 0)
@@ -97045,18 +97411,18 @@ index d7080a80c..19c65d85e 100644
 +                    displayAmount, state.destinationAsset?.tokenTicker.orEmpty()
 +                )
 +            }
-@@ -448 +395 @@ internal class SwapVMMapper {
+@@ -448 +377 @@ internal class SwapVMMapper {
 -        val amount = textField.textField.innerState.amount
 +        val amount = state.getOriginTokenAmount()
-@@ -477 +424 @@ internal class SwapVMMapper {
+@@ -477 +406 @@ internal class SwapVMMapper {
 -                    state.getOriginTokenAmount()?.let {
 +                    amount?.takeIf { it.signum() > 0 && !textField.isError }?.let {
-@@ -495,2 +442,2 @@ internal class SwapVMMapper {
+@@ -495,2 +424,2 @@ internal class SwapVMMapper {
 -                            state.swapAsset.usdPrice != null &&
 -                            state.swapAssets.zecAsset?.usdPrice != null &&
 +                            state.swapAsset.usdPrice?.signum() == 1 &&
 +                            state.swapAssets.zecAsset?.usdPrice?.signum() == 1 &&
-@@ -501 +448,7 @@ internal class SwapVMMapper {
+@@ -501 +430,7 @@ internal class SwapVMMapper {
 -                            !mayContainGiftCardSecret(state.selectedContact?.address ?: state.addressText) &&
 +                            validateSwapRecipient(
 +                                state.selectedContact?.address ?: state.addressText,
@@ -97065,7 +97431,7 @@ index d7080a80c..19c65d85e 100644
 +                                state.selectedContact?.blockchain?.chainTicker,
 +                                allowPaymentAmount = false
 +                            ).isValid &&
-@@ -517,6 +470,7 @@ internal class SwapVMMapper {
+@@ -517,6 +452,7 @@ internal class SwapVMMapper {
 -                when {
 -                    text.isEmpty() -> null
 -                    text.isBlank() -> stringRes("")
@@ -97079,7 +97445,7 @@ index d7080a80c..19c65d85e 100644
 +                    state.selectedContact?.blockchain?.chainTicker,
 +                    allowPaymentAmount = false
 +                ).errorText(state.swapAsset?.chainTicker),
-@@ -594,12 +548,3 @@ private data class SwapInternalState(
+@@ -594,12 +530,3 @@ private data class SwapInternalState(
 -    fun getTotalSpendableFiatBalance(spendableShieldedBalance: Zatoshi): BigDecimal {
 -        fun Long.convertZatoshiToZecBigDecimal(scale: Int = ZEC_FORMATTER.maximumFractionDigits): BigDecimal =
 -            BigDecimal(this, MathContext.DECIMAL128)
@@ -97095,13 +97461,13 @@ index d7080a80c..19c65d85e 100644
 +    fun getTotalSpendableFiatBalance(paymentAmount: Zatoshi): BigDecimal? {
 +        val price = swapAssets.zecAsset?.usdPrice?.takeIf { it.signum() > 0 } ?: return null
 +        return paymentAmount.value.toBigDecimal().divide(Conversions.ONE_ZEC_IN_ZATOSHI).multiply(price)
-@@ -612 +557 @@ private data class SwapInternalState(
+@@ -612 +539 @@ private data class SwapInternalState(
 -                val usdPrice = originAsset?.usdPrice
 +                val usdPrice = originAsset?.usdPrice?.takeIf { it.signum() > 0 }
-@@ -616 +561 @@ private data class SwapInternalState(
+@@ -616 +543 @@ private data class SwapInternalState(
 -                    tokenAmount.multiply(usdPrice, MathContext.DECIMAL128)
 +                    tokenAmount.multiply(usdPrice)
-@@ -625,15 +570,4 @@ private data class SwapInternalState(
+@@ -625,15 +552,4 @@ private data class SwapInternalState(
 -    fun getOriginTokenAmount(): BigDecimal? {
 -        val fiatAmount = amountTextState.amount
 -        return when (currencyType) {
@@ -97121,14 +97487,14 @@ index d7080a80c..19c65d85e 100644
 +        when (currencyType) {
 +            TOKEN -> amountTextState.amount
 +            FIAT -> originAsset?.tokensForFiat(amountTextState.amount)
-@@ -641 +574,0 @@ private data class SwapInternalState(
+@@ -641 +556,0 @@ private data class SwapInternalState(
 -    }
-@@ -645,2 +578,2 @@ private data class SwapInternalState(
+@@ -645,2 +560,2 @@ private data class SwapInternalState(
 -        val originUsdPrice = originAsset?.usdPrice
 -        val destinationUsdPrice = destinationAsset?.usdPrice
 +        val originUsdPrice = originAsset?.usdPrice?.takeIf { it.signum() > 0 }
 +        val destinationUsdPrice = destinationAsset?.usdPrice?.takeIf { it.signum() > 0 }
-@@ -657,23 +590,3 @@ private data class SwapInternalState(
+@@ -657,23 +572,3 @@ private data class SwapInternalState(
 -        if (originAsset == null || destinationAsset == null) return null
 -
 -        return when (swapDirection) {
@@ -97155,19 +97521,38 @@ index d7080a80c..19c65d85e 100644
 +        val zec = swapAssets.zecAsset?.usdPrice?.takeIf { it.signum() > 0 }
 +        val asset = swapAsset?.usdPrice?.takeIf { it.signum() > 0 }
 +        return if (zec == null || asset == null) null else zec.divide(asset, MathContext.DECIMAL128)
-@@ -714,0 +628,5 @@ internal data class SwapStateCallbacks(
+@@ -714,0 +610,5 @@ internal data class SwapStateCallbacks(
 +
 +internal fun SwapAsset.tokensForFiat(amount: BigDecimal?): BigDecimal? {
 +    val price = usdPrice?.takeIf { it.signum() > 0 } ?: return null
 +    return amount?.divide(price, decimals, RoundingMode.DOWN)
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapView.kt
-index ca1160908..bd74d4934 100644
+index ca1160908..ed1419370 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapView.kt
-@@ -62 +61,0 @@ import co.electriccoin.zcash.ui.design.component.ZashiImageButton
+@@ -3 +2,0 @@ package co.electriccoin.zcash.ui.screen.swap
+-import androidx.compose.foundation.BorderStroke
+@@ -13 +11,0 @@ import androidx.compose.foundation.layout.Row
+-import androidx.compose.foundation.layout.fillMaxHeight
+@@ -17 +14,0 @@ import androidx.compose.foundation.layout.heightIn
+-import androidx.compose.foundation.layout.padding
+@@ -20,2 +16,0 @@ import androidx.compose.foundation.rememberScrollState
+-import androidx.compose.foundation.shape.RoundedCornerShape
+-import androidx.compose.foundation.text.KeyboardOptions
+@@ -33,2 +27,0 @@ import androidx.compose.ui.graphics.ColorFilter
+-import androidx.compose.ui.input.key.NativeKeyEvent
+-import androidx.compose.ui.input.key.onKeyEvent
+@@ -39,2 +31,0 @@ import androidx.compose.ui.text.font.FontWeight
+-import androidx.compose.ui.text.input.ImeAction
+-import androidx.compose.ui.text.input.KeyboardType
+@@ -55 +45,0 @@ import co.electriccoin.zcash.ui.design.component.TextFieldState
+-import co.electriccoin.zcash.ui.design.component.ZashiAddressTextField
+@@ -58 +47,0 @@ import co.electriccoin.zcash.ui.design.component.ZashiButtonDefaults
+-import co.electriccoin.zcash.ui.design.component.ZashiChipButton
+@@ -62 +50,0 @@ import co.electriccoin.zcash.ui.design.component.ZashiImageButton
 -import co.electriccoin.zcash.ui.design.component.ZashiInfoText
-@@ -159,11 +158 @@ internal fun SwapView(
+@@ -159,11 +147 @@ internal fun SwapView(
 -                if (state.errorFooter != null) {
 -                    SwapErrorFooter(state.errorFooter)
 -                    Spacer(36.dp)
@@ -97180,6 +97565,106 @@ index ca1160908..bd74d4934 100644
 -                    Spacer(4.dp)
 -                }
 +                QuoteFooter(state.errorFooter, state.infoFooter)
+@@ -365,79 +343,8 @@ private fun ColumnScope.AddressTextField(state: SwapState) {
+-    ZashiAddressTextField(
+-        state = state.address,
+-        modifier =
+-            Modifier
+-                .fillMaxWidth()
+-                .onKeyEvent {
+-                    if (state.addressContact != null && it.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DEL) {
+-                        state.addressContact.onClick()
+-                        true
+-                    } else {
+-                        false
+-                    }
+-                },
+-        placeholder =
+-            if (state.addressContact == null) {
+-                {
+-                    Text(
+-                        text = state.addressPlaceholder.getValue(),
+-                        style = ZashiTypography.textMd,
+-                        color = ZashiColors.Inputs.Default.text
+-                    )
+-                }
+-            } else {
+-                null
+-            },
+-        prefix =
+-            if (state.addressContact == null) {
+-                null
+-            } else {
+-                {
+-                    Box(
+-                        modifier =
+-                            Modifier
+-                                .fillMaxHeight()
+-                                .padding(top = 3.5.dp),
+-                        contentAlignment = Alignment.CenterStart
+-                    ) {
+-                        ZashiChipButton(
+-                            state.addressContact,
+-                            contentPadding = PaddingValues(start = 10.dp, top = 4.5.dp, end = 4.5.dp, bottom = 4.5.dp),
+-                            useTint = false,
+-                            shape = RoundedCornerShape(6.dp),
+-                            color = ZashiColors.Tags.surfacePrimary,
+-                            border = BorderStroke(1.dp, ZashiColors.Tags.surfaceStroke),
+-                            textStyle =
+-                                ZashiTypography.textSm.copy(
+-                                    color = ZashiColors.Text.textPrimary,
+-                                    fontWeight = FontWeight.Medium
+-                                )
+-                        )
+-                    }
+-                }
+-            },
+-        suffix = {
+-            Row(
+-                verticalAlignment = Alignment.Top
+-            ) {
+-                ZashiImageButton(
+-                    modifier =
+-                        Modifier
+-                            .size(36.dp)
+-                            .testTag(SwapTag.SWAP_ADDRESS_BOOK_BUTTON),
+-                    state = state.addressBookButton
+-                )
+-                Spacer(4.dp)
+-                ZashiImageButton(
+-                    modifier =
+-                        Modifier
+-                            .size(36.dp)
+-                            .testTag(SwapTag.SWAP_SCAN_BUTTON),
+-                    state = state.qrScannerButton
+-                )
+-            }
+-        },
+-        keyboardOptions =
+-            KeyboardOptions(
+-                keyboardType = KeyboardType.Text,
+-                imeAction = ImeAction.Done
+-            ),
++    SwapRecipientField(
++        address = state.address,
++        placeholder = state.addressPlaceholder,
++        saved = state.addressContact,
++        book = state.addressBookButton,
++        scanner = state.qrScannerButton,
++        bookTag = SwapTag.SWAP_ADDRESS_BOOK_BUTTON,
++        scanTag = SwapTag.SWAP_SCAN_BUTTON,
+@@ -503,6 +410,5 @@ private fun Preview() {
+-                    addressContact =
+-                        ChipButtonState(
+-                            text = stringRes("Contact"),
+-                            onClick = {},
+-                            endIcon = co.electriccoin.zcash.ui.design.R.drawable.ic_chip_close
+-                        ),
++                    addressContact = SavedSwapRecipient(
++                        ChipButtonState(text = stringRes("Contact"), onClick = {}),
++                        stringRes("Bitcoin"),
++                        "bc1qexample"
++                    ),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactScreen.kt
 index b3aed2335..19ad5712e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactScreen.kt
@@ -143617,7 +144102,7 @@ index 000000000..749fb18ea
 +        )
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/ExactOutputVMMapperGiftCardLinkTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/ExactOutputVMMapperGiftCardLinkTest.kt
-index d59e700c3..eec2fb4c0 100644
+index d59e700c3..553d28d37 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/ExactOutputVMMapperGiftCardLinkTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/ExactOutputVMMapperGiftCardLinkTest.kt
 @@ -6,0 +7 @@ import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
@@ -143656,7 +144141,9 @@ index d59e700c3..eec2fb4c0 100644
 +        assertFalse(state.primaryButton?.isEnabled ?: true)
 +    }
 +
-@@ -92,0 +120,164 @@ class ExactOutputVMMapperGiftCardLinkTest {
+@@ -87,0 +115 @@ class ExactOutputVMMapperGiftCardLinkTest {
++            assertNull(state.abContact?.address, name)
+@@ -92,0 +121,164 @@ class ExactOutputVMMapperGiftCardLinkTest {
 +    @Test
 +    fun tokenChangeCannotSilentlyRoundAnExactPayment() {
 +        val asset = SwapAssetTestFixture.asset(decimals = 6)
@@ -143821,9 +144308,9 @@ index d59e700c3..eec2fb4c0 100644
 +        assertTrue(mapper.createState(input, callbacks).zecAmount != missing.withStyle())
 +    }
 +
-@@ -98 +288,0 @@ class ExactOutputVMMapperGiftCardLinkTest {
+@@ -98 +289,0 @@ class ExactOutputVMMapperGiftCardLinkTest {
 -        isABHintVisible = false,
-@@ -119 +309 @@ class ExactOutputVMMapperGiftCardLinkTest {
+@@ -119 +310 @@ class ExactOutputVMMapperGiftCardLinkTest {
 -            onTextFieldChange = { _, _ -> },
 +            onTextFieldChange = { _, _, _ -> },
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/PayVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/PayVMTest.kt
@@ -151450,12 +151937,16 @@ index 000000000..d9d89fcba
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapUnitLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapUnitLayoutTest.kt
 new file mode 100644
-index 000000000..46bdd2c5d
+index 000000000..e91518a7b
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapUnitLayoutTest.kt
-@@ -0,0 +1,114 @@
+@@ -0,0 +1,144 @@
 +package co.electriccoin.zcash.ui.screen.swap
 +
++import co.electriccoin.zcash.ui.common.model.AddressBookContact
++import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
++import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
++import kotlin.time.Instant
 +import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.ui.test.assertIsDisplayed
 +import androidx.compose.ui.test.assertIsNotEnabled
@@ -151501,6 +151992,32 @@ index 000000000..46bdd2c5d
 +        )
 +        kotlin.test.assertTrue("0.5 BTC" in caption && "0.49999 BTC" in caption)
 +        kotlin.test.assertTrue("2027-01-01 00:00:00 UTC" in caption && "Bitcoin" in caption)
++    }
++
++    @Test
++    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
++    fun savedRecipientShowsItsNetworkAndOnlyThePaymentAddressUntilRemoved() {
++        val address = "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu"
++        val contact = EnhancedABContact(
++            contact = AddressBookContact(
++                name = "Alice",
++                address = "bitcoin:$address",
++                lastUpdated = Instant.fromEpochMilliseconds(0),
++                chain = "btc"
++            ),
++            blockchain = SwapAssetTestFixture.blockchain("btc")
++        )
++        val saved = mutableStateOf(true)
++        compose.setContent {
++            val chip = if (saved.value) contact.savedRecipient(true) { saved.value = false } else null
++            ZcashTheme {
++                SwapView(SwapState.previewViewOnly.copy(addressContact = chip), ZashiMainTopAppBarStateFixture.new())
++            }
++        }
++        val destination = compose.onNodeWithText("BTC\n$address")
++        destination.performScrollTo().assertIsDisplayed()
++        compose.onNodeWithText("Alice").performScrollTo().performClick()
++        destination.assertDoesNotExist()
 +    }
 +
 +    @Test
@@ -151756,7 +152273,7 @@ index 35abdfd66..80585d301 100644
 +    private val btcAddress = "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu"
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapperGiftCardLinkTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapperGiftCardLinkTest.kt
-index 23393674d..6c082a48b 100644
+index 23393674d..e260bed22 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapperGiftCardLinkTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapperGiftCardLinkTest.kt
 @@ -24,0 +25 @@ import kotlin.test.assertNull
@@ -151778,6 +152295,8 @@ index 23393674d..6c082a48b 100644
 +        }
 +    }
 +
+@@ -94,0 +109 @@ class SwapVMMapperGiftCardLinkTest {
++            assertNull(state.addressContact?.address, name)
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMTest.kt
 index bf5467055..ef4b6df7f 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMTest.kt

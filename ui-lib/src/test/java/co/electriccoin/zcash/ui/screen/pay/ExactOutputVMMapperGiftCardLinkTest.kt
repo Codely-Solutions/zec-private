@@ -112,6 +112,7 @@ class ExactOutputVMMapperGiftCardLinkTest {
                 )
 
             val state = mapper.createState(internalState(address = "", selectedABContact = contact), callbacks)
+            assertNull(state.abContact?.address, name)
 
             assertFalse(state.primaryButton?.isEnabled ?: true, name)
         }

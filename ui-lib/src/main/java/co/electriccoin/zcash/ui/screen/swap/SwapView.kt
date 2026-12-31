@@ -1,6 +1,5 @@
 package co.electriccoin.zcash.ui.screen.swap
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -10,15 +9,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,14 +25,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.input.key.NativeKeyEvent
-import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.R
@@ -52,10 +43,8 @@ import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.component.NumberTextFieldState
 import co.electriccoin.zcash.ui.design.component.Spacer
 import co.electriccoin.zcash.ui.design.component.TextFieldState
-import co.electriccoin.zcash.ui.design.component.ZashiAddressTextField
 import co.electriccoin.zcash.ui.design.component.ZashiButton
 import co.electriccoin.zcash.ui.design.component.ZashiButtonDefaults
-import co.electriccoin.zcash.ui.design.component.ZashiChipButton
 import co.electriccoin.zcash.ui.design.component.ZashiHorizontalDivider
 import co.electriccoin.zcash.ui.design.component.ZashiIconButton
 import co.electriccoin.zcash.ui.design.component.ZashiImageButton
@@ -351,85 +340,14 @@ private fun ColumnScope.AddressTextField(state: SwapState) {
         }
     }
     Spacer(6.dp)
-    ZashiAddressTextField(
-        state = state.address,
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .onKeyEvent {
-                    if (state.addressContact != null && it.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DEL) {
-                        state.addressContact.onClick()
-                        true
-                    } else {
-                        false
-                    }
-                },
-        placeholder =
-            if (state.addressContact == null) {
-                {
-                    Text(
-                        text = state.addressPlaceholder.getValue(),
-                        style = ZashiTypography.textMd,
-                        color = ZashiColors.Inputs.Default.text
-                    )
-                }
-            } else {
-                null
-            },
-        prefix =
-            if (state.addressContact == null) {
-                null
-            } else {
-                {
-                    Box(
-                        modifier =
-                            Modifier
-                                .fillMaxHeight()
-                                .padding(top = 3.5.dp),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        ZashiChipButton(
-                            state.addressContact,
-                            contentPadding = PaddingValues(start = 10.dp, top = 4.5.dp, end = 4.5.dp, bottom = 4.5.dp),
-                            useTint = false,
-                            shape = RoundedCornerShape(6.dp),
-                            color = ZashiColors.Tags.surfacePrimary,
-                            border = BorderStroke(1.dp, ZashiColors.Tags.surfaceStroke),
-                            textStyle =
-                                ZashiTypography.textSm.copy(
-                                    color = ZashiColors.Text.textPrimary,
-                                    fontWeight = FontWeight.Medium
-                                )
-                        )
-                    }
-                }
-            },
-        suffix = {
-            Row(
-                verticalAlignment = Alignment.Top
-            ) {
-                ZashiImageButton(
-                    modifier =
-                        Modifier
-                            .size(36.dp)
-                            .testTag(SwapTag.SWAP_ADDRESS_BOOK_BUTTON),
-                    state = state.addressBookButton
-                )
-                Spacer(4.dp)
-                ZashiImageButton(
-                    modifier =
-                        Modifier
-                            .size(36.dp)
-                            .testTag(SwapTag.SWAP_SCAN_BUTTON),
-                    state = state.qrScannerButton
-                )
-            }
-        },
-        keyboardOptions =
-            KeyboardOptions(
-                keyboardType = KeyboardType.Text,
-                imeAction = ImeAction.Done
-            ),
+    SwapRecipientField(
+        address = state.address,
+        placeholder = state.addressPlaceholder,
+        saved = state.addressContact,
+        book = state.addressBookButton,
+        scanner = state.qrScannerButton,
+        bookTag = SwapTag.SWAP_ADDRESS_BOOK_BUTTON,
+        scanTag = SwapTag.SWAP_SCAN_BUTTON,
     )
 }
 
@@ -489,12 +407,11 @@ private fun Preview() {
                                 text = stringRes("1 ZEC = 51.74 USDC")
                             )
                         ),
-                    addressContact =
-                        ChipButtonState(
-                            text = stringRes("Contact"),
-                            onClick = {},
-                            endIcon = co.electriccoin.zcash.ui.design.R.drawable.ic_chip_close
-                        ),
+                    addressContact = SavedSwapRecipient(
+                        ChipButtonState(text = stringRes("Contact"), onClick = {}),
+                        stringRes("Bitcoin"),
+                        "bc1qexample"
+                    ),
                     addressBookButton =
                         IconButtonState(
                             icon = R.drawable.send_address_book,

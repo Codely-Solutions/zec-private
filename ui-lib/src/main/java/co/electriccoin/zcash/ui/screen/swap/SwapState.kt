@@ -3,7 +3,6 @@ package co.electriccoin.zcash.ui.screen.swap
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.component.AssetCardState
 import co.electriccoin.zcash.ui.design.component.ButtonState
-import co.electriccoin.zcash.ui.design.component.ChipButtonState
 import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.component.ModalBottomSheetState
 import co.electriccoin.zcash.ui.design.component.NumberTextFieldState
@@ -22,7 +21,7 @@ internal data class SwapState(
     val slippage: ButtonState,
     val amountText: SwapAmountTextState,
     val infoItems: List<SimpleListItemState>,
-    val addressContact: ChipButtonState? = null,
+    val addressContact: SavedSwapRecipient? = null,
     val addressBookButton: IconButtonState,
     val addressLocation: AddressLocation,
     val onAddressClick: (() -> Unit)?,

@@ -2,17 +2,16 @@ package co.electriccoin.zcash.ui.screen.pay
 
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.model.SwapAsset
+import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.errorText
 import co.electriccoin.zcash.ui.common.model.fitsAsset
 import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
-import co.electriccoin.zcash.ui.common.model.SwapAsset
-import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.repository.SwapAssetsData
 import co.electriccoin.zcash.ui.design.component.AssetCardState
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.ButtonStyle
-import co.electriccoin.zcash.ui.design.component.ChipButtonState
 import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
 import co.electriccoin.zcash.ui.design.component.NumberTextFieldState
@@ -29,6 +28,7 @@ import co.electriccoin.zcash.ui.design.util.stringResByNumber
 import co.electriccoin.zcash.ui.design.util.withStyle
 import co.electriccoin.zcash.ui.screen.swap.SwapErrorFooterState
 import co.electriccoin.zcash.ui.screen.swap.convertZecToZatoshi
+import co.electriccoin.zcash.ui.screen.swap.savedRecipient
 import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 import co.electriccoin.zcash.ui.util.isServiceUnavailable
 import io.ktor.client.plugins.ResponseException
@@ -59,7 +59,8 @@ internal class ExactOutputVMMapper {
                 ),
             address = createAddressState(state, callbacks.onAddressChange),
             asset = createAssetState(state, callbacks.onSwapAssetPickerClick),
-            abContact = createAddressContactState(state, callbacks.onDeleteSelectedContactClick),
+            abContact =
+                state.selectedABContact?.savedRecipient(!state.isRequestingQuote, callbacks.onDeleteSelectedContactClick),
             abButton =
                 IconButtonState(
                     icon = R.drawable.send_address_book,
@@ -249,20 +250,6 @@ internal class ExactOutputVMMapper {
                 isEnabled = !state.isRequestingQuote,
             )
         }
-
-    private fun createAddressContactState(
-        state: ExactOutputInternalState,
-        onDeleteSelectedContactClick: () -> Unit
-    ): ChipButtonState? {
-        if (state.selectedABContact == null) return null
-
-        return ChipButtonState(
-            text = stringRes(state.selectedABContact.contact.name),
-            onClick = onDeleteSelectedContactClick,
-            endIcon = co.electriccoin.zcash.ui.design.R.drawable.ic_chip_close,
-            isEnabled = !state.isRequestingQuote,
-        )
-    }
 
     private fun createSlippageState(
         state: ExactOutputInternalState,

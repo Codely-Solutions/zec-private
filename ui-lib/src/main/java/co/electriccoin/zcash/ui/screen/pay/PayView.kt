@@ -1,42 +1,31 @@
 package co.electriccoin.zcash.ui.screen.pay
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Alignment.Companion.CenterHorizontally
 import androidx.compose.ui.Alignment.Companion.CenterVertically
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.input.key.NativeKeyEvent
-import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import co.electriccoin.zcash.ui.R
@@ -50,13 +39,10 @@ import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.component.NumberTextFieldState
 import co.electriccoin.zcash.ui.design.component.Spacer
 import co.electriccoin.zcash.ui.design.component.TextFieldState
-import co.electriccoin.zcash.ui.design.component.ZashiAddressTextField
 import co.electriccoin.zcash.ui.design.component.ZashiAssetCard
 import co.electriccoin.zcash.ui.design.component.ZashiAutoSizeText
 import co.electriccoin.zcash.ui.design.component.ZashiButton
-import co.electriccoin.zcash.ui.design.component.ZashiChipButton
 import co.electriccoin.zcash.ui.design.component.ZashiIconButton
-import co.electriccoin.zcash.ui.design.component.ZashiImageButton
 import co.electriccoin.zcash.ui.design.component.ZashiNumberTextField
 import co.electriccoin.zcash.ui.design.component.ZashiNumberTextFieldDefaults
 import co.electriccoin.zcash.ui.design.component.ZashiSmallTopAppBar
@@ -77,9 +63,11 @@ import co.electriccoin.zcash.ui.design.util.withStyle
 import co.electriccoin.zcash.ui.fixture.ZashiMainTopAppBarStateFixture
 import co.electriccoin.zcash.ui.screen.balances.BalanceWidget
 import co.electriccoin.zcash.ui.screen.balances.BalanceWidgetState
-import co.electriccoin.zcash.ui.screen.swap.SlippageButton
 import co.electriccoin.zcash.ui.screen.swap.QuoteFooter
+import co.electriccoin.zcash.ui.screen.swap.SavedSwapRecipient
+import co.electriccoin.zcash.ui.screen.swap.SlippageButton
 import co.electriccoin.zcash.ui.screen.swap.SwapErrorFooterState
+import co.electriccoin.zcash.ui.screen.swap.SwapRecipientField
 
 @Composable
 internal fun PayView(
@@ -318,88 +306,16 @@ private fun TopAppBar(
 
 @Composable
 private fun AddressTextField(
-    state: PayState,
-    modifier: Modifier = Modifier
+    state: PayState
 ) {
-    ZashiAddressTextField(
-        state = state.address,
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .onKeyEvent {
-                    if (state.abContact != null && it.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DEL) {
-                        state.abContact.onClick()
-                        true
-                    } else {
-                        false
-                    }
-                },
-        placeholder =
-            if (state.abContact == null) {
-                {
-                    Text(
-                        text = state.addressPlaceholder.getValue(),
-                        style = ZashiTypography.textMd,
-                        color = ZashiColors.Inputs.Default.text
-                    )
-                }
-            } else {
-                null
-            },
-        prefix =
-            if (state.abContact == null) {
-                null
-            } else {
-                {
-                    Box(
-                        modifier =
-                            Modifier
-                                .fillMaxHeight()
-                                .padding(top = 3.5.dp),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        ZashiChipButton(
-                            state.abContact,
-                            contentPadding = PaddingValues(start = 10.dp, top = 4.5.dp, end = 4.5.dp, bottom = 4.5.dp),
-                            useTint = false,
-                            shape = RoundedCornerShape(6.dp),
-                            color = ZashiColors.Tags.surfacePrimary,
-                            border = BorderStroke(1.dp, ZashiColors.Tags.surfaceStroke),
-                            textStyle =
-                                ZashiTypography.textSm.copy(
-                                    color = ZashiColors.Text.textPrimary,
-                                    fontWeight = FontWeight.Medium
-                                )
-                        )
-                    }
-                }
-            },
-        suffix = {
-            Row(
-                verticalAlignment = Alignment.Top
-            ) {
-                ZashiImageButton(
-                    modifier =
-                        Modifier
-                            .size(36.dp)
-                            .testTag(PayTag.PAY_ADDRESS_BOOK_BUTTON),
-                    state = state.abButton
-                )
-                Spacer(4.dp)
-                ZashiImageButton(
-                    modifier =
-                        Modifier
-                            .size(36.dp)
-                            .testTag(PayTag.PAY_SCAN_BUTTON),
-                    state = state.qrButton
-                )
-            }
-        },
-        keyboardOptions =
-            KeyboardOptions(
-                keyboardType = KeyboardType.Text,
-                imeAction = ImeAction.Done
-            ),
+    SwapRecipientField(
+        address = state.address,
+        placeholder = state.addressPlaceholder,
+        saved = state.abContact,
+        book = state.abButton,
+        scanner = state.qrButton,
+        bookTag = PayTag.PAY_ADDRESS_BOOK_BUTTON,
+        scanTag = PayTag.PAY_SCAN_BUTTON,
     )
 }
 
@@ -430,12 +346,11 @@ private fun Preview() {
                             onClick = {}
                         ),
                     address = TextFieldState(stringRes("")) {},
-                    abContact =
-                        ChipButtonState(
-                            text = stringRes("Contact"),
-                            onClick = {},
-                            endIcon = co.electriccoin.zcash.ui.design.R.drawable.ic_chip_close
-                        ),
+                    abContact = SavedSwapRecipient(
+                        ChipButtonState(text = stringRes("Contact"), onClick = {}),
+                        stringRes("Bitcoin"),
+                        "bc1qexample"
+                    ),
                     qrButton =
                         IconButtonState(
                             icon = R.drawable.qr_code_icon,
@@ -486,12 +401,11 @@ private fun ErrorPreview() {
                             onClick = {}
                         ),
                     address = TextFieldState(stringRes("")) {},
-                    abContact =
-                        ChipButtonState(
-                            text = stringRes("Contact"),
-                            onClick = {},
-                            endIcon = co.electriccoin.zcash.ui.design.R.drawable.ic_chip_close
-                        ),
+                    abContact = SavedSwapRecipient(
+                        ChipButtonState(text = stringRes("Contact"), onClick = {}),
+                        stringRes("Bitcoin"),
+                        "bc1qexample"
+                    ),
                     qrButton =
                         IconButtonState(
                             icon = R.drawable.qr_code_icon,

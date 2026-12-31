@@ -4,20 +4,19 @@ import cash.z.ecc.android.sdk.ext.Conversions
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.R
-import co.electriccoin.zcash.ui.common.model.errorText
-import co.electriccoin.zcash.ui.common.model.fitsAsset
-import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
 import co.electriccoin.zcash.ui.common.model.SwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapDirection
 import co.electriccoin.zcash.ui.common.model.SwapDirection.SWAP_FROM_ZEC
 import co.electriccoin.zcash.ui.common.model.SwapDirection.SWAP_INTO_ZEC
 import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.model.errorText
+import co.electriccoin.zcash.ui.common.model.fitsAsset
+import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.repository.SwapAssetsData
 import co.electriccoin.zcash.ui.design.component.AssetCardState
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.ButtonStyle
-import co.electriccoin.zcash.ui.design.component.ChipButtonState
 import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
 import co.electriccoin.zcash.ui.design.component.NumberTextFieldState
@@ -70,10 +69,7 @@ internal class SwapVMMapper {
                     onSwapAssetPickerClick = callbacks.onSwapAssetPickerClick
                 ),
             addressContact =
-                createAddressContactState(
-                    state = state,
-                    onDeleteSelectedContactClick = callbacks.onDeleteSelectedContactClick
-                ),
+                state.selectedContact?.savedRecipient(!state.isRequestingQuote, callbacks.onDeleteSelectedContactClick),
             address =
                 createAddressState(
                     state = state,
@@ -137,20 +133,6 @@ internal class SwapVMMapper {
                             it.chainName
                         )
                     } ?: stringRes(co.electriccoin.zcash.ui.design.R.string.general_enter_address)
-        )
-    }
-
-    private fun createAddressContactState(
-        state: SwapInternalState,
-        onDeleteSelectedContactClick: () -> Unit
-    ): ChipButtonState? {
-        if (state.selectedContact == null) return null
-
-        return ChipButtonState(
-            text = stringRes(state.selectedContact.contact.name),
-            onClick = onDeleteSelectedContactClick,
-            endIcon = co.electriccoin.zcash.ui.design.R.drawable.ic_chip_close,
-            isEnabled = !state.isRequestingQuote
         )
     }
 
