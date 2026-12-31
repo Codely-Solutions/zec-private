@@ -80,6 +80,21 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailSwapStatusRowState
 
 @Composable
+private fun SwapAddresses(state: SwapDetailState) {
+    val recipient = state.recipient.takeIf { state.showLiveDetails && it.message != null }
+    AddressRow(state.depositTo)
+    AddressRow(recipient)
+    AddressRow(state.refundAddress)
+}
+
+@Composable
+private fun AddressRow(row: TransactionDetailInfoRowState?) {
+    if (row == null) return
+    ZashiHorizontalDivider()
+    TransactionDetailInfoRow(row, stacked = true)
+}
+
+@Composable
 fun SwapDetailView(
     state: SwapDetailState,
     appBarState: ZashiMainTopAppBarState?,
@@ -174,18 +189,7 @@ fun SwapDetailView(
                             Column {
                                 RefundQuote(state.status.status, state.quoteHeader)
                                 SwapTransactionIds(state.explorerLinks)
-                                state.depositTo?.let {
-                                    ZashiHorizontalDivider()
-                                    TransactionDetailInfoRow(it, stacked = true)
-                                }
-                                if (state.showLiveDetails && state.recipient.message != null) {
-                                    ZashiHorizontalDivider()
-                                    TransactionDetailInfoRow(state.recipient, stacked = true)
-                                }
-                                state.refundAddress?.let {
-                                    ZashiHorizontalDivider()
-                                    TransactionDetailInfoRow(it, stacked = true)
-                                }
+                                SwapAddresses(state)
                                 state.refundedAmount?.let {
                                     ZashiHorizontalDivider()
                                     TransactionDetailInfoRow(it, stacked = true, selectableValue = true)
