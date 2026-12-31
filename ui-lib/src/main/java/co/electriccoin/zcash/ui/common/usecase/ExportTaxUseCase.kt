@@ -75,17 +75,16 @@ class ExportTaxUseCase(
         val selection = accountDataSource.confirmSelection(account)
         val allowed = { selection?.canOperate() == true && walletAccess.permits(token) && ownsVisit() }
         return allowed() && withContext(Dispatchers.IO) {
-            val rows = getCsvEntries(account.sdkAccount.accountUuid, year, allowIncomplete)
+            val report = getCsvReport(account.sdkAccount.accountUuid, year, allowIncomplete)
             ensureActive()
             if (!allowed()) return@withContext false
-            if (rows.isEmpty()) throw EmptyExportYear()
-            share(year, rows, token, allowed, onShared)
+            if (report.rows.isEmpty()) throw EmptyExportYear()
+            share(report, token, allowed, onShared)
         }
     }
 
     private suspend fun share(
-        year: Int,
-        rows: List<CsvEntry>,
+        report: CsvReport,
         token: Long,
         allowed: () -> Boolean,
         onShared: () -> Unit,
@@ -94,7 +93,8 @@ class ExportTaxUseCase(
         check(Files.isDirectory(root.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS))
         val id = java.util.UUID.randomUUID().toString()
         val folder = File(root, "tax-$id")
-        val output = File(folder, "Transaction_History_${year}_${id.substringBefore('-')}.csv")
+        val prefix = if (report.incomplete) "Incomplete_" else ""
+        val output = File(folder, "${prefix}Transaction_History_${report.year}_${id.substringBefore('-')}.csv")
         // WorkManager admission must not hold the wallet reset lock or leave untracked data.
         runInterruptible { DeleteDiagnosticExportWorker.scheduleTax(context, output) }
         return walletAccess.write(token) {
@@ -103,7 +103,7 @@ class ExportTaxUseCase(
             Files.createDirectory(folder.toPath())
             var handedOff = false
             try {
-                writeCsvToFile(output, rows)
+                writeCsvToFile(output, report.rows)
                 val intent = FileShareUtil.newShareContentIntent(
                     context = context,
                     file = output,
@@ -164,7 +164,7 @@ class ExportTaxUseCase(
         }
     }
 
-    private suspend fun getCsvEntries(accountUuid: AccountUuid, year: Int, allowIncomplete: Boolean): List<CsvEntry> {
+    private suspend fun getCsvReport(accountUuid: AccountUuid, year: Int, allowIncomplete: Boolean): CsvReport {
         var missing = false
         val rows = transactionRepository
             .getTaxTransactions(accountUuid)
@@ -236,9 +236,11 @@ class ExportTaxUseCase(
             }
         // Check every row for missing dates and fees even when the user accepts incomplete details.
         if (missing && !allowIncomplete) throw IncompleteHistory()
-        return rows
+        return CsvReport(year, rows, incomplete = missing)
     }
 }
+
+private class CsvReport(val year: Int, val rows: List<CsvEntry>, val incomplete: Boolean)
 
 private data class CsvEntry(
     val date: String,

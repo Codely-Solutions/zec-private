@@ -63052,7 +63052,7 @@ index b174f50af..44b232b97 100644
 +        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/DeleteLegacySharedExportsUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/DeleteLegacySharedExportsUseCase.kt
 new file mode 100644
-index 000000000..d33e8f535
+index 000000000..05d765155
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/DeleteLegacySharedExportsUseCase.kt
 @@ -0,0 +1,72 @@
@@ -63120,7 +63120,7 @@ index 000000000..d33e8f535
 +    }
 +
 +    private companion object {
-+        val CURRENT_CSV = Regex("Transaction_History_[0-9]{4}_[a-f0-9]{8}\\.csv")
++        val CURRENT_CSV = Regex("(?:Incomplete_)?Transaction_History_[0-9]{4}_[a-f0-9]{8}\\.csv")
 +        val LEGACY_CSV = Regex("(Zodl|Keystone|Ledger|View_Only)_Transaction_History_[0-9]{4}\\.csv")
 +        val WALLET_QR = Regex(
 +            "(?:zcash_address_qr_|zip_321_request_qr_|swap_deposit_address_|" +
@@ -63322,7 +63322,7 @@ index 565cd3bea..70a9f6dc1 100644
 -    )
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt
-index 81540cc83..38d962529 100644
+index 81540cc83..b3d519263 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt
 @@ -3,0 +4 @@ import android.content.Context
@@ -63410,11 +63410,11 @@ index 81540cc83..38d962529 100644
 +        val selection = accountDataSource.confirmSelection(account)
 +        val allowed = { selection?.canOperate() == true && walletAccess.permits(token) && ownsVisit() }
 +        return allowed() && withContext(Dispatchers.IO) {
-+            val rows = getCsvEntries(account.sdkAccount.accountUuid, year, allowIncomplete)
++            val report = getCsvReport(account.sdkAccount.accountUuid, year, allowIncomplete)
 +            ensureActive()
 +            if (!allowed()) return@withContext false
-+            if (rows.isEmpty()) throw EmptyExportYear()
-+            share(year, rows, token, allowed, onShared)
++            if (report.rows.isEmpty()) throw EmptyExportYear()
++            share(report, token, allowed, onShared)
 +        }
 +    }
 @@ -51,20 +86,27 @@ class ExportTaxUseCase(
@@ -63439,8 +63439,7 @@ index 81540cc83..38d962529 100644
 -                        }
 -                    }
 +    private suspend fun share(
-+        year: Int,
-+        rows: List<CsvEntry>,
++        report: CsvReport,
 +        token: Long,
 +        allowed: () -> Boolean,
 +        onShared: () -> Unit,
@@ -63449,7 +63448,8 @@ index 81540cc83..38d962529 100644
 +        check(Files.isDirectory(root.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS))
 +        val id = java.util.UUID.randomUUID().toString()
 +        val folder = File(root, "tax-$id")
-+        val output = File(folder, "Transaction_History_${year}_${id.substringBefore('-')}.csv")
++        val prefix = if (report.incomplete) "Incomplete_" else ""
++        val output = File(folder, "${prefix}Transaction_History_${report.year}_${id.substringBefore('-')}.csv")
 +        // WorkManager admission must not hold the wallet reset lock or leave untracked data.
 +        runInterruptible { DeleteDiagnosticExportWorker.scheduleTax(context, output) }
 +        return walletAccess.write(token) {
@@ -63458,7 +63458,7 @@ index 81540cc83..38d962529 100644
 +            Files.createDirectory(folder.toPath())
 +            var handedOff = false
 +            try {
-+                writeCsvToFile(output, rows)
++                writeCsvToFile(output, report.rows)
 +                val intent = FileShareUtil.newShareContentIntent(
 +                    context = context,
 +                    file = output,
@@ -63527,7 +63527,7 @@ index 81540cc83..38d962529 100644
 -    private suspend fun getCsvEntries() =
 -        transactionRepository
 -            .getTransactions()
-+    private suspend fun getCsvEntries(accountUuid: AccountUuid, year: Int, allowIncomplete: Boolean): List<CsvEntry> {
++    private suspend fun getCsvReport(accountUuid: AccountUuid, year: Int, allowIncomplete: Boolean): CsvReport {
 +        var missing = false
 +        val rows = transactionRepository
 +            .getTaxTransactions(accountUuid)
@@ -63593,9 +63593,12 @@ index 81540cc83..38d962529 100644
 @@ -205,0 +237,4 @@ class ExportTaxUseCase(
 +        // Check every row for missing dates and fees even when the user accepts incomplete details.
 +        if (missing && !allowIncomplete) throw IncompleteHistory()
-+        return rows
++        return CsvReport(year, rows, incomplete = missing)
 +    }
-@@ -219 +254,17 @@ private data class CsvEntry(
+@@ -207,0 +243,2 @@ class ExportTaxUseCase(
++private class CsvReport(val year: Int, val rows: List<CsvEntry>, val incomplete: Boolean)
++
+@@ -219 +256,17 @@ private data class CsvEntry(
 -private const val CSV_SEPARATOR = ","
 +private fun Zatoshi?.requiredForExport(): Zatoshi = this ?: throw MissingExportFee()
 +
@@ -125237,10 +125240,10 @@ index 1a8bb1b8b..8bc68fda6 100644
 +private const val SCAN = "scan"
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/DeleteLegacySharedExportsUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/DeleteLegacySharedExportsUseCaseTest.kt
 new file mode 100644
-index 000000000..fd00b0b64
+index 000000000..64cd58f71
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/DeleteLegacySharedExportsUseCaseTest.kt
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,105 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import android.content.Context
@@ -125303,6 +125306,7 @@ index 000000000..fd00b0b64
 +        val unrelated = parent.resolve("tax-other").apply { mkdir() }
 +        val current = "Transaction_History_2025_2b357fea.csv"
 +        staged.resolve(current).writeText("synthetic")
++        staged.resolve("Incomplete_$current").writeText("synthetic")
 +        parent.resolve(current).writeText("keep")
 +        directory.root.resolve(current).writeText("keep")
 +        staged.resolve(name).writeText("synthetic")
@@ -125784,10 +125788,10 @@ index 518ccc2f8..bcfbe1d73 100644
 +            },
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCaseTest.kt
 new file mode 100644
-index 000000000..6bcb827c7
+index 000000000..6b4f2b0a1
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCaseTest.kt
-@@ -0,0 +1,276 @@
+@@ -0,0 +1,282 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import android.content.Intent
@@ -125935,17 +125939,23 @@ index 000000000..6bcb827c7
 +            every { DeleteDiagnosticExportWorker.scheduleTax(any(), any()) } returns Unit
 +            coEvery { history.getTaxTransactions(uuid) } returns listOf(external)
 +            assertTrue(export(selected, allowIncomplete = true) { true })
-+            assertEquals(4, paths.size)
++            val partial = paths.last()
++            val id = checkNotNull(partial.parentFile).name.removePrefix("tax-").substringBefore('-')
++            assertEquals("Incomplete_Transaction_History_${year}_$id.csv", partial.name)
++            coEvery { history.getTaxTransactions(uuid) } returns transactions(year)
++            assertTrue(export(selected, allowIncomplete = true) { true })
++            assertExportName(paths.last(), year)
++            assertEquals(5, paths.size)
 +            coEvery { accounts.confirmSelection(selected) } returns null
 +            assertFalse(export(selected) { true })
-+            coVerify(exactly = 12) { history.getTaxTransactions(uuid) }
++            coVerify(exactly = 13) { history.getTaxTransactions(uuid) }
 +        } finally {
 +            unmockkObject(DeleteDiagnosticExportWorker.Companion)
 +            unmockkStatic(FileProvider::class)
 +            Dispatchers.resetMain()
 +        }
 +        val file = paths.first()
-+        repeat(4) {
++        repeat(5) {
 +            val chooser = shadowOf(context).nextStartedActivity
 +            assertEquals(Intent.ACTION_CHOOSER, chooser.action)
 +            val intent = checkNotNull(chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java))

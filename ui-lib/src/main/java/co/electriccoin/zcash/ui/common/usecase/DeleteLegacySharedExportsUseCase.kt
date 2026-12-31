@@ -62,7 +62,7 @@ class DeleteLegacySharedExportsUseCase(private val context: Context) {
     }
 
     private companion object {
-        val CURRENT_CSV = Regex("Transaction_History_[0-9]{4}_[a-f0-9]{8}\\.csv")
+        val CURRENT_CSV = Regex("(?:Incomplete_)?Transaction_History_[0-9]{4}_[a-f0-9]{8}\\.csv")
         val LEGACY_CSV = Regex("(Zodl|Keystone|Ledger|View_Only)_Transaction_History_[0-9]{4}\\.csv")
         val WALLET_QR = Regex(
             "(?:zcash_address_qr_|zip_321_request_qr_|swap_deposit_address_|" +

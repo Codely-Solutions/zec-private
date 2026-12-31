@@ -60,6 +60,7 @@ class DeleteLegacySharedExportsUseCaseTest {
         val unrelated = parent.resolve("tax-other").apply { mkdir() }
         val current = "Transaction_History_2025_2b357fea.csv"
         staged.resolve(current).writeText("synthetic")
+        staged.resolve("Incomplete_$current").writeText("synthetic")
         parent.resolve(current).writeText("keep")
         directory.root.resolve(current).writeText("keep")
         staged.resolve(name).writeText("synthetic")

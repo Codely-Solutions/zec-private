@@ -145,17 +145,23 @@ class ExportTaxUseCaseTest {
             every { DeleteDiagnosticExportWorker.scheduleTax(any(), any()) } returns Unit
             coEvery { history.getTaxTransactions(uuid) } returns listOf(external)
             assertTrue(export(selected, allowIncomplete = true) { true })
-            assertEquals(4, paths.size)
+            val partial = paths.last()
+            val id = checkNotNull(partial.parentFile).name.removePrefix("tax-").substringBefore('-')
+            assertEquals("Incomplete_Transaction_History_${year}_$id.csv", partial.name)
+            coEvery { history.getTaxTransactions(uuid) } returns transactions(year)
+            assertTrue(export(selected, allowIncomplete = true) { true })
+            assertExportName(paths.last(), year)
+            assertEquals(5, paths.size)
             coEvery { accounts.confirmSelection(selected) } returns null
             assertFalse(export(selected) { true })
-            coVerify(exactly = 12) { history.getTaxTransactions(uuid) }
+            coVerify(exactly = 13) { history.getTaxTransactions(uuid) }
         } finally {
             unmockkObject(DeleteDiagnosticExportWorker.Companion)
             unmockkStatic(FileProvider::class)
             Dispatchers.resetMain()
         }
         val file = paths.first()
-        repeat(4) {
+        repeat(5) {
             val chooser = shadowOf(context).nextStartedActivity
             assertEquals(Intent.ACTION_CHOOSER, chooser.action)
             val intent = checkNotNull(chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java))
