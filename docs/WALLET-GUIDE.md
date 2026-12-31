@@ -78,7 +78,13 @@ Quoted output is an estimate; execution can differ. Completed swap details show 
 
 ## Recovery and migration
 
-If the wallet cannot open, try again or close and reopen the app. Keep your recovery phrase and wallet birthday secure before resetting the wallet, clearing app data or uninstalling. Never enter a hardware-wallet recovery phrase into this app or share it with anyone.
+If the wallet won’t open, close and reopen it first. Before resetting, clearing data or uninstalling, make sure you have your recovery words in order and the **Wallet Birthday Height**. Never share those words or enter a hardware wallet’s phrase in this app.
+
+**Restoring a software wallet.** Choose the number of words in your backup (12, 18 or 24). Enter them in order. At **Block Height**, enter the birthday number from your backup. It tells the wallet where to start looking for payments.
+
+If you lost that number, tap **Estimate my block height** and choose the month of your first transaction or an earlier month. If you’re unsure, tap **Use earliest supported height**. Scanning takes longer, but starting too late can leave payments out of your balance. Let the scan finish before checking the total.
+
+Your words alone can’t restore contacts, notes or swap details. Read the reset confirmation carefully. Deleting local backups affects every wallet on this device.
 
 ### Ironwood migration
 
