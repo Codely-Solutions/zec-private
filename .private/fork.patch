@@ -87934,7 +87934,7 @@ index e3623fc9a..21e0ebfc3 100644
 +        pasteOwner = null
 +        clearClipboard(owner)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkView.kt
-index 9c47b604d..adfa9ec42 100644
+index 9c47b604d..d63e97426 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkView.kt
 @@ -16,0 +17,4 @@ import androidx.compose.runtime.Composable
@@ -87954,14 +87954,19 @@ index 9c47b604d..adfa9ec42 100644
 -import co.electriccoin.zcash.ui.design.component.WithoutPersonalizedLearning
 @@ -32,0 +41 @@ import co.electriccoin.zcash.ui.design.component.ZashiSmallTopAppBar
 +import co.electriccoin.zcash.ui.design.component.ZashiTextButton
-@@ -130,0 +140,6 @@ private fun LinkField(state: PasteGiftCardLinkState) {
+@@ -127,0 +137,2 @@ private fun Content(
++private class LinkVisibility(val visible: Boolean = false)
++
+@@ -130,0 +142,8 @@ private fun LinkField(state: PasteGiftCardLinkState) {
 +    val populated = state.field.value.getValue().isNotEmpty()
-+    val reveal = remember(state.field.value) { mutableStateOf(false) }
-+    var visible by reveal
++    val reveal = remember(state.field.value) { mutableStateOf(LinkVisibility()) }
++    var current by reveal
++    val displayed = current
++    val visible = displayed.visible
 +    LifecycleResumeEffect(reveal) {
-+        onPauseOrDispose { visible = false }
++        onPauseOrDispose { current = LinkVisibility() }
 +    }
-@@ -139,36 +154,43 @@ private fun LinkField(state: PasteGiftCardLinkState) {
+@@ -139,36 +158,45 @@ private fun LinkField(state: PasteGiftCardLinkState) {
 -        WithoutPersonalizedLearning {
 -            ZashiTextField(
 -                state = state.field,
@@ -88000,7 +88005,7 @@ index 9c47b604d..adfa9ec42 100644
 -            )
 +        ZashiTextField(
 +            state = state.field.copy(onValueChange = {
-+                visible = false
++                current = LinkVisibility()
 +                state.field.onValueChange(it)
 +            }),
 +            modifier =
@@ -88038,7 +88043,9 @@ index 9c47b604d..adfa9ec42 100644
 +            }
 +        )
 +        if (populated) {
-+            ZashiTextButton(onClick = { visible = !visible }) {
++            ZashiTextButton(onClick = {
++                if (current === displayed) current = LinkVisibility(!visible)
++            }) {
 +                Text(stringResource(if (visible) R.string.redeemGift_hide_link else R.string.redeemGift_show_link))
 +            }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/RequestScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/RequestScreen.kt
@@ -106123,7 +106130,7 @@ index 376f5f34f..7c8b6f517 100644
 +internal inline fun birthdayText(revealed: Boolean, value: () -> String): String =
 +    if (revealed) value() else "•••••••"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/WalletBackupViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/WalletBackupViewModel.kt
-index 35d04d186..b005c2a97 100644
+index 35d04d186..3d165e531 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/WalletBackupViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/WalletBackupViewModel.kt
 @@ -6 +6 @@ import androidx.lifecycle.viewModelScope
@@ -106185,30 +106192,34 @@ index 35d04d186..b005c2a97 100644
 @@ -65,2 +82,2 @@ class WalletBackupViewModel(
 -            isRevealed,
 -            isRemindMeLaterButtonVisible,
-+            reveal.owner,
++            reveal.display,
 +            backupGrant,
-@@ -69,2 +86,4 @@ class WalletBackupViewModel(
+@@ -69,2 +86,5 @@ class WalletBackupViewModel(
 -        ) { isRevealed, isRemindMeLaterButtonVisible, wallet, lockoutDuration ->
 -            WalletBackupState(
-+        ) { owner, grant, wallet, lockoutDuration ->
++        ) { display, grant, wallet, lockoutDuration ->
++            val owner = display.owner
 +            val isRevealed = reveal.permits(grant, owner)
 +            val isRemindMeLaterButtonVisible = isRevealed && args.isOpenedFromSeedBackupInfo
 +            Snapshot(grant, owner, WalletBackupState(
-@@ -79 +97,0 @@ class WalletBackupViewModel(
+@@ -79 +98,0 @@ class WalletBackupViewModel(
 -                        onClick = ::onRemindMeLaterClick
-@@ -99 +117 @@ class WalletBackupViewModel(
+@@ -98,4 +117,4 @@ class WalletBackupViewModel(
+-                            if (isRevealed && args.isOpenedFromSeedBackupInfo) {
 -                                { onWalletBackupSavedClick() }
-+                                { }
-@@ -101 +119 @@ class WalletBackupViewModel(
+-                            } else {
 -                                { onRevealClick() }
-+                                { onRevealClick(grant) }
-@@ -120 +138 @@ class WalletBackupViewModel(
++                            when {
++                                wallet == null || isRemindMeLaterButtonVisible -> ({ })
++                                isRevealed -> ({ if (reveal.permits(grant, owner)) reveal.hide() })
++                                else -> ({ onRevealClick(grant, display) })
+@@ -120 +139 @@ class WalletBackupViewModel(
 -                        seed = wallet?.seedPhrase?.joinToString().orEmpty(),
 +                        seed = wallet?.let { recoveryText(it.seedPhrase.split, isRevealed) }.orEmpty(),
-@@ -128 +146 @@ class WalletBackupViewModel(
+@@ -128 +147 @@ class WalletBackupViewModel(
 -                                wallet
 +                                wallet?.takeIf { isRevealed }
-@@ -141,0 +160,20 @@ class WalletBackupViewModel(
+@@ -141,0 +161,20 @@ class WalletBackupViewModel(
 +                copyPhrase = wallet?.takeIf { isRevealed }?.let { wallet ->
 +                    ButtonState(text = stringRes(R.string.recovery_copy_phrase), onClick = {
 +                        copyRecoveryIfRevealed(
@@ -106229,19 +106240,19 @@ index 35d04d186..b005c2a97 100644
 +                        })
 +                    }
 +                },
-@@ -143,2 +181,2 @@ class WalletBackupViewModel(
+@@ -143,2 +182,2 @@ class WalletBackupViewModel(
 -            )
 -        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT), null)
 +            ))
 +        }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
-@@ -146 +184,5 @@ class WalletBackupViewModel(
+@@ -146 +185,5 @@ class WalletBackupViewModel(
 -    private fun onRemindMeLaterClick() = viewModelScope.launch { remindWalletBackupLater(persistConsent = false) }
 +    internal class Snapshot(
 +        val grant: AppAccessSession.Grant?,
 +        val approval: BackupReveal.Approval?,
 +        val content: WalletBackupState,
 +    )
-@@ -148,3 +190,15 @@ class WalletBackupViewModel(
+@@ -148,3 +191,8 @@ class WalletBackupViewModel(
 -    private fun onWalletBackupSavedClick() =
 -        viewModelScope.launch {
 -            onUserSavedWalletBackup()
@@ -106253,42 +106264,66 @@ index 35d04d186..b005c2a97 100644
 +    ) = viewModelScope.launch {
 +        saveDecision(entryId, visit, snapshot.grant, decision) {
 +            reveal.permits(snapshot.grant, snapshot.approval) && args.isOpenedFromSeedBackupInfo
-+        }
+@@ -151,0 +200 @@ class WalletBackupViewModel(
 +    }
-+
+@@ -153 +202,15 @@ class WalletBackupViewModel(
+-    private fun onRevealClick() =
 +    internal fun closeConfirmed(entryId: String, visit: ScreenVisit?, grant: AppAccessSession.Grant?) {
 +        val current = {
 +            confirmed.value == true && visit?.isCurrent() == true && grant != null &&
 +                backupGrant.value === grant && walletAccess.permits(generation)
-@@ -151,0 +206,4 @@ class WalletBackupViewModel(
++        }
 +        navigationRouter.navigateFromVisit(entryId, current) { NavigationCommand.BackToRoot }
 +    }
 +
 +    internal fun pause() = reveal.hide()
-@@ -153 +211,5 @@ class WalletBackupViewModel(
--    private fun onRevealClick() =
++
 +    internal fun dismiss() = reveal.dismiss()
 +
 +    internal fun visible(snapshot: Snapshot) = reveal.permits(snapshot.grant, snapshot.approval)
 +
-+    private fun onRevealClick(grant: AppAccessSession.Grant?) =
-@@ -155 +217,3 @@ class WalletBackupViewModel(
++    private fun onRevealClick(grant: AppAccessSession.Grant?, display: BackupReveal.Display) =
+@@ -155,10 +218,10 @@ class WalletBackupViewModel(
 -            if (!isRevealed.value) {
-+            if (grant == null || backupGrant.value !== grant) return@launch
-+            if (!reveal.permits(grant)) {
-+                val request = reveal.begin() ?: return@launch
-@@ -166 +230 @@ class WalletBackupViewModel(
+-                try {
+-                    biometricRepository.requestBiometrics(
+-                        BiometricRequest(
+-                            message =
+-                                stringRes(
+-                                    R.string.authentication_system_ui_subtitle,
+-                                    stringRes(R.string.authentication_use_case_seed_recovery)
+-                                )
+-                        )
++            if (grant == null || backupGrant.value !== grant || reveal.display.value !== display) return@launch
++            val request = reveal.begin() ?: return@launch
++            try {
++                biometricRepository.requestBiometrics(
++                    BiometricRequest(
++                        message =
++                            stringRes(
++                                R.string.authentication_system_ui_subtitle,
++                                stringRes(R.string.authentication_use_case_seed_recovery)
++                            )
+@@ -166,8 +229,8 @@ class WalletBackupViewModel(
 -                    isRevealed.update { !it }
-+                    reveal.complete(request, grant)
-@@ -170,0 +235,2 @@ class WalletBackupViewModel(
-+                } finally {
-+                    reveal.finish(request)
-@@ -173 +239 @@ class WalletBackupViewModel(
+-                } catch (_: BiometricsFailureException) {
+-                    // do nothing
+-                } catch (_: BiometricsCancelledException) {
+-                    // do nothing
+-                }
+-            } else {
 -                isRevealed.update { !it }
-+                reveal.hide()
-@@ -177,0 +244 @@ class WalletBackupViewModel(
++                )
++                reveal.complete(request, grant)
++            } catch (_: BiometricsFailureException) {
++                // do nothing
++            } catch (_: BiometricsCancelledException) {
++                // do nothing
++            } finally {
++                reveal.finish(request)
+@@ -177,0 +241 @@ class WalletBackupViewModel(
 +        dismiss()
-@@ -181 +248,45 @@ class WalletBackupViewModel(
+@@ -181 +245,10 @@ class WalletBackupViewModel(
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() {
 +        dismiss()
@@ -106300,7 +106335,7 @@ index 35d04d186..b005c2a97 100644
 +    if (isRevealed) {
 +        copy(value())
 +    }
-+}
+@@ -182,0 +256,43 @@ class WalletBackupViewModel(
 +
 +internal class BackupReveal(
 +    private val access: StateFlow<AppAccessSession.Grant?>,
@@ -106309,16 +106344,21 @@ index 35d04d186..b005c2a97 100644
 +    class Approval(val grant: AppAccessSession.Grant)
 +
 +    private var pending: Any? = null
-+    private val authorized = MutableStateFlow<Approval?>(null)
-+    val owner = authorized.asStateFlow()
 +
-+    fun permits(grant: AppAccessSession.Grant?, approval: Approval? = owner.value) =
-+        approval != null && access.value === grant && approval.grant === grant && owner.value === approval && current()
++    // Give every hidden screen a new identity, even when a pause interrupted an already hidden screen.
++    class Display(val owner: Approval? = null)
++
++    private val authorized = MutableStateFlow(Display())
++    val display = authorized.asStateFlow()
++
++    fun permits(grant: AppAccessSession.Grant?, approval: Approval? = display.value.owner) =
++        approval != null && access.value === grant && approval.grant === grant &&
++            display.value.owner === approval && current()
 +
 +    fun begin(): Any? = if (pending != null) null else Any().also { pending = it }
 +
 +    fun complete(request: Any, grant: AppAccessSession.Grant) {
-+        if (pending === request && access.value === grant && current()) authorized.value = Approval(grant)
++        if (pending === request && access.value === grant && current()) authorized.value = Display(Approval(grant))
 +        finish(request)
 +    }
 +
@@ -106328,14 +106368,14 @@ index 35d04d186..b005c2a97 100644
 +
 +    // Opening the biometric activity pauses the backup screen without ending the pending request.
 +    fun hide() {
-+        authorized.value = null
++        authorized.value = Display()
 +    }
 +
 +    fun dismiss() {
 +        pending = null
 +        hide()
 +    }
-@@ -182,0 +294,3 @@ class WalletBackupViewModel(
++}
 +
 +internal fun recoveryText(words: List<String>, revealed: Boolean): String =
 +    words.joinToString(" ") { if (revealed) it else "*" }
@@ -127652,10 +127692,10 @@ index 778da9f0e..f5e4b289a 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/BackupReminderApprovalTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/BackupReminderApprovalTest.kt
 new file mode 100644
-index 000000000..d4a0613f5
+index 000000000..e43341a2f
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/BackupReminderApprovalTest.kt
-@@ -0,0 +1,198 @@
+@@ -0,0 +1,250 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import co.electriccoin.zcash.ui.common.usecase.WalletBackupDecisionUseCase.Decision.CONSENT_AND_POSTPONE
@@ -127696,6 +127736,58 @@ index 000000000..d4a0613f5
 +
 +@OptIn(ExperimentalCoroutinesApi::class)
 +class BackupReminderApprovalTest {
++    @Test
++    fun repeatedHideAndExpiredShowCannotRevealTheRecoveryPhrase() = runTest {
++        val access = AppAccessSession().apply { unlock() }
++        val words = cash.z.ecc.android.sdk.model.SeedPhrase.new(
++            cash.z.ecc.android.sdk.fixture.WalletFixture.Alice.seedPhrase
++        )
++        val wallet = mockk<cash.z.ecc.android.sdk.model.PersistableWallet> {
++            every { seedPhrase } returns words
++            every { birthday } returns null
++        }
++        var prompts = 0
++        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
++        try {
++            val vm = WalletBackupViewModel(
++                walletBackupMessageUseCase = mockk { every { observe() } returns flowOf(WalletBackupData.Unavailable) },
++                getPersistableWallet = mockk { every { observe() } returns flowOf(wallet) },
++                args = WalletBackup(false),
++                walletAccess = WalletWriteAccess(),
++                backupFlag = mockk(),
++                navigationRouter = mockk(),
++                saveDecision = mockk { every { grant } returns access.grant },
++                biometricRepository = mockk { coEvery { requestBiometrics(any()) } answers { prompts += 1 } },
++                copyRecoveryToClipboard = mockk(),
++            )
++            fun state() = requireNotNull(vm.state.value).content
++            runCurrent()
++            val show = state().primaryButton
++            show.onClick()
++            runCurrent()
++            assertEquals(true, state().seed.isRevealed)
++            val hide = state().primaryButton
++            hide.onClick()
++            hide.onClick()
++            runCurrent()
++            assertEquals(false, state().seed.isRevealed)
++            assertNull(state().copyPhrase)
++            val beforePause = state().primaryButton
++            vm.pause()
++            show.onClick()
++            beforePause.onClick()
++            runCurrent()
++            assertEquals(1, prompts)
++            state().primaryButton.onClick()
++            runCurrent()
++            assertEquals(2, prompts)
++            assertEquals(true, state().seed.isRevealed)
++            vm.viewModelScope.cancel()
++        } finally {
++            Dispatchers.resetMain()
++        }
++    }
++
 +    @Test
 +    fun committedConfirmationClosesOnlyTheCurrentReminderVisitAndSurvivesRestoration() = runTest {
 +        val access = AppAccessSession().apply { unlock() }
@@ -147108,10 +147200,10 @@ index 4ff11b7a6..2f2a57094 100644
 +        val origin = GiftScreenOrigin(router.entryId) { true }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkScreenBackTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkScreenBackTest.kt
 new file mode 100644
-index 000000000..7d64b968e
+index 000000000..c8b47a863
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkScreenBackTest.kt
-@@ -0,0 +1,150 @@
+@@ -0,0 +1,157 @@
 +package co.electriccoin.zcash.ui.screen.redeemgift.paste
 +
 +import androidx.activity.OnBackPressedDispatcher
@@ -147214,6 +147306,13 @@ index 000000000..7d64b968e
 +        val field = compose.onNode(hasSetTextAction())
 +        field.fetchSemanticsNode().config.assertNoAutofill()
 +        assertTrue(field.fetchSemanticsNode().config[SemanticsProperties.EditableText].text.contains("zgift1preview"))
++        val hide = compose.onNodeWithText("Hide link").fetchSemanticsNode().config[SemanticsActions.OnClick]
++        compose.runOnIdle {
++            requireNotNull(hide.action).invoke()
++            requireNotNull(hide.action).invoke()
++        }
++        masked()
++        compose.onNodeWithText("Show link").performClick()
 +        compose.runOnIdle {
 +            owner.lifecycle.currentState = Lifecycle.State.STARTED
 +            owner.lifecycle.currentState = Lifecycle.State.RESUMED
@@ -160352,7 +160451,7 @@ index 000000000..a5db419ea
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/walletbackup/RecoveryCopyGuardTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/walletbackup/RecoveryCopyGuardTest.kt
 new file mode 100644
-index 000000000..33c59c987
+index 000000000..7de2498b5
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/walletbackup/RecoveryCopyGuardTest.kt
 @@ -0,0 +1,87 @@
@@ -160379,7 +160478,7 @@ index 000000000..33c59c987
 +        assertEquals(null, reveal.begin())
 +        reveal.hide()
 +        reveal.complete(request, grant)
-+        val previous = checkNotNull(reveal.owner.value)
++        val previous = checkNotNull(reveal.display.value.owner)
 +        assertEquals(true, reveal.permits(grant, previous))
 +        reveal.hide()
 +        assertEquals(false, reveal.permits(grant, previous))

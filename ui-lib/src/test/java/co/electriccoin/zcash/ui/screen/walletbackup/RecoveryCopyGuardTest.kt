@@ -21,7 +21,7 @@ class RecoveryCopyGuardTest {
         assertEquals(null, reveal.begin())
         reveal.hide()
         reveal.complete(request, grant)
-        val previous = checkNotNull(reveal.owner.value)
+        val previous = checkNotNull(reveal.display.value.owner)
         assertEquals(true, reveal.permits(grant, previous))
         reveal.hide()
         assertEquals(false, reveal.permits(grant, previous))

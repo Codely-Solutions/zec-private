@@ -100,6 +100,13 @@ class PasteGiftCardLinkScreenBackTest {
         val field = compose.onNode(hasSetTextAction())
         field.fetchSemanticsNode().config.assertNoAutofill()
         assertTrue(field.fetchSemanticsNode().config[SemanticsProperties.EditableText].text.contains("zgift1preview"))
+        val hide = compose.onNodeWithText("Hide link").fetchSemanticsNode().config[SemanticsActions.OnClick]
+        compose.runOnIdle {
+            requireNotNull(hide.action).invoke()
+            requireNotNull(hide.action).invoke()
+        }
+        masked()
+        compose.onNodeWithText("Show link").performClick()
         compose.runOnIdle {
             owner.lifecycle.currentState = Lifecycle.State.STARTED
             owner.lifecycle.currentState = Lifecycle.State.RESUMED

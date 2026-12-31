@@ -39,6 +39,58 @@ import kotlin.test.assertEquals
 @OptIn(ExperimentalCoroutinesApi::class)
 class BackupReminderApprovalTest {
     @Test
+    fun repeatedHideAndExpiredShowCannotRevealTheRecoveryPhrase() = runTest {
+        val access = AppAccessSession().apply { unlock() }
+        val words = cash.z.ecc.android.sdk.model.SeedPhrase.new(
+            cash.z.ecc.android.sdk.fixture.WalletFixture.Alice.seedPhrase
+        )
+        val wallet = mockk<cash.z.ecc.android.sdk.model.PersistableWallet> {
+            every { seedPhrase } returns words
+            every { birthday } returns null
+        }
+        var prompts = 0
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val vm = WalletBackupViewModel(
+                walletBackupMessageUseCase = mockk { every { observe() } returns flowOf(WalletBackupData.Unavailable) },
+                getPersistableWallet = mockk { every { observe() } returns flowOf(wallet) },
+                args = WalletBackup(false),
+                walletAccess = WalletWriteAccess(),
+                backupFlag = mockk(),
+                navigationRouter = mockk(),
+                saveDecision = mockk { every { grant } returns access.grant },
+                biometricRepository = mockk { coEvery { requestBiometrics(any()) } answers { prompts += 1 } },
+                copyRecoveryToClipboard = mockk(),
+            )
+            fun state() = requireNotNull(vm.state.value).content
+            runCurrent()
+            val show = state().primaryButton
+            show.onClick()
+            runCurrent()
+            assertEquals(true, state().seed.isRevealed)
+            val hide = state().primaryButton
+            hide.onClick()
+            hide.onClick()
+            runCurrent()
+            assertEquals(false, state().seed.isRevealed)
+            assertNull(state().copyPhrase)
+            val beforePause = state().primaryButton
+            vm.pause()
+            show.onClick()
+            beforePause.onClick()
+            runCurrent()
+            assertEquals(1, prompts)
+            state().primaryButton.onClick()
+            runCurrent()
+            assertEquals(2, prompts)
+            assertEquals(true, state().seed.isRevealed)
+            vm.viewModelScope.cancel()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun committedConfirmationClosesOnlyTheCurrentReminderVisitAndSurvivesRestoration() = runTest {
         val access = AppAccessSession().apply { unlock() }
         val flag = MutableStateFlow(false)

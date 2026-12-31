@@ -79,11 +79,12 @@ class WalletBackupViewModel(
 
     internal val state =
         combine(
-            reveal.owner,
+            reveal.display,
             backupGrant,
             getPersistableWallet.observe(),
             lockoutDuration
-        ) { owner, grant, wallet, lockoutDuration ->
+        ) { display, grant, wallet, lockoutDuration ->
+            val owner = display.owner
             val isRevealed = reveal.permits(grant, owner)
             val isRemindMeLaterButtonVisible = isRevealed && args.isOpenedFromSeedBackupInfo
             Snapshot(grant, owner, WalletBackupState(
@@ -113,10 +114,10 @@ class WalletBackupViewModel(
                                 }
                             },
                         onClick =
-                            if (isRevealed && args.isOpenedFromSeedBackupInfo) {
-                                { }
-                            } else {
-                                { onRevealClick(grant) }
+                            when {
+                                wallet == null || isRemindMeLaterButtonVisible -> ({ })
+                                isRevealed -> ({ if (reveal.permits(grant, owner)) reveal.hide() })
+                                else -> ({ onRevealClick(grant, display) })
                             },
                         isEnabled = wallet != null,
                         isLoading = wallet == null,
@@ -212,31 +213,27 @@ class WalletBackupViewModel(
 
     internal fun visible(snapshot: Snapshot) = reveal.permits(snapshot.grant, snapshot.approval)
 
-    private fun onRevealClick(grant: AppAccessSession.Grant?) =
+    private fun onRevealClick(grant: AppAccessSession.Grant?, display: BackupReveal.Display) =
         viewModelScope.launch {
-            if (grant == null || backupGrant.value !== grant) return@launch
-            if (!reveal.permits(grant)) {
-                val request = reveal.begin() ?: return@launch
-                try {
-                    biometricRepository.requestBiometrics(
-                        BiometricRequest(
-                            message =
-                                stringRes(
-                                    R.string.authentication_system_ui_subtitle,
-                                    stringRes(R.string.authentication_use_case_seed_recovery)
-                                )
-                        )
+            if (grant == null || backupGrant.value !== grant || reveal.display.value !== display) return@launch
+            val request = reveal.begin() ?: return@launch
+            try {
+                biometricRepository.requestBiometrics(
+                    BiometricRequest(
+                        message =
+                            stringRes(
+                                R.string.authentication_system_ui_subtitle,
+                                stringRes(R.string.authentication_use_case_seed_recovery)
+                            )
                     )
-                    reveal.complete(request, grant)
-                } catch (_: BiometricsFailureException) {
-                    // do nothing
-                } catch (_: BiometricsCancelledException) {
-                    // do nothing
-                } finally {
-                    reveal.finish(request)
-                }
-            } else {
-                reveal.hide()
+                )
+                reveal.complete(request, grant)
+            } catch (_: BiometricsFailureException) {
+                // do nothing
+            } catch (_: BiometricsCancelledException) {
+                // do nothing
+            } finally {
+                reveal.finish(request)
             }
         }
 
@@ -264,16 +261,21 @@ internal class BackupReveal(
     class Approval(val grant: AppAccessSession.Grant)
 
     private var pending: Any? = null
-    private val authorized = MutableStateFlow<Approval?>(null)
-    val owner = authorized.asStateFlow()
 
-    fun permits(grant: AppAccessSession.Grant?, approval: Approval? = owner.value) =
-        approval != null && access.value === grant && approval.grant === grant && owner.value === approval && current()
+    // Give every hidden screen a new identity, even when a pause interrupted an already hidden screen.
+    class Display(val owner: Approval? = null)
+
+    private val authorized = MutableStateFlow(Display())
+    val display = authorized.asStateFlow()
+
+    fun permits(grant: AppAccessSession.Grant?, approval: Approval? = display.value.owner) =
+        approval != null && access.value === grant && approval.grant === grant &&
+            display.value.owner === approval && current()
 
     fun begin(): Any? = if (pending != null) null else Any().also { pending = it }
 
     fun complete(request: Any, grant: AppAccessSession.Grant) {
-        if (pending === request && access.value === grant && current()) authorized.value = Approval(grant)
+        if (pending === request && access.value === grant && current()) authorized.value = Display(Approval(grant))
         finish(request)
     }
 
@@ -283,7 +285,7 @@ internal class BackupReveal(
 
     // Opening the biometric activity pauses the backup screen without ending the pending request.
     fun hide() {
-        authorized.value = null
+        authorized.value = Display()
     }
 
     fun dismiss() {

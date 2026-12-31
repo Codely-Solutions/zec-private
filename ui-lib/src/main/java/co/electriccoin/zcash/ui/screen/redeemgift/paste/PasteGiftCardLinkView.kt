@@ -134,14 +134,18 @@ private fun Content(
     }
 }
 
+private class LinkVisibility(val visible: Boolean = false)
+
 @Composable
 private fun LinkField(state: PasteGiftCardLinkState) {
     val invalidHint = state.invalidHint?.getValue()
     val populated = state.field.value.getValue().isNotEmpty()
-    val reveal = remember(state.field.value) { mutableStateOf(false) }
-    var visible by reveal
+    val reveal = remember(state.field.value) { mutableStateOf(LinkVisibility()) }
+    var current by reveal
+    val displayed = current
+    val visible = displayed.visible
     LifecycleResumeEffect(reveal) {
-        onPauseOrDispose { visible = false }
+        onPauseOrDispose { current = LinkVisibility() }
     }
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
@@ -153,7 +157,7 @@ private fun LinkField(state: PasteGiftCardLinkState) {
         Spacer(Modifier.height(ZashiDimensions.Spacing.spacingSm))
         ZashiTextField(
             state = state.field.copy(onValueChange = {
-                visible = false
+                current = LinkVisibility()
                 state.field.onValueChange(it)
             }),
             modifier =
@@ -191,7 +195,9 @@ private fun LinkField(state: PasteGiftCardLinkState) {
             }
         )
         if (populated) {
-            ZashiTextButton(onClick = { visible = !visible }) {
+            ZashiTextButton(onClick = {
+                if (current === displayed) current = LinkVisibility(!visible)
+            }) {
                 Text(stringResource(if (visible) R.string.redeemGift_hide_link else R.string.redeemGift_show_link))
             }
         }
