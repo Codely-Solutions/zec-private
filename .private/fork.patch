@@ -96645,11 +96645,11 @@ index 000000000..5e20fa517
 +        Spacer(4.dp)
 +    }
 +}
-diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapRecipientField.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapRecipientField.kt
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SavedSwapRecipient.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SavedSwapRecipient.kt
 new file mode 100644
 index 000000000..63017a451
 --- /dev/null
-+++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapRecipientField.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SavedSwapRecipient.kt
 @@ -0,0 +1,158 @@
 +package co.electriccoin.zcash.ui.screen.swap
 +
