@@ -2294,10 +2294,10 @@ index 000000000..3a82cb929
 +See the [wallet guide](WALLET-GUIDE.md) for instructions and [privacy](PRIVACY.md) before sharing diagnostics.
 diff --git a/docs/WALLET-GUIDE.md b/docs/WALLET-GUIDE.md
 new file mode 100644
-index 000000000..f35e1c18b
+index 000000000..3ac8e74af
 --- /dev/null
 +++ b/docs/WALLET-GUIDE.md
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,111 @@
 +# ZEC Private: Android Zcash wallet guide
 +
 +## Installation and updates
@@ -2328,9 +2328,11 @@ index 000000000..f35e1c18b
 +
 +For a payment to one person, open **Activity**, select the payment and tap **More**. With balances visible, you can see the full address the wallet recorded. Tap the address to copy it. A payment to several recipients shows only one. **Address in this wallet** identifies your account and can differ from the address originally used.
 +
-+To request payment, share the QR code or tap **Copy payment link** below it. If you added a memo, the button says **Copy link with memo**. Anyone with the code or link can read the memo.
++**Request a payment.** Show the QR code or tap **Share payment link** to choose a messaging app. **Copy payment link** puts the link on your clipboard instead. Anyone with the code or link can read the memo.
 +
-+To pay from a message, copy the entire `zcash:` payment link. In Send, tap the QR icon beside the address and choose **Paste link**. Without a rear camera, you can also use **Open QR image**. Check the address, amount and memo before approving. If you leave a request, reopen it to start again. You can also enter an address by hand or choose a contact without a camera.
++**Pay a request on this phone.** Open **Send** and paste the entire `zcash:` link into **Address or payment link**. Tap **Review payment link**. If you already entered an amount or message, clear them only if you want to discard that draft. Check the address, amount and memo before approving.
++
++You can also choose **Paste link** from the scanner. For a QR code in a screenshot, tap the QR icon beside the address, then the gallery icon. If the camera is unavailable, tap **Open QR image**. Choose an image with just one code.
 +
 +Check Activity before repeating a payment. A pending payment can still confirm. After a rejection, funds may remain unavailable until the transaction expires and the wallet syncs. Send again becomes available after the wallet loads the memos for a confirmed single-recipient payment on the same account. Transparent and TEX addresses require a positive amount and cannot receive a memo. Ledger signing requires the Zcash device app version 3.12.0 or later. Check the payment on the device before signing.
 +
@@ -2350,11 +2352,13 @@ index 000000000..f35e1c18b
 +
 +Follow the instructions on the deposit screen. If you close it before sending, get a fresh quote. Never reuse a saved address or QR code.
 +
-+**Already sent funds?** Open **Activity** in the original wallet and tap the swap. For an incomplete deposit, a failed or expired swap, or a reported refund, tap **Refresh status**. This checks the provider without sending money. **Saved status** shows the last result the wallet kept. If the check fails, use **Try again** when available or reopen the swap later.
++**Already sent funds?** Open **Activity** in the original account and tap the swap. For an incomplete deposit, look under **Filter → Pending**. For incomplete, failed, expired or refunded swaps, tap **Refresh status** to ask the provider for an update without sending money. If the check fails, tap **Try again** when available or reopen the swap later.
 +
-+For a reported refund, check the wallet that owns your refund address. Fees can reduce the amount.
++**Incomplete deposit** means the provider hasn’t confirmed enough funds. When the amounts are available, reveal balances to see what arrived and how much was missing. The shortfall is not a request for another payment. Check the original minimum and deadline if shown on the receipt. **Saved status** is the last result the wallet kept.
 +
-+Under **Swap Details**, tap **More**, then tap the deposit address to copy it. Tap a transaction ID under **More** to copy it without opening a website. When available, **View** opens the network’s explorer. If **Export diagnostics** appears, you can review what to share. Keep the record until the swap or refund finishes. You can see saved refund amounts offline.
++For a refund, check the wallet that owns the refund address. Fees can reduce the amount. The saved refund amount remains available offline.
++
++Under **Swap Details**, tap **More**. With balances visible, tap the deposit address or transaction ID to copy it. **View** opens the network’s explorer when supported. **Export diagnostics** lets you choose who receives the deposit address and asset names.
 +
 +[NEAR’s terms](https://near.com/terms) exclude recovery requests for mistaken transfers under USD 300. Recovery above that amount and refunds for failed swaps are never guaranteed.
 +
@@ -2396,7 +2400,7 @@ index 000000000..f35e1c18b
 +
 +**Export wallet database** shares much more, including private activity across accounts. Use the CSV option for a yearly report.
 +
-+If the account or sync state changes while the report is being prepared, check the selected account and retry after sync finishes. If a payment fee is missing, the wallet cannot separate the payment amount from the fee and stops the export. Check that payment in Activity.
++If the wallet warns that details are missing, wait for sync and tap **Share CSV** again. If you choose **Share incomplete CSV**, a filename starting with `Incomplete_` means some details were still missing when the file was created. Amounts or fees may be wrong. A missing payment fee or date stops the export.
 +
 +Each export uses a separate temporary file. The wallet schedules cleanup after one hour. Copies saved by other apps remain under their control.
 +
