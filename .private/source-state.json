@@ -1697,7 +1697,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToNearPayUseCase.kt": "c831c0de319ce445586a4e42f8daea6ace798f5554a748d0cb484b2ddf24ac54",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToReceiveUseCase.kt": "ee04b65dc08a554ab9134ea1cecec31fe355179fbe600847df9efb95d0c48085",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRedeemGiftCardUseCase.kt": "9ddab14730674e9b675a98a47987bd4d5eafbd7db6c878bb41b0bcd96b6c4037",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestZecUseCase.kt": "fb7d328b76fe8ceacedc20d41b4aa41721f0909ec4b018f588ff07800e1e9858",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestZecUseCase.kt": "d0bbac20d7459550d3119f8e456773eddc484b43012f7110249f3fa607fb9502",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToResetWalletUseCase.kt": "e0dd0acdfbf35f79121ba16f7e8a69a5215cda7b4238bd7dc5632214a372452b",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToScanGenericAddressUseCase.kt": "d64325114c22832c3db5dbd1e30fdc6759d573fa63c72b068172a25ec02854cc",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectABSwapRecipientUseCase.kt": "f9335097e3e97ca9f3c55a88b1ef696f6d94b2ead52ed2f992e1850066412e56",

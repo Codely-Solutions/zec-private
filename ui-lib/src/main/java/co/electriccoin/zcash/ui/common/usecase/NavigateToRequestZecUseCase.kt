@@ -15,7 +15,12 @@ class NavigateToRequestZecUseCase(
     private val exchangeRateRepository: ExchangeRateRepository,
 ) {
     operator fun invoke(addressTypeOrdinal: Int = ReceiveAddressType.Unified.ordinal) {
-        navigationRouter.forward(*routes(addressTypeOrdinal).toTypedArray())
+        val args = RequestArgs(addressTypeOrdinal)
+        if (exchangeRateRepository.state.value.failedAlternativeCurrency() != null) {
+            navigationRouter.forward(args, ExchangeRateUnavailableArgs)
+        } else {
+            navigationRouter.forward(args)
+        }
     }
 
     internal fun openFrom(

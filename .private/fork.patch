@@ -66454,7 +66454,7 @@ index 215fbe03c..000000000
 -    }
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestZecUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestZecUseCase.kt
-index db2346d13..4d7ff40e0 100644
+index db2346d13..c167c885e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestZecUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestZecUseCase.kt
 @@ -3 +3 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -66466,10 +66466,13 @@ index db2346d13..4d7ff40e0 100644
 +import co.electriccoin.zcash.ui.navigateFromVisit
 @@ -8,0 +10 @@ import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType
 +import co.electriccoin.zcash.ui.screen.receive.info.AddressReuseArgs
-@@ -15,0 +18,15 @@ class NavigateToRequestZecUseCase(
-+        navigationRouter.forward(*routes(addressTypeOrdinal).toTypedArray())
-+    }
-+
+@@ -17 +19 @@ class NavigateToRequestZecUseCase(
+-        if (hasExchangeRateError()) {
++        if (exchangeRateRepository.state.value.failedAlternativeCurrency() != null) {
+@@ -24,3 +26,18 @@ class NavigateToRequestZecUseCase(
+-    private fun hasExchangeRateError(): Boolean {
+-        val state = exchangeRateRepository.state.value as? ExchangeRateState.Data ?: return false
+-        return state.error != null && state.expectedCurrency != FiatCurrency.USD
 +    internal fun openFrom(
 +        entryId: String,
 +        addressTypeOrdinal: Int,
@@ -66482,20 +66485,12 @@ index db2346d13..4d7ff40e0 100644
 +        }
 +
 +    private fun routes(addressTypeOrdinal: Int): List<Any> {
-@@ -17,2 +34,2 @@ class NavigateToRequestZecUseCase(
--        if (hasExchangeRateError()) {
--            navigationRouter.forward(args, ExchangeRateUnavailableArgs)
++        val args = RequestArgs(addressTypeOrdinal)
 +        return if (exchangeRateRepository.state.value.failedAlternativeCurrency() != null) {
 +            listOf(args, ExchangeRateUnavailableArgs)
-@@ -20 +37 @@ class NavigateToRequestZecUseCase(
--            navigationRouter.forward(args)
++        } else {
 +            listOf(args)
-@@ -23,5 +39,0 @@ class NavigateToRequestZecUseCase(
--
--    private fun hasExchangeRateError(): Boolean {
--        val state = exchangeRateRepository.state.value as? ExchangeRateState.Data ?: return false
--        return state.error != null && state.expectedCurrency != FiatCurrency.USD
--    }
++        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToScanGenericAddressUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToScanGenericAddressUseCase.kt
 index 3a33ec79d..bc0af78fe 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToScanGenericAddressUseCase.kt
