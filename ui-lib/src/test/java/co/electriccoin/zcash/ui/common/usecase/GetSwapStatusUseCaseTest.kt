@@ -319,13 +319,18 @@ class GetSwapStatusUseCaseTest {
             coEvery { trackedSwap("deposit") } returns tracked
         }
         val warning = UnconfirmedPayout(swapStatusResult(), BigDecimal.TEN)
+        val automatic = CompletableDeferred<Unit>()
         val blocked = CompletableDeferred<Unit>()
         var attempts = 0
         val remote = mockk<SwapRepository> {
             coEvery { checkSwapStatus(saved) } coAnswers {
                 when (++attempts) {
-                    2 -> blocked.await()
-                    3 -> error("offline")
+                    2 -> {
+                        automatic.await()
+                        error("automatic check failed")
+                    }
+                    3 -> blocked.await()
+                    4 -> error("offline")
                 }
                 warning
             }
@@ -335,17 +340,25 @@ class GetSwapStatusUseCaseTest {
             GetSwapStatusUseCase(metadata, remote).observe("deposit").collect { states.add(it) }
         }
         runCurrent()
+        advanceTimeBy(30_001L)
+        assertEquals(2, attempts)
         val retry = checkNotNull(states.last().payoutRetry)
         retry.requestReload()
         runCurrent()
         assertTrue(states.last().checkingPayout)
         assertSame(warning, states.last().status)
         retry.requestReload()
+        automatic.complete(Unit)
+        runCurrent()
+        assertEquals(3, attempts)
+        assertTrue(states.last().checkingPayout)
+        assertNull(states.last().error)
+        retry.requestReload()
         blocked.complete(Unit)
         runCurrent()
         assertFalse(states.last().checkingPayout)
         checkNotNull(states.last().payoutCheckedAt)
-        assertEquals(2, attempts)
+        assertEquals(3, attempts)
         retry.requestReload()
         runCurrent()
         checkNotNull(states.last().error)
@@ -354,7 +367,7 @@ class GetSwapStatusUseCaseTest {
         runCurrent()
         assertNull(states.last().error)
         assertSame(warning, states.last().status)
-        assertEquals(4, attempts)
+        assertEquals(5, attempts)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

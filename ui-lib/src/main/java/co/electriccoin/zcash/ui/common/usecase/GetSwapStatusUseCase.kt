@@ -18,7 +18,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import co.electriccoin.zcash.ui.common.model.UnconfirmedPayout
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,11 +64,9 @@ class GetSwapStatusUseCase(
                 data.update { it.withReport(report).copy(lastReportedRefund = refund) }
             }
             // Wake this poller instead of discarding the last warning during a manual refresh.
-            val wake = Channel<Unit>(Channel.CONFLATED)
             val retry = object : ReloadHandle {
                 override fun requestReload() {
-                    val current = data.value
-                    if (current.status is UnconfirmedPayout && !current.checkingPayout) wake.trySend(Unit)
+                    data.update { it.beginPayoutCheck() }
                 }
             }
             val observation = launch {
@@ -85,12 +82,9 @@ class GetSwapStatusUseCase(
                         data.update { if (tracked.current()) it.withCurrentSettlement(saved) else it }
                     }
                 }
-                poll(tracked, data, wake)
+                poll(tracked, data)
             }
-            observation.invokeOnCompletion {
-                wake.close()
-                detach()
-            }
+            observation.invokeOnCompletion { detach() }
             // A terminal report stops polling, but its addresses are still on screen.
             tracked.ownershipChecks.firstOrNull { !tracked.current() }?.let {
                 observation.cancel()
@@ -123,11 +117,9 @@ class GetSwapStatusUseCase(
     private suspend fun poll(
         tracked: TrackedSwap,
         data: MutableStateFlow<SwapQuoteStatusData>,
-        wake: Channel<Unit>,
     ) {
-        var manual = false
         while (tracked.current()) {
-            if (manual) data.update { it.beginPayoutCheck() }
+            val manual = data.value.checkingPayout
             try {
                 pollOnce(tracked, data)
                 if (manual) data.update { it.finishPayoutCheck() }
@@ -135,14 +127,17 @@ class GetSwapStatusUseCase(
                 // A cancelled client call must not retire a still-visible receipt or its ownership checks.
                 currentCoroutineContext().ensureActive()
                 if (!tracked.current()) break
-                data.update { if (it.settled) it else it.copy(isLoading = false, error = e, checkingPayout = false) }
+                data.update {
+                    if (it.settled || (!manual && it.checkingPayout)) it
+                    else it.copy(isLoading = false, error = e, checkingPayout = false)
+                }
             }
             if (!tracked.current()) break
             // An overlapping observer can replace a failure or expiry with a payout warning.
             if (data.value.status?.status?.isTerminal == true) {
                 data.first { it.status is UnconfirmedPayout }
             }
-            manual = withTimeoutOrNull(30.seconds) { wake.receive() } != null
+            withTimeoutOrNull(30.seconds) { data.first { it.checkingPayout } }
         }
         if (!tracked.current()) {
             data.value = unavailable()
