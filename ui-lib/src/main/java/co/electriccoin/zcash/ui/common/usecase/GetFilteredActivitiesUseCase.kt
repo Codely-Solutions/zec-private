@@ -8,6 +8,7 @@ import co.electriccoin.zcash.ui.common.mapper.activityAmount
 import co.electriccoin.zcash.ui.common.mapper.activityTicker
 import co.electriccoin.zcash.ui.common.mapper.activityTitle
 import co.electriccoin.zcash.ui.common.model.SwapStatus
+import co.electriccoin.zcash.ui.common.model.isZcashContact
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
 import co.electriccoin.zcash.ui.common.repository.SendTransaction
@@ -58,7 +59,10 @@ class GetFilteredActivitiesUseCase(
                     memoMatches(query),
                     addressBookRepository.contacts.onStart { emit(null) }
                 ) { memo, contacts ->
-                    val names = contacts?.asReversed()?.associate { it.address to it.name }
+                    val names = contacts?.filter { it.contact.isZcashContact }
+                        ?.groupBy { it.address }
+                        ?.filterValues { it.size == 1 }
+                        ?.mapValues { it.value.single().name }
                     ActivitySearch(query, memo.ids, names, memo.retry)
                 }
             }

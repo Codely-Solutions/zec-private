@@ -85,5 +85,12 @@ class AddressBookRecipientUniquenessTest {
         assertContentEquals(before, file.readBytes())
         val contacts = source.observe(key).filterNotNull().first().contacts
         assertEquals(listOf("Original" to "0x1", "Other" to "0x2"), contacts.map { it.name to it.address })
+
+        source.saveContact("Native", "zcash-address", null, key)
+        assertFailsWith<IllegalStateException> { source.saveContact("Alias", "zcash-address", "ZEC", key) }
+        assertFailsWith<IllegalStateException> { source.updateContact(other, "Other", "zcash-address", "zec", key) }
+        val native = source.observe(key).filterNotNull().first().contacts.last()
+        source.updateContact(native, "Renamed", "zcash-address", "ZEC", key)
+        assertFailsWith<IllegalStateException> { source.saveContact("Alias", "zcash-address", null, key) }
     }
 }

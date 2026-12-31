@@ -114,7 +114,10 @@ class SwapActivityStatusTest {
         val receipt = details.receive()
         assertEquals(confirmed, receipt.transaction)
         assertEquals(false, receipt.contactLoaded)
-        val match = mockk<EnhancedABContact> { every { address } returns deposit }
+        val match = mockk<EnhancedABContact> {
+            every { address } returns deposit
+            every { contact.chain } returns null
+        }
         book.value = listOf(match)
         assertEquals(match, details.receive().contact)
         book.value = emptyList()

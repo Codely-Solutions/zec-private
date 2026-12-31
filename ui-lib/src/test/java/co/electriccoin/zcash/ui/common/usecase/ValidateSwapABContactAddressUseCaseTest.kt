@@ -66,6 +66,24 @@ class ValidateSwapABContactAddressUseCaseTest {
     private val validate = ValidateSwapABContactAddressUseCase(addressBookRepository, sdk)
 
     @Test
+    fun nativeAndExplicitZcashAreOneRecipientInBothEditors() = runTest {
+        val zec = SwapAssetTestFixture.blockchain("zec")
+        coEvery { synchronizer.validateAddress(zecAddress) } returns AddressType.Unified
+        val native = existing.copy(
+            contact = existing.contact.copy(address = zecAddress, chain = null), blockchain = null
+        )
+        val explicit = native.copy(contact = native.contact.copy(chain = "ZEC"), blockchain = zec)
+        val direct = ValidateZashiABContactAddressUseCase(addressBookRepository, sdk)
+        every { addressBookRepository.contacts } returns MutableStateFlow(listOf(native))
+        assertEquals(ContactAddressValidationResult.NotUnique, validate(zecAddress, zec))
+        every { addressBookRepository.contacts } returns MutableStateFlow(listOf(explicit))
+        assertEquals(ContactAddressValidationResult.NotUnique, direct(zecAddress))
+        every { addressBookRepository.contacts } returns MutableStateFlow(listOf(explicit, native))
+        assertEquals(ContactAddressValidationResult.Valid, direct(zecAddress, native))
+        assertEquals(ContactAddressValidationResult.Valid, validate(zecAddress, zec, explicit))
+    }
+
+    @Test
     fun equivalentSuiAddressIsAlreadyInTheBook() = runTest {
         val sui = SwapAssetTestFixture.blockchain("sui")
         val legacy = existing.copy(contact = existing.contact.copy(address = "0x1", chain = "SUI"), blockchain = sui)

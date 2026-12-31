@@ -272,6 +272,7 @@ class GetFilteredActivitiesUseCaseTest {
         assertEquals(emptyList<ActivityData>(), pending.rows)
         book.value = listOf(
             mockk {
+                every { contact.chain } returns null
                 every { name } returns "Alice"
                 every { address } returns "recipient"
             }

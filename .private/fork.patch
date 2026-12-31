@@ -50695,7 +50695,7 @@ index 4d388e80f..2e50d85bd 100644
 +class FreshShieldedAddressUnavailableException :
 +    IllegalStateException("A fresh shielded address is unavailable. Wait for wallet synchronization and retry.")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AddressBookDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AddressBookDataSource.kt
-index 107ae9fdd..96f35f927 100644
+index 107ae9fdd..3d0a819bb 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AddressBookDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AddressBookDataSource.kt
 @@ -3,2 +3 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -50703,7 +50703,7 @@ index 107ae9fdd..96f35f927 100644
 -import co.electriccoin.zcash.spackle.io.deleteSuspend
 +import co.electriccoin.zcash.ui.common.model.CONTACT_NAME_MAX_LENGTH
 @@ -6,0 +6,2 @@ import co.electriccoin.zcash.ui.common.model.AddressBookContact
-+import co.electriccoin.zcash.ui.common.model.matchesSuiRecipient
++import co.electriccoin.zcash.ui.common.model.matchesZcashOrSui
 +import co.electriccoin.zcash.ui.common.provider.ADDRESS_BOOK_TEMP_FILE_SUFFIX
 @@ -8,0 +10,4 @@ import co.electriccoin.zcash.ui.common.provider.AddressBookStorageProvider
 +import co.electriccoin.zcash.ui.common.provider.DirectorySync
@@ -50807,7 +50807,7 @@ index 107ae9fdd..96f35f927 100644
 +            contacts
 +        } else {
 +            contacts.checkNewName(replacement.name)
-+            check(contacts.none { it.matchesSuiRecipient(replacement.address, replacement.chain) }) {
++            check(contacts.none { it.matchesZcashOrSui(replacement) }) {
 +                "Contact recipient already exists"
 +            }
 +            contacts + replacement
@@ -50832,8 +50832,8 @@ index 107ae9fdd..96f35f927 100644
 +        val index = contacts.indexOf(contact)
 +        if (index >= 0) {
 +            if (replacement.name != contact.name) contacts.checkNewName(replacement.name)
-+            if (!contact.matchesSuiRecipient(replacement.address, replacement.chain)) {
-+                check(contacts.none { it.matchesSuiRecipient(replacement.address, replacement.chain) }) {
++            if (!contact.matchesZcashOrSui(replacement)) {
++                check(contacts.none { it.matchesZcashOrSui(replacement) }) {
 +                    "Contact recipient already exists"
 +                }
 +            }
@@ -53317,12 +53317,12 @@ index 77bfd5ff3..ec5d9cb2f 100644
 +fun canRetireLegacyReminder(account: String, known: Collection<String>, active: Collection<String>): Boolean =
 +    known.isNotEmpty() && (known + active).none { it != account && accountIdOffset(it) == accountIdOffset(account) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/AddressBookContact.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/AddressBookContact.kt
-index 57778b9b3..9c1f0e38c 100644
+index 57778b9b3..d7cdc7421 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/AddressBookContact.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/AddressBookContact.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.model
 +import java.security.MessageDigest
-@@ -10,0 +12,15 @@ data class AddressBookContact(
+@@ -10,0 +12,22 @@ data class AddressBookContact(
 +
 +internal fun AddressBookContact.matchesSuiRecipient(otherAddress: String, otherChain: String?): Boolean =
 +    chain.equals("sui", ignoreCase = true) && otherChain.equals("sui", ignoreCase = true) &&
@@ -53338,6 +53338,13 @@ index 57778b9b3..9c1f0e38c 100644
 +    }
 +
 +internal const val CONTACT_NAME_MAX_LENGTH = 32
++
++internal val AddressBookContact.isZcashContact: Boolean
++    get() = chain == null || chain.equals("zec", ignoreCase = true)
++
++internal fun AddressBookContact.matchesZcashOrSui(other: AddressBookContact): Boolean =
++    if (isZcashContact && other.isZcashContact) address == other.address
++    else matchesSuiRecipient(other.address, other.chain)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/AppAccessSession.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/AppAccessSession.kt
 new file mode 100644
 index 000000000..ac8641f79
@@ -63739,6 +63746,15 @@ index 7a62827d2..81974a692 100644
 +        addressBookRepository.contacts.filterNotNull().first().singleOrNull {
 +            it.contact.navigationIdentity == identity
 +        }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetABContactsUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetABContactsUseCase.kt
+index 62cabcfc7..73b6ade2b 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetABContactsUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetABContactsUseCase.kt
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
++import co.electriccoin.zcash.ui.common.model.isZcashContact
+@@ -13 +14 @@ class GetABContactsUseCase(
+-                it?.filter { contact -> if (zcashContactsOnly) contact.blockchain == null else true }
++                it?.filter { contact -> !zcashContactsOnly || contact.contact.isZcashContact }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetActivitiesUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetActivitiesUseCase.kt
 index 025c2a85b..f2f0ad9a8 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetActivitiesUseCase.kt
@@ -63986,38 +64002,39 @@ index adf8626c5..000000000
 -    suspend operator fun invoke() = exchangeRateRepository.state.first()
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
-index 48c238fb1..31e12c5c8 100644
+index 48c238fb1..fce17d8b8 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
 @@ -4,0 +5 @@ import cash.z.ecc.android.sdk.model.TransactionId
 +import co.electriccoin.zcash.preference.StandardPreferenceProvider
-@@ -6 +7,4 @@ import co.electriccoin.zcash.ui.common.datasource.RestoreTimestampDataSource
+@@ -6 +7,5 @@ import co.electriccoin.zcash.ui.common.datasource.RestoreTimestampDataSource
 -import co.electriccoin.zcash.ui.common.model.ZecSimpleSwapAsset
 +import co.electriccoin.zcash.ui.common.mapper.activityAmount
 +import co.electriccoin.zcash.ui.common.mapper.activityTicker
 +import co.electriccoin.zcash.ui.common.mapper.activityTitle
 +import co.electriccoin.zcash.ui.common.model.SwapStatus
-@@ -8 +11,0 @@ import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
++import co.electriccoin.zcash.ui.common.model.isZcashContact
+@@ -8 +12,0 @@ import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 -import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
-@@ -14,2 +17,2 @@ import co.electriccoin.zcash.ui.common.repository.TransactionRepository
+@@ -14,2 +18,2 @@ import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 -import co.electriccoin.zcash.ui.design.util.TickerLocation.HIDDEN
 -import co.electriccoin.zcash.ui.design.util.combineToFlow
 +import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 +import co.electriccoin.zcash.ui.common.repository.isPending
-@@ -17,2 +20,4 @@ import co.electriccoin.zcash.ui.design.util.getString
+@@ -17,2 +21,4 @@ import co.electriccoin.zcash.ui.design.util.getString
 -import co.electriccoin.zcash.ui.design.util.stringRes
 -import co.electriccoin.zcash.ui.design.util.stringResByNumber
 +import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
 +import java.time.Instant
 +import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.CompletableDeferred
-@@ -21,2 +26 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -21,2 +27 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 -import kotlinx.coroutines.FlowPreview
 -import kotlinx.coroutines.channels.awaitClose
 +import kotlinx.coroutines.delay
-@@ -24 +27,0 @@ import kotlinx.coroutines.flow.Flow
+@@ -24 +28,0 @@ import kotlinx.coroutines.flow.Flow
 -import kotlinx.coroutines.flow.channelFlow
-@@ -33,6 +36,3 @@ import kotlinx.coroutines.flow.map
+@@ -33,6 +37,3 @@ import kotlinx.coroutines.flow.map
 -import kotlinx.coroutines.flow.mapLatest
 -import kotlinx.coroutines.flow.stateIn
 -import kotlinx.coroutines.launch
@@ -64027,11 +64044,11 @@ index 48c238fb1..31e12c5c8 100644
 +import kotlinx.coroutines.flow.onStart
 +import kotlinx.coroutines.flow.retryWhen
 +import kotlinx.coroutines.flow.transformLatest
-@@ -40 +39,0 @@ import java.time.ZoneId
+@@ -40 +40,0 @@ import java.time.ZoneId
 -@Suppress("TooManyFunctions")
-@@ -47,0 +47 @@ class GetFilteredActivitiesUseCase(
+@@ -47,0 +48 @@ class GetFilteredActivitiesUseCase(
 +    preferences: StandardPreferenceProvider,
-@@ -50,29 +50,14 @@ class GetFilteredActivitiesUseCase(
+@@ -50,29 +51,17 @@ class GetFilteredActivitiesUseCase(
 -    private val detailedActivities =
 -        getActivities
 -            .observe()
@@ -64072,12 +64089,15 @@ index 48c238fb1..31e12c5c8 100644
 +                    memoMatches(query),
 +                    addressBookRepository.contacts.onStart { emit(null) }
 +                ) { memo, contacts ->
-+                    val names = contacts?.asReversed()?.associate { it.address to it.name }
++                    val names = contacts?.filter { it.contact.isZcashContact }
++                        ?.groupBy { it.address }
++                        ?.filterValues { it.size == 1 }
++                        ?.mapValues { it.value.single().name }
 +                    ActivitySearch(query, memo.ids, names, memo.retry)
 +                }
-@@ -79,0 +65 @@ class GetFilteredActivitiesUseCase(
+@@ -79,0 +69 @@ class GetFilteredActivitiesUseCase(
 +        }
-@@ -81,4 +67,10 @@ class GetFilteredActivitiesUseCase(
+@@ -81,4 +71,10 @@ class GetFilteredActivitiesUseCase(
 -    @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 -    private val transactionsFilteredByFulltext: Flow<List<InternalState>?> =
 -        channelFlow {
@@ -64092,7 +64112,7 @@ index 48c238fb1..31e12c5c8 100644
 +        retry.await()
 +        true
 +    }
-@@ -86,32 +78,6 @@ class GetFilteredActivitiesUseCase(
+@@ -86,32 +82,6 @@ class GetFilteredActivitiesUseCase(
 -            launch {
 -                transactionFilterRepository
 -                    .fulltextFilter
@@ -64131,7 +64151,7 @@ index 48c238fb1..31e12c5c8 100644
 +        val restored = if (TransactionFilter.UNREAD in filters) restoreTimestampDataSource.getOrCreate() else null
 +        result.copy(rows = rows.filter { matchesFilters(it, filters, restored) })
 +    }
-@@ -119,4 +85,3 @@ class GetFilteredActivitiesUseCase(
+@@ -119,4 +89,3 @@ class GetFilteredActivitiesUseCase(
 -            awaitClose {
 -                // do nothing
 -            }
@@ -64139,7 +64159,7 @@ index 48c238fb1..31e12c5c8 100644
 +    private val hiddenBalances = flow {
 +        emitAll(StandardPreferenceKeys.IS_HIDE_BALANCES.observe(preferences()))
 +    }
-@@ -125,55 +90,21 @@ class GetFilteredActivitiesUseCase(
+@@ -125,55 +94,21 @@ class GetFilteredActivitiesUseCase(
 -    private val result: Flow<List<ActivityData>?> =
 -        channelFlow {
 -            val transactionsFilteredByFulltext = transactionsFilteredByFulltext.stateIn(this)
@@ -64216,7 +64236,7 @@ index 48c238fb1..31e12c5c8 100644
 +            delay(SEARCH_PROGRESS_DELAY_MS)
 +        }
 +        emit(result)
-@@ -182,29 +113,12 @@ class GetFilteredActivitiesUseCase(
+@@ -182,29 +117,12 @@ class GetFilteredActivitiesUseCase(
 -    @Suppress("CyclomaticComplexMethod")
 -    private fun filterBySentReceivedSwap(
 -        filters: List<TransactionFilter>,
@@ -64258,7 +64278,7 @@ index 48c238fb1..31e12c5c8 100644
 +                TransactionFilter.BOOKMARKED -> tx?.metadata?.isBookmarked == true
 +                TransactionFilter.NOTES -> tx?.metadata?.note != null
 +                else -> true
-@@ -212,22 +125,0 @@ class GetFilteredActivitiesUseCase(
+@@ -212,22 +129,0 @@ class GetFilteredActivitiesUseCase(
 -        } else {
 -            true
 -        }
@@ -64281,7 +64301,7 @@ index 48c238fb1..31e12c5c8 100644
 -            val transactionMetadata = activity.activity.metadata
 -
 -            hasMemo && transactionMetadata.isRead.not()
-@@ -237,18 +129,10 @@ class GetFilteredActivitiesUseCase(
+@@ -237,18 +133,10 @@ class GetFilteredActivitiesUseCase(
 -    private fun isBookmark(activity: InternalState): Boolean =
 -        activity is InternalState.ByTransaction && activity.activity.metadata.isBookmarked
 -
@@ -64310,7 +64330,7 @@ index 48c238fb1..31e12c5c8 100644
 +                transaction.isPending
 +            }
 +        }
-@@ -257,8 +141,2 @@ class GetFilteredActivitiesUseCase(
+@@ -257,8 +145,2 @@ class GetFilteredActivitiesUseCase(
 -    private fun hasAmountWithFulltext(activity: InternalState, fulltextFilter: String): Boolean =
 -        when (activity) {
 -            is InternalState.BySwap -> {
@@ -64321,7 +64341,7 @@ index 48c238fb1..31e12c5c8 100644
 -            }
 +    private fun TransactionSwapMetadata.isOpen(displayed: SwapStatus) =
 +        !displayed.isTerminal && !(displayed == SwapStatus.PENDING && fundingNotSubmitted)
-@@ -266,18 +144,7 @@ class GetFilteredActivitiesUseCase(
+@@ -266,18 +148,7 @@ class GetFilteredActivitiesUseCase(
 -            is InternalState.ByTransaction -> {
 -                val text =
 -                    if (activity.activity.transaction is SendTransaction &&
@@ -64347,7 +64367,7 @@ index 48c238fb1..31e12c5c8 100644
 +                TransactionFilter.RECEIVED -> tx?.transaction is ReceiveTransaction
 +                TransactionFilter.SWAP -> tx == null || tx.metadata.swapMetadata != null
 +                else -> false
-@@ -287,6 +154,6 @@ class GetFilteredActivitiesUseCase(
+@@ -287,6 +158,6 @@ class GetFilteredActivitiesUseCase(
 -    private fun hasAddressWithFulltext(transaction: InternalState, fulltextFilter: String): Boolean =
 -        when (transaction) {
 -            is InternalState.BySwap -> {
@@ -64360,7 +64380,7 @@ index 48c238fb1..31e12c5c8 100644
 +        return origin.tokenTicker.equals(query, true) ||
 +            activityTitle(displayed).getString(context).contains(query, true)
 +    }
-@@ -294,3 +161,12 @@ class GetFilteredActivitiesUseCase(
+@@ -294,3 +165,12 @@ class GetFilteredActivitiesUseCase(
 -            is InternalState.ByTransaction -> {
 -                transaction.activity.transaction.recipient
 -                    ?.contains(fulltextFilter, ignoreCase = true) ?: false
@@ -64376,13 +64396,13 @@ index 48c238fb1..31e12c5c8 100644
 +                    address?.let { search.names?.get(it) }?.contains(text, true) == true ||
 +                    row.metadata.note?.contains(text, true) == true ||
 +                    row.metadata.swapMetadata?.matchesSwap(text, row.transaction as? SendTransaction) == true
-@@ -299,4 +175 @@ class GetFilteredActivitiesUseCase(
+@@ -299,4 +179 @@ class GetFilteredActivitiesUseCase(
 -
 -    private fun hasContactInAddressBookWithFulltext(activity: InternalState, fulltextFilter: String): Boolean {
 -        if (activity !is InternalState.ByTransaction) return false
 -        return activity.contact?.name?.contains(fulltextFilter, ignoreCase = true) ?: false
 +        return matches || row.matchesDisplayedAmount(text, hidden)
-@@ -305,3 +178,4 @@ class GetFilteredActivitiesUseCase(
+@@ -305,3 +182,4 @@ class GetFilteredActivitiesUseCase(
 -    private fun hasMemoInFilteredIds(memoTxIds: List<TransactionId>?, activity: InternalState): Boolean {
 -        if (activity !is InternalState.ByTransaction) return false
 -        return memoTxIds?.contains(activity.activity.transaction.id) ?: false
@@ -64390,11 +64410,11 @@ index 48c238fb1..31e12c5c8 100644
 +        if (hidden) return activityTicker().contains(text, true)
 +        val amount = activityAmount().getString(context)
 +        return amount.contains(text, true) || (',' in amount && amount.replace(",", "").contains(text, true))
-@@ -311,2 +185 @@ class GetFilteredActivitiesUseCase(
+@@ -311,2 +189 @@ class GetFilteredActivitiesUseCase(
 -private sealed interface InternalState {
 -    val activity: ActivityData
 +private val TRANSACTION_TYPES = setOf(TransactionFilter.SENT, TransactionFilter.RECEIVED, TransactionFilter.SWAP)
-@@ -314,4 +187,6 @@ private sealed interface InternalState {
+@@ -314,4 +191,6 @@ private sealed interface InternalState {
 -    data class ByTransaction(
 -        override val activity: ActivityData.ByTransaction,
 -        val contact: EnhancedABContact?,
@@ -64405,7 +64425,7 @@ index 48c238fb1..31e12c5c8 100644
 +    val searchPending: Boolean = false,
 +    val retryHistory: (() -> Unit)? = null,
 +)
-@@ -319,3 +194,9 @@ private sealed interface InternalState {
+@@ -319,3 +198,9 @@ private sealed interface InternalState {
 -    data class BySwap(
 -        override val activity: ActivityData.BySwap
 -    ) : InternalState
@@ -64418,7 +64438,7 @@ index 48c238fb1..31e12c5c8 100644
 +    val retry: (() -> Unit)?,
 +) {
 +    val possibleId = query.length >= MIN_ID_FRAGMENT && query.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
-@@ -323,0 +205,2 @@ private sealed interface InternalState {
+@@ -323,0 +209,2 @@ private sealed interface InternalState {
 +private const val SEARCH_PROGRESS_DELAY_MS = 2_000L
 +private const val MIN_ID_FRAGMENT = 8
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFlexaStatusUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFlexaStatusUseCase.kt
@@ -66320,23 +66340,28 @@ index 352500b9c..000000000
 -        }
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveContactByAddressUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveContactByAddressUseCase.kt
-index 8c09a4a6b..f89209a52 100644
+index 8c09a4a6b..2c459ddb3 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveContactByAddressUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveContactByAddressUseCase.kt
-@@ -3,0 +4,12 @@ import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
++import co.electriccoin.zcash.ui.common.model.isZcashContact
+@@ -3,0 +5,15 @@ import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 +import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 +import kotlinx.coroutines.flow.distinctUntilChanged
 +import kotlinx.coroutines.flow.map
 +import kotlinx.coroutines.flow.onStart
 +
-+/** A null lookup is pending. Only a completed lookup can establish that an address is new. */
++/** A null lookup is pending or ambiguous. Only a completed lookup can establish that an address is new. */
 +internal data class ContactLookup(val match: EnhancedABContact?)
 +
 +internal fun AddressBookRepository.lookupContact(address: String) =
 +    contacts.map { rows ->
-+        rows?.let { ContactLookup(it.firstOrNull { entry -> entry.address == address }) }
++        rows?.let {
++            val matches = it.filter { entry -> entry.address == address && entry.contact.isZcashContact }
++            if (matches.size > 1) null else ContactLookup(matches.singleOrNull())
++        }
 +    }.onStart { emit(null) }.distinctUntilChanged()
-@@ -8 +20 @@ class ObserveContactByAddressUseCase(
+@@ -8 +24 @@ class ObserveContactByAddressUseCase(
 -    operator fun invoke(address: String) = addressBookRepository.observeContactByAddress(address)
 +    internal operator fun invoke(address: String) = addressBookRepository.lookupContact(address)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveKeepScreenOnSyncSessionUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveKeepScreenOnSyncSessionUseCase.kt
@@ -70773,27 +70798,28 @@ index c2513c799..6c8173283 100644
 -
 -internal const val CONTACT_NAME_MAX_LENGTH = 32
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCase.kt
-index 7bda1f0f5..2d0af84e4 100644
+index 7bda1f0f5..24ee5b640 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCase.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
 +import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
-@@ -3,0 +5,3 @@ import co.electriccoin.zcash.ui.common.model.SwapBlockchain
+@@ -3,0 +5,4 @@ import co.electriccoin.zcash.ui.common.model.SwapBlockchain
 +import co.electriccoin.zcash.ui.common.model.matchesSuiRecipient
++import co.electriccoin.zcash.ui.common.model.isZcashContact
 +import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
 +import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
-@@ -6,0 +11,3 @@ import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
+@@ -6,0 +12,3 @@ import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.flow.Flow
 +import kotlinx.coroutines.flow.combine
-@@ -8,0 +16,4 @@ import kotlinx.coroutines.flow.first
+@@ -8,0 +17,4 @@ import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.flow.flatMapLatest
 +import kotlinx.coroutines.flow.flow
 +import kotlinx.coroutines.flow.flowOf
 +import kotlinx.coroutines.flow.mapLatest
-@@ -11,0 +23 @@ class ValidateSwapABContactAddressUseCase(
+@@ -11,0 +24 @@ class ValidateSwapABContactAddressUseCase(
 +    private val synchronizerProvider: SynchronizerProvider,
-@@ -12,0 +25,16 @@ class ValidateSwapABContactAddressUseCase(
+@@ -12,0 +26,16 @@ class ValidateSwapABContactAddressUseCase(
 +    @OptIn(ExperimentalCoroutinesApi::class)
 +    internal fun observe(
 +        address: Flow<String>,
@@ -70810,7 +70836,7 @@ index 7bda1f0f5..2d0af84e4 100644
 +            }
 +        }
 +
-@@ -17,3 +45,13 @@ class ValidateSwapABContactAddressUseCase(
+@@ -17,3 +46,14 @@ class ValidateSwapABContactAddressUseCase(
 -    ): ContactAddressValidationResult =
 -        when {
 -            GiftCardSecretDetector.mayContainGiftCardSecret(address) -> ContactAddressValidationResult.GiftCardLink
@@ -70826,21 +70852,18 @@ index 7bda1f0f5..2d0af84e4 100644
 +
 +            parsed == null -> ContactAddressValidationResult.Invalid
 +
-+            exclude?.contact?.matchesSuiRecipient(parsed, ticker) == true -> ContactAddressValidationResult.Valid
-@@ -24,6 +62,6 @@ class ValidateSwapABContactAddressUseCase(
++            exclude?.contact?.matchesSuiRecipient(parsed, ticker) == true ||
++                (ticker.equals("zec", true) && exclude?.contact?.isZcashContact == true && exclude.address == parsed) -> ContactAddressValidationResult.Valid
+@@ -24,7 +64 @@ class ValidateSwapABContactAddressUseCase(
 -                .filter { it.blockchain != null }
 -                .filter {
 -                    if (exclude == null) true else it != exclude
 -                }.any {
 -                    it.address == address.trim() &&
 -                        it.blockchain?.chainTicker?.lowercase() == blockchain?.chainTicker?.lowercase()
-+                .any { candidate ->
-+                    candidate != exclude && (
-+                        candidate.contact.matchesSuiRecipient(parsed, ticker) ||
-+                            candidate.blockchain?.chainTicker.equals(ticker, ignoreCase = true) &&
-+                            candidate.address == parsed
-+                    )
-@@ -33,0 +72,20 @@ class ValidateSwapABContactAddressUseCase(
+-                } -> ContactAddressValidationResult.NotUnique
++                .any { it != exclude && it.matchesRecipient(parsed, ticker) } -> ContactAddressValidationResult.NotUnique
+@@ -33,0 +68,7 @@ class ValidateSwapABContactAddressUseCase(
 +    }
 +
 +    private data class ValidationInput(
@@ -70848,7 +70871,7 @@ index 7bda1f0f5..2d0af84e4 100644
 +        val blockchain: SwapBlockchain?,
 +        val exclude: EnhancedABContact?,
 +    )
-+}
+@@ -34,0 +76,20 @@ class ValidateSwapABContactAddressUseCase(
 +
 +internal suspend fun SynchronizerProvider.validatedSwapContactAddress(address: String, chain: String): String? {
 +    val parsed = validateSwapRecipient(address, chain, allowPaymentAmount = false).input?.address ?: return null
@@ -70861,21 +70884,30 @@ index 7bda1f0f5..2d0af84e4 100644
 +    val valid = !engine.validateAddress(address).isNotValid
 +    check(isCurrentSynchronizer(engine)) { "Wallet address validation changed during the check" }
 +    return address.takeIf { valid }
++}
++
++private fun EnhancedABContact.matchesRecipient(parsed: String, ticker: String?): Boolean =
++    when {
++        ticker.equals("zec", ignoreCase = true) -> contact.isZcashContact && address == parsed
++        contact.matchesSuiRecipient(parsed, ticker) -> true
++        else -> blockchain?.chainTicker.equals(ticker, ignoreCase = true) && address == parsed
++    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateZashiABContactAddressUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateZashiABContactAddressUseCase.kt
-index 856ef9db2..1bc963365 100644
+index 856ef9db2..2ea72697d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateZashiABContactAddressUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateZashiABContactAddressUseCase.kt
-@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
+@@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.usecase
++import co.electriccoin.zcash.ui.common.model.isZcashContact
 +import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
-@@ -6,0 +8,3 @@ import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
+@@ -6,0 +9,3 @@ import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.flow.Flow
 +import kotlinx.coroutines.flow.combine
-@@ -8,0 +13,3 @@ import kotlinx.coroutines.flow.first
+@@ -8,0 +14,3 @@ import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.flow.flatMapLatest
 +import kotlinx.coroutines.flow.flowOf
 +import kotlinx.coroutines.flow.mapLatest
-@@ -13,0 +21,14 @@ class ValidateZashiABContactAddressUseCase(
+@@ -13,0 +22,14 @@ class ValidateZashiABContactAddressUseCase(
 +    @OptIn(ExperimentalCoroutinesApi::class)
 +    internal fun observe(
 +        address: Flow<String>,
@@ -70890,21 +70922,21 @@ index 856ef9db2..1bc963365 100644
 +            }
 +        }
 +
-@@ -19 +40 @@ class ValidateZashiABContactAddressUseCase(
+@@ -19 +41 @@ class ValidateZashiABContactAddressUseCase(
 -        val result = synchronizerProvider.getSynchronizer().validateAddress(address)
 +        val validation = runCatchingWhileActive { synchronizerProvider.validatedNativeContactAddress(address.trim()) }
-@@ -21 +42,6 @@ class ValidateZashiABContactAddressUseCase(
+@@ -21 +43,6 @@ class ValidateZashiABContactAddressUseCase(
 -            result.isNotValid -> ContactAddressValidationResult.Invalid
 +            validation.isFailure -> ContactAddressValidationResult.Unavailable
 +
 +            validation.getOrNull() == null -> ContactAddressValidationResult.Invalid
 +
-+            exclude?.contact?.chain == null && exclude?.address == address.trim() ->
++            exclude?.contact?.isZcashContact == true && exclude.address == address.trim() ->
 +                ContactAddressValidationResult.Valid
-@@ -26 +52 @@ class ValidateZashiABContactAddressUseCase(
+@@ -26 +53 @@ class ValidateZashiABContactAddressUseCase(
 -                .filter { it.blockchain == null }
-+                .filter { it.contact.chain == null }
-@@ -40,0 +67,2 @@ sealed interface ContactAddressValidationResult {
++                .filter { it.contact.isZcashContact }
+@@ -40,0 +68,2 @@ sealed interface ContactAddressValidationResult {
 +    data object Unavailable : ContactAddressValidationResult
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ViewTransactionsAfterSuccessfulProposalUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ViewTransactionsAfterSuccessfulProposalUseCase.kt
@@ -111814,10 +111846,10 @@ index 04895fbcd..7a440f9d8 100644
 +                every { isCurrentSynchronizer(synchronizer) } returns true
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AddressBookRecipientUniquenessTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AddressBookRecipientUniquenessTest.kt
 new file mode 100644
-index 000000000..d0b88d25a
+index 000000000..fdfb0fc6f
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AddressBookRecipientUniquenessTest.kt
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,96 @@
 +package co.electriccoin.zcash.ui.common.datasource
 +
 +import co.electriccoin.zcash.ui.common.provider.ADDRESS_BOOK_TEMP_FILE_SUFFIX
@@ -111905,6 +111937,13 @@ index 000000000..d0b88d25a
 +        assertContentEquals(before, file.readBytes())
 +        val contacts = source.observe(key).filterNotNull().first().contacts
 +        assertEquals(listOf("Original" to "0x1", "Other" to "0x2"), contacts.map { it.name to it.address })
++
++        source.saveContact("Native", "zcash-address", null, key)
++        assertFailsWith<IllegalStateException> { source.saveContact("Alias", "zcash-address", "ZEC", key) }
++        assertFailsWith<IllegalStateException> { source.updateContact(other, "Other", "zcash-address", "zec", key) }
++        val native = source.observe(key).filterNotNull().first().contacts.last()
++        source.updateContact(native, "Renamed", "zcash-address", "ZEC", key)
++        assertFailsWith<IllegalStateException> { source.saveContact("Alias", "zcash-address", null, key) }
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/GiftCardDataSourceImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/GiftCardDataSourceImplTest.kt
@@ -124379,6 +124418,27 @@ index 448da814c..cef0e42f2 100644
 +        assertEquals(null, useCase(doge.contact.copy(name = "Missing").navigationIdentity))
 +    }
 +
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetABContactsUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetABContactsUseCaseTest.kt
+index d22d8a7f4..507c88161 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetABContactsUseCaseTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetABContactsUseCaseTest.kt
+@@ -11,0 +12 @@ import kotlinx.coroutines.flow.first
++import kotlinx.coroutines.flow.last
+@@ -44,0 +46,14 @@ class GetABContactsUseCaseTest {
++    @Test
++    fun sendIncludesExplicitZecAndDoesNotGuessBetweenAliases() = runTest {
++        val explicit = contact("Explicit", "ZEC")
++        val alias = explicit.copy(contact = explicit.contact.copy(name = "Alias", chain = null), blockchain = null)
++        val foreign = curated.copy(contact = curated.contact.copy(address = explicit.address))
++        every { addressBookRepository.contacts } returns flowOf(listOf(zcash, foreign, explicit))
++        assertEquals(listOf(zcash, explicit), useCase.observe(zcashContactsOnly = true).first())
++        assertEquals(explicit, addressBookRepository.lookupContact(explicit.address).last()?.match)
++        every { addressBookRepository.contacts } returns flowOf(listOf(alias, explicit))
++        assertEquals(null, addressBookRepository.lookupContact(explicit.address).last())
++        every { addressBookRepository.contacts } returns flowOf(listOf(foreign))
++        assertEquals(ContactLookup(null), addressBookRepository.lookupContact(explicit.address).last())
++    }
++
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetAutomaticEndpointUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetAutomaticEndpointUseCaseTest.kt
 index 4cdbad7f5..ae7ae349a 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetAutomaticEndpointUseCaseTest.kt
@@ -124517,10 +124577,10 @@ index 8d1810539..10803291c 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt
 new file mode 100644
-index 000000000..1f151a0e9
+index 000000000..1bc0d645a
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt
-@@ -0,0 +1,388 @@
+@@ -0,0 +1,389 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.model.TransactionId
@@ -124795,6 +124855,7 @@ index 000000000..1f151a0e9
 +        assertEquals(emptyList<ActivityData>(), pending.rows)
 +        book.value = listOf(
 +            mockk {
++                every { contact.chain } returns null
 +                every { name } returns "Alice"
 +                every { address } returns "recipient"
 +            }
@@ -130919,10 +130980,10 @@ index 000000000..69da77fd3
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt
 new file mode 100644
-index 000000000..a62dfc8ab
+index 000000000..82cfd56e2
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt
-@@ -0,0 +1,416 @@
+@@ -0,0 +1,419 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.model.AccountUuid
@@ -131039,7 +131100,10 @@ index 000000000..a62dfc8ab
 +        val receipt = details.receive()
 +        assertEquals(confirmed, receipt.transaction)
 +        assertEquals(false, receipt.contactLoaded)
-+        val match = mockk<EnhancedABContact> { every { address } returns deposit }
++        val match = mockk<EnhancedABContact> {
++            every { address } returns deposit
++            every { contact.chain } returns null
++        }
 +        book.value = listOf(match)
 +        assertEquals(match, details.receive().contact)
 +        book.value = emptyList()
@@ -131573,7 +131637,7 @@ index 6bdf30543..36ea91b53 100644
 +            coEvery { metadataRepository.setTxBookmark("tx1", TransactionNoteOwner(owner, 7L), true) } returns true
 +            assertTrue(useCase("tx1", TransactionNoteOwner(owner, 7L), true))
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCaseTest.kt
-index 9e55e6f64..6356c54fd 100644
+index 9e55e6f64..edd69cd87 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCaseTest.kt
 @@ -2,0 +3,7 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -131607,7 +131671,7 @@ index 9e55e6f64..6356c54fd 100644
 @@ -28 +49 @@ class ValidateSwapABContactAddressUseCaseTest {
 -                    address = "bc1qexisting",
 +                    address = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
-@@ -40 +61,105 @@ class ValidateSwapABContactAddressUseCaseTest {
+@@ -40 +61,123 @@ class ValidateSwapABContactAddressUseCaseTest {
 -    private val validate = ValidateSwapABContactAddressUseCase(addressBookRepository = addressBookRepository)
 +    private val synchronizer = mockk<Synchronizer>()
 +    private val sdk = mockk<SynchronizerProvider> {
@@ -131615,6 +131679,24 @@ index 9e55e6f64..6356c54fd 100644
 +        every { isCurrentSynchronizer(any()) } returns true
 +    }
 +    private val validate = ValidateSwapABContactAddressUseCase(addressBookRepository, sdk)
++
++    @Test
++    fun nativeAndExplicitZcashAreOneRecipientInBothEditors() = runTest {
++        val zec = SwapAssetTestFixture.blockchain("zec")
++        coEvery { synchronizer.validateAddress(zecAddress) } returns AddressType.Unified
++        val native = existing.copy(
++            contact = existing.contact.copy(address = zecAddress, chain = null), blockchain = null
++        )
++        val explicit = native.copy(contact = native.contact.copy(chain = "ZEC"), blockchain = zec)
++        val direct = ValidateZashiABContactAddressUseCase(addressBookRepository, sdk)
++        every { addressBookRepository.contacts } returns MutableStateFlow(listOf(native))
++        assertEquals(ContactAddressValidationResult.NotUnique, validate(zecAddress, zec))
++        every { addressBookRepository.contacts } returns MutableStateFlow(listOf(explicit))
++        assertEquals(ContactAddressValidationResult.NotUnique, direct(zecAddress))
++        every { addressBookRepository.contacts } returns MutableStateFlow(listOf(explicit, native))
++        assertEquals(ContactAddressValidationResult.Valid, direct(zecAddress, native))
++        assertEquals(ContactAddressValidationResult.Valid, validate(zecAddress, zec, explicit))
++    }
 +
 +    @Test
 +    fun equivalentSuiAddressIsAlreadyInTheBook() = runTest {
@@ -131714,15 +131796,15 @@ index 9e55e6f64..6356c54fd 100644
 +        verify(exactly = 0) { navigation.back() }
 +        coVerify(exactly = 1) { addressBookRepository.saveContact("New", zecAddress, "ZEC", any()) }
 +    }
-@@ -48,0 +174 @@ class ValidateSwapABContactAddressUseCaseTest {
+@@ -48,0 +192 @@ class ValidateSwapABContactAddressUseCaseTest {
 +            verify(exactly = 0) { addressBookRepository.contacts }
-@@ -54,2 +180,3 @@ class ValidateSwapABContactAddressUseCaseTest {
+@@ -54,2 +198,3 @@ class ValidateSwapABContactAddressUseCaseTest {
 -            assertEquals(ContactAddressValidationResult.Valid, validate("bc1qnew", btc))
 -            assertEquals(ContactAddressValidationResult.NotUnique, validate("bc1qexisting", btc))
 +            assertEquals(ContactAddressValidationResult.Valid, validate("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", btc))
 +            assertEquals(ContactAddressValidationResult.NotUnique, validate(existing.address, btc))
 +            assertEquals(ContactAddressValidationResult.Valid, validate(existing.address, btc, exclude = existing))
-@@ -56,0 +184,36 @@ class ValidateSwapABContactAddressUseCaseTest {
+@@ -56,0 +202,36 @@ class ValidateSwapABContactAddressUseCaseTest {
 +
 +    @Test
 +    fun invalidAddressAndMissingNetworkAreRejectedBeforeContactLookup() = runTest {

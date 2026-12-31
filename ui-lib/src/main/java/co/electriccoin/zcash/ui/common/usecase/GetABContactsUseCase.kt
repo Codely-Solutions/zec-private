@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import co.electriccoin.zcash.ui.common.model.isZcashContact
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import kotlinx.coroutines.flow.map
 
@@ -10,6 +11,6 @@ class GetABContactsUseCase(
         addressBookRepository
             .contacts
             .map {
-                it?.filter { contact -> if (zcashContactsOnly) contact.blockchain == null else true }
+                it?.filter { contact -> !zcashContactsOnly || contact.contact.isZcashContact }
             }
 }

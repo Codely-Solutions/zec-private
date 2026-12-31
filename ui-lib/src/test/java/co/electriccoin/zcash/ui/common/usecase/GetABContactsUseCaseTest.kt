@@ -9,6 +9,7 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -41,6 +42,20 @@ class GetABContactsUseCaseTest {
         runTest {
             assertEquals(listOf(zcash), useCase.observe(zcashContactsOnly = true).first())
         }
+
+    @Test
+    fun sendIncludesExplicitZecAndDoesNotGuessBetweenAliases() = runTest {
+        val explicit = contact("Explicit", "ZEC")
+        val alias = explicit.copy(contact = explicit.contact.copy(name = "Alias", chain = null), blockchain = null)
+        val foreign = curated.copy(contact = curated.contact.copy(address = explicit.address))
+        every { addressBookRepository.contacts } returns flowOf(listOf(zcash, foreign, explicit))
+        assertEquals(listOf(zcash, explicit), useCase.observe(zcashContactsOnly = true).first())
+        assertEquals(explicit, addressBookRepository.lookupContact(explicit.address).last()?.match)
+        every { addressBookRepository.contacts } returns flowOf(listOf(alias, explicit))
+        assertEquals(null, addressBookRepository.lookupContact(explicit.address).last())
+        every { addressBookRepository.contacts } returns flowOf(listOf(foreign))
+        assertEquals(ContactLookup(null), addressBookRepository.lookupContact(explicit.address).last())
+    }
 
     private fun contact(name: String, chain: String?): EnhancedABContact =
         EnhancedABContact(
