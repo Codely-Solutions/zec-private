@@ -4,6 +4,7 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -51,10 +52,16 @@ class ExportGateTest {
             if (response.await()) ({ !revoked.isCompleted }) else null
         }
         coEvery { approval.awaitRevocation(any()) } coAnswers { revoked.await() }
+        val router = mockk<NavigationRouter>(relaxed = true)
+        var exits = 0
+        coEvery { router.sendVisit(any()) } coAnswers {
+            exits++
+            Unit
+        }
         val context = koinApplication {
             modules(module {
                 single { approval }
-                single<NavigationRouter> { mockk(relaxed = true) }
+                single { router }
             })
         }.also { dependencies = it }
         lateinit var controller: NavHostController
@@ -90,6 +97,14 @@ class ExportGateTest {
         compose.runOnIdle {
             assertEquals(2, prompts)
             response.complete(false)
+        }
+        compose.mainClock.advanceTimeBy(3_000)
+        compose.onNodeWithText("Approved content").assertDoesNotExist()
+        val attempts = compose.runOnIdle { exits }
+        compose.onNodeWithText("Back").assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals(attempts + 1, exits)
+            assertEquals(2, prompts)
         }
         compose.onNodeWithText("Approved content").assertDoesNotExist()
     }

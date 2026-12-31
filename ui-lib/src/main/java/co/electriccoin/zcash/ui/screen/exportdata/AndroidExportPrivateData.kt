@@ -55,7 +55,7 @@ private fun ApprovedDataExport(entry: NavBackStackEntry, valid: () -> Boolean) {
     if (owner == null || sync == null) {
         CircularScreenProgressIndicator()
     } else if (!owner.isSpendable) {
-        androidx.compose.runtime.LaunchedEffect(visit, valid) { back() }
+        ExitExport(entry)
     } else {
         key(visit, valid, sync, owner.sdkAccount.accountUuid) {
             ExportConsent(sync, back) {

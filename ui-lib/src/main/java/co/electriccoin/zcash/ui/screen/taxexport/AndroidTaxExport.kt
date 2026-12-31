@@ -1,16 +1,12 @@
 package co.electriccoin.zcash.ui.screen.taxexport
 
 import androidx.activity.compose.BackHandler
-import co.electriccoin.zcash.ui.NavigationRouter
-import org.koin.compose.koinInject
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import co.electriccoin.zcash.ui.rememberScreenVisit
-import co.electriccoin.zcash.ui.NavigationCommand
-import co.electriccoin.zcash.ui.navigateFromVisit
+import co.electriccoin.zcash.ui.screen.exportdata.ExitExport
 import co.electriccoin.zcash.ui.screen.exportdata.ExportGate
 import co.electriccoin.zcash.ui.screen.exportdata.ExportKind
 import org.koin.androidx.compose.koinViewModel
@@ -20,11 +16,7 @@ fun AndroidTaxExport(entry: NavBackStackEntry) {
     val viewModel = koinViewModel<TaxExportViewModel>()
     val progress by viewModel.progress.collectAsStateWithLifecycle()
     if (progress == TaxExportViewModel.Progress.SHARED) {
-        val visit = rememberScreenVisit(entry)
-        val router = koinInject<NavigationRouter>()
-        LaunchedEffect(visit) {
-            if (visit != null) router.navigateFromVisit(entry.id, visit::isCurrent) { NavigationCommand.Back }
-        }
+        ExitExport(entry)
         return
     }
     ExportGate(entry, ExportKind.HISTORY) { valid ->
