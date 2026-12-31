@@ -72,7 +72,11 @@ internal fun RecipientReviewScene(
         ethChain,
     )
     val assets = SwapAssetsData(data = listOf(btc, wbtc), zecAsset = zec)
-    val recipient = if (empty) "" else if (qr) "ethereum:$address@1" else address
+    val recipient = when {
+        empty || contact != null -> ""
+        qr -> "ethereum:$address@1"
+        else -> address
+    }
     if (screen.startsWith("recipient-pay")) {
         val state = PayInternalState(
             address = recipient, selectedABContact = contact, asset = selected,
