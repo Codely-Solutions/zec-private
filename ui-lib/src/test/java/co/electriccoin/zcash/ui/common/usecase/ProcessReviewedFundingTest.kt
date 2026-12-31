@@ -63,6 +63,25 @@ class ProcessReviewedFundingTest {
     }
 
     @Test
+    fun onlyDefinitiveRefusalAfterAdmissionClosesTheReservation() = runTest {
+        val reservations = mutableListOf<SwapFundingReservation>()
+        coEvery { metadata.reserveSwapFunding(capture(reservations)) } returns true
+        val funding = ProcessSwapTransactionUseCase(metadata, swaps)
+        for (missingAnchor in listOf(false, true)) {
+            assertFailsWith<IllegalStateException> {
+                funding.submitReviewedFunding(proposal, account, { true }) { admission ->
+                    admission.beforeCreation()
+                    if (missingAnchor) admission.onMissingAnchor()
+                    error("creation failed")
+                }
+            }
+        }
+        coVerify(exactly = 0) { metadata.markSwapFundingNotSubmitted(refEq(reservations.first())) }
+        coVerify(exactly = 1) { metadata.markSwapFundingNotSubmitted(refEq(reservations.last())) }
+        coVerify(exactly = 0) { swaps.submitDepositTransaction(any(), any()) }
+    }
+
+    @Test
     fun walletCreatedTransactionWithoutBroadcastDoesNotNotifyProvider() = runTest {
         coEvery { metadata.reserveSwapFunding(any()) } returns true
         val funding = ProcessSwapTransactionUseCase(metadata, swaps).apply { notifications = backgroundScope }

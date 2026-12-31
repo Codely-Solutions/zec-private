@@ -216,6 +216,14 @@ class AccountDataSourceImpl(
                             .combine(selectedAccountUUIDProvider.uuid) { rows, saved ->
                                 AccountRows(sdkAccounts, selectedId(sdkAccounts, saved), rows.filterNotNull())
                             }
+                            // Retain receivers during a roster refresh, but always use the current wallet balances.
+                            .combine(synchronizer.walletBalances) { accounts, balances ->
+                                accounts.copy(
+                                    balances = balances,
+                                    supportsPq = balances?.values?.any { it.tpq.spendable.value > 0L } == true &&
+                                        synchronizer.supportsTPQSpending,
+                                )
+                            }
                     }
                     ?: flowOf(null)
             }.retainWhileWalletExists(persistableWalletProvider)
@@ -271,7 +279,7 @@ class AccountDataSourceImpl(
 
     private fun AccountRows.availableAccounts(): List<WalletAccount>? =
         rows.takeUnless { it.isEmpty() && members.isNotEmpty() }
-            ?.map { createWalletAccount(it, it.account.accountUuid == selected) }
+            ?.map { createWalletAccount(it) }
             ?.sortedDescending()
 
     override val selectedAccount: Flow<WalletAccount?> =
@@ -294,7 +302,7 @@ class AccountDataSourceImpl(
             val registered = snapshot.members.count(::isLedgerAccount)
             snapshot.rows.filter { isLedgerAccount(it.account) }
                 .takeIf { it.size == registered }
-                ?.map { createWalletAccount(it, it.account.accountUuid == snapshot.selected) as LedgerAccount }
+                ?.map { snapshot.createWalletAccount(it) as LedgerAccount }
         }.first()
 
     override suspend fun getSelectedAccount() = withContext(Dispatchers.IO) { selectedAccount.filterNotNull().first() }
@@ -647,19 +655,21 @@ class AccountDataSourceImpl(
      * address that such an account does not have. Its name is the one stored in the wallet database,
      * else the default view-only name.
      */
-    private fun createWalletAccount(snapshot: AccountSnapshot, isSelected: Boolean): WalletAccount {
+    private fun AccountRows.createWalletAccount(snapshot: AccountSnapshot): WalletAccount {
         val sdkAccount = snapshot.account
+        val balance = balances?.get(sdkAccount.accountUuid)
+        val isSelected = sdkAccount.accountUuid == selected
         return when {
             isLedgerAccount(sdkAccount) -> {
                 LedgerAccount(
                     sdkAccount = sdkAccount,
                     unifiedAddress = snapshot.unifiedAddress,
                     transparentAddress = requireNotNull(snapshot.transparentAddress),
-                    orchardBalance = snapshot.balance?.orchard,
-                    ironwoodBalance = snapshot.balance?.ironwood,
-                    transparentBalance = snapshot.balance?.unshielded,
-                    transparentLocked = snapshot.balance?.unshieldedLocked,
-                    pqBalance = snapshot.balance?.tpq,
+                    orchardBalance = balance?.orchard,
+                    ironwoodBalance = balance?.ironwood,
+                    transparentBalance = balance?.unshielded,
+                    transparentLocked = balance?.unshieldedLocked,
+                    pqBalance = balance?.tpq,
                     isSelected = isSelected,
                     deviceIdentity = snapshot.ledgerBinding?.deviceIdentityEncoding,
                     zip32AccountIndex = snapshot.ledgerBinding?.zip32AccountIndex,
@@ -671,11 +681,11 @@ class AccountDataSourceImpl(
                     sdkAccount = sdkAccount,
                     unifiedAddress = snapshot.unifiedAddress,
                     transparentAddress = requireNotNull(snapshot.transparentAddress),
-                    orchardBalance = snapshot.balance?.orchard,
-                    ironwoodBalance = snapshot.balance?.ironwood,
-                    transparentBalance = snapshot.balance?.unshielded,
-                    transparentLocked = snapshot.balance?.unshieldedLocked,
-                    pqBalance = snapshot.balance?.tpq,
+                    orchardBalance = balance?.orchard,
+                    ironwoodBalance = balance?.ironwood,
+                    transparentBalance = balance?.unshielded,
+                    transparentLocked = balance?.unshieldedLocked,
+                    pqBalance = balance?.tpq,
                     isSelected = isSelected,
                 )
             }
@@ -685,12 +695,12 @@ class AccountDataSourceImpl(
                     sdkAccount = sdkAccount,
                     unifiedAddress = snapshot.unifiedAddress,
                     transparentAddress = snapshot.transparentAddress,
-                    orchardBalance = snapshot.balance?.orchard,
-                    saplingBalance = snapshot.balance?.sapling,
-                    ironwoodBalance = snapshot.balance?.ironwood,
-                    transparentBalance = snapshot.balance?.unshielded,
-                    transparentLocked = snapshot.balance?.unshieldedLocked,
-                    pqBalance = snapshot.balance?.tpq,
+                    orchardBalance = balance?.orchard,
+                    saplingBalance = balance?.sapling,
+                    ironwoodBalance = balance?.ironwood,
+                    transparentBalance = balance?.unshielded,
+                    transparentLocked = balance?.unshieldedLocked,
+                    pqBalance = balance?.tpq,
                     isSelected = isSelected,
                     name = displayName(sdkAccount),
                     customName = sdkAccount.customViewOnlyName(),
@@ -704,13 +714,13 @@ class AccountDataSourceImpl(
                     unifiedAddress = snapshot.unifiedAddress,
                     transparentAddress = requireNotNull(snapshot.transparentAddress),
                     saplingAddress = snapshot.saplingAddress!!,
-                    supportsPq = snapshot.supportsPq,
-                    orchardBalance = snapshot.balance?.orchard,
-                    saplingBalance = snapshot.balance?.sapling,
-                    ironwoodBalance = snapshot.balance?.ironwood,
-                    transparentBalance = snapshot.balance?.unshielded,
-                    transparentLocked = snapshot.balance?.unshieldedLocked,
-                    pqBalance = snapshot.balance?.tpq,
+                    supportsPq = supportsPq && (balance?.tpq?.spendable?.value ?: 0L) > 0L,
+                    orchardBalance = balance?.orchard,
+                    saplingBalance = balance?.sapling,
+                    ironwoodBalance = balance?.ironwood,
+                    transparentBalance = balance?.unshielded,
+                    transparentLocked = balance?.unshieldedLocked,
+                    pqBalance = balance?.tpq,
                     isSelected = isSelected,
                 )
             }
@@ -732,16 +742,13 @@ class AccountDataSourceImpl(
 
     private fun observeAccount(synchronizer: Synchronizer, account: Account): Flow<AccountSnapshot> =
         combine(
-            observeAccountBalance(synchronizer, account),
             observeUnifiedAddress(synchronizer, account),
             observeTransparentAddress(synchronizer, account),
             observeSaplingAddress(synchronizer, account),
             observeLedgerBinding(account),
-        ) { balance, unified, transparent, sapling, binding ->
+        ) { unified, transparent, sapling, binding ->
             AccountSnapshot(
                 account = account,
-                balance = balance,
-                supportsPq = (balance?.tpq?.spendable?.value ?: 0L) > 0L && synchronizer.supportsTPQSpending,
                 unifiedAddress = unified,
                 transparentAddress = transparent,
                 saplingAddress = sapling,
@@ -791,14 +798,6 @@ class AccountDataSourceImpl(
         }
     }
 
-    /**
-     * The account's full balance snapshot, or null while the synchronizer hasn't reported one yet
-     * — see [allAccounts]'s kdoc for the null-propagation contract this feeds.
-     */
-    private fun observeAccountBalance(synchronizer: Synchronizer, sdkAccount: Account): Flow<AccountBalance?> =
-        synchronizer.walletBalances
-            .map { balances -> balances?.get(sdkAccount.accountUuid) }
-
     private fun observeTransparentAddress(synchronizer: Synchronizer, sdkAccount: Account): Flow<String?> =
         flow {
             emit(resolveTransparentReceiver(
@@ -844,6 +843,8 @@ private data class AccountRows(
     val members: List<Account>,
     val selected: AccountUuid?,
     val rows: List<AccountSnapshot>,
+    val balances: Map<AccountUuid, AccountBalance>? = null,
+    val supportsPq: Boolean = false,
 ) {
     fun retainMembers(previous: AccountRows?): AccountRows {
         if (isComplete || previous == null) return this
@@ -863,8 +864,6 @@ private data class AccountRows(
 
 private data class AccountSnapshot(
     val account: Account,
-    val balance: AccountBalance?,
-    val supportsPq: Boolean,
     val unifiedAddress: String,
     val transparentAddress: String?,
     val saplingAddress: String?,

@@ -280,11 +280,13 @@ class AccountDataSourceImplTest : AccountSourceFixture() {
     }
 
     @Test
-    fun retainedAddressImmediatelyShowsTheNewRegisteredName() = runBlocking {
+    fun retainedAddressFollowsNameAndBalanceWhileReceiverRefreshStalls() = runBlocking {
         val roster = MutableStateFlow(listOf(viewOnlyMember("Travel")))
+        fun funds(value: Long) = accountBalance(value, 0L).mapKeys { roster.value.single().accountUuid }
+        val balances = MutableStateFlow<Map<AccountUuid, AccountBalance>?>(funds(500L))
         val resume = CompletableDeferred<Unit>()
         val source = dataSource(
-            MutableStateFlow(null),
+            balances,
             roster = roster,
             beforeAddress = { if (it > 1) resume.await() },
         )
@@ -294,6 +296,11 @@ class AccountDataSourceImplTest : AccountSourceFixture() {
                 roster.value = listOf(viewOnlyMember("Savings"))
                 val renamed = source.selectedAccount.first { (it as? ViewOnlyAccount)?.customName == "Savings" }
                 assertEquals(prior.unifiedAddress, assertNotNull(renamed).unifiedAddress)
+                assertEquals(Zatoshi(500L), renamed.unifiedBalance?.available)
+                balances.value = funds(20L)
+                source.selectedAccount.first { it?.unifiedBalance?.available == Zatoshi(20L) }
+                balances.value = null
+                source.selectedAccount.first { it != null && it.unifiedBalance == null }
                 assertFalse(IsAccountNameTakenUseCase(source, EditAccountFixtures.context)("Travel"))
             }
         } finally {

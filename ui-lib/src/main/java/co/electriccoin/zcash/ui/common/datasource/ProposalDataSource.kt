@@ -114,6 +114,7 @@ class PaymentSubmissionAdmission(
     val beforeFirstSubmission: () -> Unit,
     val onBroadcastAttempt: (String) -> Unit = {},
     val submitDeadline: kotlin.time.Instant? = null,
+    val onMissingAnchor: () -> Unit = {},
 ) {
     internal fun guardedBy(guard: () -> Unit) = PaymentSubmissionAdmission(
         beforeCreation = {
@@ -126,6 +127,7 @@ class PaymentSubmissionAdmission(
         },
         onBroadcastAttempt = onBroadcastAttempt,
         submitDeadline = submitDeadline,
+        onMissingAnchor = onMissingAnchor,
     )
 }
 
@@ -340,7 +342,13 @@ class ProposalDataSourceImpl(
     ): SubmitResult =
         when (payment) {
             is ApprovedSdkPayment.Software -> submitTransactionInternal(MULTI_SUBMIT_TAG, admission) { sync, admit ->
-                payment.signer.create(sync.broadcaster, payment.proposal, admission.submitDeadline, admit)
+                try {
+                    payment.signer.create(sync.broadcaster, payment.proposal, admission.submitDeadline, admit)
+                } catch (error: TransactionEncoderException.AnchorNotFoundException) {
+                    // Native creation resolves every anchor before storing any transaction in the proposal.
+                    admission.onMissingAnchor()
+                    throw error
+                }
             }
 
             is ApprovedSdkPayment.Hardware ->

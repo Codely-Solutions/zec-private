@@ -41,6 +41,7 @@ class ProcessSwapTransactionUseCase(
         val version = walletWriteAccess.token()
         val reservation = SwapFundingReservation(proposal, account, version, UUID.randomUUID().toString())
         val enteredSdk = AtomicBoolean(false)
+        val missingAnchor = AtomicBoolean(false)
         val attempted = ConcurrentHashMap.newKeySet<String>()
         val checkFunding = {
             check(permits() && walletWriteAccess.permits(version)) { "The reviewed swap funding expired." }
@@ -56,6 +57,7 @@ class ProcessSwapTransactionUseCase(
                     checkFunding()
                     check(enteredSdk.compareAndSet(false, true))
                 },
+                onMissingAnchor = { missingAnchor.set(true) },
                 beforeFirstSubmission = checkFunding,
                 onBroadcastAttempt = { attempted.add(it) },
                 submitDeadline = proposal.quote.deadline,
@@ -72,7 +74,7 @@ class ProcessSwapTransactionUseCase(
             }
             return result
         } finally {
-            if (!enteredSdk.get()) {
+            if (!enteredSdk.get() || (missingAnchor.get() && attempted.isEmpty())) {
                 // A cancelled write can have reached disk. Update only this exact reservation.
                 withContext(NonCancellable) { metadataRepository.markSwapFundingNotSubmitted(reservation) }
             }

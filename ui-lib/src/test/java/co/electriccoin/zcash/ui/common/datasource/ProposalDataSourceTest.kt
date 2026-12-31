@@ -302,6 +302,24 @@ class ProposalDataSourceTest {
     }
 
     @Test
+    fun missingAnchorRefusesCreationEvenWithAnAdditionalApprovalGuard() = runBlocking {
+        with(ApprovedPayment()) {
+            val failure = cash.z.ecc.android.sdk.exception.TransactionEncoderException.AnchorNotFoundException(
+                cash.z.ecc.android.sdk.model.BlockHeight.new(1_000_000L), IllegalStateException()
+            )
+            coEvery { broadcaster.createProposedTransactions(proposal, any(), any()) } throws failure
+            var refused = false
+            val admission = PaymentSubmissionAdmission({}, {}, onMissingAnchor = { refused = true }).guardedBy {}
+            val thrown = assertFailsWith<Exception> {
+                dataSource.submitApprovedTransaction(payment, admission)
+            }
+            kotlin.test.assertSame(failure, thrown)
+            assertEquals(true, refused)
+            coVerify(exactly = 0) { broadcaster.submit(any(), any()) }
+        }
+    }
+
+    @Test
     fun interruptedCreationWithAnActiveCallerIsUncertainAndNeverBroadcasts() = runBlocking {
         with(ApprovedPayment()) {
             coEvery { broadcaster.createProposedTransactions(proposal, any(), any()) } throws
