@@ -89690,63 +89690,79 @@ index 000000000..c62a2437e
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanBottomItems.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanBottomItems.kt
-index 6dc25cfbc..a1eda0761 100644
+index 6dc25cfbc..30af6a3dc 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanBottomItems.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanBottomItems.kt
-@@ -3,0 +4,7 @@ import androidx.compose.foundation.Image
+@@ -3,0 +4,9 @@ import androidx.compose.foundation.Image
 +import androidx.compose.foundation.relocation.BringIntoViewRequester
 +import androidx.compose.foundation.relocation.bringIntoViewRequester
 +import androidx.compose.runtime.LaunchedEffect
 +import androidx.compose.runtime.remember
++import androidx.compose.runtime.rememberCoroutineScope
++import kotlinx.coroutines.launch
 +import androidx.compose.ui.semantics.LiveRegionMode
 +import androidx.compose.ui.semantics.liveRegion
 +import androidx.compose.ui.semantics.semantics
-@@ -37,0 +45,2 @@ fun ScanBottomItems(
+@@ -37,0 +47,2 @@ fun ScanBottomItems(
 +    onImport: (() -> Unit)? = null,
 +    cameraAvailable: Boolean = true,
-@@ -41 +50 @@ fun ScanBottomItems(
+@@ -38,0 +50,8 @@ fun ScanBottomItems(
++    // A retry can produce the same warning, so it may not trigger another state emission.
++    val warning = remember { BringIntoViewRequester() }
++    val scope = rememberCoroutineScope()
++    fun retry(action: () -> Unit) {
++        scope.launch { warning.bringIntoView() }
++        action()
++    }
++
+@@ -41 +60,2 @@ fun ScanBottomItems(
 -            failureText = scanFailureText(validationResult, scanState, invalidQrText),
++            warning = warning,
 +            failureText = scanFailureText(validationResult, scanState, invalidQrText, cameraAvailable),
-@@ -46,0 +56,10 @@ fun ScanBottomItems(
+@@ -46,0 +67,10 @@ fun ScanBottomItems(
 +        if (onImport != null) {
 +            ZashiButton(
 +                modifier = Modifier.fillMaxWidth(),
-+                onClick = onImport,
++                onClick = { retry(onImport) },
 +                text = stringResource(R.string.scan_open_qr_image),
 +                colors = ZashiButtonDefaults.secondaryColors()
 +            )
 +            Spacer(modifier = Modifier.height(8.dp))
 +        }
 +
-@@ -87,0 +107 @@ private fun scanFailureText(
+@@ -53 +83 @@ fun ScanBottomItems(
+-                onClick = onPaste,
++                onClick = { retry(onPaste) },
+@@ -87,0 +118 @@ private fun scanFailureText(
 +    cameraAvailable: Boolean,
-@@ -90,0 +111 @@ private fun scanFailureText(
+@@ -90,0 +122 @@ private fun scanFailureText(
 +            ScanValidationState.UNAVAILABLE -> stringResource(R.string.scan_check_unavailable)
-@@ -97 +118 @@ private fun scanFailureText(
+@@ -97 +129 @@ private fun scanFailureText(
 -    return when (scanState) {
 +    return validationFailureText ?: when (scanState) {
-@@ -106 +127 @@ private fun scanFailureText(
+@@ -106 +138 @@ private fun scanFailureText(
 -            stringResource(id = R.string.scan_state_failed)
 +            if (cameraAvailable) stringResource(id = R.string.scan_state_failed) else null
-@@ -109,3 +130 @@ private fun scanFailureText(
+@@ -109,3 +141 @@ private fun scanFailureText(
 -        ScanScreenState.Scanning -> {
 -            validationFailureText
 -        }
 +        ScanScreenState.Scanning -> null
-@@ -120 +139 @@ private fun scanFailureText(
+@@ -120 +150 @@ private fun scanFailureText(
 -private fun ScanInfoRow(
 +internal fun ScanInfoRow(
-@@ -124,0 +144,4 @@ private fun ScanInfoRow(
-+    val warning = remember { BringIntoViewRequester() }
+@@ -122,0 +153 @@ private fun ScanInfoRow(
++    warning: BringIntoViewRequester = remember { BringIntoViewRequester() },
+@@ -124,0 +156,3 @@ private fun ScanInfoRow(
 +    LaunchedEffect(failureText) {
 +        if (failureText != null) warning.bringIntoView()
 +    }
-@@ -126 +149,3 @@ private fun ScanInfoRow(
+@@ -126 +160,3 @@ private fun ScanInfoRow(
 -        modifier = Modifier.fillMaxWidth(),
 +        modifier = Modifier.fillMaxWidth().bringIntoViewRequester(warning).semantics {
 +            if (failureText != null) liveRegion = LiveRegionMode.Polite
 +        },
-@@ -129 +154 @@ private fun ScanInfoRow(
+@@ -129 +165 @@ private fun ScanInfoRow(
 -        Image(painter = painterResource(R.drawable.ic_scan_info), contentDescription = messageText)
 +        Image(painter = painterResource(R.drawable.ic_scan_info), contentDescription = null)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanCamera.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanCamera.kt
@@ -111267,10 +111283,10 @@ index 000000000..d8ce18e2b
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/ScanWarningTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/ScanWarningTest.kt
 new file mode 100644
-index 000000000..cd1bb2295
+index 000000000..a17a55f6d
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/ScanWarningTest.kt
-@@ -0,0 +1,170 @@
+@@ -0,0 +1,174 @@
 +package co.electriccoin.zcash.ui
 +
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -111353,8 +111369,12 @@ index 000000000..cd1bb2295
 +        compose.onNodeWithText(app.getString(R.string.scan_openSettings)).assertDoesNotExist()
 +        compose.onNodeWithText(app.getString(R.string.scan_open_qr_image))
 +            .performScrollTo().assertIsDisplayed().performClick()
++        compose.waitForIdle()
++        compose.onNodeWithText(app.getString(R.string.scan_check_unavailable)).assertIsDisplayed()
 +        compose.onNodeWithText(app.getString(R.string.scan_pasteLink))
 +            .performScrollTo().assertIsDisplayed().performClick()
++        compose.waitForIdle()
++        compose.onNodeWithText(app.getString(R.string.scan_check_unavailable)).assertIsDisplayed()
 +        assertEquals(listOf("image", "paste"), events)
 +    }
 +

@@ -5,6 +5,8 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -45,8 +47,17 @@ fun ScanBottomItems(
     onImport: (() -> Unit)? = null,
     cameraAvailable: Boolean = true,
 ) {
+    // A retry can produce the same warning, so it may not trigger another state emission.
+    val warning = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
+    fun retry(action: () -> Unit) {
+        scope.launch { warning.bringIntoView() }
+        action()
+    }
+
     Column(modifier) {
         ScanInfoRow(
+            warning = warning,
             failureText = scanFailureText(validationResult, scanState, invalidQrText, cameraAvailable),
             infoText = infoText
         )
@@ -56,7 +67,7 @@ fun ScanBottomItems(
         if (onImport != null) {
             ZashiButton(
                 modifier = Modifier.fillMaxWidth(),
-                onClick = onImport,
+                onClick = { retry(onImport) },
                 text = stringResource(R.string.scan_open_qr_image),
                 colors = ZashiButtonDefaults.secondaryColors()
             )
@@ -69,7 +80,7 @@ fun ScanBottomItems(
                     Modifier
                         .fillMaxWidth()
                         .testTag(ScanTag.PASTE_BUTTON),
-                onClick = onPaste,
+                onClick = { retry(onPaste) },
                 text = stringResource(id = R.string.scan_pasteLink),
                 colors = ZashiButtonDefaults.secondaryColors()
             )
@@ -139,9 +150,9 @@ private fun scanFailureText(
 internal fun ScanInfoRow(
     failureText: String?,
     infoText: String?,
+    warning: BringIntoViewRequester = remember { BringIntoViewRequester() },
 ) {
     val messageText = failureText ?: infoText ?: return
-    val warning = remember { BringIntoViewRequester() }
     LaunchedEffect(failureText) {
         if (failureText != null) warning.bringIntoView()
     }
