@@ -14,6 +14,9 @@
     <string name="private_support_software_only">In-app donations currently require a software wallet. Hardware and view-only accounts can use the published address in a compatible wallet.</string>
     <string name="private_support_add_message">Add a message (optional)</string>
     <string name="private_support_hide_message">Hide message</string>
+    <string name="private_support_edit_message">Message attached · Edit</string>
+    <string name="private_support_shorten_message">Message too long · Edit</string>
+    <string name="private_support_replace_message">Replace missing message</string>
     <string name="private_support_review">Review donation</string>
     <string name="private_support_invitation">Swap completed. Would you like to support development?</string>
     <string name="private_support_not_now">Not now</string>

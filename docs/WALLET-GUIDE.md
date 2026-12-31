@@ -28,9 +28,9 @@ When Home offers **Shield**, tap it to review the transfer. If you’ve hidden b
 
 For a payment to one person, open **Activity**, select the payment and tap **More**. With balances visible, you can see the full address the wallet recorded. Tap the address to copy it. A payment to several recipients shows only one. **Address in this wallet** identifies your account and can differ from the address originally used.
 
-**Request a payment.** Show the QR code or tap **Share payment link** to choose a messaging app. **Copy payment link** puts the link on your clipboard instead. Anyone with the code or link can read the memo.
+**Request a payment.** Show the QR code or tap **Share payment link** to choose a messaging app. **Copy payment link** puts the link on your clipboard instead. With a memo, the buttons say **Share link with memo** and **Copy link with memo**. Anyone with the code or link can read the memo.
 
-**Pay a request on this phone.** Open **Send** and paste the entire `zcash:` link into **Address or payment link**. Tap **Review payment link**. If you already entered an amount or message, clear them only if you want to discard that draft. Check the address, amount and memo before approving.
+**Pay a request on this phone.** Open **Send** and paste the entire `zcash:` link into **Address or payment link**. If **Clear amount and message** appears, tap it only if you want to discard your draft. Then tap **Review payment link**. Check the address, amount and memo before approving.
 
 You can also choose **Paste link** from the scanner. For a QR code in a screenshot, tap the QR icon beside the address, then the gallery icon. If the camera is unavailable, tap **Open QR image**. Choose an image with just one code.
 

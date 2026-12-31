@@ -28,6 +28,7 @@ import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.screen.send.model.AmountState
 import co.electriccoin.zcash.ui.screen.send.model.MemoState
+import co.electriccoin.zcash.ui.screen.send.model.needsReplacement
 import co.electriccoin.zcash.ui.screen.send.view.SendFormAmountTextField
 import co.electriccoin.zcash.ui.screen.send.view.SendFormMemoTextField
 
@@ -71,10 +72,12 @@ internal fun DonationView(
             )
             ZashiButton(
                 text = stringResource(
-                    if (state.memoExpanded) {
-                        R.string.private_support_hide_message
-                    } else {
-                        R.string.private_support_add_message
+                    when {
+                        state.memoExpanded -> R.string.private_support_hide_message
+                        state.memoState.needsReplacement -> R.string.private_support_replace_message
+                        state.memoState is MemoState.TooLong -> R.string.private_support_shorten_message
+                        state.memoState.text.isNotEmpty() -> R.string.private_support_edit_message
+                        else -> R.string.private_support_add_message
                     }
                 ),
                 onClick = onToggleMemo,

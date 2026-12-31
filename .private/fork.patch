@@ -2294,7 +2294,7 @@ index 000000000..3a82cb929
 +See the [wallet guide](WALLET-GUIDE.md) for instructions and [privacy](PRIVACY.md) before sharing diagnostics.
 diff --git a/docs/WALLET-GUIDE.md b/docs/WALLET-GUIDE.md
 new file mode 100644
-index 000000000..3ac8e74af
+index 000000000..bb52aff7c
 --- /dev/null
 +++ b/docs/WALLET-GUIDE.md
 @@ -0,0 +1,111 @@
@@ -2328,9 +2328,9 @@ index 000000000..3ac8e74af
 +
 +For a payment to one person, open **Activity**, select the payment and tap **More**. With balances visible, you can see the full address the wallet recorded. Tap the address to copy it. A payment to several recipients shows only one. **Address in this wallet** identifies your account and can differ from the address originally used.
 +
-+**Request a payment.** Show the QR code or tap **Share payment link** to choose a messaging app. **Copy payment link** puts the link on your clipboard instead. Anyone with the code or link can read the memo.
++**Request a payment.** Show the QR code or tap **Share payment link** to choose a messaging app. **Copy payment link** puts the link on your clipboard instead. With a memo, the buttons say **Share link with memo** and **Copy link with memo**. Anyone with the code or link can read the memo.
 +
-+**Pay a request on this phone.** Open **Send** and paste the entire `zcash:` link into **Address or payment link**. Tap **Review payment link**. If you already entered an amount or message, clear them only if you want to discard that draft. Check the address, amount and memo before approving.
++**Pay a request on this phone.** Open **Send** and paste the entire `zcash:` link into **Address or payment link**. If **Clear amount and message** appears, tap it only if you want to discard your draft. Then tap **Review payment link**. Check the address, amount and memo before approving.
 +
 +You can also choose **Paste link** from the scanner. For a QR code in a screenshot, tap the QR icon beside the address, then the gallery icon. If the camera is unavailable, tap **Open QR image**. Choose an image with just one code.
 +
@@ -77954,10 +77954,10 @@ index 000000000..20b0714ac
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/donation/DonationView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/donation/DonationView.kt
 new file mode 100644
-index 000000000..bbbb29ccf
+index 000000000..2c6e14dc7
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/donation/DonationView.kt
-@@ -0,0 +1,159 @@
+@@ -0,0 +1,162 @@
 +package co.electriccoin.zcash.ui.screen.donation
 +
 +import androidx.activity.compose.BackHandler
@@ -77988,6 +77988,7 @@ index 000000000..bbbb29ccf
 +import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 +import co.electriccoin.zcash.ui.screen.send.model.AmountState
 +import co.electriccoin.zcash.ui.screen.send.model.MemoState
++import co.electriccoin.zcash.ui.screen.send.model.needsReplacement
 +import co.electriccoin.zcash.ui.screen.send.view.SendFormAmountTextField
 +import co.electriccoin.zcash.ui.screen.send.view.SendFormMemoTextField
 +
@@ -78031,10 +78032,12 @@ index 000000000..bbbb29ccf
 +            )
 +            ZashiButton(
 +                text = stringResource(
-+                    if (state.memoExpanded) {
-+                        R.string.private_support_hide_message
-+                    } else {
-+                        R.string.private_support_add_message
++                    when {
++                        state.memoExpanded -> R.string.private_support_hide_message
++                        state.memoState.needsReplacement -> R.string.private_support_replace_message
++                        state.memoState is MemoState.TooLong -> R.string.private_support_shorten_message
++                        state.memoState.text.isNotEmpty() -> R.string.private_support_edit_message
++                        else -> R.string.private_support_add_message
 +                    }
 +                ),
 +                onClick = onToggleMemo,
@@ -107559,10 +107562,10 @@ Kk$Jm+-+us)Rn*`B
 
 diff --git a/ui-lib/src/main/res/ui/common/values-es/private_actions.xml b/ui-lib/src/main/res/ui/common/values-es/private_actions.xml
 new file mode 100644
-index 000000000..c72b31bec
+index 000000000..8a6d714a7
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values-es/private_actions.xml
-@@ -0,0 +1,59 @@
+@@ -0,0 +1,62 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <string name="authentication_unavailable_remedy">Autenticación no disponible. Revisa el bloqueo de pantalla en los ajustes de Android y vuelve a intentarlo.</string>
@@ -107581,6 +107584,9 @@ index 000000000..c72b31bec
 +    <string name="private_support_software_only">Para donar desde la app necesitas una billetera de software. Si usas una cuenta de hardware o de solo lectura, puedes enviar la donación a la dirección publicada desde una billetera compatible.</string>
 +    <string name="private_support_add_message">Agregar un mensaje (opcional)</string>
 +    <string name="private_support_hide_message">Ocultar mensaje</string>
++    <string name="private_support_edit_message">Mensaje adjunto · Editar</string>
++    <string name="private_support_shorten_message">Mensaje demasiado largo · Editar</string>
++    <string name="private_support_replace_message">Reemplazar mensaje perdido</string>
 +    <string name="private_support_review">Revisar donación</string>
 +    <string name="private_support_invitation">Intercambio completado. ¿Quieres apoyar el desarrollo?</string>
 +    <string name="private_support_not_now">Ahora no</string>
@@ -109927,10 +109933,10 @@ index 000000000..f553caa24
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/non_translatable/values/private_strings.xml b/ui-lib/src/main/res/ui/non_translatable/values/private_strings.xml
 new file mode 100644
-index 000000000..055aeebfc
+index 000000000..4d027e42e
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/non_translatable/values/private_strings.xml
-@@ -0,0 +1,54 @@
+@@ -0,0 +1,57 @@
 +<resources>
 +    <string name="private_wallet_transaction_fee">Zcash network fee</string>
 +    <string name="private_provider_costs">NEAR platform fee</string>
@@ -109947,6 +109953,9 @@ index 000000000..055aeebfc
 +    <string name="private_support_software_only">In-app donations currently require a software wallet. Hardware and view-only accounts can use the published address in a compatible wallet.</string>
 +    <string name="private_support_add_message">Add a message (optional)</string>
 +    <string name="private_support_hide_message">Hide message</string>
++    <string name="private_support_edit_message">Message attached · Edit</string>
++    <string name="private_support_shorten_message">Message too long · Edit</string>
++    <string name="private_support_replace_message">Replace missing message</string>
 +    <string name="private_support_review">Review donation</string>
 +    <string name="private_support_invitation">Swap completed. Would you like to support development?</string>
 +    <string name="private_support_not_now">Not now</string>
@@ -137990,6 +137999,67 @@ index dcd6df2ab..cf256d14b 100644
 +            },
 @@ -356,0 +390 @@ class DisconnectVMTest {
 +                every { resolvedRows(any()) } returns accounts.filterNotNull()
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/donation/DonationMessageTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/donation/DonationMessageTest.kt
+new file mode 100644
+index 000000000..494c197f5
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/donation/DonationMessageTest.kt
+@@ -0,0 +1,55 @@
++package co.electriccoin.zcash.ui.screen.donation
++
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.screen.send.model.MemoState
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34], qualifiers = "es-w320dp-h560dp")
++class DonationMessageTest {
++    @get:Rule val compose = createComposeRule()
++
++    @Test
++    fun hidingTheEditorKeepsTheAttachmentVisibleWithoutShowingItsContent() {
++        val app = RuntimeEnvironment.getApplication()
++        val draft = mutableStateOf(DonationViewState(memoState = MemoState.new("private fixture")))
++        compose.setContent {
++            ZcashTheme {
++                DonationView(
++                    state = draft.value,
++                    onAmountChanged = {},
++                    onMemoChanged = { draft.value = draft.value.copy(memoState = it) },
++                    onToggleMemo = { draft.value = draft.value.copy(memoExpanded = !draft.value.memoExpanded) },
++                    onReview = { error("unexpected review") },
++                    onExternalAddresses = {},
++                    onBack = {},
++                )
++            }
++        }
++        fun button(label: Int) = compose.onNodeWithText(app.getString(label)).performScrollTo().assertIsDisplayed()
++        button(R.string.private_support_edit_message).performClick()
++        compose.onNodeWithText("private fixture").assertExists()
++        button(R.string.private_support_hide_message).performClick()
++        compose.onNodeWithText("private fixture").assertDoesNotExist()
++        button(R.string.private_support_edit_message)
++        compose.onNodeWithText(app.getString(R.string.private_support_add_message)).assertDoesNotExist()
++        compose.runOnIdle { draft.value = DonationViewState(memoState = MemoState.new("x".repeat(513))) }
++        button(R.string.private_support_shorten_message)
++        compose.runOnIdle { draft.value = DonationViewState(memoState = MemoState.TooLong("", 1024)) }
++        button(R.string.private_support_replace_message)
++        compose.runOnIdle { draft.value = DonationViewState() }
++        button(R.string.private_support_add_message)
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/donation/DonationPolicyTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/donation/DonationPolicyTest.kt
 new file mode 100644
 index 000000000..ad06c9220

@@ -16,6 +16,9 @@
     <string name="private_support_software_only">Para donar desde la app necesitas una billetera de software. Si usas una cuenta de hardware o de solo lectura, puedes enviar la donación a la dirección publicada desde una billetera compatible.</string>
     <string name="private_support_add_message">Agregar un mensaje (opcional)</string>
     <string name="private_support_hide_message">Ocultar mensaje</string>
+    <string name="private_support_edit_message">Mensaje adjunto · Editar</string>
+    <string name="private_support_shorten_message">Mensaje demasiado largo · Editar</string>
+    <string name="private_support_replace_message">Reemplazar mensaje perdido</string>
     <string name="private_support_review">Revisar donación</string>
     <string name="private_support_invitation">Intercambio completado. ¿Quieres apoyar el desarrollo?</string>
     <string name="private_support_not_now">Ahora no</string>
