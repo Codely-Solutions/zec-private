@@ -129414,7 +129414,7 @@ index b26eef1cd..37a4013a7 100644
 -            assertEquals(state, useCase().first())
 -        }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestZecUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestZecUseCaseTest.kt
-index 91626b622..c2d0b8fc5 100644
+index 91626b622..827b9a3da 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestZecUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestZecUseCaseTest.kt
 @@ -3,0 +4,10 @@ import androidx.navigation.NavBackStackEntry
@@ -129428,7 +129428,7 @@ index 91626b622..c2d0b8fc5 100644
 +import io.mockk.every
 +import io.mockk.mockk
 +import kotlinx.coroutines.test.runTest
-@@ -28,0 +39,90 @@ class NavigateToRequestZecUseCaseTest {
+@@ -28,0 +39,91 @@ class NavigateToRequestZecUseCaseTest {
 +    @Test
 +    fun showRetryOnlyIfTheUserIsStillOnTheSameAccount() = runTest {
 +        val router = RequestFakeNavigationRouter()
@@ -129472,7 +129472,8 @@ index 91626b622..c2d0b8fc5 100644
 +        assertEquals(NavigationCommand.Forward(listOf(ReceiveArgs, AddressReuseArgs)), show.resolve(entry))
 +        receive.requestShielded()
 +        val request = router.queued?.invoke(entry) as NavigationCommand.FromEntry
-+        val routes = listOf(RequestArgs(ReceiveAddressType.Unified.ordinal), ExchangeRateUnavailableArgs, AddressReuseArgs)
++        val routes =
++            listOf(RequestArgs(ReceiveAddressType.Unified.ordinal), ExchangeRateUnavailableArgs, AddressReuseArgs)
 +        assertEquals(NavigationCommand.Forward(routes), request.resolve(entry))
 +        revision++
 +        assertEquals(null, show.resolve(entry))
@@ -129519,10 +129520,10 @@ index 91626b622..c2d0b8fc5 100644
 +        assertEquals(null, router.queued)
 +    }
 +
-@@ -84,0 +185,2 @@ private class RequestFakeNavigationRouter : NavigationRouter {
+@@ -84,0 +186,2 @@ private class RequestFakeNavigationRouter : NavigationRouter {
 +    override val origins = NavigationOrigins()
 +    var queued: ((NavBackStackEntry?) -> NavigationCommand?)? = null
-@@ -101 +203,3 @@ private class RequestFakeNavigationRouter : NavigationRouter {
+@@ -101 +204,3 @@ private class RequestFakeNavigationRouter : NavigationRouter {
 -    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
 +    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
 +        queued = block

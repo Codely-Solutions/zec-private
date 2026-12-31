@@ -2982,7 +2982,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/IsScreenTimeoutDisabledDuringRestoreUseCaseTest.kt": "2d3477495540aa85fbf69d0cee3f9e22ee24ec90eab23ca5b2cebce82901bc6a",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/LedgerProposalDispatchTest.kt": "bfb715ccf8101c2274ebd5d6ccc630d7d99d60f6c540ec6aaa4a82334458f0a7",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToColorPickerUseCaseTest.kt": "fbcdbe804a1a0d58b90221b2fe8a78447eab3e874e0f0adc9902c02973283dc5",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestZecUseCaseTest.kt": "f8f1223349ca2b225fe7ce0f8beea2925d99f4673cea0bde00abd7569a4db64a",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestZecUseCaseTest.kt": "8bdece4dbaa3af9a67cbda638828101d5b656f37c74941615bd31a0835376d90",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToScanGenericAddressUseCaseTest.kt": "6c26b9b5c37768242bd25f4d045eca5b312ad99299eb4480923b34b7e62e5057",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectABSwapRecipientUseCaseTest.kt": "310124868199713e3a5c718cb3bf1c4c96ff219f04fabf49f8f7a8ecdc12bdf9",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectFiatCurrencyUseCaseTest.kt": "0b125e69a7ba8c705040dc323ab4a8f705c253c9f785fe09c1df6e33d0256124",

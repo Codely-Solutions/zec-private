@@ -79,7 +79,8 @@ class NavigateToRequestZecUseCaseTest {
         assertEquals(NavigationCommand.Forward(listOf(ReceiveArgs, AddressReuseArgs)), show.resolve(entry))
         receive.requestShielded()
         val request = router.queued?.invoke(entry) as NavigationCommand.FromEntry
-        val routes = listOf(RequestArgs(ReceiveAddressType.Unified.ordinal), ExchangeRateUnavailableArgs, AddressReuseArgs)
+        val routes =
+            listOf(RequestArgs(ReceiveAddressType.Unified.ordinal), ExchangeRateUnavailableArgs, AddressReuseArgs)
         assertEquals(NavigationCommand.Forward(routes), request.resolve(entry))
         revision++
         assertEquals(null, show.resolve(entry))
