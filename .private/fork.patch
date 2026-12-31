@@ -2291,10 +2291,10 @@ index 000000000..3a82cb929
 +See the [wallet guide](WALLET-GUIDE.md) for instructions and [privacy](PRIVACY.md) before sharing diagnostics.
 diff --git a/docs/WALLET-GUIDE.md b/docs/WALLET-GUIDE.md
 new file mode 100644
-index 000000000..4c734d88b
+index 000000000..8724e2f2c
 --- /dev/null
 +++ b/docs/WALLET-GUIDE.md
-@@ -0,0 +1,122 @@
+@@ -0,0 +1,128 @@
 +# ZEC Private: Android Zcash wallet guide
 +
 +## Installation and updates
@@ -2387,6 +2387,12 @@ index 000000000..4c734d88b
 +Let the scan finish before checking the total.
 +
 +Your words alone can’t restore contacts, notes or swap details. Read the reset confirmation carefully. Deleting local backups affects every wallet on this device.
++
++### Watch an account on a second phone
++
++On the first phone, select the account and open **Advanced Settings → Export Viewing Key**. Choose **Full Viewing Key**, review the warnings and reveal the code in private. Anyone who copies it can keep tracking payments to and from that account. The key cannot spend your ZEC.
++
++On the second phone, open the account list. Choose **Add Account → Import full viewing key**, then tap **Scan QR code**. Use a key for the same network that includes Orchard. An incoming viewing key won’t work. Start scanning at or before the first payment to include older activity.
 +
 +### Ironwood migration
 +
@@ -23169,6 +23175,21 @@ index 51193fc1e..3c53fd21e 100644
 +            val permits = access.capture()
 +            if (permits != null && vm.canPickImage) gallery.begin(permits, consume) else null
 +        },
+diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKState.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKState.kt
+index 305cecf55..45e775343 100644
+--- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKState.kt
++++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKState.kt
+@@ -3,0 +4,2 @@ import androidx.compose.runtime.Immutable
++import co.electriccoin.zcash.ui.common.model.VersionInfo
++import co.electriccoin.zcash.ui.common.usecase.ValidateUfvkUseCase
+@@ -55,2 +57,5 @@ internal object InvalidVKQrSheet {
+-        title = stringRes(R.string.view_only_invalid_qr_title),
+-        message = stringRes(R.string.view_only_invalid_qr_message),
++        title = stringRes(R.string.view_only_invalid_key_title),
++        message = stringRes(
++            R.string.view_only_invalid_key_message,
++            ValidateUfvkUseCase.keyPrefixOf(VersionInfo.NETWORK)
++        ),
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKVM.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKVM.kt
 index 3fcfe6745..294c58e8d 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKVM.kt
@@ -23317,53 +23338,86 @@ index 38c9b840b..e993be0cf 100644
 +            composable<ScanVKArgs> { ScanVKScreen(it.id) }
 @@ -128,0 +136 @@ internal class ViewOnlyNavContributorImpl : ViewOnlyNavContributor {
 +            dialogComposable<SelectionFailedVKArgs> { AlreadyImportedVKScreen(selectionFailed = true) }
+diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/di/FeatureViewingKeyModule.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/di/FeatureViewingKeyModule.kt
+index a5518e202..dd8686d1d 100644
+--- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/di/FeatureViewingKeyModule.kt
++++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/di/FeatureViewingKeyModule.kt
+@@ -38 +38 @@ import org.koin.dsl.module
+- * Wired in ZcashApplication.startKoin next to the Ledger, migration and voting modules.
++ * Wired in ZcashApplication.startKoin alongside the Ledger and migration modules.
 diff --git a/feature-viewing-key/src/main/res/values-es/strings.xml b/feature-viewing-key/src/main/res/values-es/strings.xml
-index 466001360..aac22d11f 100644
+index 466001360..36e225cc5 100644
 --- a/feature-viewing-key/src/main/res/values-es/strings.xml
 +++ b/feature-viewing-key/src/main/res/values-es/strings.xml
+@@ -9 +9 @@
+-    <string name="view_only_unsupported_message">Esta cuenta se importó con una clave de visualización. Puede ver su saldo y su actividad, pero no puede enviar, proteger, intercambiar, votar ni migrar fondos.</string>
++    <string name="view_only_unsupported_message">Aquí puedes consultar los pagos. Para enviar, proteger, intercambiar o migrar fondos, usa la billetera que puede gastarlos.</string>
 @@ -10,0 +11 @@
 +    <string name="view_only_receive_notice">Solo lectura. Puedes ver los pagos, pero no puedes gastar los fondos desde esta cuenta.</string>
 @@ -12 +12,0 @@
 -    <string name="view_only_integrations_disabled_info">Cambia de una cuenta de solo lectura a Zodl para usar Flexa.</string>
-@@ -32 +32 @@
+@@ -17 +17 @@
+-    <string name="view_only_add_account_import_subtitle">Consulta toda la actividad de la cuenta</string>
++    <string name="view_only_add_account_import_subtitle">Consulta el saldo y los pagos</string>
+@@ -31,2 +31,2 @@
+-    <string name="view_only_invalid_key_title">Esta clave no parece correcta</string>
 -    <string name="view_only_invalid_key_message">Una clave de visualización completa unificada empieza por “%1$s” y tiene más de 300 caracteres. Comprueba que no falten ni sobren caracteres y vuelve a pegarla.</string>
-+    <string name="view_only_invalid_key_message">Introduce una clave de visualización completa válida para esta red, que empiece por “%1$s” y contenga un receptor Orchard.</string>
-@@ -41,0 +42,3 @@
++    <string name="view_only_invalid_key_title">No se puede importar esta clave</string>
++    <string name="view_only_invalid_key_message">Usa una clave de visualización completa de esta red que incluya Orchard. Empieza por «%1$s». No se admiten claves solo para pagos entrantes.</string>
+@@ -36 +36 @@
+-    <string name="view_only_scan_info">Escanea el código QR de la clave de visualización</string>
++    <string name="view_only_scan_info">Escanea el QR de la clave de visualización completa</string>
+@@ -38 +37,0 @@
+-    <string name="view_only_invalid_qr_message">Este código QR no es una clave de visualización completa unificada válida. Asegúrate de escanear el código correcto, mantén el teléfono firme y vuelve a intentarlo con buena luz.</string>
+@@ -41,0 +41,3 @@
 +    <string name="view_only_selection_failed_title">Cuenta de solo lectura añadida</string>
 +    <string name="view_only_selection_failed_message">No se pudo guardar tu selección. Elige la nueva cuenta y mantén la aplicación abierta mientras se sincroniza.</string>
 +    <string name="view_only_selection_failed_close">Elegir cuenta</string>
-@@ -54 +57 @@
+@@ -54 +56 @@
 -    <string name="view_only_keep_open_description">Zodl está escaneando la cadena de bloques para recuperar las transacciones de esta cuenta. Las billeteras más antiguas pueden tardar horas en sincronizarse. Sigue estos pasos para evitar interrupciones:</string>
 +    <string name="view_only_keep_open_description">ZEC Private está escaneando la cadena de bloques para recuperar las transacciones de esta cuenta. Las billeteras más antiguas pueden tardar horas en sincronizarse. Sigue estos pasos para evitar interrupciones:</string>
-@@ -63 +66,2 @@
+@@ -63 +65,2 @@
 -    <string name="view_only_remove_message">Al eliminar esta cuenta se borran sus datos de Zodl en este dispositivo, pero se conservan tus contactos de la libreta de direcciones y los demás metadatos de la cuenta. Eliminar la cuenta no elimina su historial en la cadena. Puedes recuperarla cuando quieras volviendo a agregar la cuenta.</string>
 +    <string name="view_only_remove_named_title">¿Eliminar «%1$s»?</string>
 +    <string name="view_only_remove_message">Necesitarás la clave de visualización completa para volver a añadir esta cuenta. Al eliminarla del dispositivo, se conservan tus contactos, los metadatos de la cuenta y su historial en la cadena.</string>
-@@ -65,0 +70 @@
+@@ -65,0 +69 @@
 +    <string name="view_only_gift_destination">Este regalo se enviará a %1$s, una cuenta de solo lectura. Puedes ver los fondos aquí, pero no puedes gastarlos desde esta cuenta. El importe ya descuenta la comisión.</string>
 diff --git a/feature-viewing-key/src/main/res/values/strings.xml b/feature-viewing-key/src/main/res/values/strings.xml
-index 96a911cd4..df33c202d 100644
+index 96a911cd4..2d8747610 100644
 --- a/feature-viewing-key/src/main/res/values/strings.xml
 +++ b/feature-viewing-key/src/main/res/values/strings.xml
+@@ -9 +9 @@
+-    <string name="view_only_unsupported_message">This account was imported with a viewing key. It can see its balance and activity, but it cannot send, shield, swap, vote or migrate funds.</string>
++    <string name="view_only_unsupported_message">You can track payments here. To send, shield, swap or migrate funds, use the wallet that can spend them.</string>
 @@ -10,0 +11 @@
 +    <string name="view_only_receive_notice">View only. You can track payments here, but you can’t spend them from this account.</string>
 @@ -12 +12,0 @@
 -    <string name="view_only_integrations_disabled_info">Switch from a view-only account to Zodl to use Flexa.</string>
-@@ -32 +32 @@
+@@ -17 +17 @@
+-    <string name="view_only_add_account_import_subtitle">See all account activity</string>
++    <string name="view_only_add_account_import_subtitle">Track the balance and payments</string>
+@@ -31,2 +31,2 @@
+-    <string name="view_only_invalid_key_title">This key doesn’t look right</string>
 -    <string name="view_only_invalid_key_message">A Unified Full Viewing Key starts with “%1$s” and runs 300+ characters. Check for missing or extra characters, then paste it again.</string>
-+    <string name="view_only_invalid_key_message">Enter a valid full viewing key for this network, starting with “%1$s” and containing an Orchard receiver.</string>
-@@ -41,0 +42,3 @@
++    <string name="view_only_invalid_key_title">This key cannot be imported</string>
++    <string name="view_only_invalid_key_message">Use a full viewing key for this network with Orchard support. It starts with “%1$s”. Incoming viewing keys cannot be imported.</string>
+@@ -36 +36 @@
+-    <string name="view_only_scan_info">Scan viewing key QR code</string>
++    <string name="view_only_scan_info">Scan the full viewing key QR code</string>
+@@ -38 +37,0 @@
+-    <string name="view_only_invalid_qr_message">This QR code isn’t a valid Unified Full Viewing Key. Make sure you’re scanning the right code, hold steady, and try again in good light.</string>
+@@ -41,0 +41,3 @@
 +    <string name="view_only_selection_failed_title">View-only account added</string>
 +    <string name="view_only_selection_failed_message">We couldn’t save your selection. Choose the new account and keep the app open while it syncs.</string>
 +    <string name="view_only_selection_failed_close">Choose account</string>
-@@ -54 +57 @@
+@@ -54 +56 @@
 -    <string name="view_only_keep_open_description">Zodl is scanning the blockchain to retrieve this account’s transactions. Older wallets can take hours to complete syncing. Follow these steps to prevent interruption:</string>
 +    <string name="view_only_keep_open_description">ZEC Private is scanning the blockchain to retrieve this account’s transactions. Older wallets can take hours to complete syncing. Follow these steps to prevent interruption:</string>
-@@ -63 +66,2 @@
+@@ -63 +65,2 @@
 -    <string name="view_only_remove_message">Removing this account clears its data from Zodl on this device, but your address book contacts and other account metadata are kept. Removing the account does not remove the on-chain history. You can bring it back anytime by re-adding the account.</string>
 +    <string name="view_only_remove_named_title">Remove “%1$s”?</string>
 +    <string name="view_only_remove_message">You’ll need the full viewing key to add this account again. Removing it from this device keeps your contacts, account metadata and on-chain history.</string>
-@@ -65,0 +70 @@
+@@ -65,0 +69 @@
 +    <string name="view_only_gift_destination">This gift goes to %1$s, a view-only account. You can see the funds here but cannot spend them from this account. The amount shown is after fees.</string>
 diff --git a/feature-viewing-key/src/sharedTest/java/co/electriccoin/zcash/ui/common/model/ufvk/UfvkFixtures.kt b/feature-viewing-key/src/sharedTest/java/co/electriccoin/zcash/ui/common/model/ufvk/UfvkFixtures.kt
 index 0aa3a0379..596f81efe 100644
@@ -23991,19 +24045,42 @@ index 88e642863..44adb3ecf 100644
 @@ -337,0 +501 @@ class ImportVKVMTest {
 +            entryId = "import-source",
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKViewTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKViewTest.kt
-index 3b9ca0b94..6d14c6f1d 100644
+index 3b9ca0b94..d1843589b 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKViewTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKViewTest.kt
-@@ -7,0 +8 @@ import androidx.compose.ui.test.SemanticsMatcher
+@@ -2,0 +3,6 @@ package co.electriccoin.zcash.ui.screen.viewingkey
++import co.electriccoin.zcash.ui.common.model.VersionInfo
++import co.electriccoin.zcash.ui.common.usecase.ValidateUfvkUseCase
++import co.electriccoin.zcash.ui.design.component.ZashiConfirmationBottomSheet
++import co.electriccoin.zcash.ui.screen.viewingkey.scan.InvalidVKQrSheet
++import co.electriccoin.zcash.viewingkey.R
++import org.robolectric.RuntimeEnvironment
+@@ -7,0 +14 @@ import androidx.compose.ui.test.SemanticsMatcher
 +import androidx.compose.ui.test.assertIsDisplayed
-@@ -8,0 +10,3 @@ import androidx.compose.ui.test.assertIsEnabled
+@@ -8,0 +16,3 @@ import androidx.compose.ui.test.assertIsEnabled
 +import androidx.compose.ui.test.onNodeWithText
 +import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.AlreadyImportedVKState
 +import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.AlreadyImportedVKView
-@@ -10 +14 @@ import androidx.compose.ui.test.assertIsNotEnabled
+@@ -10 +20 @@ import androidx.compose.ui.test.assertIsNotEnabled
 -import androidx.compose.ui.test.junit4.createComposeRule
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
-@@ -61,0 +66,10 @@ class ImportVKViewTest {
+@@ -40,0 +51,15 @@ class ImportVKViewTest {
++    @Test
++    @Config(sdk = [34], qualifiers = "es-w360dp-h640dp")
++    fun decodedButUnsupportedKeyExplainsTheNetworkAndOffersAnotherScan() {
++        var retries = 0
++        val sheet = InvalidVKQrSheet.create(onPasteClick = {}, onScanAgainClick = { retries++ })
++        composeTestRule.setContent { ZcashTheme { ZashiConfirmationBottomSheet(sheet) } }
++        val context = RuntimeEnvironment.getApplication()
++        val prefix = ValidateUfvkUseCase.keyPrefixOf(VersionInfo.NETWORK)
++        val message = context.getString(R.string.view_only_invalid_key_message, prefix)
++        composeTestRule.onNodeWithText(message).assertIsDisplayed()
++        val scan = context.getString(R.string.view_only_invalid_qr_scan_again)
++        composeTestRule.onNodeWithText(scan).assertIsDisplayed().performClick()
++        composeTestRule.waitUntil { retries == 1 }
++    }
++
+@@ -61,0 +87,10 @@ class ImportVKViewTest {
 +    @Test
 +    fun afterImportSelectionFailsTheSheetOffersAccountsInsteadOfAnotherImport() {
 +        var opened = 0

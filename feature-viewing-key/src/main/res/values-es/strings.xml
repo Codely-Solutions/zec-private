@@ -6,7 +6,7 @@
     <string name="view_only_account_list_section">Cuenta de solo lectura</string>
     <string name="view_only_account_list_section_plural">Cuentas de solo lectura</string>
     <string name="view_only_unsupported_title">No disponible</string>
-    <string name="view_only_unsupported_message">Esta cuenta se importó con una clave de visualización. Puede ver su saldo y su actividad, pero no puede enviar, proteger, intercambiar, votar ni migrar fondos.</string>
+    <string name="view_only_unsupported_message">Aquí puedes consultar los pagos. Para enviar, proteger, intercambiar o migrar fondos, usa la billetera que puede gastarlos.</string>
     <string name="view_only_receive_shielded_title">Dirección protegida de Zcash</string>
     <string name="view_only_receive_notice">Solo lectura. Puedes ver los pagos, pero no puedes gastar los fondos desde esta cuenta.</string>
     <string name="view_only_receive_transparent_title">Dirección transparente de Zcash</string>
@@ -14,7 +14,7 @@
     <string name="view_only_add_account_hardware_title">Conectar billetera de hardware</string>
     <string name="view_only_add_account_hardware_subtitle">Vincula tu billetera de hardware</string>
     <string name="view_only_add_account_import_title">Importar clave de visualización completa</string>
-    <string name="view_only_add_account_import_subtitle">Consulta toda la actividad de la cuenta</string>
+    <string name="view_only_add_account_import_subtitle">Consulta el saldo y los pagos</string>
     <string name="view_only_add_account_dismiss">Cerrar</string>
 
     <string name="view_only_import_title">Importar cuenta</string>
@@ -28,14 +28,13 @@
     <string name="view_only_paste_scan">Escanear código QR</string>
     <string name="view_only_paste_disclaimer">Esta cuenta solo podrá ver y recibir. Podrás seguir su saldo y su actividad, pero no podrás usarla para gastar fondos.</string>
 
-    <string name="view_only_invalid_key_title">Esta clave no parece correcta</string>
-    <string name="view_only_invalid_key_message">Introduce una clave de visualización completa válida para esta red, que empiece por “%1$s” y contenga un receptor Orchard.</string>
+    <string name="view_only_invalid_key_title">No se puede importar esta clave</string>
+    <string name="view_only_invalid_key_message">Usa una clave de visualización completa de esta red que incluya Orchard. Empieza por «%1$s». No se admiten claves solo para pagos entrantes.</string>
     <string name="view_only_invalid_key_scan">Escanear código QR en su lugar</string>
     <string name="view_only_invalid_key_edit">Editar clave</string>
 
-    <string name="view_only_scan_info">Escanea el código QR de la clave de visualización</string>
+    <string name="view_only_scan_info">Escanea el QR de la clave de visualización completa</string>
     <string name="view_only_invalid_qr_title">No pudimos leer ese código</string>
-    <string name="view_only_invalid_qr_message">Este código QR no es una clave de visualización completa unificada válida. Asegúrate de escanear el código correcto, mantén el teléfono firme y vuelve a intentarlo con buena luz.</string>
     <string name="view_only_invalid_qr_paste">Pegar la clave en su lugar</string>
     <string name="view_only_invalid_qr_scan_again">Escanear de nuevo</string>
 

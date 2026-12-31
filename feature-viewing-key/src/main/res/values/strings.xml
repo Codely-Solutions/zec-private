@@ -6,7 +6,7 @@
     <string name="view_only_account_list_section">View Only Account</string>
     <string name="view_only_account_list_section_plural">View Only Accounts</string>
     <string name="view_only_unsupported_title">Not available</string>
-    <string name="view_only_unsupported_message">This account was imported with a viewing key. It can see its balance and activity, but it cannot send, shield, swap, vote or migrate funds.</string>
+    <string name="view_only_unsupported_message">You can track payments here. To send, shield, swap or migrate funds, use the wallet that can spend them.</string>
     <string name="view_only_receive_shielded_title">Zcash Shielded Address</string>
     <string name="view_only_receive_notice">View only. You can track payments here, but you can’t spend them from this account.</string>
     <string name="view_only_receive_transparent_title">Zcash Transparent Address</string>
@@ -14,7 +14,7 @@
     <string name="view_only_add_account_hardware_title">Connect hardware wallet</string>
     <string name="view_only_add_account_hardware_subtitle">Pair your hardware wallet device</string>
     <string name="view_only_add_account_import_title">Import full viewing key</string>
-    <string name="view_only_add_account_import_subtitle">See all account activity</string>
+    <string name="view_only_add_account_import_subtitle">Track the balance and payments</string>
     <string name="view_only_add_account_dismiss">Dismiss</string>
 
     <string name="view_only_import_title">Import account</string>
@@ -28,14 +28,13 @@
     <string name="view_only_paste_scan">Scan QR code</string>
     <string name="view_only_paste_disclaimer">This Account will be view and receive only. You can track its balance and activity, but can\'t use it to spend funds.</string>
 
-    <string name="view_only_invalid_key_title">This key doesn’t look right</string>
-    <string name="view_only_invalid_key_message">Enter a valid full viewing key for this network, starting with “%1$s” and containing an Orchard receiver.</string>
+    <string name="view_only_invalid_key_title">This key cannot be imported</string>
+    <string name="view_only_invalid_key_message">Use a full viewing key for this network with Orchard support. It starts with “%1$s”. Incoming viewing keys cannot be imported.</string>
     <string name="view_only_invalid_key_scan">Scan QR code instead</string>
     <string name="view_only_invalid_key_edit">Edit key</string>
 
-    <string name="view_only_scan_info">Scan viewing key QR code</string>
+    <string name="view_only_scan_info">Scan the full viewing key QR code</string>
     <string name="view_only_invalid_qr_title">We couldn’t read that code</string>
-    <string name="view_only_invalid_qr_message">This QR code isn’t a valid Unified Full Viewing Key. Make sure you’re scanning the right code, hold steady, and try again in good light.</string>
     <string name="view_only_invalid_qr_paste">Paste key instead</string>
     <string name="view_only_invalid_qr_scan_again">Scan again</string>
 

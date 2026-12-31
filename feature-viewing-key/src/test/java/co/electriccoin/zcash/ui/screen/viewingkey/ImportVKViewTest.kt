@@ -1,5 +1,11 @@
 package co.electriccoin.zcash.ui.screen.viewingkey
 
+import co.electriccoin.zcash.ui.common.model.VersionInfo
+import co.electriccoin.zcash.ui.common.usecase.ValidateUfvkUseCase
+import co.electriccoin.zcash.ui.design.component.ZashiConfirmationBottomSheet
+import co.electriccoin.zcash.ui.screen.viewingkey.scan.InvalidVKQrSheet
+import co.electriccoin.zcash.viewingkey.R
+import org.robolectric.RuntimeEnvironment
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -41,6 +47,21 @@ class ImportVKViewTest {
     private var text by mutableStateOf("")
 
     private var scans = 0
+
+    @Test
+    @Config(sdk = [34], qualifiers = "es-w360dp-h640dp")
+    fun decodedButUnsupportedKeyExplainsTheNetworkAndOffersAnotherScan() {
+        var retries = 0
+        val sheet = InvalidVKQrSheet.create(onPasteClick = {}, onScanAgainClick = { retries++ })
+        composeTestRule.setContent { ZcashTheme { ZashiConfirmationBottomSheet(sheet) } }
+        val context = RuntimeEnvironment.getApplication()
+        val prefix = ValidateUfvkUseCase.keyPrefixOf(VersionInfo.NETWORK)
+        val message = context.getString(R.string.view_only_invalid_key_message, prefix)
+        composeTestRule.onNodeWithText(message).assertIsDisplayed()
+        val scan = context.getString(R.string.view_only_invalid_qr_scan_again)
+        composeTestRule.onNodeWithText(scan).assertIsDisplayed().performClick()
+        composeTestRule.waitUntil { retries == 1 }
+    }
 
     @Test
     fun continueIsDisabledUntilTheFieldHasText() {

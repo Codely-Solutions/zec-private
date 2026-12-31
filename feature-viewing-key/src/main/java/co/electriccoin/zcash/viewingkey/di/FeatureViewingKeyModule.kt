@@ -35,7 +35,7 @@ import org.koin.dsl.module
  * ui-lib's view-only contracts (see ViewOnlyContracts.kt), the module's copy and images behind
  * [ViewOnlyContent], the in-memory pending import, and the use cases and view models of the import
  * flow and of the remove flow.
- * Wired in ZcashApplication.startKoin next to the Ledger, migration and voting modules.
+ * Wired in ZcashApplication.startKoin alongside the Ledger and migration modules.
  */
 val featureViewingKeyModule =
     module {

@@ -91,6 +91,12 @@ Let the scan finish before checking the total.
 
 Your words alone can’t restore contacts, notes or swap details. Read the reset confirmation carefully. Deleting local backups affects every wallet on this device.
 
+### Watch an account on a second phone
+
+On the first phone, select the account and open **Advanced Settings → Export Viewing Key**. Choose **Full Viewing Key**, review the warnings and reveal the code in private. Anyone who copies it can keep tracking payments to and from that account. The key cannot spend your ZEC.
+
+On the second phone, open the account list. Choose **Add Account → Import full viewing key**, then tap **Scan QR code**. Use a key for the same network that includes Orchard. An incoming viewing key won’t work. Start scanning at or before the first payment to include older activity.
+
 ### Ironwood migration
 
 New Orchard balance locks are paused. Existing locks stay in place. For Ironwood migration, review the plan, fees and privacy warnings before approving. Transfers between pools can reveal amounts and timing. For immediate migration, wallet Tor stays on if enabled. Otherwise, you can use Tor for just this submission and its retries. This choice leaves sync and scheduled plans unchanged.

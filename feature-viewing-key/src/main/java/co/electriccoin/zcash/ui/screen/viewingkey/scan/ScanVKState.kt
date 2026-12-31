@@ -1,6 +1,8 @@
 package co.electriccoin.zcash.ui.screen.viewingkey.scan
 
 import androidx.compose.runtime.Immutable
+import co.electriccoin.zcash.ui.common.model.VersionInfo
+import co.electriccoin.zcash.ui.common.usecase.ValidateUfvkUseCase
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.ButtonStyle
 import co.electriccoin.zcash.ui.design.component.ZashiConfirmationState
@@ -52,8 +54,11 @@ internal object InvalidVKQrSheet {
         onScanAgainClick: () -> Unit,
     ) = ZashiConfirmationState(
         icon = R.drawable.view_only_ic_alert,
-        title = stringRes(R.string.view_only_invalid_qr_title),
-        message = stringRes(R.string.view_only_invalid_qr_message),
+        title = stringRes(R.string.view_only_invalid_key_title),
+        message = stringRes(
+            R.string.view_only_invalid_key_message,
+            ValidateUfvkUseCase.keyPrefixOf(VersionInfo.NETWORK)
+        ),
         primaryAction =
             ButtonState(
                 text = stringRes(R.string.view_only_invalid_qr_scan_again),
