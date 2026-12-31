@@ -29,6 +29,7 @@ internal data class FakeSwapQuote(
     override val amountOut: BigDecimal = BigDecimal("99"),
     override val amountOutUsd: BigDecimal = BigDecimal("99"),
     override val amountOutFormatted: BigDecimal = BigDecimal("99"),
+    override val minimumAmountIn: BigDecimal? = null,
     override val minimumAmountOut: BigDecimal? = null,
     override val inputAllowance: BigDecimal? = null,
     override val affiliateFee: BigDecimal = BigDecimal.ZERO,

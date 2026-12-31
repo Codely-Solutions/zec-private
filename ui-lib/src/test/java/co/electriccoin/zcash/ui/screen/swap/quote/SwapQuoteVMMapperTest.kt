@@ -336,6 +336,7 @@ class SwapQuoteVMMapperTest {
             mode = SwapMode.FLEX_INPUT,
             amountInFormatted = BigDecimal("0.00012345"),
             amountOutFormatted = BigDecimal("0.12345678"),
+            minimumAmountIn = BigDecimal("0.00012300"),
             minimumAmountOut = BigDecimal("0.12283949"),
         )
         val state = mapper.createState(
@@ -345,6 +346,8 @@ class SwapQuoteVMMapperTest {
             onNavigateToOnRampSwap = {}
         )
         val context: Application = RuntimeEnvironment.getApplication()
+        val cutoff = checkNotNull(state.minimumDeposit).subtitle as StyledStringResource.ByStringResource
+        assertTrue(cutoff.resource.getString(context, Locale.US).contains(" UTC"))
         assertEquals("0.00012345", state.from.amount.getString(context, Locale.US))
         assertEquals("0.12345678", state.to.amount.getString(context, Locale.US))
         assertEquals(
@@ -388,8 +391,20 @@ class SwapQuoteVMMapperTest {
     }
 
     @Test
+    fun depositDeadlineDistinguishesBothOccurrencesOfTheSameLocalTime() {
+        val context: Application = RuntimeEnvironment.getApplication()
+        val paris = java.time.ZoneId.of("Europe/Paris")
+        val first = java.time.ZonedDateTime.of(2026, 10, 25, 2, 30, 42, 0, paris)
+        val before = StringResource.ByDeadline(first).getString(context, Locale.US)
+        val after = StringResource.ByDeadline(first.plusHours(1)).getString(context, Locale.US)
+        assertTrue(before.contains("2:30:42") && before.endsWith(" UTC+02:00"), before)
+        assertTrue(after.contains("2:30:42") && after.endsWith(" UTC+01:00"), after)
+    }
+
+    @Test
+    @Config(qualifiers = "es-w411dp-h891dp")
     fun incomingQuoteCostsFitNarrowScreenWithLargeText() {
-        assertQuoteRowsRender(SwapMode.FLEX_INPUT, SwapAssetTestFixture.zecAsset(), 320, 1.6f)
+        assertQuoteRowsRender(SwapMode.FLEX_INPUT, SwapAssetTestFixture.zecAsset(), 320, 1.6f, spanish = true)
     }
 
     @Test

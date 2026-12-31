@@ -101,7 +101,7 @@ class SwapDetailVM(
                     originalDeadline = incoming?.originalDepositDeadline?.let { deadline ->
                         TransactionDetailInfoRowState(
                             title = stringRes(R.string.private_original_deposit_deadline),
-                            message = stringResByDateTime(deadline.atZone(ZoneId.systemDefault()), true).withStyle(),
+                            message = StringResource.ByDeadline(deadline.atZone(ZoneId.systemDefault())).withStyle(),
                         )
                     },
                     minimumDeposit = swapData.minimumRow(incoming),

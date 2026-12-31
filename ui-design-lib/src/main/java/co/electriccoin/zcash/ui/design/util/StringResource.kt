@@ -20,6 +20,8 @@ import java.text.DateFormat
 import java.time.YearMonth
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeFormatterBuilder
+import java.time.format.FormatStyle
 import java.util.Date
 import java.util.Locale
 
@@ -38,6 +40,8 @@ sealed interface StringResource {
         val zatoshi: Zatoshi,
         val tickerLocation: TickerLocation
     ) : StringResource
+
+    data class ByDeadline(val value: ZonedDateTime) : StringResource
 
     data class ByDateTime(
         val zonedDateTime: ZonedDateTime,
@@ -248,6 +252,13 @@ fun StringResource.getString(
             is StringResource.ByZatoshi -> convertZatoshi()
             is StringResource.ByCurrencyNumber -> convertCurrencyNumber()
             is StringResource.ByDynamicCurrencyNumber -> convertDynamicCurrencyNumber()
+            is StringResource.ByDeadline ->
+                DateTimeFormatterBuilder()
+                    .appendLocalized(FormatStyle.MEDIUM, FormatStyle.MEDIUM)
+                    .appendLiteral(" UTC")
+                    .appendOffset("+HH:MM", "")
+                    .toFormatter(context.locale)
+                    .format(value)
             is StringResource.ByDateTime -> convertDateTime(context)
             is StringResource.ByYearMonth -> convertYearMonth(context)
             is StringResource.ByAddress -> convertAddress()

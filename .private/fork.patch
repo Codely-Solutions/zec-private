@@ -42988,6 +42988,24 @@ index a9c8bfbae..b042771f9 100644
 +            for (y in 0 until sizePixels) {
 +                for (x in 0 until sizePixels) {
 +                    this[y * sizePixels + x] = bitMatrix.get(x, y)
+diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/util/StringResource.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/util/StringResource.kt
+index f073c91a3..7970e4f28 100644
+--- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/util/StringResource.kt
++++ b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/util/StringResource.kt
+@@ -22,0 +23,2 @@ import java.time.format.DateTimeFormatter
++import java.time.format.DateTimeFormatterBuilder
++import java.time.format.FormatStyle
+@@ -41,0 +44,2 @@ sealed interface StringResource {
++    data class ByDeadline(val value: ZonedDateTime) : StringResource
++
+@@ -250,0 +255,7 @@ fun StringResource.getString(
++            is StringResource.ByDeadline ->
++                DateTimeFormatterBuilder()
++                    .appendLocalized(FormatStyle.MEDIUM, FormatStyle.MEDIUM)
++                    .appendLiteral(" UTC")
++                    .appendOffset("+HH:MM", "")
++                    .toFormatter(context.locale)
++                    .format(value)
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/util/StyledStringResource.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/util/StyledStringResource.kt
 index af88a1489..2bd30e56a 100644
 --- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/util/StyledStringResource.kt
@@ -98311,7 +98329,7 @@ index 22fac8c3b..54b7a4a2c 100644
 +    val showExchangePreview get() = showLiveDetails && !status.status.quoteInDetails(message)
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
-index a874453ef..f0e912c58 100644
+index a874453ef..8f5c7d921 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 @@ -3,0 +4 @@ import androidx.lifecycle.ViewModel
@@ -98377,7 +98395,7 @@ index a874453ef..f0e912c58 100644
 +                    originalDeadline = incoming?.originalDepositDeadline?.let { deadline ->
 +                        TransactionDetailInfoRowState(
 +                            title = stringRes(R.string.private_original_deposit_deadline),
-+                            message = stringResByDateTime(deadline.atZone(ZoneId.systemDefault()), true).withStyle(),
++                            message = StringResource.ByDeadline(deadline.atZone(ZoneId.systemDefault())).withStyle(),
 +                        )
 +                    },
 +                    minimumDeposit = swapData.minimumRow(incoming),
@@ -100044,7 +100062,7 @@ index 78bbaff45..07d39ff40 100644
 +    private fun onBack() = navigateToSelectSwapBlockchain.onSelectionCancelled(args)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/MinimumDeposit.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/MinimumDeposit.kt
 new file mode 100644
-index 000000000..93bbb3105
+index 000000000..7c405b825
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/MinimumDeposit.kt
 @@ -0,0 +1,33 @@
@@ -100054,9 +100072,9 @@ index 000000000..93bbb3105
 +import co.electriccoin.zcash.ui.common.model.SwapMode
 +import co.electriccoin.zcash.ui.common.model.SwapQuote
 +import co.electriccoin.zcash.ui.common.model.isZCashAsset
++import co.electriccoin.zcash.ui.design.util.StringResource
 +import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.design.util.stringResByCurrencyNumber
-+import co.electriccoin.zcash.ui.design.util.stringResByDateTime
 +import co.electriccoin.zcash.ui.design.util.withStyle
 +import java.time.ZoneId
 +import kotlin.time.toJavaInstant
@@ -100071,7 +100089,7 @@ index 000000000..93bbb3105
 +            ).withStyle(),
 +            subtitle = stringRes(
 +                R.string.private_deposit_deadline,
-+                stringResByDateTime(deadline.toJavaInstant().atZone(ZoneId.systemDefault()), true)
++                StringResource.ByDeadline(deadline.toJavaInstant().atZone(ZoneId.systemDefault()))
 +            ).withStyle(),
 +            layout = SwapQuoteInfoLayout.STACKED,
 +            help = SwapQuoteFieldHelp(
@@ -153853,7 +153871,7 @@ index 000000000..42a2acd64
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
 new file mode 100644
-index 000000000..c1c0fc050
+index 000000000..37a6c379d
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
 @@ -0,0 +1,745 @@
@@ -153884,10 +153902,10 @@ index 000000000..c1c0fc050
 +import co.electriccoin.zcash.ui.common.usecase.SwapQuoteStatusData
 +import co.electriccoin.zcash.ui.design.component.ButtonStyle
 +import co.electriccoin.zcash.ui.design.component.ZashiMessageState
++import co.electriccoin.zcash.ui.design.util.StringResource
 +import co.electriccoin.zcash.ui.design.util.Ellipsize
 +import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.design.util.stringResByAddress
-+import co.electriccoin.zcash.ui.design.util.stringResByDateTime
 +import co.electriccoin.zcash.ui.design.util.styledStringResource
 +import co.electriccoin.zcash.ui.design.util.stringResByNumber
 +import co.electriccoin.zcash.ui.design.util.withStyle
@@ -153960,7 +153978,7 @@ index 000000000..c1c0fc050
 +        val deadline = Instant.ofEpochMilli(1800000123456L)
 +        val incoming = saved(SwapStatus.INCOMPLETE_DEPOSIT).copy(originalDepositDeadline = deadline)
 +        val harness = harness(SwapQuoteStatusData(isLoading = false, error = unavailable(), savedMetadata = incoming))
-+        val expected = stringResByDateTime(deadline.atZone(java.time.ZoneId.systemDefault()), true).withStyle()
++        val expected = StringResource.ByDeadline(deadline.atZone(java.time.ZoneId.systemDefault())).withStyle()
 +        assertEquals(expected, harness.state().originalDeadline?.message)
 +        val live = SwapQuoteStatusData(isLoading = false, savedMetadata = incoming, status = status(SwapStatus.PENDING))
 +        harness.emit(live)
@@ -155238,7 +155256,7 @@ index 000000000..2f8f389c5
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/FakeSwapQuote.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/FakeSwapQuote.kt
-index bac1a53ce..87f097d3d 100644
+index bac1a53ce..65224346d 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/FakeSwapQuote.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/FakeSwapQuote.kt
 @@ -3,2 +2,0 @@ package co.electriccoin.zcash.ui.screen.swap.quote
@@ -155246,18 +155264,19 @@ index bac1a53ce..87f097d3d 100644
 -import cash.z.ecc.android.sdk.model.Zatoshi
 @@ -28 +25,0 @@ internal data class FakeSwapQuote(
 -    override val zecExchangeRate: BigDecimal = BigDecimal("30"),
-@@ -35,3 +32,4 @@ internal data class FakeSwapQuote(
+@@ -35,3 +32,5 @@ internal data class FakeSwapQuote(
 -    override val affiliateFee: BigDecimal = BigDecimal("0.01"),
 -    override val affiliateFeeZatoshi: Zatoshi = Zatoshi(1000),
 -    override val affiliateFeeUsd: BigDecimal = BigDecimal("1"),
++    override val minimumAmountIn: BigDecimal? = null,
 +    override val minimumAmountOut: BigDecimal? = null,
 +    override val inputAllowance: BigDecimal? = null,
 +    override val affiliateFee: BigDecimal = BigDecimal.ZERO,
 +    override val affiliateFeeUsd: BigDecimal = BigDecimal.ZERO,
-@@ -39 +37 @@ internal data class FakeSwapQuote(
+@@ -39 +38 @@ internal data class FakeSwapQuote(
 -    override val deadline: Instant = Clock.System.now(),
 +    override val deadline: Instant = Instant.parse("2100-01-01T00:00:00Z"),
-@@ -41,9 +39 @@ internal data class FakeSwapQuote(
+@@ -41,9 +40 @@ internal data class FakeSwapQuote(
 -) : SwapQuote {
 -    override fun getTotal(proposal: Proposal?): BigDecimal = amountIn
 -
@@ -155361,7 +155380,7 @@ index 881e28b09..74f1857a7 100644
 @@ -79,0 +80 @@ class SwapQuoteVMGiftCardLinkTest {
 +            independentPrices = mockk(relaxed = true),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapperTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapperTest.kt
-index 38427672d..bda6e526a 100644
+index 38427672d..4f32cf349 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapperTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapperTest.kt
 @@ -2,0 +3,21 @@ package co.electriccoin.zcash.ui.screen.swap.quote
@@ -155632,7 +155651,7 @@ index 38427672d..bda6e526a 100644
 +    @get:Rule
 +    val composeTestRule = createComposeRule()
 +
-@@ -68,0 +326,161 @@ class SwapQuoteVMMapperTest {
+@@ -68,0 +326,176 @@ class SwapQuoteVMMapperTest {
 +    @Test
 +    fun incomingQuoteDoesNotInventAWalletTransactionFee() {
 +        val items = createItems(zashi(), SwapAssetTestFixture.zecAsset())
@@ -155646,6 +155665,7 @@ index 38427672d..bda6e526a 100644
 +            mode = SwapMode.FLEX_INPUT,
 +            amountInFormatted = BigDecimal("0.00012345"),
 +            amountOutFormatted = BigDecimal("0.12345678"),
++            minimumAmountIn = BigDecimal("0.00012300"),
 +            minimumAmountOut = BigDecimal("0.12283949"),
 +        )
 +        val state = mapper.createState(
@@ -155655,6 +155675,8 @@ index 38427672d..bda6e526a 100644
 +            onNavigateToOnRampSwap = {}
 +        )
 +        val context: Application = RuntimeEnvironment.getApplication()
++        val cutoff = checkNotNull(state.minimumDeposit).subtitle as StyledStringResource.ByStringResource
++        assertTrue(cutoff.resource.getString(context, Locale.US).contains(" UTC"))
 +        assertEquals("0.00012345", state.from.amount.getString(context, Locale.US))
 +        assertEquals("0.12345678", state.to.amount.getString(context, Locale.US))
 +        assertEquals(
@@ -155698,8 +155720,20 @@ index 38427672d..bda6e526a 100644
 +    }
 +
 +    @Test
++    fun depositDeadlineDistinguishesBothOccurrencesOfTheSameLocalTime() {
++        val context: Application = RuntimeEnvironment.getApplication()
++        val paris = java.time.ZoneId.of("Europe/Paris")
++        val first = java.time.ZonedDateTime.of(2026, 10, 25, 2, 30, 42, 0, paris)
++        val before = StringResource.ByDeadline(first).getString(context, Locale.US)
++        val after = StringResource.ByDeadline(first.plusHours(1)).getString(context, Locale.US)
++        assertTrue(before.contains("2:30:42") && before.endsWith(" UTC+02:00"), before)
++        assertTrue(after.contains("2:30:42") && after.endsWith(" UTC+01:00"), after)
++    }
++
++    @Test
++    @Config(qualifiers = "es-w411dp-h891dp")
 +    fun incomingQuoteCostsFitNarrowScreenWithLargeText() {
-+        assertQuoteRowsRender(SwapMode.FLEX_INPUT, SwapAssetTestFixture.zecAsset(), 320, 1.6f)
++        assertQuoteRowsRender(SwapMode.FLEX_INPUT, SwapAssetTestFixture.zecAsset(), 320, 1.6f, spanish = true)
 +    }
 +
 +    @Test
@@ -155794,7 +155828,7 @@ index 38427672d..bda6e526a 100644
 +    private val refund = "bc1" + "ab".repeat(28) + "end"
 +    private val recipient = "0x" + "ab".repeat(18) + "1234"
 +
-@@ -79 +497,6 @@ class SwapQuoteVMMapperTest {
+@@ -79 +512,6 @@ class SwapQuoteVMMapperTest {
 -                        quote = FakeSwapQuote(destinationAsset = destinationAsset, mode = mode),
 +                        quote = FakeSwapQuote(
 +                            destinationAsset = destinationAsset,

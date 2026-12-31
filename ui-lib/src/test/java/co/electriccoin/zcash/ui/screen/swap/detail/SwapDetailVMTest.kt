@@ -25,10 +25,10 @@ import co.electriccoin.zcash.ui.common.usecase.SwapData
 import co.electriccoin.zcash.ui.common.usecase.SwapQuoteStatusData
 import co.electriccoin.zcash.ui.design.component.ButtonStyle
 import co.electriccoin.zcash.ui.design.component.ZashiMessageState
+import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.Ellipsize
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByAddress
-import co.electriccoin.zcash.ui.design.util.stringResByDateTime
 import co.electriccoin.zcash.ui.design.util.styledStringResource
 import co.electriccoin.zcash.ui.design.util.stringResByNumber
 import co.electriccoin.zcash.ui.design.util.withStyle
@@ -101,7 +101,7 @@ class SwapDetailVMTest {
         val deadline = Instant.ofEpochMilli(1800000123456L)
         val incoming = saved(SwapStatus.INCOMPLETE_DEPOSIT).copy(originalDepositDeadline = deadline)
         val harness = harness(SwapQuoteStatusData(isLoading = false, error = unavailable(), savedMetadata = incoming))
-        val expected = stringResByDateTime(deadline.atZone(java.time.ZoneId.systemDefault()), true).withStyle()
+        val expected = StringResource.ByDeadline(deadline.atZone(java.time.ZoneId.systemDefault())).withStyle()
         assertEquals(expected, harness.state().originalDeadline?.message)
         val live = SwapQuoteStatusData(isLoading = false, savedMetadata = incoming, status = status(SwapStatus.PENDING))
         harness.emit(live)

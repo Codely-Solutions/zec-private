@@ -4,9 +4,9 @@ import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SwapQuote
 import co.electriccoin.zcash.ui.common.model.isZCashAsset
+import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByCurrencyNumber
-import co.electriccoin.zcash.ui.design.util.stringResByDateTime
 import co.electriccoin.zcash.ui.design.util.withStyle
 import java.time.ZoneId
 import kotlin.time.toJavaInstant
@@ -21,7 +21,7 @@ internal fun SwapQuote.minimumDepositInfo(): SwapQuoteInfoItem? {
             ).withStyle(),
             subtitle = stringRes(
                 R.string.private_deposit_deadline,
-                stringResByDateTime(deadline.toJavaInstant().atZone(ZoneId.systemDefault()), true)
+                StringResource.ByDeadline(deadline.toJavaInstant().atZone(ZoneId.systemDefault()))
             ).withStyle(),
             layout = SwapQuoteInfoLayout.STACKED,
             help = SwapQuoteFieldHelp(
