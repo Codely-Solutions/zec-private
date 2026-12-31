@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.addressbook
 
+import java.text.BreakIterator
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationCommand
@@ -86,11 +87,19 @@ class AddressBookVM(
 
 const val ADDRESS_MAX_LENGTH = 20
 
+private fun String.contactInitials(): String {
+    val characters = BreakIterator.getCharacterInstance()
+    return splitToSequence(' ').filter { it.isNotEmpty() }.take(2).joinToString("") { word ->
+        characters.setText(word)
+        word.substring(0, characters.next())
+    }
+}
+
 internal fun EnhancedABContact.row(onClick: () -> Unit) =
     AddressBookItem.Contact(
         address,
         ContactListItemState(
-            bigIcon = imageRes(name.split(" ").mapNotNull { it.firstOrNull()?.toString() }.take(2).joinToString("")),
+            bigIcon = imageRes(name.contactInitials()),
             smallIcon = blockchain?.chainIcon,
             isShielded = false,
             name = stringRes(name),

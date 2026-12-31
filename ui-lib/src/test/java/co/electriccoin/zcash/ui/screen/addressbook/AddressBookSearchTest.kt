@@ -47,6 +47,24 @@ class AddressBookSearchTest {
     val ui = createComposeRule()
 
     @Test
+    fun initialsKeepWholeCharactersAndNameSearchNeverChangesTheAddress() {
+        val name = "\uD83D\uDE80  Lu\u0301cia"
+        val address = "u1Example"
+        val contact = EnhancedABContact(
+            AddressBookContact(name, address, kotlin.time.Instant.fromEpochSeconds(0), null), null
+        ).row {}
+        assertEquals(imageRes("\uD83D\uDE80L"), contact.state.bigIcon)
+        val contacts = listOf(contact)
+        fun results(query: String) =
+            contacts.matchingRecipients(query) { if (it == contact.state.name) name else "" }
+        assertEquals(contacts, results("LUCIA"))
+        assertEquals(contacts, results("Lúcia"))
+        assertEquals(contacts, results("u1Example"))
+        assertTrue(results("u1example").isEmpty())
+        assertTrue(results("u1Éxample").isEmpty())
+    }
+
+    @Test
     fun theMiddleShortenedAddressKeepsItsLastCharactersOnNarrowRows() {
         val address = "u1abcdefgh" + "example".repeat(12) + "lastdigits"
         val contact = ContactListItemState(

@@ -25,7 +25,8 @@ import co.electriccoin.zcash.ui.common.repository.WalletInitializationState
 import co.electriccoin.zcash.ui.common.usecase.ShieldFundsUseCase
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.design.component.*
-import co.electriccoin.zcash.ui.design.component.listitem.ContactListItemState
+import co.electriccoin.zcash.ui.common.model.AddressBookContact
+import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.design.util.*
 import co.electriccoin.zcash.ui.screen.addressbook.*
 import co.electriccoin.zcash.ui.screen.balances.BalanceWidgetState
@@ -119,16 +120,14 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
             AddressBookState(
                 info = null,
                 title = stringRes(R.string.addressBook_selectRecipient),
-                items = (if (screen == "book-wait") emptyList() else listOf("Lucía", "Morgan", "Quinn"))
+                items = (if (screen == "book-wait") emptyList() else listOf("Lucía", "\uD83D\uDE80 Morgan", "Quinn"))
                     .mapIndexed { index, name ->
-                    val address = "u1" + "example".repeat(16) + "sample$index"
-                    AddressBookItem.Contact(
-                        address,
-                        ContactListItemState(
-                            imageRes(name.take(1)), null, false, stringRes(name), stringResByAddress(address), onClick = {}
-                        )
-                    )
-                },
+                        val address = "u1" + "example".repeat(16) + "sample$index"
+                        EnhancedABContact(
+                            AddressBookContact(name, address, kotlin.time.Instant.fromEpochSeconds(0), null),
+                            blockchain = null,
+                        ).row {}
+                    },
                 isLoading = screen != "book-search",
                 onBack = {},
                 scanButton = ButtonState(text = stringRes(R.string.addressBook_scanAddress)),

@@ -5,6 +5,7 @@ import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.component.listitem.ContactListItemState
 import co.electriccoin.zcash.ui.design.util.Itemizable
 import co.electriccoin.zcash.ui.design.util.StringResource
+import java.text.Normalizer
 
 data class AddressBookState(
     val info: IconButtonState?,
@@ -38,12 +39,18 @@ sealed interface AddressBookItem : Itemizable {
     }
 }
 
+// Fold Latin accents for name searches only. Never transform a payment address.
+private val latinAccents = Regex("""(\p{sc=Latin})\p{M}+""")
+
+private fun String.searchableName() = Normalizer.normalize(this, Normalizer.Form.NFD).replace(latinAccents, "$1")
+
 internal fun List<AddressBookItem>.matchingRecipients(
     query: String,
     resolve: (StringResource) -> String,
 ): List<AddressBookItem> {
     val term = query.trim()
     if (term.isEmpty()) return this
+    val nameTerm = term.searchableName()
     return buildList {
         var heading: AddressBookItem.Title? = null
         for (item in this@matchingRecipients) {
@@ -52,7 +59,7 @@ internal fun List<AddressBookItem>.matchingRecipients(
                 AddressBookItem.Empty -> heading = null
                 is AddressBookItem.Contact -> {
                     if (item.fullAddress.contains(term) ||
-                        resolve(item.state.name).contains(term, ignoreCase = true) ||
+                        resolve(item.state.name).searchableName().contains(nameTerm, ignoreCase = true) ||
                         item.state.network?.let(resolve)?.contains(term, ignoreCase = true) == true
                     ) {
                         heading?.let { add(it) }

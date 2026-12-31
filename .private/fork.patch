@@ -74187,12 +74187,19 @@ index 78b833300..d34b8f28a 100644
 -    AddressBookView(state = state)
 +    AddressBookView(state = state, visit = resumed to grant)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookState.kt
-index c89594730..d3c342463 100644
+index c89594730..0a3a702e6 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookState.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookState.kt
-@@ -27,0 +28 @@ sealed interface AddressBookItem : Itemizable {
+@@ -7,0 +8 @@ import co.electriccoin.zcash.ui.design.util.StringResource
++import java.text.Normalizer
+@@ -27,0 +29 @@ sealed interface AddressBookItem : Itemizable {
 +        val fullAddress: String,
-@@ -38,0 +40,27 @@ sealed interface AddressBookItem : Itemizable {
+@@ -38,0 +41,33 @@ sealed interface AddressBookItem : Itemizable {
++
++// Fold Latin accents for name searches only. Never transform a payment address.
++private val latinAccents = Regex("""(\p{sc=Latin})\p{M}+""")
++
++private fun String.searchableName() = Normalizer.normalize(this, Normalizer.Form.NFD).replace(latinAccents, "$1")
 +
 +internal fun List<AddressBookItem>.matchingRecipients(
 +    query: String,
@@ -74200,6 +74207,7 @@ index c89594730..d3c342463 100644
 +): List<AddressBookItem> {
 +    val term = query.trim()
 +    if (term.isEmpty()) return this
++    val nameTerm = term.searchableName()
 +    return buildList {
 +        var heading: AddressBookItem.Title? = null
 +        for (item in this@matchingRecipients) {
@@ -74208,7 +74216,7 @@ index c89594730..d3c342463 100644
 +                AddressBookItem.Empty -> heading = null
 +                is AddressBookItem.Contact -> {
 +                    if (item.fullAddress.contains(term) ||
-+                        resolve(item.state.name).contains(term, ignoreCase = true) ||
++                        resolve(item.state.name).searchableName().contains(nameTerm, ignoreCase = true) ||
 +                        item.state.network?.let(resolve)?.contains(term, ignoreCase = true) == true
 +                    ) {
 +                        heading?.let { add(it) }
@@ -74221,37 +74229,39 @@ index c89594730..d3c342463 100644
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookVM.kt
-index 792f6224a..005ab002d 100644
+index 792f6224a..6c702b8e7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookVM.kt
-@@ -5 +5 @@ import androidx.lifecycle.viewModelScope
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.addressbook
++import java.text.BreakIterator
+@@ -5 +6 @@ import androidx.lifecycle.viewModelScope
 -import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -6,0 +7,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -6,0 +8,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.navigateFromVisit
 +import co.electriccoin.zcash.ui.common.usecase.PickerVisit
-@@ -17 +19,2 @@ import co.electriccoin.zcash.ui.screen.contact.AddGenericABContactArgs
+@@ -17 +20,2 @@ import co.electriccoin.zcash.ui.screen.contact.AddGenericABContactArgs
 -import co.electriccoin.zcash.ui.screen.contact.UpdateGenericABContactArgs
 +import co.electriccoin.zcash.ui.common.model.navigationIdentity
 +import co.electriccoin.zcash.ui.screen.contact.UpdateABContactByIdentityArgs
-@@ -20 +22,0 @@ import kotlinx.coroutines.flow.SharingStarted
+@@ -20 +23,0 @@ import kotlinx.coroutines.flow.SharingStarted
 -import kotlinx.coroutines.flow.WhileSubscribed
-@@ -22 +23,0 @@ import kotlinx.coroutines.flow.flowOn
+@@ -22 +24,0 @@ import kotlinx.coroutines.flow.flowOn
 -import kotlinx.coroutines.flow.map
-@@ -31 +32 @@ class AddressBookVM(
+@@ -31 +33 @@ class AddressBookVM(
 -    val state =
 +    internal val contacts =
-@@ -34 +34,0 @@ class AddressBookVM(
+@@ -34 +35,0 @@ class AddressBookVM(
 -            .map { contacts -> createState(contacts = contacts) }
-@@ -38,2 +38,2 @@ class AddressBookVM(
+@@ -38,2 +39,2 @@ class AddressBookVM(
 -                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 -                initialValue = createState(contacts = null)
 +                started = SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
 +                initialValue = null
-@@ -42 +42 @@ class AddressBookVM(
+@@ -42 +43 @@ class AddressBookVM(
 -    private fun createState(contacts: List<EnhancedABContact>?) =
 +    internal fun render(contacts: List<EnhancedABContact>?, visit: PickerVisit) =
-@@ -48,10 +48 @@ class AddressBookVM(
+@@ -48,10 +49 @@ class AddressBookVM(
 -                        AddressBookItem.Contact(
 -                            ContactListItemState(
 -                                bigIcon = getContactInitials(contact),
@@ -74263,16 +74273,16 @@ index 792f6224a..005ab002d 100644
 -                            )
 -                        )
 +                        contact.row(visit.guard { onContactClick(contact, visit) })
-@@ -59 +50 @@ class AddressBookVM(
+@@ -59 +51 @@ class AddressBookVM(
 -            onBack = ::onBack,
 +            onBack = visit.guard { onBack(visit) },
-@@ -62 +53 @@ class AddressBookVM(
+@@ -62 +54 @@ class AddressBookVM(
 -                    onClick = ::onAddContactManuallyClick,
 +                    onClick = visit.guard { onAddContactManuallyClick(visit) },
-@@ -67 +58 @@ class AddressBookVM(
+@@ -67 +59 @@ class AddressBookVM(
 -                    onClick = ::onScanContactClick,
 +                    onClick = visit.guard { onScanContactClick() },
-@@ -74,11 +65,2 @@ class AddressBookVM(
+@@ -74,11 +66,2 @@ class AddressBookVM(
 -    private fun getContactInitials(contact: EnhancedABContact) =
 -        imageRes(
 -            contact.name
@@ -74286,7 +74296,7 @@ index 792f6224a..005ab002d 100644
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack(visit: PickerVisit) =
 +        navigationRouter.navigateFromVisit(visit.entryId, visit.current) { NavigationCommand.Back }
-@@ -86,7 +68,5 @@ class AddressBookVM(
+@@ -86,7 +69,5 @@ class AddressBookVM(
 -    private fun onContactClick(contact: EnhancedABContact) {
 -        navigationRouter.forward(
 -            UpdateGenericABContactArgs(
@@ -74299,26 +74309,34 @@ index 792f6224a..005ab002d 100644
 +        navigationRouter.navigateFromVisit(visit.entryId, current) {
 +            NavigationCommand.Forward(listOf(UpdateABContactByIdentityArgs(contact.contact.navigationIdentity)))
 +        }
-@@ -95 +75,5 @@ class AddressBookVM(
+@@ -95 +76,5 @@ class AddressBookVM(
 -    private fun onAddContactManuallyClick() = navigationRouter.forward(AddGenericABContactArgs(null))
 +    private fun onAddContactManuallyClick(visit: PickerVisit) {
 +        navigationRouter.navigateFromVisit(visit.entryId, visit.current) {
 +            NavigationCommand.Forward(listOf(AddGenericABContactArgs(null)))
 +        }
 +    }
-@@ -99,4 +83 @@ class AddressBookVM(
+@@ -99,4 +84 @@ class AddressBookVM(
 -            val contact = navigateToScanGenericAddressUseCase()
 -            if (contact != null) {
 -                navigationRouter.replace(AddGenericABContactArgs(address = contact.address))
 -            }
 +            navigateToScanGenericAddressUseCase.openContact { AddGenericABContactArgs(address = it.address) }
-@@ -106,0 +88,14 @@ const val ADDRESS_MAX_LENGTH = 20
+@@ -106,0 +89,22 @@ const val ADDRESS_MAX_LENGTH = 20
++
++private fun String.contactInitials(): String {
++    val characters = BreakIterator.getCharacterInstance()
++    return splitToSequence(' ').filter { it.isNotEmpty() }.take(2).joinToString("") { word ->
++        characters.setText(word)
++        word.substring(0, characters.next())
++    }
++}
 +
 +internal fun EnhancedABContact.row(onClick: () -> Unit) =
 +    AddressBookItem.Contact(
 +        address,
 +        ContactListItemState(
-+            bigIcon = imageRes(name.split(" ").mapNotNull { it.firstOrNull()?.toString() }.take(2).joinToString("")),
++            bigIcon = imageRes(name.contactInitials()),
 +            smallIcon = blockchain?.chainIcon,
 +            isShielded = false,
 +            name = stringRes(name),
@@ -138602,10 +138620,10 @@ index 354e7ee0b..77bec4495 100644
 +        }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookSearchTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookSearchTest.kt
 new file mode 100644
-index 000000000..1e8f81ed7
+index 000000000..cd809b1c1
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookSearchTest.kt
-@@ -0,0 +1,154 @@
+@@ -0,0 +1,172 @@
 +package co.electriccoin.zcash.ui.screen.addressbook
 +
 +import androidx.compose.foundation.layout.width
@@ -138653,6 +138671,24 @@ index 000000000..1e8f81ed7
 +class AddressBookSearchTest {
 +    @get:Rule
 +    val ui = createComposeRule()
++
++    @Test
++    fun initialsKeepWholeCharactersAndNameSearchNeverChangesTheAddress() {
++        val name = "\uD83D\uDE80  Lu\u0301cia"
++        val address = "u1Example"
++        val contact = EnhancedABContact(
++            AddressBookContact(name, address, kotlin.time.Instant.fromEpochSeconds(0), null), null
++        ).row {}
++        assertEquals(imageRes("\uD83D\uDE80L"), contact.state.bigIcon)
++        val contacts = listOf(contact)
++        fun results(query: String) =
++            contacts.matchingRecipients(query) { if (it == contact.state.name) name else "" }
++        assertEquals(contacts, results("LUCIA"))
++        assertEquals(contacts, results("Lúcia"))
++        assertEquals(contacts, results("u1Example"))
++        assertTrue(results("u1example").isEmpty())
++        assertTrue(results("u1Éxample").isEmpty())
++    }
 +
 +    @Test
 +    fun theMiddleShortenedAddressKeepsItsLastCharactersOnNarrowRows() {
