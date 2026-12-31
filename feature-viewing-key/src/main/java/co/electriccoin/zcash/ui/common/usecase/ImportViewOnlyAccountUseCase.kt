@@ -15,6 +15,7 @@ import co.electriccoin.zcash.ui.common.repository.ViewOnlyPendingImportRepositor
 import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenArgs
 import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenFlow
 import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.AlreadyImportedVKArgs
+import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.SelectionFailedVKArgs
 import co.electriccoin.zcash.ui.screen.viewingkey.imported.ImportedVKArgs
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -107,8 +108,11 @@ internal class ImportViewOnlyAccountUseCase(
             // The account exists, but the selected account may change on restart.
             false
         }
-        if (!selected) return AlreadyImportedVKArgs
-        pending.color?.let { storeColor(created, it) }
+        val current = pendingImportRepository.snapshot()
+        if (current.id == requestId && current.value == null) {
+            pending.color?.let { storeColor(created, it) }
+        }
+        if (!selected) return SelectionFailedVKArgs
         return if (pending.birthday != null) KeepOpenArgs(KeepOpenFlow.VIEW_ONLY) else ImportedVKArgs
     }
 

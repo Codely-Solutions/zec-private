@@ -39,6 +39,9 @@
     <string name="view_only_invalid_qr_paste">Paste key instead</string>
     <string name="view_only_invalid_qr_scan_again">Scan again</string>
 
+    <string name="view_only_selection_failed_title">View-only account added</string>
+    <string name="view_only_selection_failed_message">We couldn’t save your selection. Choose the new account and keep the app open while it syncs.</string>
+    <string name="view_only_selection_failed_close">Choose account</string>
     <string name="view_only_already_imported_title">Account already added</string>
     <string name="view_only_already_imported_message">This viewing key belongs to an account that is already in your wallet.</string>
     <string name="view_only_already_imported_close">Close</string>

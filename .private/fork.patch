@@ -22481,14 +22481,16 @@ index 791f5fb3d..615829025 100644
 -        getWalletAccounts.require().map { it.findViewOnly(accountKeyId) }
 +        getWalletAccounts.resolvedRows(accountKeyId).map { it.findViewOnly(accountKeyId) }
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCase.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCase.kt
-index 373ecf3ca..2cf31e0e9 100644
+index 373ecf3ca..abef99f0a 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCase.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCase.kt
 @@ -5 +4,0 @@ import cash.z.ecc.android.sdk.model.Account
 -import cash.z.ecc.android.sdk.model.BlockHeight
-@@ -28,0 +28 @@ import kotlinx.coroutines.withTimeoutOrNull
+@@ -18,0 +18 @@ import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.AlreadyImporte
++import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.SelectionFailedVKArgs
+@@ -28,0 +29 @@ import kotlinx.coroutines.withTimeoutOrNull
 +import java.io.IOException
-@@ -32,13 +32,2 @@ import kotlin.time.Duration.Companion.seconds
+@@ -32,13 +33,2 @@ import kotlin.time.Duration.Companion.seconds
 - * Imports the pending viewing key under its name at its birthday, selects the new account,
 - * forgets the key and restarts the synchronizer, then moves on: straight to the success screen when
 - * the account imports from the chain tip, through the keep-open screen when it has history to scan.
@@ -22504,39 +22506,38 @@ index 373ecf3ca..2cf31e0e9 100644
 - * picked for the account is stored in its metadata on the way, best-effort.
 + * Serialize imports. After SDK success retire only that request, even if selection fails.
 + * Finish the restart on cancellation but navigate only for the original, still active flow.
-@@ -61 +50,4 @@ internal class ImportViewOnlyAccountUseCase(
+@@ -61 +51,4 @@ internal class ImportViewOnlyAccountUseCase(
 -        val requested = pendingImportRepository.get() ?: throw ViewOnlyPendingImportMissingException()
 +        invoke(pendingImportRepository.get() ?: throw ViewOnlyPendingImportMissingException())
 +    }
 +
 +    suspend operator fun invoke(requested: PendingViewOnlyImport) {
-@@ -63 +55,2 @@ internal class ImportViewOnlyAccountUseCase(
+@@ -63 +56,2 @@ internal class ImportViewOnlyAccountUseCase(
 -            if (pendingImportRepository.get() === requested) import(requested)
 +            val snapshot = pendingImportRepository.snapshot()
 +            if (snapshot.value === requested) import(requested, snapshot.id)
-@@ -67,2 +60,2 @@ internal class ImportViewOnlyAccountUseCase(
+@@ -67,2 +61,2 @@ internal class ImportViewOnlyAccountUseCase(
 -    private suspend fun import(pending: PendingViewOnlyImport) {
 -        val route = withContext(NonCancellable) { importAndSelect(pending, pending.birthday) }
 +    private suspend fun import(pending: PendingViewOnlyImport, requestId: String) {
 +        val route = withContext(NonCancellable) { importAndSelect(pending, requestId) }
-@@ -70 +63,2 @@ internal class ImportViewOnlyAccountUseCase(
+@@ -70 +64,2 @@ internal class ImportViewOnlyAccountUseCase(
 -        navigationRouter.forward(route)
 +        val current = pendingImportRepository.snapshot()
 +        if (route != null && current.id == requestId && current.value == null) navigationRouter.forward(route)
-@@ -79,2 +73,2 @@ internal class ImportViewOnlyAccountUseCase(
+@@ -79,2 +74,2 @@ internal class ImportViewOnlyAccountUseCase(
 -        birthday: BlockHeight?,
 -    ): Any {
 +        requestId: String,
 +    ): Any? {
-@@ -86 +80 @@ internal class ImportViewOnlyAccountUseCase(
+@@ -86 +81 @@ internal class ImportViewOnlyAccountUseCase(
 -                    birthday = birthday,
 +                    birthday = pending.birthday,
-@@ -89,2 +83 @@ internal class ImportViewOnlyAccountUseCase(
+@@ -89,2 +84,22 @@ internal class ImportViewOnlyAccountUseCase(
 -                pendingImportRepository.clear()
 -                return AlreadyImportedVKArgs
 +                return AlreadyImportedVKArgs.takeIf { pendingImportRepository.replace(pending, null) }
-@@ -92 +85,26 @@ internal class ImportViewOnlyAccountUseCase(
--        accountDataSource.selectAccount(created)
++            }
 +        return try {
 +            if (pendingImportRepository.replace(pending, null)) {
 +                selectImportedAccount(created, pending, requestId)
@@ -22557,16 +22558,21 @@ index 373ecf3ca..2cf31e0e9 100644
 +            accountDataSource.selectImportedAccount(created) {
 +                val current = pendingImportRepository.snapshot()
 +                current.id == requestId && current.value == null
-+            }
+@@ -92,5 +107,10 @@ internal class ImportViewOnlyAccountUseCase(
+-        accountDataSource.selectAccount(created)
+-        pending.color?.let { storeColor(created, it) }
+-        pendingImportRepository.clear()
+-        synchronizerProvider.resetSynchronizer()
+-        return if (birthday != null) KeepOpenArgs(KeepOpenFlow.VIEW_ONLY) else ImportedVKArgs
 +        } catch (_: IOException) {
 +            // The account exists, but the selected account may change on restart.
 +            false
 +        }
-+        if (!selected) return AlreadyImportedVKArgs
-@@ -94,3 +112 @@ internal class ImportViewOnlyAccountUseCase(
--        pendingImportRepository.clear()
--        synchronizerProvider.resetSynchronizer()
--        return if (birthday != null) KeepOpenArgs(KeepOpenFlow.VIEW_ONLY) else ImportedVKArgs
++        val current = pendingImportRepository.snapshot()
++        if (current.id == requestId && current.value == null) {
++            pending.color?.let { storeColor(created, it) }
++        }
++        if (!selected) return SelectionFailedVKArgs
 +        return if (pending.birthday != null) KeepOpenArgs(KeepOpenFlow.VIEW_ONLY) else ImportedVKArgs
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCase.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCase.kt
 index e73b23b21..a50804823 100644
@@ -22711,6 +22717,61 @@ index 5196e3dc9..7b8ee0010 100644
 @@ -42 +41 @@ internal class AddVKAccountVM(
 -                    canConnectHardwareWallet = accounts.canConnectHardwareWallet(),
 +                    canConnectHardwareWallet = available.canConnectKeystone || available.canConnectLedger,
+diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/alreadyimported/AlreadyImportedVKScreen.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/alreadyimported/AlreadyImportedVKScreen.kt
+index fc40bb2b6..6be39505e 100644
+--- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/alreadyimported/AlreadyImportedVKScreen.kt
++++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/alreadyimported/AlreadyImportedVKScreen.kt
+@@ -10 +10 @@ import org.koin.androidx.compose.koinViewModel
+-internal fun AlreadyImportedVKScreen() {
++internal fun AlreadyImportedVKScreen(selectionFailed: Boolean = false) {
+@@ -13 +13 @@ internal fun AlreadyImportedVKScreen() {
+-    AlreadyImportedVKView(state)
++    AlreadyImportedVKView(if (selectionFailed) vm.selectionFailed else state)
+@@ -18,0 +19,3 @@ internal data object AlreadyImportedVKArgs
++
++@Serializable
++internal data object SelectionFailedVKArgs
+diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/alreadyimported/AlreadyImportedVKState.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/alreadyimported/AlreadyImportedVKState.kt
+index 73fc96f01..72cf03b44 100644
+--- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/alreadyimported/AlreadyImportedVKState.kt
++++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/alreadyimported/AlreadyImportedVKState.kt
+@@ -13 +13 @@ import co.electriccoin.zcash.viewingkey.R
+- * The sheet that ends the import when the key belongs to an account the wallet already holds.
++ * Explain whether the account already existed or was added without saving its selection.
+@@ -26 +26 @@ internal data class AlreadyImportedVKState(
+-        fun create(onBack: () -> Unit) =
++        fun create(selectionFailed: Boolean = false, onBack: () -> Unit) =
+@@ -29,2 +29,10 @@ internal data class AlreadyImportedVKState(
+-                title = stringRes(R.string.view_only_already_imported_title),
+-                message = stringRes(R.string.view_only_already_imported_message),
++                title =
++                    stringRes(
++                        if (selectionFailed) R.string.view_only_selection_failed_title
++                        else R.string.view_only_already_imported_title
++                    ),
++                message =
++                    stringRes(
++                        if (selectionFailed) R.string.view_only_selection_failed_message
++                        else R.string.view_only_already_imported_message
++                    ),
+@@ -33 +41,5 @@ internal data class AlreadyImportedVKState(
+-                        text = stringRes(R.string.view_only_already_imported_close),
++                        text =
++                            stringRes(
++                                if (selectionFailed) R.string.view_only_selection_failed_close
++                                else R.string.view_only_already_imported_close
++                            ),
+diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/alreadyimported/AlreadyImportedVKVM.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/alreadyimported/AlreadyImportedVKVM.kt
+index 30c7d4dfa..fb5c5a399 100644
+--- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/alreadyimported/AlreadyImportedVKVM.kt
++++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/alreadyimported/AlreadyImportedVKVM.kt
+@@ -4,0 +5 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.screen.accountlist.AccountListArgs
+@@ -17,0 +19,4 @@ internal class AlreadyImportedVKVM(
++    val selectionFailed = AlreadyImportedVKState.create(selectionFailed = true) {
++        navigationRouter.replaceAll(AccountListArgs)
++    }
++
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKScreen.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKScreen.kt
 index 3ce155796..53784d7dd 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKScreen.kt
@@ -23068,22 +23129,24 @@ index 3fcfe6745..294c58e8d 100644
 +        checkJob.cancelChildren()
 +        exitJob = navigationRouter.queueFromVisit(viewModelScope, entryId, origin.isCurrent) { NavigationCommand.Back }
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/FeatureViewingKeyImpls.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/FeatureViewingKeyImpls.kt
-index 38c9b840b..53be5352b 100644
+index 38c9b840b..e993be0cf 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/FeatureViewingKeyImpls.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/FeatureViewingKeyImpls.kt
 @@ -13,0 +14 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyNavigator
 +import co.electriccoin.zcash.ui.design.util.StringResource
-@@ -35,0 +37,3 @@ internal class ViewOnlyContentImpl : ViewOnlyContent {
+@@ -19,0 +21 @@ import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.AlreadyImporte
++import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.SelectionFailedVKArgs
+@@ -35,0 +38,3 @@ internal class ViewOnlyContentImpl : ViewOnlyContent {
 +    override fun giftDestination(walletName: StringResource) =
 +        stringRes(R.string.view_only_gift_destination, walletName)
 +
-@@ -54,0 +59 @@ internal class ViewOnlyContentImpl : ViewOnlyContent {
+@@ -54,0 +60 @@ internal class ViewOnlyContentImpl : ViewOnlyContent {
 +    override val receiveNotice = stringRes(R.string.view_only_receive_notice)
-@@ -58,3 +62,0 @@ internal class ViewOnlyContentImpl : ViewOnlyContent {
+@@ -58,3 +63,0 @@ internal class ViewOnlyContentImpl : ViewOnlyContent {
 -    override val integrationsDisabledInfo = stringRes(R.string.view_only_integrations_disabled_info)
 -
 -    override val taxExportFileNamePrefix = "View_Only"
-@@ -100,5 +102,9 @@ internal class ViewOnlyAccountImporterImpl(
+@@ -100,5 +103,9 @@ internal class ViewOnlyAccountImporterImpl(
 -    override fun hasPendingImport(): Boolean = pendingImportRepository.get() != null
 -
 -    override fun continueWithBirthday(birthday: BlockHeight?) {
@@ -23098,16 +23161,18 @@ index 38c9b840b..53be5352b 100644
 +        if (snapshot.id != importId || !pendingImportRepository.replace(pending, pending.copy(birthday = birthday))) {
 +            throw ViewOnlyPendingImportMissingException()
 +        }
-@@ -112 +118 @@ internal class ViewOnlyNavigatorImpl(
+@@ -112 +119 @@ internal class ViewOnlyNavigatorImpl(
 -    override fun forwardToAddAccount() = navigationRouter.forward(AddVKAccountArgs)
 +    override fun addAccountRoute() = AddVKAccountArgs
-@@ -124,2 +130,2 @@ internal class ViewOnlyNavContributorImpl : ViewOnlyNavContributor {
+@@ -124,2 +131,2 @@ internal class ViewOnlyNavContributorImpl : ViewOnlyNavContributor {
 -            composable<ImportVKArgs> { ImportVKScreen() }
 -            composable<ScanVKArgs> { ScanVKScreen() }
 +            composable<ImportVKArgs> { ImportVKScreen(it.id) }
 +            composable<ScanVKArgs> { ScanVKScreen(it.id) }
+@@ -128,0 +136 @@ internal class ViewOnlyNavContributorImpl : ViewOnlyNavContributor {
++            dialogComposable<SelectionFailedVKArgs> { AlreadyImportedVKScreen(selectionFailed = true) }
 diff --git a/feature-viewing-key/src/main/res/values-es/strings.xml b/feature-viewing-key/src/main/res/values-es/strings.xml
-index 466001360..d38b4d785 100644
+index 466001360..aac22d11f 100644
 --- a/feature-viewing-key/src/main/res/values-es/strings.xml
 +++ b/feature-viewing-key/src/main/res/values-es/strings.xml
 @@ -10,0 +11 @@
@@ -23117,17 +23182,21 @@ index 466001360..d38b4d785 100644
 @@ -32 +32 @@
 -    <string name="view_only_invalid_key_message">Una clave de visualización completa unificada empieza por “%1$s” y tiene más de 300 caracteres. Comprueba que no falten ni sobren caracteres y vuelve a pegarla.</string>
 +    <string name="view_only_invalid_key_message">Introduce una clave de visualización completa válida para esta red, que empiece por “%1$s” y contenga un receptor Orchard.</string>
-@@ -54 +54 @@
+@@ -41,0 +42,3 @@
++    <string name="view_only_selection_failed_title">Cuenta de solo lectura añadida</string>
++    <string name="view_only_selection_failed_message">No se pudo guardar tu selección. Elige la nueva cuenta y mantén la aplicación abierta mientras se sincroniza.</string>
++    <string name="view_only_selection_failed_close">Elegir cuenta</string>
+@@ -54 +57 @@
 -    <string name="view_only_keep_open_description">Zodl está escaneando la cadena de bloques para recuperar las transacciones de esta cuenta. Las billeteras más antiguas pueden tardar horas en sincronizarse. Sigue estos pasos para evitar interrupciones:</string>
 +    <string name="view_only_keep_open_description">ZEC Private está escaneando la cadena de bloques para recuperar las transacciones de esta cuenta. Las billeteras más antiguas pueden tardar horas en sincronizarse. Sigue estos pasos para evitar interrupciones:</string>
-@@ -63 +63,2 @@
+@@ -63 +66,2 @@
 -    <string name="view_only_remove_message">Al eliminar esta cuenta se borran sus datos de Zodl en este dispositivo, pero se conservan tus contactos de la libreta de direcciones y los demás metadatos de la cuenta. Eliminar la cuenta no elimina su historial en la cadena. Puedes recuperarla cuando quieras volviendo a agregar la cuenta.</string>
 +    <string name="view_only_remove_named_title">¿Eliminar «%1$s»?</string>
 +    <string name="view_only_remove_message">Necesitarás la clave de visualización completa para volver a añadir esta cuenta. Al eliminarla del dispositivo, se conservan tus contactos, los metadatos de la cuenta y su historial en la cadena.</string>
-@@ -65,0 +67 @@
+@@ -65,0 +70 @@
 +    <string name="view_only_gift_destination">Este regalo se enviará a %1$s, una cuenta de solo lectura. Puedes ver los fondos aquí, pero no puedes gastarlos desde esta cuenta. El importe ya descuenta la comisión.</string>
 diff --git a/feature-viewing-key/src/main/res/values/strings.xml b/feature-viewing-key/src/main/res/values/strings.xml
-index 96a911cd4..48647119f 100644
+index 96a911cd4..df33c202d 100644
 --- a/feature-viewing-key/src/main/res/values/strings.xml
 +++ b/feature-viewing-key/src/main/res/values/strings.xml
 @@ -10,0 +11 @@
@@ -23137,14 +23206,18 @@ index 96a911cd4..48647119f 100644
 @@ -32 +32 @@
 -    <string name="view_only_invalid_key_message">A Unified Full Viewing Key starts with “%1$s” and runs 300+ characters. Check for missing or extra characters, then paste it again.</string>
 +    <string name="view_only_invalid_key_message">Enter a valid full viewing key for this network, starting with “%1$s” and containing an Orchard receiver.</string>
-@@ -54 +54 @@
+@@ -41,0 +42,3 @@
++    <string name="view_only_selection_failed_title">View-only account added</string>
++    <string name="view_only_selection_failed_message">We couldn’t save your selection. Choose the new account and keep the app open while it syncs.</string>
++    <string name="view_only_selection_failed_close">Choose account</string>
+@@ -54 +57 @@
 -    <string name="view_only_keep_open_description">Zodl is scanning the blockchain to retrieve this account’s transactions. Older wallets can take hours to complete syncing. Follow these steps to prevent interruption:</string>
 +    <string name="view_only_keep_open_description">ZEC Private is scanning the blockchain to retrieve this account’s transactions. Older wallets can take hours to complete syncing. Follow these steps to prevent interruption:</string>
-@@ -63 +63,2 @@
+@@ -63 +66,2 @@
 -    <string name="view_only_remove_message">Removing this account clears its data from Zodl on this device, but your address book contacts and other account metadata are kept. Removing the account does not remove the on-chain history. You can bring it back anytime by re-adding the account.</string>
 +    <string name="view_only_remove_named_title">Remove “%1$s”?</string>
 +    <string name="view_only_remove_message">You’ll need the full viewing key to add this account again. Removing it from this device keeps your contacts, account metadata and on-chain history.</string>
-@@ -65,0 +67 @@
+@@ -65,0 +70 @@
 +    <string name="view_only_gift_destination">This gift goes to %1$s, a view-only account. You can see the funds here but cannot spend them from this account. The amount shown is after fees.</string>
 diff --git a/feature-viewing-key/src/sharedTest/java/co/electriccoin/zcash/ui/common/model/ufvk/UfvkFixtures.kt b/feature-viewing-key/src/sharedTest/java/co/electriccoin/zcash/ui/common/model/ufvk/UfvkFixtures.kt
 index 0aa3a0379..596f81efe 100644
@@ -23173,14 +23246,16 @@ index bab9de9e3..8a84aa52b 100644
 +        koin.koin.get<ImportVKVM> { parametersOf("import-source") }
 +        koin.koin.get<ScanVKVM> { parametersOf("import-source") }
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCaseTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCaseTest.kt
-index e528212fd..d9fa69ac4 100644
+index e528212fd..d9bcc5294 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCaseTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCaseTest.kt
-@@ -35,0 +36 @@ import kotlinx.coroutines.test.runTest
+@@ -17,0 +18 @@ import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.AlreadyImporte
++import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.SelectionFailedVKArgs
+@@ -35,0 +37 @@ import kotlinx.coroutines.test.runTest
 +import java.io.IOException
-@@ -61,0 +63 @@ class ImportViewOnlyAccountUseCaseTest {
+@@ -61,0 +64 @@ class ImportViewOnlyAccountUseCaseTest {
 +            coEvery { selectImportedAccount(any(), any()) } returns true
-@@ -78,0 +81,65 @@ class ImportViewOnlyAccountUseCaseTest {
+@@ -78,0 +82,69 @@ class ImportViewOnlyAccountUseCaseTest {
 +    @Test
 +    fun replacementAtSelectionTimeDoesNotChangeAccountsOrOpenTheOldResult() = runTest {
 +        val pending = PendingViewOnlyImport(ufvk = UFVK, name = "Savings", color = Color(PICKED))
@@ -23219,8 +23294,10 @@ index e528212fd..d9fa69ac4 100644
 +    }
 +
 +    @Test
-+    fun selectionWriteFailureAfterImportRetiresTheKeyAndReportsTheExistingAccount() = runTest {
-+        val pending = PendingViewOnlyImport(ufvk = UFVK, name = "Savings")
++    fun selectionWriteFailureAfterImportRetiresTheKeyAndOffersSelectionWithoutReimport() = runTest {
++        val pending = PendingViewOnlyImport(ufvk = UFVK, name = "Savings", color = Color(PICKED))
++        val account = ViewOnlyAccountFixtures.viewOnly()
++        every { accountDataSource.allAccounts } returns MutableStateFlow(listOf(account))
 +        repository.set(pending)
 +        coEvery { accountDataSource.selectImportedAccount(created, any()) } throws IOException()
 +
@@ -23230,7 +23307,9 @@ index e528212fd..d9fa69ac4 100644
 +        assertNull(repository.get())
 +        coVerify(exactly = 1) { accountDataSource.importViewOnlyAccount(any(), any(), any()) }
 +        verify(exactly = 1) { synchronizerProvider.resetSynchronizer() }
-+        verify(exactly = 1) { navigationRouter.forward(AlreadyImportedVKArgs) }
++        coVerify(exactly = 1) { metadataRepository.setAccountColor(account, Color(PICKED)) }
++        verify(exactly = 1) { navigationRouter.forward(SelectionFailedVKArgs) }
++        verify(exactly = 0) { navigationRouter.forward(AlreadyImportedVKArgs) }
 +        verify(exactly = 0) { navigationRouter.forward(ImportedVKArgs) }
 +    }
 +
@@ -23246,34 +23325,34 @@ index e528212fd..d9fa69ac4 100644
 +        verify(exactly = 0) { navigationRouter.forward(any()) }
 +    }
 +
-@@ -87 +154 @@ class ImportViewOnlyAccountUseCaseTest {
+@@ -87 +159 @@ class ImportViewOnlyAccountUseCaseTest {
 -            coVerify(exactly = 1) { accountDataSource.selectAccount(created) }
 +            coVerify(exactly = 1) { accountDataSource.selectImportedAccount(created, any()) }
-@@ -104 +171 @@ class ImportViewOnlyAccountUseCaseTest {
+@@ -104 +176 @@ class ImportViewOnlyAccountUseCaseTest {
 -                accountDataSource.selectAccount(created)
 +                accountDataSource.selectImportedAccount(created, any())
-@@ -136 +203 @@ class ImportViewOnlyAccountUseCaseTest {
+@@ -136 +208 @@ class ImportViewOnlyAccountUseCaseTest {
 -            coVerify(exactly = 1) { accountDataSource.selectAccount(created) }
 +            coVerify(exactly = 1) { accountDataSource.selectImportedAccount(created, any()) }
-@@ -166 +233 @@ class ImportViewOnlyAccountUseCaseTest {
+@@ -166 +238 @@ class ImportViewOnlyAccountUseCaseTest {
 -            coVerify(exactly = 0) { accountDataSource.selectAccount(any<Account>()) }
 +            coVerify(exactly = 0) { accountDataSource.selectImportedAccount(any<Account>(), any()) }
-@@ -201 +268 @@ class ImportViewOnlyAccountUseCaseTest {
+@@ -201 +273 @@ class ImportViewOnlyAccountUseCaseTest {
 -            coVerify(exactly = 1) { accountDataSource.selectAccount(created) }
 +            coVerify(exactly = 1) { accountDataSource.selectImportedAccount(created, any()) }
-@@ -221 +288 @@ class ImportViewOnlyAccountUseCaseTest {
+@@ -221 +293 @@ class ImportViewOnlyAccountUseCaseTest {
 -            coVerify(exactly = 1) { accountDataSource.selectAccount(created) }
 +            coVerify(exactly = 1) { accountDataSource.selectImportedAccount(created, any()) }
-@@ -254 +321 @@ class ImportViewOnlyAccountUseCaseTest {
+@@ -254 +326 @@ class ImportViewOnlyAccountUseCaseTest {
 -        assertFalse(importer.hasPendingImport())
 +        assertFalse(importer.hasPendingImport(repository.snapshot().id))
-@@ -258 +325 @@ class ImportViewOnlyAccountUseCaseTest {
+@@ -258 +330 @@ class ImportViewOnlyAccountUseCaseTest {
 -        assertTrue(importer.hasPendingImport())
 +        assertTrue(importer.hasPendingImport(repository.snapshot().id))
-@@ -267 +334 @@ class ImportViewOnlyAccountUseCaseTest {
+@@ -267 +339 @@ class ImportViewOnlyAccountUseCaseTest {
 -        importer.continueWithBirthday(birthday)
 +        importer.continueWithBirthday(repository.snapshot().id, birthday)
-@@ -276,0 +344,20 @@ class ImportViewOnlyAccountUseCaseTest {
+@@ -276,0 +349,20 @@ class ImportViewOnlyAccountUseCaseTest {
 +    @Test
 +    fun oldBirthdayAndRootCannotChangeAnIdenticalNewImport() {
 +        val importer = ViewOnlyAccountImporterImpl(repository, navigationRouter)
@@ -23294,7 +23373,7 @@ index e528212fd..d9fa69ac4 100644
 +        verify(exactly = 0) { navigationRouter.forward(any()) }
 +    }
 +
-@@ -281 +368 @@ class ImportViewOnlyAccountUseCaseTest {
+@@ -281 +373 @@ class ImportViewOnlyAccountUseCaseTest {
 -        assertFailsWith<ViewOnlyPendingImportMissingException> { importer.continueWithBirthday(null) }
 +        assertFailsWith<ViewOnlyPendingImportMissingException> { importer.continueWithBirthday("missing", null) }
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCaseTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCaseTest.kt
@@ -24035,6 +24114,22 @@ index a559fccaa..a9815a843 100644
 +            gate.complete(SubmitViewOnlyKeyResult.Accepted("test"))
 @@ -222,0 +336 @@ class ScanVKVMTest {
 +            entryId = "import-source",
+diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/VKFlowEndVMTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/VKFlowEndVMTest.kt
+index de391d44a..daa1d92d1 100644
+--- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/VKFlowEndVMTest.kt
++++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/VKFlowEndVMTest.kt
+@@ -10,0 +11 @@ import co.electriccoin.zcash.ui.design.util.ImageResource
++import co.electriccoin.zcash.ui.screen.accountlist.AccountListArgs
+@@ -83,0 +85,9 @@ class VKFlowEndVMTest {
++    @Test
++    fun selectionFailureOpensAccountsWithoutLeavingAnImportToRetry() {
++        val vm = AlreadyImportedVKVM(navigationRouter)
++        val state = vm.selectionFailed
++        kotlin.test.assertNotEquals(vm.state.value.title, state.title)
++        state.closeButton.onClick()
++        verify(exactly = 1) { navigationRouter.replaceAll(AccountListArgs) }
++    }
++
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/viewingkey/ViewingKeyResourcesTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/viewingkey/ViewingKeyResourcesTest.kt
 index a2e0e7547..792792bd1 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/viewingkey/ViewingKeyResourcesTest.kt

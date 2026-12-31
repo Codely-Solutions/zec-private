@@ -10,7 +10,7 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.viewingkey.R
 
 /**
- * The sheet that ends the import when the key belongs to an account the wallet already holds.
+ * Explain whether the account already existed or was added without saving its selection.
  */
 @Immutable
 internal data class AlreadyImportedVKState(
@@ -23,14 +23,26 @@ internal data class AlreadyImportedVKState(
     companion object {
         val preview: AlreadyImportedVKState = create(onBack = {})
 
-        fun create(onBack: () -> Unit) =
+        fun create(selectionFailed: Boolean = false, onBack: () -> Unit) =
             AlreadyImportedVKState(
                 icon = ImageResource.ByDrawable(R.drawable.view_only_ic_alert),
-                title = stringRes(R.string.view_only_already_imported_title),
-                message = stringRes(R.string.view_only_already_imported_message),
+                title =
+                    stringRes(
+                        if (selectionFailed) R.string.view_only_selection_failed_title
+                        else R.string.view_only_already_imported_title
+                    ),
+                message =
+                    stringRes(
+                        if (selectionFailed) R.string.view_only_selection_failed_message
+                        else R.string.view_only_already_imported_message
+                    ),
                 closeButton =
                     ButtonState(
-                        text = stringRes(R.string.view_only_already_imported_close),
+                        text =
+                            stringRes(
+                                if (selectionFailed) R.string.view_only_selection_failed_close
+                                else R.string.view_only_already_imported_close
+                            ),
                         style = ButtonStyle.PRIMARY,
                         onClick = onBack,
                     ),

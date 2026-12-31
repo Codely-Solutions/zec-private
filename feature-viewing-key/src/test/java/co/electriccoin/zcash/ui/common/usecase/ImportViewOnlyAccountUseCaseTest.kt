@@ -15,6 +15,7 @@ import co.electriccoin.zcash.ui.common.repository.ViewOnlyPendingImportRepositor
 import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenArgs
 import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenFlow
 import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.AlreadyImportedVKArgs
+import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.SelectionFailedVKArgs
 import co.electriccoin.zcash.ui.screen.viewingkey.imported.ImportedVKArgs
 import co.electriccoin.zcash.ui.screen.viewingkey.name.NameVKArgs
 import co.electriccoin.zcash.viewingkey.ViewOnlyAccountImporterImpl
@@ -116,8 +117,10 @@ class ImportViewOnlyAccountUseCaseTest {
     }
 
     @Test
-    fun selectionWriteFailureAfterImportRetiresTheKeyAndReportsTheExistingAccount() = runTest {
-        val pending = PendingViewOnlyImport(ufvk = UFVK, name = "Savings")
+    fun selectionWriteFailureAfterImportRetiresTheKeyAndOffersSelectionWithoutReimport() = runTest {
+        val pending = PendingViewOnlyImport(ufvk = UFVK, name = "Savings", color = Color(PICKED))
+        val account = ViewOnlyAccountFixtures.viewOnly()
+        every { accountDataSource.allAccounts } returns MutableStateFlow(listOf(account))
         repository.set(pending)
         coEvery { accountDataSource.selectImportedAccount(created, any()) } throws IOException()
 
@@ -127,7 +130,9 @@ class ImportViewOnlyAccountUseCaseTest {
         assertNull(repository.get())
         coVerify(exactly = 1) { accountDataSource.importViewOnlyAccount(any(), any(), any()) }
         verify(exactly = 1) { synchronizerProvider.resetSynchronizer() }
-        verify(exactly = 1) { navigationRouter.forward(AlreadyImportedVKArgs) }
+        coVerify(exactly = 1) { metadataRepository.setAccountColor(account, Color(PICKED)) }
+        verify(exactly = 1) { navigationRouter.forward(SelectionFailedVKArgs) }
+        verify(exactly = 0) { navigationRouter.forward(AlreadyImportedVKArgs) }
         verify(exactly = 0) { navigationRouter.forward(ImportedVKArgs) }
     }
 

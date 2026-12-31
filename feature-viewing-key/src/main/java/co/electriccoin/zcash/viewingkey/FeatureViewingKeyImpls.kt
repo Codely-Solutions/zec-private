@@ -18,6 +18,7 @@ import co.electriccoin.zcash.ui.screen.connecthw.HWWalletBranding
 import co.electriccoin.zcash.ui.screen.viewingkey.addaccount.AddVKAccountArgs
 import co.electriccoin.zcash.ui.screen.viewingkey.addaccount.AddVKAccountScreen
 import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.AlreadyImportedVKArgs
+import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.SelectionFailedVKArgs
 import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.AlreadyImportedVKScreen
 import co.electriccoin.zcash.ui.screen.viewingkey.imported.ImportedVKArgs
 import co.electriccoin.zcash.ui.screen.viewingkey.imported.ImportedVKScreen
@@ -132,6 +133,7 @@ internal class ViewOnlyNavContributorImpl : ViewOnlyNavContributor {
             composable<NameVKArgs> { NameVKScreen() }
             composable<ImportedVKArgs> { ImportedVKScreen() }
             dialogComposable<AlreadyImportedVKArgs> { AlreadyImportedVKScreen() }
+            dialogComposable<SelectionFailedVKArgs> { AlreadyImportedVKScreen(selectionFailed = true) }
             dialogComposable<RemoveVKAccountArgs> { RemoveVKAccountScreen(it.toRoute()) }
         }
     }

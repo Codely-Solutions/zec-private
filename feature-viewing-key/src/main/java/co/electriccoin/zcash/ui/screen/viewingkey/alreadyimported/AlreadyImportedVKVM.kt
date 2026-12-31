@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported
 
 import androidx.lifecycle.ViewModel
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.screen.accountlist.AccountListArgs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,6 +15,10 @@ internal class AlreadyImportedVKVM(
 ) : ViewModel() {
     val state: StateFlow<AlreadyImportedVKState> =
         MutableStateFlow(AlreadyImportedVKState.create(onBack = ::onBack)).asStateFlow()
+
+    val selectionFailed = AlreadyImportedVKState.create(selectionFailed = true) {
+        navigationRouter.replaceAll(AccountListArgs)
+    }
 
     private fun onBack() = navigationRouter.backToRoot()
 }

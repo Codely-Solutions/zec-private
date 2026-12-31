@@ -39,6 +39,9 @@
     <string name="view_only_invalid_qr_paste">Pegar la clave en su lugar</string>
     <string name="view_only_invalid_qr_scan_again">Escanear de nuevo</string>
 
+    <string name="view_only_selection_failed_title">Cuenta de solo lectura añadida</string>
+    <string name="view_only_selection_failed_message">No se pudo guardar tu selección. Elige la nueva cuenta y mantén la aplicación abierta mientras se sincroniza.</string>
+    <string name="view_only_selection_failed_close">Elegir cuenta</string>
     <string name="view_only_already_imported_title">Cuenta ya agregada</string>
     <string name="view_only_already_imported_message">Esta clave de visualización pertenece a una cuenta que ya está en tu billetera.</string>
     <string name="view_only_already_imported_close">Cerrar</string>

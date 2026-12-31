@@ -8,6 +8,7 @@ import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.ViewOnlyAccountFixtures
 import co.electriccoin.zcash.ui.design.util.ImageResource
+import co.electriccoin.zcash.ui.screen.accountlist.AccountListArgs
 import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.AlreadyImportedVKVM
 import co.electriccoin.zcash.ui.screen.viewingkey.imported.ImportedVKVM
 import io.mockk.every
@@ -79,6 +80,15 @@ class VKFlowEndVMTest {
         state.closeButton.onClick()
 
         verify(exactly = 1) { navigationRouter.backToRoot() }
+    }
+
+    @Test
+    fun selectionFailureOpensAccountsWithoutLeavingAnImportToRetry() {
+        val vm = AlreadyImportedVKVM(navigationRouter)
+        val state = vm.selectionFailed
+        kotlin.test.assertNotEquals(vm.state.value.title, state.title)
+        state.closeButton.onClick()
+        verify(exactly = 1) { navigationRouter.replaceAll(AccountListArgs) }
     }
 
     private fun importedVM() =
