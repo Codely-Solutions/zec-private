@@ -129,21 +129,21 @@ class NearSwapDataSourceTest {
         }
 
     @Test
-    fun getSupportedTokensDeduplicatesAndMapsTokens() =
+    fun getSupportedTokensKeepsHiddenIdentitiesForStatusOnly() =
         runBlocking {
             coEvery { nearApiProvider.getSupportedTokens() } returns
                 listOf(
                     token(assetId = "a1", symbol = "btc", blockchain = "btc", decimals = 8, price = "100000"),
-                    // Duplicate symbol + blockchain + decimals -> dropped by distinctBy.
+                    // Same label, different identity. Only the first is available for new swaps.
                     token(assetId = "a2", symbol = "btc", blockchain = "btc", decimals = 8, price = "100000"),
                     token(assetId = "e1", symbol = "eth", blockchain = "eth", decimals = 18, price = "3000"),
                 )
 
             val result = dataSource.getSupportedTokens()
 
-            assertEquals(2, result.size)
-            // The first of the duplicate pair (assetId "a1") is kept, with the token's fields mapped through.
-            val btc = result.single { it.tokenTicker == "btc" }
+            assertEquals(3, result.size)
+            assertEquals(null, result.single { it.assetId == "a2" }.usdPrice)
+            val btc = result.single { it.tokenTicker == "btc" && it.usdPrice != null }
             assertEquals("a1", btc.assetId)
             assertEquals(8, btc.decimals)
             assertEquals(0, BigDecimal("100000").compareTo(btc.usdPrice))

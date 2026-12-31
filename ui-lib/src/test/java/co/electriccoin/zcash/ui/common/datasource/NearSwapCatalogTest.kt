@@ -101,6 +101,18 @@ class NearSwapCatalogTest {
     }
 
     @Test
+    fun aDifferentTokensAliasCannotHideAnExistingDepositFromStatus() = runBlocking {
+        val btc = NearTokenDto(bitcoin.assetId, 8, "btc", "BTC", BigDecimal.ONE)
+        val other = btc.copy(assetId = "test:other", symbol = "btc", contractAddress = "other")
+        coEvery { nearApiProvider.getSupportedTokens() } returns listOf(other, other.copy(symbol = "BTC"), btc)
+        val assets = dataSource.getSupportedTokens().map { assertIs<NearSwapAsset>(it) }
+        assertEquals(other.assetId, assets.single { it.usdPrice != null }.assetId)
+        val hidden = assets.single { it.assetId == btc.assetId }
+        assertEquals(null, hidden.usdPrice)
+        assertSuccessfulStatus(Route(hidden, zec, SwapType.FLEX_INPUT), listOf(assets + zec))
+    }
+
+    @Test
     fun invalidZecPricesAreUnavailableWithoutLosingTheToken() = runBlocking {
         for (price in listOf(BigDecimal("0.00"), BigDecimal("-1"))) {
             val invalid = NearTokenDto(zec.assetId, zec.decimals, "zec", "ZEC", price)

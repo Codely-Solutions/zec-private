@@ -4,7 +4,9 @@ package co.electriccoin.zcash.ui.common.model.metadata
 
 import androidx.compose.ui.graphics.Color
 import cash.z.ecc.android.sdk.model.Zatoshi
+import co.electriccoin.zcash.ui.common.model.SwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapMode
+import co.electriccoin.zcash.ui.common.model.near.canonicalNearAssetId
 import co.electriccoin.zcash.ui.common.model.SwapStatus
 import co.electriccoin.zcash.ui.common.serialization.BigDecimalSerializer
 import co.electriccoin.zcash.ui.common.serialization.ColorSerializer
@@ -108,6 +110,18 @@ data class SwapsMetadataV3(
 
 @JsonIgnoreUnknownKeys
 @Serializable
+data class ApprovedSwapAsset(
+    val providerId: String,
+    val decimals: Int,
+    val contract: String?,
+) {
+    internal fun matches(asset: SwapAsset): Boolean =
+        canonicalNearAssetId(providerId) == canonicalNearAssetId(asset.assetId) &&
+            decimals == asset.decimals && contract == asset.contractAddress
+}
+
+@JsonIgnoreUnknownKeys
+@Serializable
 data class SwapMetadataV3(
     @SerialName("depositAddress")
     val depositAddress: String,
@@ -154,6 +168,8 @@ data class SwapMetadataV3(
     @Serializable(BigDecimalSerializer::class)
     val originalMinimumDeposit: BigDecimal? = null,
     val approvedRefundHash: String? = null,
+    val approvedOrigin: ApprovedSwapAsset? = null,
+    val approvedDestination: ApprovedSwapAsset? = null,
 ) {
     @Transient
     val totalFeesUsd: BigDecimal = checkNotNull(totalFeesUsdInternal ?: totalUSDFeesInternal)

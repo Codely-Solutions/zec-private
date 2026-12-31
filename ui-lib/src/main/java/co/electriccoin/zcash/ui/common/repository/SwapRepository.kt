@@ -179,8 +179,11 @@ data class SwapAssetsData(
         if (data == null || zecAsset == null) return null
         val available = data + statusOnly + zecAsset
         return available.takeIf {
-            listOf(metadata.origin, metadata.destination).all { side ->
-                available.any { side.isSame(it.tokenTicker, it.chainTicker) }
+            available.any {
+                metadata.origin.isSame(it.tokenTicker, it.chainTicker) && metadata.approvedOrigin?.matches(it) != false
+            } && available.any {
+                metadata.destination.isSame(it.tokenTicker, it.chainTicker) &&
+                    metadata.approvedDestination?.matches(it) != false
             }
         }
     }
@@ -586,6 +589,12 @@ class SwapRepositoryImpl(
             expectedChainTicker = swapMetadata.destination.chainTicker,
             actual = result.destinationAsset
         )
+        require(
+            swapMetadata.approvedOrigin?.matches(result.originAsset) != false &&
+                swapMetadata.approvedDestination?.matches(result.destinationAsset) != false
+        ) {
+            "Swap asset identity changed"
+        }
         return swapMetadata.verifySettlement(result)
     }
 

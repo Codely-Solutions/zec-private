@@ -22,6 +22,7 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZecSimpleSwapAsset
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.model.metadata.MetadataV3
+import co.electriccoin.zcash.ui.common.model.metadata.ApprovedSwapAsset
 import co.electriccoin.zcash.ui.common.model.metadata.SwapMetadataV3
 import co.electriccoin.zcash.ui.common.provider.MetadataKeyStorageProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
@@ -265,6 +266,8 @@ class MetadataRepositoryImpl(
             provider = provider,
             lastUpdated = Instant.now(),
             fromAsset = originAsset.metadataAsset(),
+            approvedOrigin = originAsset.approvedIdentity(),
+            approvedDestination = destinationAsset.approvedIdentity(),
             toAsset = destinationAsset.metadataAsset(),
             totalFees = proposal?.totalFees ?: Zatoshi(0),
             totalUSDFeesInternal = proposal?.totalFeesUsd ?: BigDecimal.ZERO,
@@ -279,6 +282,8 @@ class MetadataRepositoryImpl(
             approvedRefundHash = incoming?.let { paymentRecipientHash(it.refundAddress.address) },
         )
     }
+
+    private fun SwapAsset.approvedIdentity() = ApprovedSwapAsset(assetId, decimals, contractAddress)
 
     private fun SwapAsset.metadataAsset(): MetadataSimpleSwapAssetV3 {
         val asset = simpleSwapAssetProvider.get(tokenTicker, chainTicker)
@@ -602,6 +607,8 @@ data class TransactionSwapMetadata(
     val originalDepositDeadline: Instant? = null,
     val originalMinimumDeposit: BigDecimal? = null,
     val approvedRefundHash: String? = null,
+    val approvedOrigin: ApprovedSwapAsset? = null,
+    val approvedDestination: ApprovedSwapAsset? = null,
     val refund: BigDecimal? = null,
     // CrossPay fixes the payout. Other swaps keep the approved minimum separately from live amounts.
     val approvedOutput: BigDecimal? = null,
@@ -664,6 +671,8 @@ internal fun SwapMetadataV3.toBusinessObject(
         originalDepositDeadline = originalDepositDeadlineMillis?.let(Instant::ofEpochMilli),
         originalMinimumDeposit = originalMinimumDeposit?.takeIf { it.signum() > 0 },
         approvedRefundHash = approvedRefundHash,
+        approvedOrigin = approvedOrigin,
+        approvedDestination = approvedDestination,
         approvedOutput = approvedOutput,
         approvedRecipientHash = approvedRecipientHash,
         // Preserve an explicit correction to zero. Only positive refunds are displayed.

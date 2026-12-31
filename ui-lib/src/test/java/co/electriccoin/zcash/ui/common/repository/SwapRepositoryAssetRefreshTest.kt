@@ -3,6 +3,8 @@ package co.electriccoin.zcash.ui.common.repository
 import co.electriccoin.zcash.ui.common.datasource.SwapDataSource
 import co.electriccoin.zcash.ui.common.model.SwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
+import co.electriccoin.zcash.ui.common.model.metadata.ApprovedSwapAsset
+import co.electriccoin.zcash.ui.common.model.near.NearSwapAsset
 import co.electriccoin.zcash.ui.common.provider.SwapAssetCacheProvider
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -36,6 +38,8 @@ class SwapRepositoryAssetRefreshTest {
     private fun incomingDeposit() = mockk<TransactionSwapMetadata> {
         every { provider } returns "near"
         every { approvedOutput } returns null
+        every { approvedOrigin } returns null
+        every { approvedDestination } returns null
         every { mode } returns SwapMode.FLEX_INPUT
         every { depositAddress } returns "deposit"
         every { origin } returns SwapAssetTestFixture.simpleAsset()
@@ -112,6 +116,31 @@ class SwapRepositoryAssetRefreshTest {
         assertEquals(status, repository.checkSwapStatus(metadata))
         assertNull(repository.assets.value.error)
         coVerify(exactly = 1) { source.checkSwapStatus(any(), any()) }
+    }
+
+    @Test
+    fun statusRefreshUsesTheApprovedIdAndRejectsAnotherTokenWithTheSameLabel() = runTest {
+        val hidden = (btc as NearSwapAsset).copy(assetId = "test:old", contractAddress = "old", usdPrice = null)
+        val metadata = incomingDeposit()
+        val approved = ApprovedSwapAsset(hidden.assetId, hidden.decimals, hidden.contractAddress)
+        every { metadata.approvedOrigin } returns approved
+        val report = mockk<SwapQuoteStatus> {
+            every { originAsset } returns hidden
+            every { destinationAsset } returns zec
+        }
+        val source = mockk<SwapDataSource> {
+            coEvery { getSupportedTokens() } returns listOf(zec, btc, hidden)
+            coEvery { checkSwapStatus("deposit", listOf(btc, hidden, zec)) } returns report
+        }
+        val repository = repository(source)
+        repository.assets.value = SwapAssetsData(data = listOf(btc), zecAsset = zec)
+        assertEquals(report, repository.checkSwapStatus(metadata))
+        assertEquals(listOf(btc), repository.assets.value.data)
+        for (changed in listOf(btc, hidden.copy(decimals = 6), hidden.copy(contractAddress = "new"))) {
+            every { report.originAsset } returns changed
+            assertFailsWith<IllegalArgumentException> { repository.checkSwapStatus(metadata) }
+        }
+        coVerify(exactly = 1) { source.getSupportedTokens() }
     }
 
     @Test

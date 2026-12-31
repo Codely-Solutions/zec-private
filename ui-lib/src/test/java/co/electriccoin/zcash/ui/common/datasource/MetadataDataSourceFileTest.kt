@@ -11,6 +11,7 @@ import co.electriccoin.zcash.ui.common.model.metadata.AnnotationMetadataV3
 import co.electriccoin.zcash.ui.common.model.metadata.BookmarkMetadataV3
 import co.electriccoin.zcash.ui.common.model.metadata.MetadataSimpleSwapAssetV3
 import co.electriccoin.zcash.ui.common.model.metadata.MetadataV3
+import co.electriccoin.zcash.ui.common.model.metadata.ApprovedSwapAsset
 import co.electriccoin.zcash.ui.common.model.metadata.SwapMetadataV3
 import co.electriccoin.zcash.ui.common.model.metadata.SwapsMetadataV3
 import co.electriccoin.zcash.ui.common.provider.MetadataProviderImpl
@@ -387,6 +388,7 @@ class MetadataDataSourceFileTest {
         val restored = storedSwaps().swapIds.single()
         assertFalse(restored.payoutUnconfirmed)
         assertEquals("recipient-hash", restored.approvedRecipientHash)
+        assertEquals(ApprovedSwapAsset("test:pay", 6, "contract"), restored.approvedDestination)
         assertEquals(false, restored.exactInput)
         assertEquals(BigDecimal("2"), restored.approvedOutput)
         assertEquals(BigDecimal("1.5"), restored.amountOutFormatted)
@@ -464,6 +466,7 @@ class MetadataDataSourceFileTest {
                 amountOutFormatted = if (reservation == null) BigDecimal.ONE else BigDecimal("2"),
                 fundingReservation = reservation,
                 approvedRecipientHash = reservation?.let { "recipient-hash" },
+                approvedDestination = reservation?.let { ApprovedSwapAsset("test:pay", 6, "contract") },
                 approvedOutput = if (reservation != null && mode == SwapMode.EXACT_OUTPUT) BigDecimal("2") else minimum,
             ),
             key,

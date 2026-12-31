@@ -56,12 +56,19 @@ class NearSwapDataSource(
             val tokens = nearApiProvider.getSupportedTokens()
             // Check every row before filtering so an unpriced conflict cannot hide.
             val conflicts = tokens.groupBy { it.assetId }.filterValues { hasConflict(it) }.keys
-            tokens.filterNot { it.assetId in conflicts }
+            val safe = tokens.filterNot { it.assetId in conflicts }
+            val visible = safe
                 // Resolve each label in provider order before merging aliases of one ID.
                 .groupBy { Triple(it.symbol, it.blockchain, it.decimals) }
                 .values.map { rows -> preferredRow(rows.filter { it.assetId == rows.first().assetId }) }
                 .groupBy { it.assetId }
                 .values.map { buildSwapAsset(preferredRow(it)) }
+            // Unpriced identities stay available to receipt lookup without entering the picker or cache.
+            val listed = visible.mapTo(mutableSetOf()) { it.assetId }
+            val hidden = safe.distinctBy { it.assetId }
+                .filterNot { it.assetId in listed }
+                .map { buildSwapAsset(it.copy(price = null)) }
+            visible + hidden
         }
 
     private fun preferredRow(rows: List<NearTokenDto>): NearTokenDto =

@@ -164,6 +164,8 @@ class MetadataRepositoryUpdateTest {
             every { deadline } returns kotlin.time.Instant.fromEpochMilliseconds(123456789L)
             every { minimumAmountIn } returns BigDecimal("0.91")
             every { refundAddress.address } returns "refund-address"
+            every { originAsset.assetId } returns "test:coin"
+            every { destinationAsset.assetId } returns "test:zec"
             every { destinationAddress.address } returns "receiver"
         }
         var current = true
@@ -176,6 +178,8 @@ class MetadataRepositoryUpdateTest {
         coVerify(exactly = 1) {
             metadataDataSource.reserveSwap(withArg { record ->
                 assertEquals(paymentRecipientHash("receiver"), record.approvedRecipientHash)
+                assertEquals("test:coin", record.approvedOrigin?.providerId)
+                assertEquals("test:zec", record.approvedDestination?.providerId)
                 assertEquals(BigDecimal("0.97"), record.approvedOutput)
                 assertEquals(123456789L, record.originalDepositDeadlineMillis)
                 assertEquals(BigDecimal("0.91"), record.originalMinimumDeposit)
