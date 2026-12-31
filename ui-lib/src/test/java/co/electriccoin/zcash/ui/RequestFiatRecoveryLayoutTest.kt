@@ -98,7 +98,9 @@ class RequestFiatRecoveryLayoutTest {
     fun longRequestShowsEveryDigitAndWarnsAboutTheSharedMemo() {
         val amount = "20999999.99999999"
         val destination = "u1" + "1234567890".repeat(15)
-        val address = io.mockk.mockk<WalletAddress.Unified> { io.mockk.every { this@mockk.address } returns destination }
+        val address = io.mockk.mockk<WalletAddress.Unified> {
+            io.mockk.every { this@mockk.address } returns destination
+        }
         var copies = 0
         var shares = 0
         var backs = 0

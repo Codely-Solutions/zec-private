@@ -114353,10 +114353,10 @@ index 000000000..fd1942759
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/RequestFiatRecoveryLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RequestFiatRecoveryLayoutTest.kt
 new file mode 100644
-index 000000000..51e90bb53
+index 000000000..4f77091d1
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RequestFiatRecoveryLayoutTest.kt
-@@ -0,0 +1,211 @@
+@@ -0,0 +1,213 @@
 +package co.electriccoin.zcash.ui
 +
 +import androidx.compose.runtime.CompositionLocalProvider
@@ -114457,7 +114457,9 @@ index 000000000..51e90bb53
 +    fun longRequestShowsEveryDigitAndWarnsAboutTheSharedMemo() {
 +        val amount = "20999999.99999999"
 +        val destination = "u1" + "1234567890".repeat(15)
-+        val address = io.mockk.mockk<WalletAddress.Unified> { io.mockk.every { this@mockk.address } returns destination }
++        val address = io.mockk.mockk<WalletAddress.Unified> {
++            io.mockk.every { this@mockk.address } returns destination
++        }
 +        var copies = 0
 +        var shares = 0
 +        var backs = 0
