@@ -2,7 +2,7 @@
 import hashlib,json,os,re,shutil,subprocess,zipfile
 from pathlib import Path
 from apk_architecture import check_apk
-from acceptance_policy import input_fingerprint, validate_core, validate_quotes, validate_core_sources, CORE_BINDING
+from acceptance_policy import validate_live_contract, input_fingerprint, validate_core, validate_quotes, validate_core_sources, CORE_BINDING
 root=Path(__file__).resolve().parents[1]
 apks=list((root/'app/build/outputs/apk/zcashmainnetFoss/release').glob('*unsigned.apk'))
 if len(apks)!=1: raise SystemExit('Expected exactly one unsigned FOSS release APK')
@@ -30,16 +30,13 @@ if revision<1 or revision>999: raise SystemExit('Invalid private revision')
 upstream['versionCode']=int(package[2])
 sha=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
 contract_path=root/'artifact/near-contract.json'
-contract=json.loads(contract_path.read_text())
-if not contract.get('success') or contract.get('source_sha')!=sha:
-    raise SystemExit('Missing live API contract evidence for this source revision')
-if contract.get('transport')!='Tor SOCKS5 with remote DNS; no direct fallback':
-    raise SystemExit('Live API checks did not establish the required Tor transport')
+contract_bytes=contract_path.read_bytes()
+validate_live_contract(json.loads(contract_bytes), sha)
 runtime_path=root/'artifact/runtime.json'
 if json.loads(runtime_path.read_text()).get('source_sha')!=sha:
     raise SystemExit('Release dependency inventory is not bound to this source')
 subprocess.run([os.sys.executable,str(root/'.private/check_exclusions.py'),str(runtime_path)],check=True)
-proof={'source_sha':sha,'apk_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'package':package[1],'versionCode':int(package[2]),'versionName':package[3],'debuggable':False,'upstream':upstream,'release_tag':f'v{version}-private.{revision}','validation':'unit-lint-detekt-live-ui-fork-v3','live_contract_sha256':hashlib.sha256(contract_path.read_bytes()).hexdigest()}
+proof={'source_sha':sha,'apk_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'package':package[1],'versionCode':int(package[2]),'versionName':package[3],'debuggable':False,'upstream':upstream,'release_tag':f'v{version}-private.{revision}','validation':'unit-lint-detekt-live-ui-fork-v3','live_contract_sha256':hashlib.sha256(contract_bytes).hexdigest()}
 out=root/'artifact';out.mkdir(exist_ok=True)
 proof['architecture']=architecture
 proof['workflow_run_id']=os.environ.get('GITHUB_RUN_ID')

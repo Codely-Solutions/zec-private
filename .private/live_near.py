@@ -32,17 +32,13 @@ def request(path,body=None):
         if status==429 or status>=500:
             if attempt<2:
                 time.sleep(attempt+1);continue
-        if status>=400:
-            text=raw.decode('utf-8',errors='replace')
-            try:
-                parsed=json.loads(text)
-                reason=str(parsed.get('message',parsed.get('error','HTTP error')))
-            except json.JSONDecodeError:
-                title=re.search(r'<title>(.*?)</title>',text,re.I|re.S)
-                reason=title[1].strip() if title else text[:200]
-            reason=re.sub(r'[A-Za-z0-9_-]{30,}','[redacted]',reason)[:400]
-            return status,{'http_error':reason}
-        return status,json.loads(raw)
+        # Contract diagnostics are public. Never forward provider messages or HTML into the runner log.
+        if status not in (200,201):
+            return status,None
+        try:
+            return status,json.loads(raw)
+        except (ValueError, RecursionError):
+            raise RuntimeError('Invalid NEAR response') from None
 
 def quote(mode,incoming,dry=True):
     body=dict(dry=dry,swapType=mode,slippageTolerance=100,
@@ -56,8 +52,7 @@ def quote(mode,incoming,dry=True):
               appFees=[])
     status,result=request('/v0/quote',body)
     if status not in (200,201) or not result:
-        reason=result.get('http_error','') if result else ''
-        raise RuntimeError('Unauthenticated '+mode+' quote failed: HTTP '+str(status)+' '+reason)
+        raise RuntimeError('Unauthenticated '+mode+' quote failed: HTTP '+str(status))
     echo=result['quoteRequest']
     details=result['quote']
     require_quote_terms(body, echo, details)

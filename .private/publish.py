@@ -3,7 +3,7 @@ import base64, hashlib, importlib.util, json, os, re, shutil, subprocess, tempfi
 from unittest.mock import patch
 from pathlib import Path
 from apk_architecture import check_apk
-from acceptance_policy import input_fingerprint, validate_core, validate_quotes, validate_binding, verify_promotion_revision, validate_core_sources, CORE_BINDING
+from acceptance_policy import validate_live_contract, input_fingerprint, validate_core, validate_quotes, validate_binding, verify_promotion_revision, validate_core_sources, CORE_BINDING
 from foundation_architecture import validate_graph_binding
 from release_changelog import changes_for, hosted_changes
 from release_metadata import MAX_SIGNED_APK, Metadata, wallet_release_versions
@@ -215,11 +215,9 @@ def main():
         validate_binding(proof,'quote_acceptance',quote_inputs,quote_bytes,
                          quote_artifact.read_bytes() if quote_artifact.exists() else None,allow_late=late_attestation)
     contract_bytes=(artifact/'near-contract.json').read_bytes()
-    contract=json.loads(contract_bytes)
-    if (hashlib.sha256(contract_bytes).hexdigest()!=proof.get('live_contract_sha256') or
-            not contract.get('success') or contract.get('source_sha')!=expected or
-            contract.get('funds_transferred') or contract.get('wallet_secrets_used')):
-        raise RuntimeError('Invalid live API contract evidence')
+    if hashlib.sha256(contract_bytes).hexdigest()!=proof.get('live_contract_sha256'):
+        raise RuntimeError('Invalid live API contract digest')
+    validate_live_contract(json.loads(contract_bytes), expected)
     if proof.get('workflow_run_id')!=os.environ.get('ARTIFACT_RUN_ID'):
         raise RuntimeError('Artifact came from a different validation run')
     runtime_bytes=(artifact/'runtime.json').read_bytes()

@@ -13,6 +13,27 @@ from published_history import source_revision
 
 ROOT = Path(__file__).resolve().parents[1]
 POLICY_VERSION = 1
+
+
+def validate_live_contract(receipt, source_sha):
+    required = {
+        'success': True,
+        'source_sha': source_sha,
+        'transport': 'Tor SOCKS5 with remote DNS; no direct fallback',
+        'dry_modes_passed': 3,
+        'unused_quote_status_passed': True,
+        'provider_deposit_requires_transparent_intermediate': False,
+        'deposit_validation_passed': True,
+        'funds_transferred': False,
+        'wallet_secrets_used': False,
+    }
+    if not isinstance(receipt, dict) or any(
+            type(receipt.get(key)) is not type(value) or receipt[key] != value
+            for key, value in required.items()):
+        raise RuntimeError('Invalid live API contract evidence')
+
+
+
 CORE_TEST_SOURCE = '.private/core-wallet/src/co/electriccoin/zcash/app/CoreWalletAcceptance.kt'
 PROFILES = {'core-testnet', 'core-build', 'production-quotes', 'core-runtime'}
 CORE_BINDING = 'core-runtime-v1'

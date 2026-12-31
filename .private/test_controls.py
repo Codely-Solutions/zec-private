@@ -19,6 +19,29 @@ def fixture_directory():
             yield temp
 
 class ControlsTest(unittest.TestCase):
+    def test_unfunded_quote_failure_keeps_provider_content_out_of_logs(self):
+        from unittest.mock import patch
+        import live_near
+
+        with patch.dict(os.environ, PRIVATE_TOR_SOCKS='127.0.0.1:9050'), \
+                patch.object(live_near.subprocess, 'run') as run, patch.object(live_near.time, 'sleep'):
+            run.return_value.returncode = 0
+            for status, payload in (
+                (400, b'{"message":"short id 42"}'), (422, b'{"error":"short id 42"}'),
+                (503, b'<title>short id 42</title>'), (429, b'short id 42\nsecond line'),
+                (403, b'["short id 42"]'), (302, b'{"http_error":"short id 42"}'),
+            ):
+                with self.subTest(status=status):
+                    run.reset_mock()
+                    run.return_value.stdout = payload + b'\n' + str(status).encode()
+                    with self.assertRaises(RuntimeError) as rejected:
+                        live_near.quote('EXACT_INPUT', False, dry=False)
+                    self.assertEqual(str(rejected.exception), f'Unauthenticated EXACT_INPUT quote failed: HTTP {status}')
+                    self.assertEqual(run.call_count, 3 if status in (429, 503) else 1)
+            run.return_value.stdout = b'not json\n200'
+            with self.assertRaisesRegex(RuntimeError, '^Invalid NEAR response$'):
+                live_near.quote('EXACT_INPUT', False)
+
     def test_unfunded_contract_rejects_unsupported_funding_terms(self):
         from unittest.mock import patch
         import live_near

@@ -19,6 +19,25 @@ from acceptance_policy import (needs_live_tor_probe, TOR_MODE_GATE, TOR_MODE_STA
 
 
 class AcceptancePolicyTest(unittest.TestCase):
+    def test_live_contract_requires_each_executed_check_and_explicit_safety_flags(self):
+        from acceptance_policy import validate_live_contract
+        sha = 'a' * 40
+        receipt = dict(success=True, source_sha=sha, dry_modes_passed=3,
+                       transport='Tor SOCKS5 with remote DNS; no direct fallback',
+                       provider_deposit_requires_transparent_intermediate=False,
+                       unused_quote_status_passed=True, deposit_validation_passed=True,
+                       funds_transferred=False, wallet_secrets_used=False)
+        validate_live_contract(receipt, sha)
+        for key, value in receipt.items():
+            incomplete = receipt.copy()
+            del incomplete[key]
+            replacements = [not value, int(value)] if isinstance(value, bool) else ['wrong', None]
+            if key == 'dry_modes_passed':
+                replacements.extend([2, 3.0])
+            for invalid in [incomplete] + [receipt | {key: replacement} for replacement in replacements]:
+                with self.subTest(key=key), self.assertRaises(RuntimeError):
+                    validate_live_contract(invalid, sha)
+
     def test_tor_mode_transition_only_keys_on_the_installed_restart_contract(self):
         cases = (
             ({}, {'gradle.properties': 'changed'}, False),
