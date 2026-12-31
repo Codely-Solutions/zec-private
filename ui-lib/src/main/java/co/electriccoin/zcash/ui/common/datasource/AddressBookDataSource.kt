@@ -112,7 +112,7 @@ class AddressBookDataSourceImpl(
             contacts
         } else {
             contacts.checkNewName(replacement.name)
-            check(contacts.none { it.matchesZcashOrSui(replacement) }) {
+            check(contacts.none { it.matchesZcashOrSui(replacement.address, replacement.chain) }) {
                 "Contact recipient already exists"
             }
             contacts + replacement
@@ -131,8 +131,8 @@ class AddressBookDataSourceImpl(
         val index = contacts.indexOf(contact)
         if (index >= 0) {
             if (replacement.name != contact.name) contacts.checkNewName(replacement.name)
-            if (!contact.matchesZcashOrSui(replacement)) {
-                check(contacts.none { it.matchesZcashOrSui(replacement) }) {
+            if (!contact.matchesZcashOrSui(replacement.address, replacement.chain)) {
+                check(contacts.none { it.matchesZcashOrSui(replacement.address, replacement.chain) }) {
                     "Contact recipient already exists"
                 }
             }

@@ -50695,7 +50695,7 @@ index 4d388e80f..2e50d85bd 100644
 +class FreshShieldedAddressUnavailableException :
 +    IllegalStateException("A fresh shielded address is unavailable. Wait for wallet synchronization and retry.")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AddressBookDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AddressBookDataSource.kt
-index 107ae9fdd..3d0a819bb 100644
+index 107ae9fdd..aa025f1fe 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AddressBookDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AddressBookDataSource.kt
 @@ -3,2 +3 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -50807,7 +50807,7 @@ index 107ae9fdd..3d0a819bb 100644
 +            contacts
 +        } else {
 +            contacts.checkNewName(replacement.name)
-+            check(contacts.none { it.matchesZcashOrSui(replacement) }) {
++            check(contacts.none { it.matchesZcashOrSui(replacement.address, replacement.chain) }) {
 +                "Contact recipient already exists"
 +            }
 +            contacts + replacement
@@ -50832,8 +50832,8 @@ index 107ae9fdd..3d0a819bb 100644
 +        val index = contacts.indexOf(contact)
 +        if (index >= 0) {
 +            if (replacement.name != contact.name) contacts.checkNewName(replacement.name)
-+            if (!contact.matchesZcashOrSui(replacement)) {
-+                check(contacts.none { it.matchesZcashOrSui(replacement) }) {
++            if (!contact.matchesZcashOrSui(replacement.address, replacement.chain)) {
++                check(contacts.none { it.matchesZcashOrSui(replacement.address, replacement.chain) }) {
 +                    "Contact recipient already exists"
 +                }
 +            }
@@ -53317,12 +53317,12 @@ index 77bfd5ff3..ec5d9cb2f 100644
 +fun canRetireLegacyReminder(account: String, known: Collection<String>, active: Collection<String>): Boolean =
 +    known.isNotEmpty() && (known + active).none { it != account && accountIdOffset(it) == accountIdOffset(account) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/AddressBookContact.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/AddressBookContact.kt
-index 57778b9b3..d7cdc7421 100644
+index 57778b9b3..ee72f6bac 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/AddressBookContact.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/AddressBookContact.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.model
 +import java.security.MessageDigest
-@@ -10,0 +12,22 @@ data class AddressBookContact(
+@@ -10,0 +12,25 @@ data class AddressBookContact(
 +
 +internal fun AddressBookContact.matchesSuiRecipient(otherAddress: String, otherChain: String?): Boolean =
 +    chain.equals("sui", ignoreCase = true) && otherChain.equals("sui", ignoreCase = true) &&
@@ -53342,9 +53342,12 @@ index 57778b9b3..d7cdc7421 100644
 +internal val AddressBookContact.isZcashContact: Boolean
 +    get() = chain == null || chain.equals("zec", ignoreCase = true)
 +
-+internal fun AddressBookContact.matchesZcashOrSui(other: AddressBookContact): Boolean =
-+    if (isZcashContact && other.isZcashContact) address == other.address
-+    else matchesSuiRecipient(other.address, other.chain)
++internal fun AddressBookContact.matchesZcashOrSui(otherAddress: String, otherChain: String?): Boolean =
++    if (isZcashContact && (otherChain == null || otherChain.equals("zec", ignoreCase = true))) {
++        address == otherAddress
++    } else {
++        matchesSuiRecipient(otherAddress, otherChain)
++    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/AppAccessSession.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/AppAccessSession.kt
 new file mode 100644
 index 000000000..ac8641f79
@@ -70798,28 +70801,27 @@ index c2513c799..6c8173283 100644
 -
 -internal const val CONTACT_NAME_MAX_LENGTH = 32
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCase.kt
-index 7bda1f0f5..24ee5b640 100644
+index 7bda1f0f5..91dec497d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCase.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
 +import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
-@@ -3,0 +5,4 @@ import co.electriccoin.zcash.ui.common.model.SwapBlockchain
-+import co.electriccoin.zcash.ui.common.model.matchesSuiRecipient
-+import co.electriccoin.zcash.ui.common.model.isZcashContact
+@@ -3,0 +5,3 @@ import co.electriccoin.zcash.ui.common.model.SwapBlockchain
++import co.electriccoin.zcash.ui.common.model.matchesZcashOrSui
 +import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
 +import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
-@@ -6,0 +12,3 @@ import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
+@@ -6,0 +11,3 @@ import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.flow.Flow
 +import kotlinx.coroutines.flow.combine
-@@ -8,0 +17,4 @@ import kotlinx.coroutines.flow.first
+@@ -8,0 +16,4 @@ import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.flow.flatMapLatest
 +import kotlinx.coroutines.flow.flow
 +import kotlinx.coroutines.flow.flowOf
 +import kotlinx.coroutines.flow.mapLatest
-@@ -11,0 +24 @@ class ValidateSwapABContactAddressUseCase(
+@@ -11,0 +23 @@ class ValidateSwapABContactAddressUseCase(
 +    private val synchronizerProvider: SynchronizerProvider,
-@@ -12,0 +26,16 @@ class ValidateSwapABContactAddressUseCase(
+@@ -12,0 +25,16 @@ class ValidateSwapABContactAddressUseCase(
 +    @OptIn(ExperimentalCoroutinesApi::class)
 +    internal fun observe(
 +        address: Flow<String>,
@@ -70836,7 +70838,7 @@ index 7bda1f0f5..24ee5b640 100644
 +            }
 +        }
 +
-@@ -17,3 +46,14 @@ class ValidateSwapABContactAddressUseCase(
+@@ -17,3 +45,13 @@ class ValidateSwapABContactAddressUseCase(
 -    ): ContactAddressValidationResult =
 -        when {
 -            GiftCardSecretDetector.mayContainGiftCardSecret(address) -> ContactAddressValidationResult.GiftCardLink
@@ -70852,18 +70854,21 @@ index 7bda1f0f5..24ee5b640 100644
 +
 +            parsed == null -> ContactAddressValidationResult.Invalid
 +
-+            exclude?.contact?.matchesSuiRecipient(parsed, ticker) == true ||
-+                (ticker.equals("zec", true) && exclude?.contact?.isZcashContact == true && exclude.address == parsed) -> ContactAddressValidationResult.Valid
-@@ -24,7 +64 @@ class ValidateSwapABContactAddressUseCase(
++            exclude?.contact?.matchesZcashOrSui(parsed, ticker) == true -> ContactAddressValidationResult.Valid
+@@ -24,6 +62,6 @@ class ValidateSwapABContactAddressUseCase(
 -                .filter { it.blockchain != null }
 -                .filter {
 -                    if (exclude == null) true else it != exclude
 -                }.any {
 -                    it.address == address.trim() &&
 -                        it.blockchain?.chainTicker?.lowercase() == blockchain?.chainTicker?.lowercase()
--                } -> ContactAddressValidationResult.NotUnique
-+                .any { it != exclude && it.matchesRecipient(parsed, ticker) } -> ContactAddressValidationResult.NotUnique
-@@ -33,0 +68,7 @@ class ValidateSwapABContactAddressUseCase(
++                .any { candidate ->
++                    candidate != exclude && (
++                        candidate.contact.matchesZcashOrSui(parsed, ticker) ||
++                            candidate.blockchain?.chainTicker.equals(ticker, ignoreCase = true) &&
++                            candidate.address == parsed
++                    )
+@@ -33,0 +72,20 @@ class ValidateSwapABContactAddressUseCase(
 +    }
 +
 +    private data class ValidationInput(
@@ -70871,7 +70876,7 @@ index 7bda1f0f5..24ee5b640 100644
 +        val blockchain: SwapBlockchain?,
 +        val exclude: EnhancedABContact?,
 +    )
-@@ -34,0 +76,20 @@ class ValidateSwapABContactAddressUseCase(
++}
 +
 +internal suspend fun SynchronizerProvider.validatedSwapContactAddress(address: String, chain: String): String? {
 +    val parsed = validateSwapRecipient(address, chain, allowPaymentAmount = false).input?.address ?: return null
@@ -70884,14 +70889,6 @@ index 7bda1f0f5..24ee5b640 100644
 +    val valid = !engine.validateAddress(address).isNotValid
 +    check(isCurrentSynchronizer(engine)) { "Wallet address validation changed during the check" }
 +    return address.takeIf { valid }
-+}
-+
-+private fun EnhancedABContact.matchesRecipient(parsed: String, ticker: String?): Boolean =
-+    when {
-+        ticker.equals("zec", ignoreCase = true) -> contact.isZcashContact && address == parsed
-+        contact.matchesSuiRecipient(parsed, ticker) -> true
-+        else -> blockchain?.chainTicker.equals(ticker, ignoreCase = true) && address == parsed
-+    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateZashiABContactAddressUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateZashiABContactAddressUseCase.kt
 index 856ef9db2..2ea72697d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateZashiABContactAddressUseCase.kt
