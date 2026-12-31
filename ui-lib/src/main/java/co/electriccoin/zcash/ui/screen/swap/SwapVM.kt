@@ -214,16 +214,19 @@ internal class SwapVM(
                 swapRepository.assets.value.matchesDraft(rendered.swapAssets, rendered.swapAsset) &&
                 current == rendered.copy(account = current.account, swapAssets = current.swapAssets)
         }
-        fun sameDirection() = internalState.value.directionVersion == rendered.directionVersion
+        fun edit(action: () -> Unit) {
+            val current = internalState.value
+            if (current.directionVersion == rendered.directionVersion && !current.isRequestingQuote) action()
+        }
         val form = swapVMMapper.createState(
             internalState = rendered,
             callbacks = callbacks.copy(
-                onChangeButtonClick = { if (sameDirection()) onChangeButtonClick() },
-                onAddressChange = { if (sameDirection()) onAddressChange(it) },
-                onTextFieldChange = { if (sameDirection()) onTextFieldChange(it) },
-                onDeleteSelectedContactClick = { if (sameDirection()) onDeleteSelectedContactClick() },
-                onAddressBookClick = { if (sameDirection()) onAddressBookClick() },
-                onQrCodeScannerClick = { if (sameDirection()) onQrCodeScannerClick() },
+                onChangeButtonClick = { edit { onChangeButtonClick() } },
+                onAddressChange = { edit { onAddressChange(it) } },
+                onTextFieldChange = { edit { onTextFieldChange(it) } },
+                onDeleteSelectedContactClick = { edit { onDeleteSelectedContactClick() } },
+                onAddressBookClick = { edit { onAddressBookClick() } },
+                onQrCodeScannerClick = { edit { onQrCodeScannerClick() } },
                 onSwapCurrencyTypeClick = { amount ->
                     if (currentDraft()) onSwapCurrencyTypeClick(amount)
                 },
@@ -386,6 +389,13 @@ internal class SwapVM(
             it.copy(amountTextState = new, quoteChanged = it.quoteChanged && it.amountTextState.amount == new.amount)
         }
 
+    private fun InternalState.matchesDestination(address: String, asset: SwapAsset): Boolean =
+        (selectedContact?.address ?: addressText) == address &&
+            validateSwapRecipient(
+                address, asset.chainTicker, asset.tokenTicker, selectedContact?.blockchain?.chainTicker,
+                allowPaymentAmount = false
+            ).isValid
+
     /** Gates the quote request behind the refund warning, on the direction snapshotted at tap time. */
     private fun onRequestSwapQuoteClick(
         amount: BigDecimal,
@@ -402,12 +412,8 @@ internal class SwapVM(
         if (direction != direction.coerceFor(account.isSpendable)) return@launch
         val origin = if (direction == SWAP_FROM_ZEC) swapRepository.assets.value.zecAsset else asset
         if (origin == null || !amount.fitsAsset(origin)) return@launch
+        if (!snapshot.matchesDestination(address, asset)) return@launch
         val contactNetwork = snapshot.selectedContact?.blockchain?.chainTicker
-        val currentAddress = snapshot.selectedContact?.address ?: snapshot.addressText
-        if (currentAddress != address || !validateSwapRecipient(
-                address, asset.chainTicker, asset.tokenTicker, contactNetwork, allowPaymentAmount = false
-            ).isValid
-        ) return@launch
         quoteActionInProgress = true
         try {
             requestSwapQuote.afterRefundWarning(

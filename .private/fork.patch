@@ -97100,7 +97100,7 @@ index ff07866df..cf2e4bec5 100644
 -    val addressContact: ChipButtonState? = null,
 +    val addressContact: SavedSwapRecipient? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVM.kt
-index 79f574053..eb3125a3a 100644
+index 79f574053..4bf786c9e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVM.kt
 @@ -8,0 +9,2 @@ import co.electriccoin.zcash.ui.R
@@ -97160,7 +97160,7 @@ index 79f574053..eb3125a3a 100644
 +            onRequestSwapQuoteClick = { amount, fiatAmount, address ->
 +                onRequestSwapQuoteClick(amount, fiatAmount, address, getSelectedWalletAccount.currentOrNull())
 +            },
-@@ -203,2 +209,32 @@ internal class SwapVM(
+@@ -203,2 +209,35 @@ internal class SwapVM(
 -    private fun createState(internalState: InternalStateImpl): SwapState =
 -        swapVMMapper.createState(internalState = internalState, callbacks = callbacks)
 +    private fun createState(rendered: InternalStateImpl): SwapState {
@@ -97171,16 +97171,19 @@ index 79f574053..eb3125a3a 100644
 +                swapRepository.assets.value.matchesDraft(rendered.swapAssets, rendered.swapAsset) &&
 +                current == rendered.copy(account = current.account, swapAssets = current.swapAssets)
 +        }
-+        fun sameDirection() = internalState.value.directionVersion == rendered.directionVersion
++        fun edit(action: () -> Unit) {
++            val current = internalState.value
++            if (current.directionVersion == rendered.directionVersion && !current.isRequestingQuote) action()
++        }
 +        val form = swapVMMapper.createState(
 +            internalState = rendered,
 +            callbacks = callbacks.copy(
-+                onChangeButtonClick = { if (sameDirection()) onChangeButtonClick() },
-+                onAddressChange = { if (sameDirection()) onAddressChange(it) },
-+                onTextFieldChange = { if (sameDirection()) onTextFieldChange(it) },
-+                onDeleteSelectedContactClick = { if (sameDirection()) onDeleteSelectedContactClick() },
-+                onAddressBookClick = { if (sameDirection()) onAddressBookClick() },
-+                onQrCodeScannerClick = { if (sameDirection()) onQrCodeScannerClick() },
++                onChangeButtonClick = { edit { onChangeButtonClick() } },
++                onAddressChange = { edit { onAddressChange(it) } },
++                onTextFieldChange = { edit { onTextFieldChange(it) } },
++                onDeleteSelectedContactClick = { edit { onDeleteSelectedContactClick() } },
++                onAddressBookClick = { edit { onAddressBookClick() } },
++                onQrCodeScannerClick = { edit { onQrCodeScannerClick() } },
 +                onSwapCurrencyTypeClick = { amount ->
 +                    if (currentDraft()) onSwapCurrencyTypeClick(amount)
 +                },
@@ -97195,7 +97198,7 @@ index 79f574053..eb3125a3a 100644
 +            form
 +        }
 +    }
-@@ -207 +243,7 @@ internal class SwapVM(
+@@ -207 +246,7 @@ internal class SwapVM(
 -        // navigationRouter.forward(SpendableBalanceArgs)
 +        val current = internalState.value
 +        if (current.isRequestingQuote || quoteActionInProgress) return
@@ -97204,7 +97207,7 @@ index 79f574053..eb3125a3a 100644
 +        ) {
 +            navigationRouter.forward(SpendableBalanceArgs)
 +        }
-@@ -213,7 +255,2 @@ internal class SwapVM(
+@@ -213,7 +258,2 @@ internal class SwapVM(
 -            it.copy(
 -                swapDirection =
 -                    when (it.swapDirection) {
@@ -97214,11 +97217,11 @@ index 79f574053..eb3125a3a 100644
 -            )
 +            if (it.isRequestingQuote) it
 +            else it.forDirection(if (it.swapDirection == SWAP_FROM_ZEC) SWAP_INTO_ZEC else SWAP_FROM_ZEC)
-@@ -230 +267,2 @@ internal class SwapVM(
+@@ -230 +270,2 @@ internal class SwapVM(
 -    private fun onDeleteSelectedContactClick() = internalState.update { it.copy(selectedContact = null) }
 +    private fun onDeleteSelectedContactClick() =
 +        internalState.update { it.copy(selectedContact = null, quoteChanged = false) }
-@@ -236,5 +274,19 @@ internal class SwapVM(
+@@ -236,5 +277,19 @@ internal class SwapVM(
 -            val selected = navigateToSelectSwapRecipient()
 -
 -            if (selected != null) {
@@ -97243,7 +97246,7 @@ index 79f574053..eb3125a3a 100644
 +                    swapAsset = it.swapAsset ?: matching,
 +                    quoteChanged = false,
 +                )
-@@ -244,17 +295,0 @@ internal class SwapVM(
+@@ -244,17 +298,0 @@ internal class SwapVM(
 -    private fun preselectChain(selected: EnhancedABContact) {
 -        if (internalState.value.swapDirection != SWAP_INTO_ZEC) return
 -
@@ -97261,9 +97264,9 @@ index 79f574053..eb3125a3a 100644
 -        }
 -    }
 -
-@@ -262,0 +298 @@ internal class SwapVM(
+@@ -262,0 +301 @@ internal class SwapVM(
 +            val version = internalState.value.directionVersion
-@@ -264,14 +300,2 @@ internal class SwapVM(
+@@ -264,14 +303,2 @@ internal class SwapVM(
 -            if (result != null) {
 -                navigationRouter.back()
 -                internalState.update {
@@ -97280,15 +97283,15 @@ index 79f574053..eb3125a3a 100644
 -                }
 +            if (result != null && internalState.value.directionVersion == version) {
 +                onAddressChange(result.rawInput ?: result.address)
-@@ -290 +314 @@ internal class SwapVM(
+@@ -290 +317 @@ internal class SwapVM(
 -                internalState.update { it.copy(slippage = newSlippage) }
 +                internalState.update { it.copy(slippage = newSlippage, quoteChanged = false) }
-@@ -330,4 +353,0 @@ internal class SwapVM(
+@@ -330,4 +356,0 @@ internal class SwapVM(
 -        val value =
 -            newTextFieldAmount
 -                ?.let { stringResByDynamicNumber(it, includeGroupingSeparator = false) }
 -                ?: stringRes("")
-@@ -334,0 +355,16 @@ internal class SwapVM(
+@@ -334,0 +358,16 @@ internal class SwapVM(
 +            val isTokenInput = it.currencyType == CurrencyType.FIAT
 +            val decimals = if (it.swapDirection == SWAP_FROM_ZEC) ZEC_DECIMALS else it.swapAsset?.decimals
 +            val amount =
@@ -97305,12 +97308,12 @@ index 79f574053..eb3125a3a 100644
 +                        stringResByDynamicNumber(number, includeGroupingSeparator = false)
 +                    }
 +                } ?: stringRes("")
-@@ -339,2 +375,2 @@ internal class SwapVM(
+@@ -339,2 +378,2 @@ internal class SwapVM(
 -                        amount = newTextFieldAmount,
 -                        lastValidAmount = newTextFieldAmount
 +                        amount = amount,
 +                        lastValidAmount = amount
-@@ -342,5 +378,2 @@ internal class SwapVM(
+@@ -342,5 +381,2 @@ internal class SwapVM(
 -                currencyType =
 -                    when (it.currencyType) {
 -                        CurrencyType.TOKEN -> CurrencyType.FIAT
@@ -97318,12 +97321,19 @@ index 79f574053..eb3125a3a 100644
 -                    }
 +                quoteChanged = false,
 +                currencyType = if (isTokenInput) CurrencyType.TOKEN else CurrencyType.FIAT
-@@ -352 +385,3 @@ internal class SwapVM(
+@@ -352 +388,10 @@ internal class SwapVM(
 -        internalState.update { it.copy(amountTextState = new) }
 +        internalState.update {
 +            it.copy(amountTextState = new, quoteChanged = it.quoteChanged && it.amountTextState.amount == new.amount)
 +        }
-@@ -355,18 +390,31 @@ internal class SwapVM(
++
++    private fun InternalState.matchesDestination(address: String, asset: SwapAsset): Boolean =
++        (selectedContact?.address ?: addressText) == address &&
++            validateSwapRecipient(
++                address, asset.chainTicker, asset.tokenTicker, selectedContact?.blockchain?.chainTicker,
++                allowPaymentAmount = false
++            ).isValid
+@@ -355,18 +400,27 @@ internal class SwapVM(
 -    private fun onRequestSwapQuoteClick(amount: BigDecimal, fiatAmount: BigDecimal?, address: String) =
 -        viewModelScope.launch {
 -            val asset = internalState.value.swapAsset ?: return@launch
@@ -97357,12 +97367,8 @@ index 79f574053..eb3125a3a 100644
 +        if (direction != direction.coerceFor(account.isSpendable)) return@launch
 +        val origin = if (direction == SWAP_FROM_ZEC) swapRepository.assets.value.zecAsset else asset
 +        if (origin == null || !amount.fitsAsset(origin)) return@launch
++        if (!snapshot.matchesDestination(address, asset)) return@launch
 +        val contactNetwork = snapshot.selectedContact?.blockchain?.chainTicker
-+        val currentAddress = snapshot.selectedContact?.address ?: snapshot.addressText
-+        if (currentAddress != address || !validateSwapRecipient(
-+                address, asset.chainTicker, asset.tokenTicker, contactNetwork, allowPaymentAmount = false
-+            ).isValid
-+        ) return@launch
 +        quoteActionInProgress = true
 +        try {
 +            requestSwapQuote.afterRefundWarning(
@@ -97373,7 +97379,7 @@ index 79f574053..eb3125a3a 100644
 +                if (!snapshot.stillMatchesQuote(amount, asset, direction)) {
 +                    internalState.update { it.copy(quoteChanged = true) }
 +                    return@afterRefundWarning
-@@ -373,0 +422,12 @@ internal class SwapVM(
+@@ -373,0 +428,12 @@ internal class SwapVM(
 +                internalState.update { it.copy(isRequestingQuote = true, quoteChanged = false) }
 +                when (direction) {
 +                    SWAP_FROM_ZEC -> {
@@ -97386,7 +97392,7 @@ index 79f574053..eb3125a3a 100644
 +                            contactNetwork = contactNetwork
 +                        )
 +                    }
-@@ -375,8 +435,10 @@ internal class SwapVM(
+@@ -375,8 +441,10 @@ internal class SwapVM(
 -                SWAP_INTO_ZEC -> {
 -                    requestSwapQuote.requestFlexInputIntoZec(
 -                        amount = amount,
@@ -97405,10 +97411,10 @@ index 79f574053..eb3125a3a 100644
 +                            contactNetwork = contactNetwork
 +                        )
 +                    }
-@@ -384,0 +447,2 @@ internal class SwapVM(
+@@ -384,0 +453,2 @@ internal class SwapVM(
 +        } finally {
 +            quoteActionInProgress = false
-@@ -386,0 +451,18 @@ internal class SwapVM(
+@@ -386,0 +457,18 @@ internal class SwapVM(
 +    }
 +
 +    // A refund warning can outlive the rate used to convert a fiat entry.
@@ -97427,10 +97433,10 @@ index 79f574053..eb3125a3a 100644
 +        return currencyType == CurrencyType.TOKEN ||
 +            origin?.tokensForFiat(amountTextState.amount)?.compareTo(amount) == 0
 +    }
-@@ -391 +473 @@ internal class SwapVM(
+@@ -391 +479 @@ internal class SwapVM(
 -        internalState.update { it.copy(selectedContact = null, addressText = new) }
 +        internalState.update { it.copy(selectedContact = null, addressText = new, quoteChanged = false) }
-@@ -395,9 +477,6 @@ internal class SwapVM(
+@@ -395,9 +483,6 @@ internal class SwapVM(
 -            val asset =
 -                navigateToSwapAssetPicker(
 -                    onlyChainTicker =
@@ -97446,7 +97452,7 @@ index 79f574053..eb3125a3a 100644
 +                val current = swapRepository.assets.value.data?.resolveSelection(picked)
 +                if (state.isRequestingQuote || current == null || current == state.swapAsset) state
 +                else state.copy(swapAsset = current, quoteChanged = false)
-@@ -453 +532,14 @@ internal data class InternalStateImpl(
+@@ -453 +538,14 @@ internal data class InternalStateImpl(
 -) : InternalState
 +    val quoteChanged: Boolean = false,
 +    val directionVersion: Long = 0,

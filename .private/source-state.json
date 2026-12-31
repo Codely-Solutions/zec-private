@@ -2236,7 +2236,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapScreen.kt": "28cedc7360e21525a714d2612b181a26ab7e45ba61d583dfef7efc648dddbb93",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapState.kt": "94058775653706c60c1e08290c6b1a0762ae3baf89262b9a30683de36a7f803e",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapTag.kt": "bc24de5f34585996677fe4f085f550d3bc94a2e00378cfabec4009cfaf6cc641",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVM.kt": "89716ddb9cd8901c3f670cd9fab5290f42f2dde9f640b63dc48e4f31c6c5d461",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVM.kt": "8db0ee16b5f6a217ffb7121f5abbf78ab48a9b10e0c2d497c31a03613c65f81c",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapper.kt": "09d270a03bca6089b0ae34f5a8863d0c1ec965a8f795006c8a472689d37ed064",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapView.kt": "593179f9fa587310221a91a225797389eb29f65fa28e32d4d65c524552836d28",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactScreen.kt": "a3c0f19f25616fe6f22e14b10c388470869e7ebc6ec15d5edef1ad802d48fb64",
