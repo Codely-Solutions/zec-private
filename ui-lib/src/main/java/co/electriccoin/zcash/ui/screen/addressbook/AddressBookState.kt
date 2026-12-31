@@ -42,7 +42,10 @@ sealed interface AddressBookItem : Itemizable {
 // Fold Latin accents for name searches only. Never transform a payment address.
 private val latinAccents = Regex("""(\p{sc=Latin})\p{M}+""")
 
-private fun String.searchableName() = Normalizer.normalize(this, Normalizer.Form.NFD).replace(latinAccents, "$1")
+private fun String.searchableName(): String {
+    val folded = Normalizer.normalize(this, Normalizer.Form.NFD).replace(latinAccents, "$1")
+    return Normalizer.normalize(folded, Normalizer.Form.NFC)
+}
 
 internal fun List<AddressBookItem>.matchingRecipients(
     query: String,

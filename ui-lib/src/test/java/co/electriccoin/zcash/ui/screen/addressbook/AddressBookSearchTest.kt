@@ -65,6 +65,19 @@ class AddressBookSearchTest {
     }
 
     @Test
+    fun searchingForMinjiDoesNotMatchMinjinThroughAnIncompleteSyllable() {
+        val name = "민진"
+        val contact = EnhancedABContact(
+            AddressBookContact(name, "u1Example", kotlin.time.Instant.fromEpochSeconds(0), null), null
+        ).row {}
+        val contacts = listOf(contact)
+        fun results(query: String) =
+            contacts.matchingRecipients(query) { if (it == contact.state.name) name else "" }
+        assertTrue(results("민지").isEmpty())
+        assertEquals(contacts, results("민진"))
+    }
+
+    @Test
     fun theMiddleShortenedAddressKeepsItsLastCharactersOnNarrowRows() {
         val address = "u1abcdefgh" + "example".repeat(12) + "lastdigits"
         val contact = ContactListItemState(

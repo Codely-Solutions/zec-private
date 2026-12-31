@@ -74198,19 +74198,22 @@ index 78b833300..d34b8f28a 100644
 -    AddressBookView(state = state)
 +    AddressBookView(state = state, visit = resumed to grant)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookState.kt
-index c89594730..0a3a702e6 100644
+index c89594730..3b7eb11cc 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookState.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookState.kt
 @@ -7,0 +8 @@ import co.electriccoin.zcash.ui.design.util.StringResource
 +import java.text.Normalizer
 @@ -27,0 +29 @@ sealed interface AddressBookItem : Itemizable {
 +        val fullAddress: String,
-@@ -38,0 +41,33 @@ sealed interface AddressBookItem : Itemizable {
+@@ -38,0 +41,36 @@ sealed interface AddressBookItem : Itemizable {
 +
 +// Fold Latin accents for name searches only. Never transform a payment address.
 +private val latinAccents = Regex("""(\p{sc=Latin})\p{M}+""")
 +
-+private fun String.searchableName() = Normalizer.normalize(this, Normalizer.Form.NFD).replace(latinAccents, "$1")
++private fun String.searchableName(): String {
++    val folded = Normalizer.normalize(this, Normalizer.Form.NFD).replace(latinAccents, "$1")
++    return Normalizer.normalize(folded, Normalizer.Form.NFC)
++}
 +
 +internal fun List<AddressBookItem>.matchingRecipients(
 +    query: String,
@@ -138631,10 +138634,10 @@ index 354e7ee0b..77bec4495 100644
 +        }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookSearchTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookSearchTest.kt
 new file mode 100644
-index 000000000..769602f2f
+index 000000000..d55701ebc
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookSearchTest.kt
-@@ -0,0 +1,176 @@
+@@ -0,0 +1,189 @@
 +package co.electriccoin.zcash.ui.screen.addressbook
 +
 +import androidx.compose.foundation.layout.width
@@ -138699,6 +138702,19 @@ index 000000000..769602f2f
 +        assertEquals(contacts, results("u1Example"))
 +        assertTrue(results("u1example").isEmpty())
 +        assertTrue(results("u1Éxample").isEmpty())
++    }
++
++    @Test
++    fun searchingForMinjiDoesNotMatchMinjinThroughAnIncompleteSyllable() {
++        val name = "민진"
++        val contact = EnhancedABContact(
++            AddressBookContact(name, "u1Example", kotlin.time.Instant.fromEpochSeconds(0), null), null
++        ).row {}
++        val contacts = listOf(contact)
++        fun results(query: String) =
++            contacts.matchingRecipients(query) { if (it == contact.state.name) name else "" }
++        assertTrue(results("민지").isEmpty())
++        assertEquals(contacts, results("민진"))
 +    }
 +
 +    @Test
