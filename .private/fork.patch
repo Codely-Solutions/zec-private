@@ -90754,10 +90754,10 @@ index b9bf8e78f..28300ab94 100644
 -        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanViewport.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanViewport.kt
 new file mode 100644
-index 000000000..b3be0a9eb
+index 000000000..42e03317f
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanViewport.kt
-@@ -0,0 +1,83 @@
+@@ -0,0 +1,84 @@
 +package co.electriccoin.zcash.ui.screen.scan
 +
 +import androidx.compose.foundation.Canvas
@@ -90790,6 +90790,7 @@ index 000000000..b3be0a9eb
 +import androidx.compose.ui.unit.IntSize
 +import androidx.compose.ui.unit.dp
 +
++private const val MIN_CAMERA_FRACTION = 1f / 3f
 +private const val FRAME_ASPECT = 1f / 1.08f
 +
 +/** Measure the controls first. The camera and overlay use the same centered target in the remaining space. */
@@ -90822,7 +90823,7 @@ index 000000000..b3be0a9eb
 +                }
 +            }
 +        }
-+        val limit = if (scanning) maxHeight - minOf(112.dp, maxHeight / 3f) else maxHeight
++        val limit = if (scanning) maxHeight - minOf(112.dp, maxHeight * MIN_CAMERA_FRACTION) else maxHeight
 +        Column(Modifier.fillMaxSize()) {
 +            Box(
 +                modifier = Modifier.fillMaxWidth().weight(1f).onSizeChanged { window = it },

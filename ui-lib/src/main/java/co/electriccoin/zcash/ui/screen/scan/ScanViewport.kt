@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 
+private const val MIN_CAMERA_FRACTION = 1f / 3f
 private const val FRAME_ASPECT = 1f / 1.08f
 
 /** Measure the controls first. The camera and overlay use the same centered target in the remaining space. */
@@ -62,7 +63,7 @@ internal fun ScanViewport(
                 }
             }
         }
-        val limit = if (scanning) maxHeight - minOf(112.dp, maxHeight / 3f) else maxHeight
+        val limit = if (scanning) maxHeight - minOf(112.dp, maxHeight * MIN_CAMERA_FRACTION) else maxHeight
         Column(Modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier.fillMaxWidth().weight(1f).onSizeChanged { window = it },
