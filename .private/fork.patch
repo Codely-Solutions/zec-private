@@ -132921,7 +132921,7 @@ index 354e7ee0b..77bec4495 100644
 +        }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookSearchTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookSearchTest.kt
 new file mode 100644
-index 000000000..e3a489677
+index 000000000..1e8f81ed7
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookSearchTest.kt
 @@ -0,0 +1,154 @@
@@ -133063,7 +133063,7 @@ index 000000000..e3a489677
 +        ui.onNodeWithContentDescription("Clear search").assertDoesNotExist()
 +        val ethereum = SwapBlockchain("eth", stringRes("Ethereum"), imageRes("E"))
 +        fun saved(network: SwapBlockchain?, destination: String) = EnhancedABContact(
-+            AddressBookContact("Alex", destination, kotlin.time.Instant.EPOCH, network?.chainTicker),
++            AddressBookContact("Alex", destination, kotlin.time.Instant.fromEpochSeconds(0), network?.chainTicker),
 +            network,
 +        ).row { chosen.add(destination) }
 +        ui.runOnIdle {

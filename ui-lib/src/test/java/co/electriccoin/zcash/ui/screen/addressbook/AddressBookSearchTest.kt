@@ -136,7 +136,7 @@ class AddressBookSearchTest {
         ui.onNodeWithContentDescription("Clear search").assertDoesNotExist()
         val ethereum = SwapBlockchain("eth", stringRes("Ethereum"), imageRes("E"))
         fun saved(network: SwapBlockchain?, destination: String) = EnhancedABContact(
-            AddressBookContact("Alex", destination, kotlin.time.Instant.EPOCH, network?.chainTicker),
+            AddressBookContact("Alex", destination, kotlin.time.Instant.fromEpochSeconds(0), network?.chainTicker),
             network,
         ).row { chosen.add(destination) }
         ui.runOnIdle {

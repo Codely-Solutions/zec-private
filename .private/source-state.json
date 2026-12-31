@@ -3045,7 +3045,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountSelectionErrorTest.kt": "fbdb63f397d5fc6cb599e6a5dd484977f1a73c22cc062dadc94a8c95edbec3c4",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/WalletTestNavigation.kt": "d77e54b8f702223beeec882e46353ef18d82d8cb7d75dc1f5fe8e0c24803e39d",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/options/WalletOptionsVMTest.kt": "26309d3c67db83a3d5ad828744eeb6841fded69c34e504e5041b2ee5701a867d",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookSearchTest.kt": "38ddfd832c06eb9e283493383f72f77afe53d2917f890b15aac168926ce20ba6",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookSearchTest.kt": "c81156cffd9cbf20366ffe7cc21f1adf68d1998a450769606570454f120a79a5",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/addressbook/SelectABRecipientVMTest.kt": "0154f58134c871886b13649ae3c43b1b3553b589776c6f8b841173738bf55ce9",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVMTest.kt": "86935778cca913394f46f696221703aa6152557340c7159bacce7d96f92a2775",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsViewOnlyVMTest.kt": "90cbc990d72acfceb525666fee624615e51fb51e5e8d752a7512a378f353b78a",
