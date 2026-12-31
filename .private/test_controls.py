@@ -79,6 +79,28 @@ class ControlsTest(unittest.TestCase):
                 simulate(echo, details)
             self.assertNotIn('private-tag', str(rejection.exception))
 
+    def test_new_outgoing_quotes_need_six_minutes_on_every_deadline(self):
+        import datetime
+        import live_near
+        now = datetime.datetime(2026, 12, 31, 23, 59, tzinfo=datetime.timezone.utc)
+
+        def check(mode, index, seconds):
+            rows = [dict(deadline=(now + datetime.timedelta(hours=2)).isoformat()) for _ in range(3)]
+            rows[0].update(swapType=mode, depositType='ORIGIN_CHAIN', refundType='ORIGIN_CHAIN',
+                           recipientType='DESTINATION_CHAIN')
+            rows[index]['deadline'] = (now + datetime.timedelta(seconds=seconds)).isoformat()
+            live_near.require_funding_terms(*rows, now=now)
+
+        for index in range(3):
+            for mode in ('EXACT_INPUT', 'EXACT_OUTPUT'):
+                for seconds in (300, 360):
+                    with self.subTest(mode=mode, index=index, seconds=seconds), self.assertRaises(RuntimeError):
+                        check(mode, index, seconds)
+                check(mode, index, 361)
+            check('FLEX_INPUT', index, 1)
+            with self.assertRaises(RuntimeError):
+                check('FLEX_INPUT', index, 0)
+
     def test_quote_status_belongs_to_same_deposit_and_exact_output_checks_the_received_side(self):
         import live_near
         past = '2025-01-01T00:00:00Z'

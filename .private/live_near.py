@@ -140,12 +140,14 @@ def require_pending_status(result, poll):
     require_quote_terms(result['quoteRequest'], response['quoteRequest'], response['quote'])
 
 
-def require_funding_terms(requested, echo, details):
+def require_funding_terms(requested, echo, details, *, now=None):
     for key in ('depositType', 'refundType', 'recipientType'):
         if echo.get(key) not in (None, requested[key]):
             raise RuntimeError('Unexpected swap route in production quote')
     ends=[instant(value) for value in (requested['deadline'], echo['deadline'], details['deadline'])]
-    if min(ends) <= datetime.datetime.now(datetime.timezone.utc):
+    # Match SwapQuote.fundingCutoff. Only outgoing wallet submissions need the SDK handoff margin.
+    margin=datetime.timedelta(minutes=0 if requested['swapType']=='FLEX_INPUT' else 6)
+    if min(ends) <= (now or datetime.datetime.now(datetime.timezone.utc)) + margin:
         raise RuntimeError('NEAR funding window already closed')
     if echo.get('depositMode') not in (None, 'SIMPLE') or details.get('depositMemo') is not None:
         raise RuntimeError('Unsupported swap deposit instructions')
