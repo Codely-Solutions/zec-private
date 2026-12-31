@@ -69,7 +69,10 @@ internal class SwapVMMapper {
                     onSwapAssetPickerClick = callbacks.onSwapAssetPickerClick
                 ),
             addressContact =
-                state.selectedContact?.savedRecipient(!state.isRequestingQuote, callbacks.onDeleteSelectedContactClick),
+                state.selectedContact?.savedRecipient(
+                    !state.isRequestingQuote,
+                    callbacks.onDeleteSelectedContactClick
+                ),
             address =
                 createAddressState(
                     state = state,

@@ -60,7 +60,10 @@ internal class ExactOutputVMMapper {
             address = createAddressState(state, callbacks.onAddressChange),
             asset = createAssetState(state, callbacks.onSwapAssetPickerClick),
             abContact =
-                state.selectedABContact?.savedRecipient(!state.isRequestingQuote, callbacks.onDeleteSelectedContactClick),
+                state.selectedABContact?.savedRecipient(
+                    !state.isRequestingQuote,
+                    callbacks.onDeleteSelectedContactClick
+                ),
             abButton =
                 IconButtonState(
                     icon = R.drawable.send_address_book,
