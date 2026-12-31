@@ -144035,10 +144035,10 @@ index 000000000..faaf27442
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/CrossPayRecoveryLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/CrossPayRecoveryLayoutTest.kt
 new file mode 100644
-index 000000000..477d0cf39
+index 000000000..444cf5368
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/CrossPayRecoveryLayoutTest.kt
-@@ -0,0 +1,131 @@
+@@ -0,0 +1,125 @@
 +package co.electriccoin.zcash.ui.screen.pay
 +
 +import androidx.compose.runtime.mutableStateOf
@@ -144129,13 +144129,7 @@ index 000000000..477d0cf39
 +            blockchain = SwapAssetTestFixture.blockchain("btc")
 +        )
 +        var removals = 0
-+        val input = mutableStateOf(
-+            form().copy(
-+                selectedABContact = recipient,
-+                asset = SwapAssetTestFixture.asset(),
-+                swapAssets = SwapAssetTestFixture.assetsData()
-+            )
-+        )
++        val input = mutableStateOf(form().copy(selectedABContact = recipient))
 +        val actions = callbacks.copy(onDeleteSelectedContactClick = {
 +            removals++
 +            input.value = input.value.copy(selectedABContact = null)

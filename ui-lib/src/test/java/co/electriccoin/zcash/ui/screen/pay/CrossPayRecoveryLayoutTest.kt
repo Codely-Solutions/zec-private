@@ -88,13 +88,7 @@ class CrossPayRecoveryLayoutTest {
             blockchain = SwapAssetTestFixture.blockchain("btc")
         )
         var removals = 0
-        val input = mutableStateOf(
-            form().copy(
-                selectedABContact = recipient,
-                asset = SwapAssetTestFixture.asset(),
-                swapAssets = SwapAssetTestFixture.assetsData()
-            )
-        )
+        val input = mutableStateOf(form().copy(selectedABContact = recipient))
         val actions = callbacks.copy(onDeleteSelectedContactClick = {
             removals++
             input.value = input.value.copy(selectedABContact = null)

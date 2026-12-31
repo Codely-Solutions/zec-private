@@ -3096,7 +3096,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/more/MoreMenuTest.kt": "590481c124fcf515229bc4a0dce0b9a7a610fc19ac02f4b4015bc644ee5756fe",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/more/ReleaseHighlightsTest.kt": "ca48576c38d5db0b52c00b65df1b555e825d469c53120f637c11577120937ea3",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/onboarding/OnboardingRecoveryLayoutTest.kt": "d91aff47be932f36708fccfea313b8eef66f21e9cf947dd5e7bc07d843d6fa82",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/CrossPayRecoveryLayoutTest.kt": "2211a2e1da1872e43fd60c0cc9748b5959ee53d2fefeb316ba4d7ec954840060",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/CrossPayRecoveryLayoutTest.kt": "54784163671e046c14a572060fae442a7dcd8d2b928f1c4c63dee7f101954030",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/ExactOutputVMMapperGiftCardLinkTest.kt": "50057607ffa7131cbd447d476ff2c675ede4837bcd92c70a9b04834198233cc9",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/PayVMTest.kt": "228329914763b20eb006420f978b0a9d74c49b87773a425bb780931562ac4f3e",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeVMTest.kt": "1f818c8abaad403352439b9b5ab02524792849f4f46e8cb3dc532c96e4ed7e5c",
