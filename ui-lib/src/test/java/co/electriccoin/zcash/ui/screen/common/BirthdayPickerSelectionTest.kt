@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.YearMonthWheelConfirmation
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
@@ -46,7 +47,7 @@ class BirthdayPickerSelectionTest {
                 BirthdayPickerView(
                     BirthdayPickerState(
                         title = null,
-                        message = stringRes("Choose a month"),
+                        message = stringRes(R.string.recovery_start_month),
                         logo = null,
                         selection = selected.value,
                         onYearMonthChange = { proposed = it },
@@ -91,7 +92,7 @@ class BirthdayPickerSelectionTest {
     }
 
     @Test
-    @Config(qualifiers = "w400dp-h840dp-411dpi")
+    @Config(qualifiers = "es-w400dp-h840dp-411dpi")
     fun finalMonthAndTruncatedYearCanBeConfirmedAtFractionalDensity() {
         val selected = mutableStateOf(YearMonth.of(2020, 4))
         val confirmed = mutableListOf<YearMonth>()
@@ -101,7 +102,7 @@ class BirthdayPickerSelectionTest {
                 BirthdayPickerView(
                     BirthdayPickerState(
                         title = null,
-                        message = stringRes("Choose a month"),
+                        message = stringRes(R.string.recovery_start_month),
                         logo = null,
                         selection = selected.value,
                         onYearMonthChange = { selected.value = it },
@@ -118,6 +119,7 @@ class BirthdayPickerSelectionTest {
                 )
             }
         }
+        compose.onNodeWithText("Elige el mes", substring = true).assertIsDisplayed()
         assertEquals(411, compose.activity.resources.displayMetrics.densityDpi)
         val next = compose.onNodeWithText("Next")
         val wheels = compose.onAllNodes(hasScrollToIndexAction())

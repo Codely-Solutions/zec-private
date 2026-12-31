@@ -270,7 +270,7 @@ class HWEnrollmentVMTest {
             val state = assertNotNull(dateVM(enrollment, readyUseCase()).state.value.content)
 
             assertEquals(R.string.restoreWallet_birthday_estimateDate_title, state.subtitle.resourceId())
-            assertEquals(R.string.firstWalletTransactionSubtitleHWWallet, state.message.resourceId())
+            assertEquals(R.string.recovery_start_month, state.message.resourceId())
         }
 
         val viewOnly = assertNotNull(dateVM(HWWalletEnrollment.ViewOnly("test"), readyUseCase()).state.value.content)

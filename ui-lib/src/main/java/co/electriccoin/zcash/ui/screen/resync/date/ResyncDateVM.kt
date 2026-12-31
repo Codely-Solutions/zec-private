@@ -70,7 +70,7 @@ class ResyncDateVM(
         isLoading: Boolean,
     ) = BirthdayPickerState(
         title = stringRes(R.string.resyncWallet_title),
-        message = stringRes(R.string.firstWalletTransactionSubtitleResync),
+        message = stringRes(R.string.recovery_start_month),
         logo = null,
         primaryButton =
             ButtonState(

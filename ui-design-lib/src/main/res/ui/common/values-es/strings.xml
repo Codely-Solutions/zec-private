@@ -252,7 +252,6 @@
     <string name="keystone_addHWWallet_connected">¡Conectado!</string>
     <string name="keystone_addHWWallet_connectedDesc">Tu Keystone Hardware Wallet se ha conectado exitosamente.</string>
     <string name="keystone_addHWWallet_close">Cerrar</string>
-    <string name="firstWalletTransactionSubtitleHWWallet">Ingresar la altura de bloque en la que se creó tu billetera garantiza que se escanee el número correcto de bloques. Si no estás seguro/a, elige una fecha anterior.</string>
     <string name="keystone_first_transaction_note">Si no estás seguro/a, elige una fecha anterior.</string>
     <string name="keystone_addHWWallet_connect">Conectar</string>
     <string name="hardwareWalletExplainer_title">¿Qué es un Hardware Wallet?</string>
@@ -636,14 +635,13 @@
     <string name="restore_dialog_message_2_bold_part">La Altura de Cumpleaños de la Billetera</string>
     <string name="restore_dialog_message_2">es la altura de bloque (número de bloque en la cadena de bloques) en la que se creó tu billetera. Si alguna vez pierdes acceso a tu app de ZEC Private y necesitas recuperar tus fondos, proporcionar esta altura junto con tu frase de recuperación puede acelerar significativamente el proceso.</string>
     <string name="restoreWallet_birthday_estimate">Estimar mi altura de bloque</string>
-    <string name="firstWalletTransactionSubtitleRestore">Decide hasta dónde debe escanear ZEC Private. Ingresa una fecha anterior a tu primera transacción recibida. Si no estás seguro/a, elige una fecha anterior.</string>
+    <string name="recovery_start_month">Elige el mes en que recibiste ZEC por primera vez. Si tienes dudas, elige un mes anterior. Si empiezas demasiado tarde, podrían faltar pagos en tu saldo.</string>
     <string name="root_existingWallet_restore">Restaurar</string>
     <string name="restore_seed_check_word">Revisa la palabra %1$d. Escríbela completa tal como aparece en tu copia de seguridad.</string>
     <string name="restore_review_title">Revisar recuperación</string>
     <string name="restore_scan_start">El escaneo empezará en el bloque %1$s. Es posible que el saldo no incluya pagos anteriores.</string>
     <string name="torSettingsSheet_msg">Tor oculta tu dirección IP a los servidores mientras recuperas tu billetera. La sincronización puede tardar más. Usa Tor solo donde esté permitido.</string>
     <string name="torSettingsSheet_desc">Usar Tor durante y después de la recuperación. Puedes cambiarlo en los ajustes avanzados.</string>
-    <string name="firstWalletTransactionSubtitleResync">Decide hasta dónde debe resincronizarse ZEC Private. Ingresa una fecha anterior a tu primera transacción recibida. Si no estás seguro/a, elige una fecha anterior.</string>
     <string name="resync_bd_estimation_message">Elegiste %1$s (bloque %2$s). La billetera puede ajustar este bloque. La resincronización no puede comenzar antes del inicio del escaneo original.</string>
     <string name="resyncWallet_confirmTitle">Confirmar Resincronización</string>
     <string name="confirm_resync_subtitle">Resincroniza la billetera actual sin restablecer la app. Esto puede usarse para solucionar problemas que normalmente requerirían restaurar tu billetera como corregir tu balance de Keystone.</string>

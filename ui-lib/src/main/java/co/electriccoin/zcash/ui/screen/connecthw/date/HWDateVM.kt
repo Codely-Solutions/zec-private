@@ -70,7 +70,7 @@ class HWDateVM(
         BirthdayPickerState(
             title = null,
             subtitle = branding.dateTitle ?: stringRes(R.string.restoreWallet_birthday_estimateDate_title),
-            message = branding.dateSubtitle ?: stringRes(R.string.firstWalletTransactionSubtitleHWWallet),
+            message = branding.dateSubtitle ?: stringRes(R.string.recovery_start_month),
             logo = branding.logo,
             selection = yearMonth,
             primaryButton =

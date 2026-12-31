@@ -52,7 +52,7 @@ class RestoreDateVM(
     private fun createState(selection: YearMonth, isLoading: Boolean) =
         BirthdayPickerState(
             title = stringRes(R.string.root_existingWallet_restore),
-            message = stringRes(R.string.firstWalletTransactionSubtitleRestore),
+            message = stringRes(R.string.recovery_start_month),
             logo = null,
             primaryButton =
                 ButtonState(
