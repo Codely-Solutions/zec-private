@@ -1,7 +1,7 @@
 package co.electriccoin.zcash.ui.screen.swap.detail
 
-import co.electriccoin.zcash.ui.common.model.SwapStatus
 import co.electriccoin.zcash.ui.screen.transactiondetail.info.quoteInDetails
+import co.electriccoin.zcash.ui.screen.transactiondetail.info.warningFirst
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.SwapQuoteHeaderState
 import co.electriccoin.zcash.ui.design.component.ZashiMessageState
@@ -35,8 +35,7 @@ data class SwapDetailState(
     val offlineSupport: ButtonState? = null,
     val showLiveDetails: Boolean = true,
 ) {
-    // A quote is not a payout. Keep it in More when a deposit falls short or is refunded.
-    val incomplete get() = status.status == SwapStatus.INCOMPLETE_DEPOSIT
+    val warningFirst get() = status.status.warningFirst(message)
     val showQuoteInDetails get() = showLiveDetails && !showExchangePreview && quoteHeader.from != null
-    val showExchangePreview get() = showLiveDetails && !status.status.quoteInDetails
+    val showExchangePreview get() = showLiveDetails && !status.status.quoteInDetails(message)
 }

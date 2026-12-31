@@ -156,7 +156,7 @@ fun SwapDetailView(
                                 end = 0.dp
                             ),
                     state = state.transactionHeader,
-                    showAmount = !state.incomplete,
+                    showAmount = !state.warningFirst,
                 )
                 var isExpanded by rememberSaveable { mutableStateOf(false) }
                 Column(
@@ -189,7 +189,7 @@ fun SwapDetailView(
                         ZashiHorizontalDivider()
                         TransactionDetailInfoRow(state.timestamp, stacked = true, selectableValue = true)
                     }
-                    state.message?.takeUnless { state.incomplete }?.let {
+                    state.message?.takeUnless { state.warningFirst }?.let {
                         Spacer(8.dp)
                         ZashiMessage(it)
                     }

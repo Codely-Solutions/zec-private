@@ -2,6 +2,8 @@ package co.electriccoin.zcash.ui.screen.transactiondetail
 
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -129,9 +131,26 @@ class SwapDetailAmountRenderTest {
         val warning = co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper().getMessage(
             null, refreshFailed = true, savedStatus = SwapStatus.INCOMPLETE_DEPOSIT,
         )
-        val row = TransactionDetailInfoRowState(stringRes("Date"), stringRes("Today").withStyle())
         var refreshes = 0
-        val receipt = SwapDetailState(
+        val receipt = savedReceipt(warning) { refreshes++ }
+        compose.setContent {
+            ZcashTheme(appearanceMode = AppearanceMode.DARK) { SwapDetailView(receipt, null) }
+        }
+        compose.onNodeWithText("Tap Refresh status", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("12.345", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Refresh status").assertIsDisplayed().performClick()
+        compose.runOnIdle { kotlin.test.assertEquals(1, refreshes) }
+        compose.onNodeWithText("More").performScrollTo().performClick()
+        compose.onNodeWithText("Saved output").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("12.345 ZEC").performScrollTo().assertIsDisplayed()
+    }
+
+    private fun savedReceipt(
+        warning: co.electriccoin.zcash.ui.design.component.ZashiMessageState?,
+        refresh: () -> Unit,
+    ): SwapDetailState {
+        val row = TransactionDetailInfoRowState(stringRes("Date"), stringRes("Today").withStyle())
+        return SwapDetailState(
             transactionHeader = TransactionDetailHeaderState(
                 title = stringRes("Swap incomplete"),
                 amount = stringRes("12.345"),
@@ -154,20 +173,34 @@ class SwapDetailAmountRenderTest {
             onBack = {},
             refresh = co.electriccoin.zcash.ui.design.component.ButtonState(
                 text = stringRes("Refresh status"),
-                onClick = { refreshes++ },
+                onClick = refresh,
             ),
             showLiveDetails = false,
         )
+    }
+
+    @Test
+    fun payoutWarningStaysVisibleWhileTheWalletChecksAgain() {
+        val saved = savedReceipt(co.electriccoin.zcash.ui.common.mapper.unconfirmedPayout()) {}
+        val checking = androidx.compose.runtime.mutableStateOf(true)
         compose.setContent {
+            val receipt = saved.copy(
+                status = TransactionDetailSwapStatusRowState(stringRes("Status"), SwapStatus.PROCESSING),
+                refresh = saved.refresh?.copy(isEnabled = !checking.value),
+                infoFooter = if (checking.value) stringRes(R.string.private_swap_refreshing)
+                    else stringRes(R.string.private_payout_checked, stringRes("12:30")),
+                showLiveDetails = true,
+            )
             ZcashTheme(appearanceMode = AppearanceMode.DARK) { SwapDetailView(receipt, null) }
         }
-        compose.onNodeWithText("Tap Refresh status", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Payout unconfirmed").assertIsDisplayed()
         compose.onNodeWithText("12.345", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("Refresh status").assertIsDisplayed().performClick()
-        compose.runOnIdle { kotlin.test.assertEquals(1, refreshes) }
-        compose.onNodeWithText("More").performScrollTo().performClick()
-        compose.onNodeWithText("Saved output").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("12.345 ZEC").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Refreshing status…").assertIsDisplayed()
+        compose.onNodeWithText("Refresh status").assertIsNotEnabled()
+        compose.runOnIdle { checking.value = false }
+        compose.onNodeWithText("Wallet checked 12:30", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Refresh status").assertIsEnabled()
+        compose.onNodeWithText("Payout unconfirmed").assertIsDisplayed()
     }
 
     @Test

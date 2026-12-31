@@ -97068,19 +97068,19 @@ index 2e9fcdef9..bb55f555a 100644
 -    BackHandler { state?.onBack() }
 +    BackHandler(enabled = state != null) { state?.onBack() }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailState.kt
-index 22fac8c3b..bacc20083 100644
+index 22fac8c3b..54b7a4a2c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailState.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailState.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.screen.swap.detail
-+import co.electriccoin.zcash.ui.common.model.SwapStatus
 +import co.electriccoin.zcash.ui.screen.transactiondetail.info.quoteInDetails
++import co.electriccoin.zcash.ui.screen.transactiondetail.info.warningFirst
 @@ -16 +18 @@ data class SwapDetailState(
 -    val depositTo: TransactionDetailInfoRowState,
 +    val depositTo: TransactionDetailInfoRowState?,
 @@ -18 +20 @@ data class SwapDetailState(
 -    val totalFees: TransactionDetailInfoRowState,
 +    val outputDetail: TransactionDetailInfoRowState,
-@@ -26 +28,15 @@ data class SwapDetailState(
+@@ -26 +28,14 @@ data class SwapDetailState(
 -)
 +    val explorerLinks: List<co.electriccoin.zcash.ui.screen.transactiondetail.TransactionExplorerLink> = emptyList(),
 +    val refundedAmount: TransactionDetailInfoRowState? = null,
@@ -97092,10 +97092,9 @@ index 22fac8c3b..bacc20083 100644
 +    val offlineSupport: ButtonState? = null,
 +    val showLiveDetails: Boolean = true,
 +) {
-+    // A quote is not a payout. Keep it in More when a deposit falls short or is refunded.
-+    val incomplete get() = status.status == SwapStatus.INCOMPLETE_DEPOSIT
++    val warningFirst get() = status.status.warningFirst(message)
 +    val showQuoteInDetails get() = showLiveDetails && !showExchangePreview && quoteHeader.from != null
-+    val showExchangePreview get() = showLiveDetails && !status.status.quoteInDetails
++    val showExchangePreview get() = showLiveDetails && !status.status.quoteInDetails(message)
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 index a874453ef..f0e912c58 100644
@@ -97522,7 +97521,7 @@ index a874453ef..f0e912c58 100644
 +        message = stringResByCurrencyNumber(amount = amount, ticker = ticker).withStyle(),
 +    )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt
-index 48d3039d5..5855500ae 100644
+index 48d3039d5..cb30665a1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt
 @@ -68,0 +69 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.ErrorFooter
@@ -97549,7 +97548,7 @@ index 48d3039d5..5855500ae 100644
 @@ -140 +158,2 @@ fun SwapDetailView(
 -                    state = state.transactionHeader
 +                    state = state.transactionHeader,
-+                    showAmount = !state.incomplete,
++                    showAmount = !state.warningFirst,
 @@ -146,2 +165 @@ fun SwapDetailView(
 -                    ZashiSwapQuoteHeader(state.quoteHeader)
 -                    Spacer(20.dp)
@@ -97582,7 +97581,7 @@ index 48d3039d5..5855500ae 100644
 +                        TransactionDetailInfoRow(state.timestamp, stacked = true, selectableValue = true)
 @@ -177 +192 @@ fun SwapDetailView(
 -                    state.message?.let {
-+                    state.message?.takeUnless { state.incomplete }?.let {
++                    state.message?.takeUnless { state.warningFirst }?.let {
 @@ -180,0 +196,10 @@ fun SwapDetailView(
 +                    if (isExpanded) {
 +                        (state.offlineSupport ?: state.primaryButton?.takeIf { state.refresh != null })?.let {
@@ -102263,7 +102262,7 @@ index 13b042bd7..4424a747a 100644
 -                ZashiHorizontalDivider(thickness = 2.dp)
 +                if (hasRecipient || isExpanded) ZashiHorizontalDivider(thickness = 2.dp)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt
-index ad8bc8549..ed5d4afd7 100644
+index ad8bc8549..1edb21578 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt
 @@ -6,0 +7 @@ import androidx.compose.foundation.layout.Column
@@ -102332,7 +102331,7 @@ index ad8bc8549..ed5d4afd7 100644
 -                                    message = state.refundedAmount?.withStyle(),
 -                                )
 -                        )
-+                    if (state.status.quoteInDetails && state.quoteHeader.from != null) {
++                    if (state.status.quoteInDetails(state.message) && state.quoteHeader.from != null) {
 +                        ZashiSwapQuoteHeader(state.quoteHeader)
 @@ -94 +97,2 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -                    if (state.status != SwapStatus.REFUNDED) {
@@ -102363,8 +102362,8 @@ index ad8bc8549..ed5d4afd7 100644
 +                        stacked = true,
 @@ -167 +167 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -        state.message?.let {
-+        state.message?.takeUnless { state.status == SwapStatus.INCOMPLETE_DEPOSIT }?.let {
-@@ -170,0 +171,39 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
++        state.message?.takeUnless { state.status.warningFirst(it) }?.let {
+@@ -170,0 +171,44 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 +        if (isExpanded) {
 +            state.diagnostics?.let {
 +                Spacer(8.dp)
@@ -102391,20 +102390,25 @@ index ad8bc8549..ed5d4afd7 100644
 +    }
 +}
 +
-+internal val SwapStatus?.quoteInDetails
-+    get() = this == SwapStatus.REFUNDED || this == SwapStatus.INCOMPLETE_DEPOSIT
++// A quote cannot establish how much arrived. Keep the warning visible above the saved details.
++internal fun SwapStatus?.warningFirst(message: ZashiMessageState?) =
++    this == SwapStatus.INCOMPLETE_DEPOSIT ||
++        (this == SwapStatus.PROCESSING && message?.type == ZashiMessageState.Type.WARNING)
++
++internal fun SwapStatus?.quoteInDetails(message: ZashiMessageState?) =
++    this == SwapStatus.REFUNDED || warningFirst(message)
 +
 +@Composable
 +internal fun ColumnScope.SwapSummary(status: SwapStatus?, quote: SwapQuoteHeaderState?, message: ZashiMessageState?) {
-+    if (status == SwapStatus.INCOMPLETE_DEPOSIT) {
++    if (status.warningFirst(message)) {
 +        message?.let {
 +            ZashiMessage(it)
 +            Spacer(16.dp)
 +        }
-+    } else if (!status.quoteInDetails && quote != null) {
++    } else if (!status.quoteInDetails(message) && quote != null) {
 +        ZashiSwapQuoteHeader(state = quote)
 +        Spacer(20.dp)
-@@ -191 +229,0 @@ private fun Preview() =
+@@ -191 +234,0 @@ private fun Preview() =
 -                        onDepositAddressClick = {},
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendTransparent.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendTransparent.kt
 index 4dc191b75..d3b1bd6e5 100644
@@ -152133,10 +152137,10 @@ index 000000000..42a2acd64
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
 new file mode 100644
-index 000000000..a7293d40a
+index 000000000..c1c0fc050
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
-@@ -0,0 +1,743 @@
+@@ -0,0 +1,745 @@
 +package co.electriccoin.zcash.ui.screen.swap.detail
 +
 +import androidx.lifecycle.viewModelScope
@@ -152506,6 +152510,8 @@ index 000000000..a7293d40a
 +        val warning = co.electriccoin.zcash.ui.common.model.UnconfirmedPayout(report, BigDecimal.TEN)
 +        val checking = SwapQuoteStatusData(warning, false).beginPayoutCheck()
 +        val details = harness(checking)
++        assertTrue(details.state().warningFirst)
++        assertFalse(details.state().showExchangePreview)
 +        assertEquals(stringRes(R.string.private_swap_refreshing), details.state().infoFooter)
 +        assertNotNull(details.state().message)
 +        assertEquals(false, details.state().refresh?.isEnabled)
@@ -155454,14 +155460,16 @@ index d33a0ac72..4a0925886 100644
 +        assertEquals(generic.chainIcon, generic.swapQuoteChainIcon(ZcashTransparentSwapAddress("public")))
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/SwapDetailAmountRenderTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/SwapDetailAmountRenderTest.kt
 new file mode 100644
-index 000000000..ddac216e1
+index 000000000..ba4399e4a
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/SwapDetailAmountRenderTest.kt
-@@ -0,0 +1,276 @@
+@@ -0,0 +1,309 @@
 +package co.electriccoin.zcash.ui.screen.transactiondetail
 +
 +import androidx.compose.ui.test.assertHasNoClickAction
 +import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertIsEnabled
++import androidx.compose.ui.test.assertIsNotEnabled
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 +import androidx.compose.ui.test.onNodeWithText
 +import androidx.compose.ui.test.performClick
@@ -155589,9 +155597,26 @@ index 000000000..ddac216e1
 +        val warning = co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper().getMessage(
 +            null, refreshFailed = true, savedStatus = SwapStatus.INCOMPLETE_DEPOSIT,
 +        )
-+        val row = TransactionDetailInfoRowState(stringRes("Date"), stringRes("Today").withStyle())
 +        var refreshes = 0
-+        val receipt = SwapDetailState(
++        val receipt = savedReceipt(warning) { refreshes++ }
++        compose.setContent {
++            ZcashTheme(appearanceMode = AppearanceMode.DARK) { SwapDetailView(receipt, null) }
++        }
++        compose.onNodeWithText("Tap Refresh status", substring = true).assertIsDisplayed()
++        compose.onNodeWithText("12.345", substring = true).assertDoesNotExist()
++        compose.onNodeWithText("Refresh status").assertIsDisplayed().performClick()
++        compose.runOnIdle { kotlin.test.assertEquals(1, refreshes) }
++        compose.onNodeWithText("More").performScrollTo().performClick()
++        compose.onNodeWithText("Saved output").performScrollTo().assertIsDisplayed()
++        compose.onNodeWithText("12.345 ZEC").performScrollTo().assertIsDisplayed()
++    }
++
++    private fun savedReceipt(
++        warning: co.electriccoin.zcash.ui.design.component.ZashiMessageState?,
++        refresh: () -> Unit,
++    ): SwapDetailState {
++        val row = TransactionDetailInfoRowState(stringRes("Date"), stringRes("Today").withStyle())
++        return SwapDetailState(
 +            transactionHeader = TransactionDetailHeaderState(
 +                title = stringRes("Swap incomplete"),
 +                amount = stringRes("12.345"),
@@ -155614,20 +155639,34 @@ index 000000000..ddac216e1
 +            onBack = {},
 +            refresh = co.electriccoin.zcash.ui.design.component.ButtonState(
 +                text = stringRes("Refresh status"),
-+                onClick = { refreshes++ },
++                onClick = refresh,
 +            ),
 +            showLiveDetails = false,
 +        )
++    }
++
++    @Test
++    fun payoutWarningStaysVisibleWhileTheWalletChecksAgain() {
++        val saved = savedReceipt(co.electriccoin.zcash.ui.common.mapper.unconfirmedPayout()) {}
++        val checking = androidx.compose.runtime.mutableStateOf(true)
 +        compose.setContent {
++            val receipt = saved.copy(
++                status = TransactionDetailSwapStatusRowState(stringRes("Status"), SwapStatus.PROCESSING),
++                refresh = saved.refresh?.copy(isEnabled = !checking.value),
++                infoFooter = if (checking.value) stringRes(R.string.private_swap_refreshing)
++                    else stringRes(R.string.private_payout_checked, stringRes("12:30")),
++                showLiveDetails = true,
++            )
 +            ZcashTheme(appearanceMode = AppearanceMode.DARK) { SwapDetailView(receipt, null) }
 +        }
-+        compose.onNodeWithText("Tap Refresh status", substring = true).assertIsDisplayed()
++        compose.onNodeWithText("Payout unconfirmed").assertIsDisplayed()
 +        compose.onNodeWithText("12.345", substring = true).assertDoesNotExist()
-+        compose.onNodeWithText("Refresh status").assertIsDisplayed().performClick()
-+        compose.runOnIdle { kotlin.test.assertEquals(1, refreshes) }
-+        compose.onNodeWithText("More").performScrollTo().performClick()
-+        compose.onNodeWithText("Saved output").performScrollTo().assertIsDisplayed()
-+        compose.onNodeWithText("12.345 ZEC").performScrollTo().assertIsDisplayed()
++        compose.onNodeWithText("Refreshing status…").assertIsDisplayed()
++        compose.onNodeWithText("Refresh status").assertIsNotEnabled()
++        compose.runOnIdle { checking.value = false }
++        compose.onNodeWithText("Wallet checked 12:30", substring = true).assertIsDisplayed()
++        compose.onNodeWithText("Refresh status").assertIsEnabled()
++        compose.onNodeWithText("Payout unconfirmed").assertIsDisplayed()
 +    }
 +
 +    @Test

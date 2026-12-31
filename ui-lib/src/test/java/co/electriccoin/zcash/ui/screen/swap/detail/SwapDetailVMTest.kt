@@ -367,6 +367,8 @@ class SwapDetailVMTest {
         val warning = co.electriccoin.zcash.ui.common.model.UnconfirmedPayout(report, BigDecimal.TEN)
         val checking = SwapQuoteStatusData(warning, false).beginPayoutCheck()
         val details = harness(checking)
+        assertTrue(details.state().warningFirst)
+        assertFalse(details.state().showExchangePreview)
         assertEquals(stringRes(R.string.private_swap_refreshing), details.state().infoFooter)
         assertNotNull(details.state().message)
         assertEquals(false, details.state().refresh?.isEnabled)

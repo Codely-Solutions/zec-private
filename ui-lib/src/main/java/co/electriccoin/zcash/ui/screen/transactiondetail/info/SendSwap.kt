@@ -91,7 +91,7 @@ fun SendSwap(
                 exit = shrinkVertically(shrinkTowards = Alignment.Top)
             ) {
                 Column {
-                    if (state.status.quoteInDetails && state.quoteHeader.from != null) {
+                    if (state.status.quoteInDetails(state.message) && state.quoteHeader.from != null) {
                         ZashiSwapQuoteHeader(state.quoteHeader)
                     }
                     SwapTransactionIds(links)
@@ -164,7 +164,7 @@ fun SendSwap(
                 )
             }
         }
-        state.message?.takeUnless { state.status == SwapStatus.INCOMPLETE_DEPOSIT }?.let {
+        state.message?.takeUnless { state.status.warningFirst(it) }?.let {
             Spacer(8.dp)
             ZashiMessage(it)
         }
@@ -194,17 +194,22 @@ private fun LinkedRefundRow(state: SendSwapState) {
     }
 }
 
-internal val SwapStatus?.quoteInDetails
-    get() = this == SwapStatus.REFUNDED || this == SwapStatus.INCOMPLETE_DEPOSIT
+// A quote cannot establish how much arrived. Keep the warning visible above the saved details.
+internal fun SwapStatus?.warningFirst(message: ZashiMessageState?) =
+    this == SwapStatus.INCOMPLETE_DEPOSIT ||
+        (this == SwapStatus.PROCESSING && message?.type == ZashiMessageState.Type.WARNING)
+
+internal fun SwapStatus?.quoteInDetails(message: ZashiMessageState?) =
+    this == SwapStatus.REFUNDED || warningFirst(message)
 
 @Composable
 internal fun ColumnScope.SwapSummary(status: SwapStatus?, quote: SwapQuoteHeaderState?, message: ZashiMessageState?) {
-    if (status == SwapStatus.INCOMPLETE_DEPOSIT) {
+    if (status.warningFirst(message)) {
         message?.let {
             ZashiMessage(it)
             Spacer(16.dp)
         }
-    } else if (!status.quoteInDetails && quote != null) {
+    } else if (!status.quoteInDetails(message) && quote != null) {
         ZashiSwapQuoteHeader(state = quote)
         Spacer(20.dp)
     }
