@@ -219,10 +219,10 @@ class AuthenticationViewModel(
     }
 
     internal fun beginRetry(generation: Long): Boolean {
-        if (generation != unlockGeneration.value ||
-            appAccessAuthenticationResultState.value != AuthenticationUIState.Required ||
-            appAccessResult.value == AuthenticationResult.Success || !authFailed.compareAndSet(true, false)
-        ) return false
+        val current = generation == unlockGeneration.value &&
+            appAccessAuthenticationResultState.value == AuthenticationUIState.Required
+        if (!current || appAccessResult.value == AuthenticationResult.Success) return false
+        if (!authFailed.compareAndSet(true, false)) return false
         resetAppAccessResult()
         return true
     }

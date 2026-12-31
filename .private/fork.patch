@@ -71233,7 +71233,7 @@ index 3e12c9c99..b0e24a5a9 100644
 +
 +private val addressOnly = Regex("zcash:([a-zA-Z0-9]+)")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewmodel/AuthenticationViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewmodel/AuthenticationViewModel.kt
-index 5c0129d9c..8a23a6213 100644
+index 5c0129d9c..276daf596 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewmodel/AuthenticationViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewmodel/AuthenticationViewModel.kt
 @@ -4,0 +5 @@ import android.app.Application
@@ -71398,10 +71398,10 @@ index 5c0129d9c..8a23a6213 100644
 -            }
 -        }
 +    internal fun beginRetry(generation: Long): Boolean {
-+        if (generation != unlockGeneration.value ||
-+            appAccessAuthenticationResultState.value != AuthenticationUIState.Required ||
-+            appAccessResult.value == AuthenticationResult.Success || !authFailed.compareAndSet(true, false)
-+        ) return false
++        val current = generation == unlockGeneration.value &&
++            appAccessAuthenticationResultState.value == AuthenticationUIState.Required
++        if (!current || appAccessResult.value == AuthenticationResult.Success) return false
++        if (!authFailed.compareAndSet(true, false)) return false
 +        resetAppAccessResult()
 +        return true
 +    }

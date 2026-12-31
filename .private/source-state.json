@@ -1776,7 +1776,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/WalletBackupMessageUseCase.kt": "509e4f226b96cf7df48806d8d60949d527c2e1ea6342bc026513020770e3060e",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/Zip321BuildUriUseCase.kt": "292486cfdff33a0fce58d0807113283e1ee20b8c424bcd10d2ecb9c6aec84244",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/Zip321ParseUriValidationUseCase.kt": "37762ea1affc2b6841fce6374d830821585d92114340a887ccce2b52c0fcacc7",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewmodel/AuthenticationViewModel.kt": "0737afffe7700c40bbb8d58bfaad42fa35a88c2e24e8f1c9932348456798d073",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewmodel/AuthenticationViewModel.kt": "e6dc60692003f5cc805dbb113fc660cc6522c032f5fc320476588f822d66dc85",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewmodel/OldHomeViewModel.kt": "948bb38ccb4d8b1e2152d2e4858f62c971f6ef9d1b7d7ed6eeb479bfd0ea2da6",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewmodel/WalletViewModel.kt": "64ab42323d619b66fb52f545b58a482d4554efff8c4060d01dc3c078b92f8e8b",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewonly/ViewOnlyContracts.kt": "fe9a42a789169822bb556bb64c5e50b841794537a33a123010f1e2618e78a393",
