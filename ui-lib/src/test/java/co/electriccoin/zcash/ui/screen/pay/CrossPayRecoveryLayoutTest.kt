@@ -1,6 +1,17 @@
 package co.electriccoin.zcash.ui.screen.pay
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
+import co.electriccoin.zcash.ui.common.model.AddressBookContact
+import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
+import kotlin.time.Instant
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -31,18 +42,7 @@ class CrossPayRecoveryLayoutTest {
     @Test
     fun missingPriceShowsUnavailableAndOffersRetry() {
         var retries = 0
-        val input = InternalStateImpl(
-            address = "",
-            selectedABContact = null,
-            asset = null,
-            amount = NumberTextFieldInnerState.fromAmount(BigDecimal.ONE),
-            fiatAmount = NumberTextFieldInnerState(),
-            slippage = DEFAULT_SLIPPAGE,
-            isRequestingQuote = false,
-            account = null,
-            swapAssets = SwapAssetTestFixture.assetsData(data = emptyList(), error = SwapAssetsUnavailableException()),
-            isEphemeralAddressLocked = false,
-        )
+        val input = form()
         val actions = callbacks.copy(onTryAgainClick = { retries++ })
         val state = ExactOutputVMMapper().createState(input, actions)
         compose.setContent {
@@ -58,6 +58,60 @@ class CrossPayRecoveryLayoutTest {
         val retry = context.getString(R.string.disconnectHWWallet_tryAgain)
         compose.onNodeWithText(retry).performScrollTo().assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1, retries) }
+    }
+
+    private fun form() =
+        InternalStateImpl(
+            address = "",
+            selectedABContact = null,
+            asset = null,
+            amount = NumberTextFieldInnerState.fromAmount(BigDecimal.ONE),
+            fiatAmount = NumberTextFieldInnerState(),
+            slippage = DEFAULT_SLIPPAGE,
+            isRequestingQuote = false,
+            account = null,
+            swapAssets = SwapAssetTestFixture.assetsData(data = emptyList(), error = SwapAssetsUnavailableException()),
+            isEphemeralAddressLocked = false,
+        )
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun backspaceRemovesTheSavedContactOnceFromTheFocusedEmptyAddress() {
+        val address = "1BpEi6DfDAUFd7GtittLSdBeYJvcoaVggu"
+        val recipient = EnhancedABContact(
+            contact = AddressBookContact(
+                name = "Alice",
+                address = address,
+                lastUpdated = Instant.fromEpochMilliseconds(0),
+                chain = "btc"
+            ),
+            blockchain = SwapAssetTestFixture.blockchain("btc")
+        )
+        var removals = 0
+        val input = mutableStateOf(
+            form().copy(
+                selectedABContact = recipient,
+                asset = SwapAssetTestFixture.asset(),
+                swapAssets = SwapAssetTestFixture.assetsData()
+            )
+        )
+        val actions = callbacks.copy(onDeleteSelectedContactClick = {
+            removals++
+            input.value = input.value.copy(selectedABContact = null)
+        })
+        compose.setContent {
+            ZcashTheme {
+                val state = ExactOutputVMMapper().createState(input.value, actions)
+                PayView(state, BalanceWidgetState.emptyPreview, ZashiMainTopAppBarStateFixture.new())
+            }
+        }
+        val destination = compose.onNodeWithText("BTC\n$address")
+        destination.performScrollTo().assertIsDisplayed()
+        val field = compose.onAllNodes(hasSetTextAction())[0]
+        field.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        field.performKeyInput { pressKey(Key.Backspace) }
+        compose.runOnIdle { assertEquals(1, removals) }
+        destination.assertDoesNotExist()
     }
 
     private val callbacks =
