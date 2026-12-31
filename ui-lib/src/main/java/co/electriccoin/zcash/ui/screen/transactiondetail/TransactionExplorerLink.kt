@@ -9,6 +9,7 @@ import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.TransactionExplorer
 import co.electriccoin.zcash.ui.common.usecase.DetailedTransactionData
 import co.electriccoin.zcash.ui.design.component.ExternalLinkRow
+import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
 import co.electriccoin.zcash.ui.design.component.ZashiHorizontalDivider
 import co.electriccoin.zcash.ui.design.util.stringResByTransactionId
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionIdRow
@@ -82,6 +83,7 @@ fun explorerLinks(
 
 @Composable
 internal fun SwapTransactionIds(links: List<TransactionExplorerLink>) {
+    if (!LocalBalancesAvailable.current) return
     links.filter { it.onCopy != null }.distinctBy { it.label to it.transactionId }
         .groupBy { it.label }.forEach { (label, transactions) ->
             transactions.forEachIndexed { index, link ->

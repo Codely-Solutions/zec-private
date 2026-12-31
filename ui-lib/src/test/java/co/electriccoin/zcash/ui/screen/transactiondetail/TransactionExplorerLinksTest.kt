@@ -104,12 +104,19 @@ class TransactionExplorerLinksTest {
             "ltc", listOf(TRANSACTION_ID, SECOND_TRANSACTION_ID, TRANSACTION_ID, "bad-id"),
             stringRes("Litecoin payment"), false, io.mockk.mockk(),
         ) { id -> { copied.add(id) } }
+        val visible = androidx.compose.runtime.mutableStateOf(true)
         compose.setContent {
-            ZcashTheme {
+            ZcashTheme(balancesAvailable = visible.value) {
                 androidx.compose.foundation.layout.Column { SwapTransactionIds(links) }
             }
         }
-        compose.onNodeWithText("Copy Litecoin payment ID 2").performClick()
+        val second = compose.onNodeWithText("Copy Litecoin payment ID 2")
+        second.assertExists()
+        compose.runOnIdle { visible.value = false }
+        second.assertDoesNotExist()
+        compose.onAllNodes(hasClickAction(), useUnmergedTree = true).assertCountEquals(0)
+        compose.runOnIdle { visible.value = true }
+        second.performClick()
         compose.onAllNodes(hasClickAction(), useUnmergedTree = true).assertCountEquals(2)
         compose.runOnIdle { assertEquals(listOf(SECOND_TRANSACTION_ID), copied) }
     }
