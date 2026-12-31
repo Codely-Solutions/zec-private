@@ -83527,36 +83527,21 @@ index cc8d96654..bfaf0bdb8 100644
 +        }
 +    }
 +}
-diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/ext/WalletAddressesExt.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/ext/WalletAddressesExt.kt
-index 2c7516b25..97afbb305 100644
---- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/ext/WalletAddressesExt.kt
-+++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/ext/WalletAddressesExt.kt
-@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.qrcode.ext
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/ext/ReceivingSelection.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/ext/ReceivingSelection.kt
+new file mode 100644
+index 000000000..32e4ff8f3
+--- /dev/null
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/ext/ReceivingSelection.kt
+@@ -0,0 +1,42 @@
++package co.electriccoin.zcash.ui.screen.qrcode.ext
++
 +import cash.z.ecc.android.sdk.model.AccountUuid
-@@ -3,0 +5 @@ import cash.z.ecc.android.sdk.model.WalletAddress
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
-@@ -4,0 +7 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
-+import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
-@@ -5,0 +9,3 @@ import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType
++import co.electriccoin.zcash.ui.common.model.WalletAccount
++import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType
 +import kotlinx.coroutines.flow.distinctUntilChangedBy
 +import kotlinx.coroutines.flow.map
 +import kotlinx.coroutines.flow.onEach
-@@ -7,6 +13,42 @@ import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType
--internal suspend fun WalletAccount.fromReceiveAddressType(receiveAddressType: ReceiveAddressType): WalletAddress? =
--    when (receiveAddressType) {
--        ReceiveAddressType.Unified -> WalletAddress.Unified.new(unifiedAddress)
--        ReceiveAddressType.Sapling -> saplingAddress?.let { WalletAddress.Sapling.new(it) }
--        ReceiveAddressType.Transparent -> WalletAddress.Transparent.new(transparentAddress)
--    }
-+internal suspend fun WalletAccount.fromReceiveAddressType(ordinal: Int): WalletAddress? =
-+    runCatchingRecoverable {
-+        when (ReceiveAddressType.fromOrdinal(ordinal)) {
-+            ReceiveAddressType.Unified -> WalletAddress.Unified.new(unifiedAddress)
-+            ReceiveAddressType.Sapling -> saplingAddress?.let { WalletAddress.Sapling.new(it) }
-+            ReceiveAddressType.Transparent -> transparentAddress?.let { WalletAddress.Transparent.new(it) }
-+            null -> null
-+        }
-+    }.getOrNull()
 +
 +// A balance refresh rebuilds account objects. Only a continuous selection of the same receiver
 +// may keep a keypad callback or an in-flight share alive.
@@ -83590,6 +83575,28 @@ index 2c7516b25..97afbb305 100644
 +    ReceiveAddressType.Transparent -> transparentAddress
 +    null -> null
 +}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/ext/WalletAddressesExt.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/ext/WalletAddressesExt.kt
+index 2c7516b25..f7ad510f7 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/ext/WalletAddressesExt.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/ext/WalletAddressesExt.kt
+@@ -4,0 +5 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
++import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
+@@ -7,6 +8,9 @@ import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType
+-internal suspend fun WalletAccount.fromReceiveAddressType(receiveAddressType: ReceiveAddressType): WalletAddress? =
+-    when (receiveAddressType) {
+-        ReceiveAddressType.Unified -> WalletAddress.Unified.new(unifiedAddress)
+-        ReceiveAddressType.Sapling -> saplingAddress?.let { WalletAddress.Sapling.new(it) }
+-        ReceiveAddressType.Transparent -> WalletAddress.Transparent.new(transparentAddress)
+-    }
++internal suspend fun WalletAccount.fromReceiveAddressType(ordinal: Int): WalletAddress? =
++    runCatchingRecoverable {
++        when (ReceiveAddressType.fromOrdinal(ordinal)) {
++            ReceiveAddressType.Unified -> WalletAddress.Unified.new(unifiedAddress)
++            ReceiveAddressType.Sapling -> saplingAddress?.let { WalletAddress.Sapling.new(it) }
++            ReceiveAddressType.Transparent -> transparentAddress?.let { WalletAddress.Transparent.new(it) }
++            null -> null
++        }
++    }.getOrNull()
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/receive/ReceiveAddressType.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/receive/ReceiveAddressType.kt
 index 36753e003..e249731e9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/receive/ReceiveAddressType.kt
