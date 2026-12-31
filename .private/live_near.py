@@ -1,5 +1,5 @@
 """Unfunded API contract checks using public SDK addresses, never a real wallet."""
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 import datetime,json,os,re,subprocess,time,urllib.parse
 from pathlib import Path
 
@@ -52,7 +52,7 @@ def quote(mode,incoming,dry=True):
               refundTo=FIXTURE['bitcoin'] if incoming else FIXTURE['unified'],
               recipient=FIXTURE['unified'] if incoming else FIXTURE['bitcoin'],
               depositType='ORIGIN_CHAIN',refundType='ORIGIN_CHAIN',recipientType='DESTINATION_CHAIN',
-              deadline=(datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(hours=1)).isoformat(),
+              deadline=(datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(hours=2)).isoformat(),quoteWaitingTimeMs=3000,
               appFees=[])
     status,result=request('/v0/quote',body)
     if status not in (200,201) or not result:
@@ -68,20 +68,44 @@ def quote(mode,incoming,dry=True):
 
 def require_quote_terms(requested, echo, details):
     for field in ('swapType', 'originAsset', 'destinationAsset', 'recipient', 'refundTo', 'slippageTolerance'):
-        if echo.get(field) != requested[field]:
+        if type(echo.get(field)) is not type(requested[field]) or echo.get(field) != requested[field]:
             raise RuntimeError('NEAR changed quote field: '+field)
     if echo.get('dry') is not requested['dry'] or echo.get('appFees') != []:
         raise RuntimeError('Unexpected NEAR quote mode or fees')
-    # Both public fixture assets use eight decimals. Check the user-fixed side in atomic units.
-    fixed='amountOut' if requested['swapType']=='EXACT_OUTPUT' else 'amountIn'
-    try:
-        amount=Decimal(requested['amount'])
-        if Decimal(str(details.get(fixed))) != amount or Decimal(str(echo.get('amount'))) != amount:
-            raise RuntimeError('NEAR changed the requested amount')
-        if Decimal(str(details.get(fixed+'Formatted'))) != amount.scaleb(-8):
+    # The public ZEC and BTC fixtures both have eight decimal places.
+    exact_output=requested['swapType']=='EXACT_OUTPUT'
+    fixed, floating=('Out','In') if exact_output else ('In','Out')
+    amounts={}
+    for side in (fixed, floating):
+        field='amount'+side
+        amount=atomic(details, field)
+        if decimal_field(details, field+'Formatted') != Decimal(amount).scaleb(-8):
             raise RuntimeError('NEAR changed the displayed amount')
-    except InvalidOperation:
-        raise RuntimeError('Invalid NEAR quote amount') from None
+        amounts[side]=amount
+    if amounts[fixed] != atomic(requested, 'amount') or atomic(echo, 'amount') != amounts[fixed]:
+        raise RuntimeError('NEAR changed the requested amount')
+    # Match the integer floor in NearSwapQuote for the floating side only.
+    minimum=atomic(details, 'minAmount'+floating)
+    floor=amounts[floating]*(10000-requested['slippageTolerance'])//10000
+    if not floor <= minimum <= amounts[floating]:
+        raise RuntimeError('NEAR quote outside requested slippage')
+    if requested['swapType']=='FLEX_INPUT' and atomic(details,'minAmountIn') > amounts['In']:
+        raise RuntimeError('NEAR deposit minimum exceeds the requested input')
+
+
+def decimal_field(data, key):
+    value=data.get(key)
+    # BigDecimalSerializer requires strings. Bound parsing for these small, fixed fixtures.
+    if not isinstance(value,str) or not re.fullmatch(r'[+]?[0-9]{1,24}(?:[.][0-9]{1,24})?(?:[eE][+-]?[0-9]{1,2})?',value):
+        raise RuntimeError('Invalid NEAR decimal: '+key)
+    return Decimal(value)
+
+
+def atomic(data, key):
+    value=decimal_field(data,key)
+    if value <= 0 or value != value.to_integral_value() or value >= 10**24:
+        raise RuntimeError('Invalid NEAR atomic amount: '+key)
+    return int(value)
 
 
 def require_pending_status(result, poll):
