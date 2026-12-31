@@ -65,8 +65,9 @@ jobs:
       RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
       MAINTENANCE_APP_PRIVATE_KEY: ${{ secrets.MAINTENANCE_APP_PRIVATE_KEY }}
   blocked:
-    if: ${{ always() && github.ref == 'refs/heads/main' && needs.prepare.result == 'failure' }}
-    needs: prepare
+    if: ${{ always() && !cancelled() && github.ref == 'refs/heads/main' && (needs.maintenance.result == 'failure' || needs.prepare.result == 'failure') }}
+    needs: [maintenance, prepare]
+    timeout-minutes: 3
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -79,5 +80,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NTFY_URL: ${{ secrets.NTFY_URL }}
           MAKE_ISSUE: 'true'
-        run: |
-          python3 .private/notify.py "ZEC Private update blocked: upstream patch or security review required. Last working release remains available."
+          DISCOVERY_JOB: ${{ needs.maintenance.result == 'failure' && 'maintenance' || 'prepare' }}
+        run: python3 -B .private/notify.py

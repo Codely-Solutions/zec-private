@@ -1,6 +1,7 @@
 import datetime as dt
 import json
 import os
+import runpy
 from pathlib import Path
 from test_support import isolate_git
 import subprocess
@@ -8,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from maintenance_watch import (WRAPPER_PROPERTIES, classify_paths, main, pending_recovery, schedule_age, trusted_proposal,
+from maintenance_watch import (WRAPPER_PROPERTIES, classify_paths, main, open_proposals, pending_recovery, schedule_age, trusted_proposal,
                                verified_wrapper, wrapper_patch)
 
 
@@ -22,6 +23,51 @@ class MaintenanceWatchTest(unittest.TestCase):
         self.assertIn("cron: '37 */3 * * *'", sync)
         group = 'maintenance-watch-${{ github.event_name }}-${{ github.event.workflow_run.pull_requests[0].number || github.run_id }}'
         self.assertIn('concurrency:\n  group: ' + group + '\n  cancel-in-progress: true', watch)
+
+    def test_main_reports_either_failed_job_even_when_preparation_was_skipped(self):
+        sync = (Path(__file__).resolve().parents[1] / '.github/workflows/sync-upstream.yml').read_text()
+        blocked = sync.split('\n  blocked:\n')[1]
+        self.assertIn('needs: [maintenance, prepare]', blocked)
+        self.assertIn("always() && !cancelled() && github.ref == 'refs/heads/main' && "
+                      "(needs.maintenance.result == 'failure' || needs.prepare.result == 'failure')", blocked)
+        self.assertIn("needs.maintenance.result == 'failure' && 'maintenance' || 'prepare'", blocked)
+        self.assertIn('python3 -B .private/notify.py', blocked)
+
+    def test_only_repeated_stage_alerts_with_the_same_bot_issue_are_quiet(self):
+        env = dict(GITHUB_REPOSITORY='owner/example', GITHUB_RUN_ID='92', MAKE_ISSUE='true',
+                   NTFY_URL='https://example.invalid/topic')
+        script = str(Path(__file__).with_name('notify.py'))
+        bot = {'type': 'Bot', 'login': 'github-actions[bot]'}
+        issue = dict(number=3, title='ZEC Private maintenance check failed', user=bot)
+        for stage, match, quiet in [
+                ('maintenance', issue, True), ('prepare', issue, False),
+                ('maintenance', dict(issue, title=issue['title']+' again'), False),
+                ('maintenance', dict(issue, pull_request={}), False),
+                ('maintenance', dict(issue, user=dict(login='other', type='User')), False),
+                ('', dict(issue, title='ZEC Private update blocked: review required'), False)]:
+            with (self.subTest(stage=stage, match=match),
+                  patch.object(os, 'environ', dict(env, DISCOVERY_JOB=stage)),
+                  patch('sys.argv', [script, 'Verification failed.']),
+                  patch('subprocess.check_output', return_value=json.dumps([[], [match]])) as gh,
+                  patch('urllib.request.urlopen') as push, patch('builtins.print')):
+                push.return_value.__enter__.return_value.status = 200
+                if quiet:
+                    with self.assertRaises(SystemExit) as stopped:
+                        runpy.run_path(script)
+                    self.assertEqual(stopped.exception.code, 0)
+                    push.assert_not_called()
+                    gh.assert_called_once()
+                    continue
+                runpy.run_path(script)
+                push.assert_called_once()
+                self.assertIn(b'/actions/runs/92', push.call_args.args[0].data)
+                if stage:
+                    self.assertEqual(gh.call_count, 2)
+                    command = gh.call_args.args[0]
+                    self.assertIn(stage + ' job', command[-1])
+                    self.assertNotIn('APK is unchanged', command[-1])
+                else:
+                    gh.assert_called_once()
 
     def test_proposal_watch_uses_the_default_branch_without_pr_code_or_artifacts(self):
         workflows = Path(__file__).resolve().parents[1] / '.github/workflows'
@@ -101,6 +147,13 @@ class MaintenanceWatchTest(unittest.TestCase):
         self.assertFalse(trusted_proposal(dict(pr, user={'login': 'dependabot[bot]', 'type': 'User'}), 7))
         self.assertFalse(trusted_proposal(dict(pr, head=dict(pr['head'], repo={'id': 8})), 7))
 
+    def test_incomplete_list_cannot_select_from_a_partial_page_set(self):
+        full = [{'number': n} for n in range(1, 101)]
+        for pages in ([full, full], [{}], [full + [{'number': 101}]],
+                      [[{'number': page * 100 + n} for n in range(1, 101)] for page in range(10)]):
+            with patch('maintenance_watch.api', side_effect=pages), self.assertRaises(RuntimeError):
+                open_proposals('repos/test')
+
     def test_delayed_schedule_still_selects_verified_wrapper_inside_window(self):
         base, head = 'a'*40, 'b'*40
         pr = {'state': 'open', 'draft': False, 'changed_files': 1,
@@ -111,16 +164,19 @@ class MaintenanceWatchTest(unittest.TestCase):
         date = '2026-11-01T00:00:00Z'
         pr.update(number=42, created_at=date)
         repo = {'id': 7, 'has_pull_requests': True, 'pull_request_creation_policy': 'collaborators_only'}
-        responses = [repo, {'state': 'active'}, {'workflow_runs': []}, [pr], pr, files, pr,
+        drafts = [dict(pr, draft=True, number=i) for i in range(100, 200)]
+        responses = [repo, {'state': 'active'}, {'workflow_runs': []}, drafts, [pr], pr, files, pr,
                      {'sha': base}, {'commit': {'committer': {'date': date}}}]
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             env = {'GITHUB_SHA': base, 'GITHUB_OUTPUT': str(root/'out'), 'GITHUB_STEP_SUMMARY': str(root/'summary')}
             with (patch.object(os, 'environ', {**os.environ, **env}), patch('maintenance_watch.pending_recovery', return_value=None),
-                  patch('maintenance_watch.api', side_effect=responses),
+                  patch('maintenance_watch.api', side_effect=responses) as api,
                   patch('maintenance_watch.verified_wrapper', return_value=('9.9.2', None)),
                   patch('maintenance_watch.window', return_value=dt.datetime.fromisoformat(date)) as window):
                 main()
+                self.assertTrue(api.call_args_list[3].args[0].endswith('&per_page=100&page=1'))
+                self.assertTrue(api.call_args_list[4].args[0].endswith('&per_page=100&page=2'))
                 self.assertEqual(window.call_args.args[0].tzinfo, dt.timezone.utc)
                 self.assertEqual((root/'out').read_text().splitlines(), ['proposal=42', f'proposal_head={head}'])
 

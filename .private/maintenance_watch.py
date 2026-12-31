@@ -152,6 +152,22 @@ def pending_recovery(prefix, evidence_dir=RELEASE_EVIDENCE, resolve=None):
     raise ValueError('Latest wallet release is unrecorded and no live matching publication proof was found')
 
 
+def open_proposals(prefix):
+    proposals = {}
+    for page in range(1, 11):
+        batch = api(f'{prefix}/pulls?state=open&base=main&sort=created&direction=asc&per_page=100&page={page}')
+        if not isinstance(batch, list) or len(batch) > 100:
+            raise RuntimeError('Invalid maintenance proposal list')
+        for pr in batch:
+            number = pr['number']
+            if type(number) is not int or number <= 0 or number in proposals:
+                raise RuntimeError('Invalid or repeated maintenance proposal')
+            proposals[number] = pr
+        if len(batch) < 100:
+            return proposals.values()
+    raise RuntimeError('Maintenance proposal listing exceeded the discovery limit')
+
+
 def schedule_age(prefix, current_id, now):
     # A scheduled caller can already be the newest result in its own history.
     runs = api(f'{prefix}/actions/workflows/sync-upstream.yml/runs?event=schedule&per_page=2')['workflow_runs']
@@ -179,9 +195,7 @@ def main():
         with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a', encoding='utf-8') as stream:
             stream.write(f'Existing public release is awaiting reconciliation from run {recovery}.\n')
         return
-    proposals = api(f'{prefix}/pulls?state=open&base=main&per_page=30')
-    if len(proposals) == 30:
-        messages.append('- Proposal listing capped at 30 pull requests.')
+    proposals = open_proposals(prefix)
     eligible = []
     for pr in proposals:
         if not trusted_proposal(pr, repository['id']):
