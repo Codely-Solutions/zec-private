@@ -5,6 +5,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performTouchInput
+import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.scankeystone.model.ScanKeystoneState
+import co.electriccoin.zcash.ui.screen.scankeystone.view.ScanKeystoneView
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -60,6 +65,59 @@ class ScanWarningTest {
         compose.onNodeWithText(app.getString(R.string.scan_open_qr_image)).assertIsDisplayed().performClick()
         compose.onNodeWithText(app.getString(R.string.scan_pasteLink)).assertIsDisplayed().performClick()
         assertEquals(listOf("image", "paste"), events)
+    }
+
+    @Test
+    @Config(qualifiers = "w740dp-h360dp-land")
+    fun shortWindowKeepsGalleryAndPasteReachable() {
+        val events = mutableListOf<String>()
+        val host = SnackbarHostState()
+        compose.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                ScanView(
+                    snackbarHostState = host,
+                    onBack = {},
+                    onScan = {},
+                    onImageScan = {},
+                    onOpenSettings = {},
+                    onScanStateChange = {},
+                    validationResult = ScanValidationState.INVALID_IMAGE,
+                    onPaste = { events += "paste" },
+                    onPickImage = {
+                        events += "image"
+                        null
+                    },
+                )
+            }
+        }
+        val app = RuntimeEnvironment.getApplication()
+        compose.onNodeWithContentDescription(app.getString(R.string.gallery_content_description))
+            .assertIsDisplayed().performTouchInput { click() }
+        compose.onNodeWithText(app.getString(R.string.scan_pasteLink)).assertIsDisplayed().performTouchInput { click() }
+        assertEquals(listOf("image", "paste"), events)
+    }
+
+    @Test
+    @Config(qualifiers = "w740dp-h360dp-land")
+    fun shortWindowShowsKeystoneProgressAndTorch() {
+        val host = SnackbarHostState()
+        compose.setContent {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                ScanKeystoneView(
+                    snackbarHostState = host,
+                    onBack = {},
+                    onScan = {},
+                    onOpenSettings = {},
+                    onScanStateChange = {},
+                    validationResult = ScanValidationState.NONE,
+                    state = ScanKeystoneState(message = stringRes("Scan signature"), progress = 50),
+                )
+            }
+        }
+        compose.onNodeWithText("50%").assertIsDisplayed()
+        val app = RuntimeEnvironment.getApplication()
+        compose.onNodeWithContentDescription(app.getString(R.string.scan_keystone_torch_content_description))
+            .assertIsDisplayed()
     }
 
     @Test
