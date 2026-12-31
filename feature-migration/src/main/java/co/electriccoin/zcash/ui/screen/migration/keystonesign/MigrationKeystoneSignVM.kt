@@ -6,7 +6,9 @@ import cash.z.ecc.android.sdk.MigrationSchedule
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.model.Pczt
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.queueFromVisit
 import co.electriccoin.zcash.ui.common.model.migration.MigrationTransferFailureState
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPczts
@@ -52,6 +54,31 @@ class MigrationKeystoneSignVM(
     private var origin: MigrationWriteOwner? = null
     private var activeRound: SigningRound? = null
     private var build: Job? = null
+    private class Visit(val entryId: String) {
+        var navigating = false
+    }
+
+    private val visits = MutableStateFlow<Visit?>(null)
+
+    internal fun beginVisit(entryId: String) {
+        visits.value = Visit(entryId)
+    }
+
+    internal fun endVisit() {
+        visits.value = null
+    }
+
+    // A missed delivery leaves the round intact and the same action available for retry.
+    private fun navigate(from: Visit?, command: () -> NavigationCommand?) {
+        if (from == null || visits.value !== from || from.navigating || dismissed) return
+        from.navigating = true
+        var accepted = false
+        val delivery = navigationRouter.queueFromVisit(viewModelScope, from.entryId, { visits.value === from }) {
+            command().also { accepted = it != null }
+        }
+        delivery.invokeOnCompletion { if (!accepted) from.navigating = false }
+    }
+
     private var dismissed = false
     private val expired = MutableStateFlow(false)
     private val closed get() = dismissed || expired.value
@@ -130,9 +157,10 @@ class MigrationKeystoneSignVM(
             onRetry = { if (failureSheet.compareAndSet(sheet, null)) buildBatch() },
             // Leave the failed screen without rejecting signatures from earlier rounds.
             onDismiss = {
-                if (failureSheet.compareAndSet(sheet, null)) {
+                navigate(visits.value) {
+                    if (!failureSheet.compareAndSet(sheet, null)) return@navigate null
                     activeRound?.takeIf(::isCurrent)?.let { it.pczts?.returnedPlan = it.schedule }
-                    onReject(null)
+                    reject(null)
                 }
             },
         )
@@ -141,22 +169,21 @@ class MigrationKeystoneSignVM(
 
     private val combinedState: Flow<SignKeystoneTransactionState?> =
         combine(
-            getSelectedWalletAccount.observe(),
+            getSelectedWalletAccount.observe().combine(visits) { account, visit -> account to visit },
             qrParts,
             qrFrameIndex,
             roundInfo,
             expired,
-        ) { account, parts, frameIndex, round, unavailable ->
+        ) { (account, visit), parts, frameIndex, round, unavailable ->
             if (unavailable || dismissed) return@combine null
             if (origin?.let { migrationWrites.currentAccount(it) == null } == true) {
                 expireRound()
                 return@combine null
             }
             val accountKeyId = account?.sdkAccount?.accountUuid?.toStorageKeyId()
-            if (account == null || accountKeyId == null || pendingSchedule.peek(accountKeyId) == null) {
-                // Edge case only (e.g. process death mid-flow) — the schedule is proposed
-                // fresh every time Confirm Transfer Plan is entered, so just bounce back there.
-                navigationRouter.back()
+            if (account == null || accountKeyId == null || visit == null) return@combine null
+            if (pendingSchedule.peek(accountKeyId) == null) {
+                expireRound()
                 return@combine null
             }
             // Only surfaced for a migration too large for one Keystone QR round trip — invisible
@@ -194,22 +221,16 @@ class MigrationKeystoneSignVM(
                         text = stringRes(DesignR.string.migrationKeystoneSign_getSignature),
                         isEnabled = !parts.isNullOrEmpty() && displayed != null,
                         onClick = {
-                            if (!parts.isNullOrEmpty() && displayed != null && canUse(displayed)) {
-                                val owner = displayed.owner
-                                navigationRouter.forward(
-                                    MigrationKeystoneScanArgs(
-                                        args.mode, displayed.pczts?.scanId,
-                                        owner.walletGeneration, owner.selectionRevision,
-                                    )
-                                )
+                            if (!parts.isNullOrEmpty() && displayed != null) {
+                                navigate(visit) { scan(displayed) }
                             }
                         }
                     ),
                 negativeButton = ButtonState(
                     text = stringRes(DesignR.string.migrationKeystoneSign_reject),
-                    onClick = { onReject(displayed) },
+                    onClick = { navigate(visit) { reject(displayed) } },
                 ),
-                onBack = { onReject(displayed) },
+                onBack = { navigate(visit) { reject(displayed) } },
             )
         }
 
@@ -223,14 +244,23 @@ class MigrationKeystoneSignVM(
             initialValue = null,
         )
 
-    private fun onReject(displayed: SigningRound?) {
-        if (dismissed || (displayed != null && !isCurrent(displayed))) return
+    private fun scan(round: SigningRound): NavigationCommand? {
+        if (!canUse(round)) return null
+        val owner = round.owner
+        val route = MigrationKeystoneScanArgs(
+            args.mode, round.pczts?.scanId, owner.walletGeneration, owner.selectionRevision,
+        )
+        return NavigationCommand.Forward(listOf(route))
+    }
+
+    private fun reject(displayed: SigningRound?): NavigationCommand? {
+        if (dismissed || (displayed != null && !canUse(displayed))) return null
         dismissed = true
         build?.cancel()
         if (displayed != null && pendingSchedule.clearIfCurrent(displayed.owner.accountKey, displayed.schedule)) {
             displayed.pczts?.let { pendingKeystonePczts.clearIfCurrent(displayed.owner.accountKey, it) }
         }
-        navigationRouter.back()
+        return NavigationCommand.Back
     }
 
     private fun canUse(round: SigningRound): Boolean {
@@ -258,7 +288,7 @@ class MigrationKeystoneSignVM(
         failureSheet.value = MigrationTransferFailureState(
             message = stringRes(DesignR.string.restartMigration_expired),
             onRetry = null,
-            onDismiss = { onReject(null) },
+            onDismiss = { navigate(visits.value) { reject(null) } },
         )
     }
 

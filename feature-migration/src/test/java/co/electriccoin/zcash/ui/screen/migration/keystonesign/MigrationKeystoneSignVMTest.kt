@@ -380,7 +380,6 @@ class MigrationKeystoneSignVMTest {
     @Test
     fun sdkBuildBatchSkippedWhenScheduleIsAbsent() =
         runTest {
-            // No schedule stored → buildBatch returns null early, no failure sheet, state stays null.
             val sdk = fakeSdk()
             val pendingSchedule = PendingMigrationScheduleRepositoryImpl() // empty — no schedule set
             val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl()
@@ -390,14 +389,12 @@ class MigrationKeystoneSignVMTest {
 
             advanceUntilIdle()
 
-            // Schedule was absent → buildBatch returned early; state is null (no QR loaded),
-            // but no failure sheet either (this is the "early return null" path, not the onFailure path).
-            assertNull(vm.failureSheet.value)
-            // State depends on combine which bounces back when schedule is missing via navigationRouter.back().
-            // The back() call happens from the combine block when pendingSchedule.peek() is null.
-            // Characterization: router.backCount >= 1 because combine fires with the account present
-            // but the schedule absent.
-            assertTrue(router.backCount >= 1, "Missing schedule should trigger navigationRouter.back()")
+            assertNull(vm.state.value)
+            assertEquals(0, router.backCount)
+            val expired = assertNotNull(vm.failureSheet.value)
+            assertNull(expired.onRetry)
+            expired.onDismiss()
+            assertEquals(1, router.backCount)
 
             collectJob.cancel()
         }
@@ -428,6 +425,58 @@ class MigrationKeystoneSignVMTest {
     // -------------------------------------------------------------------------
     // onReject / back / cancel behavior
     // -------------------------------------------------------------------------
+
+    @Test
+    fun interruptedRejectionLeavesTheRoundAvailableForAnotherAttempt() = runTest {
+        val plans = plan()
+        val rounds = PendingKeystoneMigrationPcztsRepositoryImpl()
+        val router = FakeNavigationRouter()
+        val vm = vm(fakeSdk(), plans, rounds, router)
+        val collect = launch { vm.state.collect {} }
+        advanceUntilIdle()
+        val shown = assertNotNull(vm.state.value)
+        val pending = assertNotNull(rounds.get(testAccountKeyId))
+        router.skipDelivery = true
+        shown.onBack()
+        advanceUntilIdle()
+        assertTrue(rounds.get(testAccountKeyId) === pending)
+        assertNotNull(plans.peek(testAccountKeyId))
+        assertEquals(0, router.backCount)
+        router.skipDelivery = false
+        shown.onBack()
+        shown.onBack()
+        assertNull(rounds.get(testAccountKeyId))
+        assertNull(plans.peek(testAccountKeyId))
+        assertEquals(1, router.backCount)
+        collect.cancel()
+    }
+
+    @Test
+    fun returningFromTheScannerCannotReviveAnOldRejection() = runTest {
+        val plans = plan()
+        val rounds = PendingKeystoneMigrationPcztsRepositoryImpl()
+        val router = FakeNavigationRouter()
+        val vm = vm(fakeSdk(), plans, rounds, router)
+        val collect = launch { vm.state.collect {} }
+        advanceUntilIdle()
+        val old = assertNotNull(vm.state.value)
+        router.beforeDelivery = { vm.endVisit() }
+        old.onBack()
+        vm.beginVisit("sign")
+        advanceUntilIdle()
+        router.beforeDelivery = {}
+        old.onBack()
+        assertNotNull(plans.peek(testAccountKeyId))
+        assertNotNull(rounds.get(testAccountKeyId))
+        val current = assertNotNull(vm.state.value)
+        current.positiveButton.onClick()
+        current.positiveButton.onClick()
+        current.onBack()
+        assertEquals(0, router.backCount)
+        assertEquals(1, router.forwardedRoutes.size)
+        assertNotNull(rounds.get(testAccountKeyId))
+        collect.cancel()
+    }
 
     @Test
     fun onRejectNavigatesBackAndClearsBothRepositories() =
@@ -763,7 +812,7 @@ class MigrationKeystoneSignVMTest {
         pendingSchedule = pendingSchedule,
         pendingKeystonePczts = pendingPczts,
         navigationRouter = router,
-    )
+    ).apply { beginVisit("sign") }
 
     private val ownerCurrent = kotlinx.coroutines.flow.MutableStateFlow(true)
 
@@ -799,6 +848,21 @@ class MigrationKeystoneSignVMTest {
         }
 
         override fun backTo(route: KClass<*>) = Unit
+
+        var skipDelivery = false
+        var beforeDelivery: () -> Unit = {}
+
+        override suspend fun sendVisit(block: (NavBackStackEntry?) -> NavigationCommand?) {
+            if (skipDelivery) return
+            val entry = mockk<NavBackStackEntry> { every { id } returns "sign" }
+            val command = block(entry) as? NavigationCommand.FromEntry ?: return
+            beforeDelivery()
+            when (val resolved = command.resolve(entry)) {
+                NavigationCommand.Back -> back()
+                is NavigationCommand.Forward -> forwardedRoutes.addAll(resolved.routes)
+                else -> Unit
+            }
+        }
 
         override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
 

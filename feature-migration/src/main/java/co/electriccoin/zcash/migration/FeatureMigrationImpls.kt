@@ -384,7 +384,7 @@ class MigrationNavContributorImpl : MigrationNavContributor {
             composable<MigrationSetupArgs> { MigrationSetupScreen(it.id) }
             composable<MigrationHowItWorksArgs> { MigrationHowItWorksScreen(it.toRoute(), it.id) }
             composable<MigrationReviewArgs> { MigrationReviewScreen(it.toRoute(), it.id) }
-            composable<MigrationKeystoneSignArgs> { MigrationKeystoneSignScreen(it.toRoute()) }
+            composable<MigrationKeystoneSignArgs> { MigrationKeystoneSignScreen(it.toRoute(), it.id) }
             composable<MigrationKeystoneScanArgs> { MigrationKeystoneScanScreen(it.toRoute(), it.id) }
             composable<MigrationBatteryArgs> { MigrationBatteryScreen(it.toRoute()) }
             composable<MigrationNotificationArgs> { MigrationNotificationScreen(it.toRoute()) }

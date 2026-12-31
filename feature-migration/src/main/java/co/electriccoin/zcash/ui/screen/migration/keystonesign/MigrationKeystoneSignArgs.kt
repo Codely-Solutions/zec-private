@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.screen.migration.keystonesign
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
 import co.electriccoin.zcash.ui.screen.migration.component.MigrationFailureBottomSheet
@@ -17,8 +18,12 @@ data class MigrationKeystoneSignArgs(
 )
 
 @Composable
-fun MigrationKeystoneSignScreen(args: MigrationKeystoneSignArgs) {
+fun MigrationKeystoneSignScreen(args: MigrationKeystoneSignArgs, entryId: String) {
     val vm = koinViewModel<MigrationKeystoneSignVM> { parametersOf(args) }
+    LifecycleResumeEffect(vm, entryId) {
+        vm.beginVisit(entryId)
+        onPauseOrDispose { vm.endVisit() }
+    }
     val state by vm.state.collectAsStateWithLifecycle()
     val failureSheet by vm.failureSheet.collectAsStateWithLifecycle()
     if (failureSheet == null) {
