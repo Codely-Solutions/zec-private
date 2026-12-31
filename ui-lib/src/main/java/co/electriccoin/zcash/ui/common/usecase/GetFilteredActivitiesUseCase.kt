@@ -106,9 +106,10 @@ class GetFilteredActivitiesUseCase(
         val retry = criteria.retry?.takeIf {
             rows.any { it is ActivityData.ByTransaction && it.transaction.memoCount > 0 }
         }
-        result.copy(rows = matches, searchPending = pending, retryMemoSearch = retry)
+        // A stopped memo lookup needs an explicit retry, even when contacts are still loading.
+        result.copy(rows = matches, searchPending = pending && retry == null, retryMemoSearch = retry)
     }.distinctUntilChanged().flowOn(Dispatchers.Default).transformLatest { result ->
-        if (result.searchPending && result.retryMemoSearch == null) {
+        if (result.searchPending) {
             // Keep known matches visible while slower lookups finish.
             emit(if (result.rows.isNullOrEmpty()) ActivityResults(null) else result.copy(searchPending = false))
             delay(SEARCH_PROGRESS_DELAY_MS)

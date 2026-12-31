@@ -31,6 +31,7 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -172,7 +173,7 @@ class GetFilteredActivitiesUseCaseTest {
             mockk<SendTransaction.Success> {
                 every { timestamp } returns Instant.EPOCH
                 every { id } returns TransactionId.new(ByteArray(32))
-                every { recipient } returns null
+                every { recipient } returns "recipient"
                 every { memoCount } returns 1
                 every { amount } returns Zatoshi(1000)
                 every { overview } returns mockk { every { zip318Kind } returns Zip318Kind.NOT_CLASSIFIED }
@@ -182,6 +183,7 @@ class GetFilteredActivitiesUseCaseTest {
         val filters = TransactionFilterRepositoryImpl().apply { applyFulltext("BTC") }
         var attempts = 0
         val repo = mockk<TransactionRepository> {
+            every { observeTransactionsByMemo("unmatched") } throws java.io.IOException()
             every { observeTransactionsByMemo("BTC") } answers {
                 if (++attempts == 1) throw java.io.IOException()
                 flowOf(listOf(row.transaction.id))
@@ -189,17 +191,23 @@ class GetFilteredActivitiesUseCaseTest {
         }
         val results = GetFilteredActivitiesUseCase(
             mockk { every { observe() } returns flowOf(ActivityResults(listOf(row, activity))) },
-            filters, repo, mockk(), mockk { every { contacts } returns flowOf(emptyList()) },
+            filters, repo, mockk(), mockk { every { contacts } returns flowOf(null) },
             RuntimeEnvironment.getApplication(), preferences()
         ).observe().produceIn(backgroundScope)
         var result = results.receive()
         while (result.retryMemoSearch == null) result = results.receive()
         assertEquals(listOf(activity), result.rows)
+        assertEquals(false, result.searchPending)
         val retry = requireNotNull(result.retryMemoSearch)
         repeat(2) { retry() }
         while (result.rows?.size != 2) result = results.receive()
         assertEquals(null, result.retryMemoSearch)
         assertEquals(2, attempts)
+
+        filters.applyFulltext("unmatched")
+        val failed = results.receiveAsFlow().first { it.retryMemoSearch != null }
+        assertEquals(emptyList<ActivityData>(), failed.rows)
+        assertEquals(false, failed.searchPending)
     }
 
     @Test
