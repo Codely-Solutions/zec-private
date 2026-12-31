@@ -46,8 +46,7 @@ class ReceiveAddressNoticeTest {
             val block = firstArg<(androidx.navigation.NavBackStackEntry?) -> NavigationCommand?>()
             val close = block(controller.currentBackStackEntry) as NavigationCommand.FromEntry
             assertSame(NavigationCommand.Back, close.resolve(controller.currentBackStackEntry))
-            controller.popBackStack()
-            Unit
+            check(controller.popBackStack())
         }
         compose.setContent {
             val nav = rememberNavController()

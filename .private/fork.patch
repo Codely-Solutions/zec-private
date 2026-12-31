@@ -143685,10 +143685,10 @@ index 84ae9d368..f6d6103e0 100644
 +    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/receive/ReceiveAddressNoticeTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/receive/ReceiveAddressNoticeTest.kt
 new file mode 100644
-index 000000000..20d8e299f
+index 000000000..9201d8b88
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/receive/ReceiveAddressNoticeTest.kt
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,71 @@
 +package co.electriccoin.zcash.ui.screen.receive
 +
 +import androidx.compose.ui.test.assertIsDisplayed
@@ -143737,8 +143737,7 @@ index 000000000..20d8e299f
 +            val block = firstArg<(androidx.navigation.NavBackStackEntry?) -> NavigationCommand?>()
 +            val close = block(controller.currentBackStackEntry) as NavigationCommand.FromEntry
 +            assertSame(NavigationCommand.Back, close.resolve(controller.currentBackStackEntry))
-+            controller.popBackStack()
-+            Unit
++            check(controller.popBackStack())
 +        }
 +        compose.setContent {
 +            val nav = rememberNavController()

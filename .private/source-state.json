@@ -3105,7 +3105,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/ExactOutputVMMapperGiftCardLinkTest.kt": "5e49090343872f00467048764a2286e7483257efd9a68a09bc57b193647876fe",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/PayVMTest.kt": "b14448646555d65f3a14b21a03688a684c2224ee680aa24c3bec52413f0bbedf",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeVMTest.kt": "1f818c8abaad403352439b9b5ab02524792849f4f46e8cb3dc532c96e4ed7e5c",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/receive/ReceiveAddressNoticeTest.kt": "392793abff6338681a537b5a41a32672608a3b73df83ae0cddcca244b3b240fb",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/receive/ReceiveAddressNoticeTest.kt": "f8906dd7dc0edfcb99a132adb512475fa65b4f250cc171c508d197a208e39c01",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/receive/ReceiveVMTest.kt": "5765ec6d4ddd7cfb79567fe0f54a9d291ac1af5792fbbd129186b2e959323b37",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/ExternalGiftCardLinkTest.kt": "efb259ed0547f3812e6eb1fd56b272852cb30fb90483f2c9e7a36198bec672c8",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/GiftReceiptViewTest.kt": "8cd1e27c8a0730154f1777f5418c2c48e20ab4d92b05b392c305cdaa2898854c",
