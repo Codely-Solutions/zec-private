@@ -16,7 +16,7 @@ import co.electriccoin.zcash.ui.design.R as UIR
  * @param icon The sheet's icon.
  */
 fun ZashiConfirmationState.Companion.error(
-    title: StringResource = stringRes(UIR.string.coinVote_error_title),
+    title: StringResource = stringRes(UIR.string.private_generic_error_title),
     message: StringResource = stringRes(UIR.string.swapAndPay_failure_laterDesc),
     primaryText: StringResource = stringRes(UIR.string.disconnectHWWallet_tryAgain),
     secondaryText: StringResource? = stringRes(UIR.string.disconnectHWWallet_contactSupport),

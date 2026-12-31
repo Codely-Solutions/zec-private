@@ -20,9 +20,7 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToNearPayUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToReceiveUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSendUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapUseCase
-import co.electriccoin.zcash.ui.common.usecase.NavigateToVotingUseCase
 import co.electriccoin.zcash.ui.common.usecase.ShieldFundsFromMessageUseCase
-import co.electriccoin.zcash.ui.common.voting.VotingHomeHooks
 import co.electriccoin.zcash.ui.design.component.BigIconButtonState
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.error.ErrorArgs
@@ -31,7 +29,6 @@ import co.electriccoin.zcash.ui.screen.exchangerate.optin.ExchangeRateOptInArgs
 import co.electriccoin.zcash.ui.screen.home.backup.SeedBackupInfo
 import co.electriccoin.zcash.ui.screen.home.backup.WalletBackupDetail
 import co.electriccoin.zcash.ui.screen.home.backup.WalletBackupMessageState
-import co.electriccoin.zcash.ui.screen.home.coinholderpolling.CoinholderPollingMessageState
 import co.electriccoin.zcash.ui.screen.home.currency.EnableCurrencyConversionMessageState
 import co.electriccoin.zcash.ui.screen.home.disconnected.WalletDisconnectedInfo
 import co.electriccoin.zcash.ui.screen.home.disconnected.WalletDisconnectedMessageState
@@ -77,8 +74,6 @@ class HomeVM(
     private val navigateToSend: NavigateToSendUseCase,
     private val navigateToNearPay: NavigateToNearPayUseCase,
     private val navigateToSwap: NavigateToSwapUseCase,
-    private val navigateToVoting: NavigateToVotingUseCase,
-    private val votingHomeHooks: VotingHomeHooks,
     private val migrationHomeMessageSource: MigrationHomeMessageSource,
     private val homeMessageMapper: HomeMessageMapper,
     walletSnapshotDataSource: WalletSnapshotDataSource,
@@ -86,9 +81,6 @@ class HomeVM(
 ) : ViewModel() {
     private var hasSyncErrorBeenShown = false
     private var hasRestoreSuccessBeenShown = false
-    private var hasAttemptedPendingVotingRouteRecovery = false
-    private var hasRecoveredPendingVotingRoute = false
-    private var hasResumedShareTracking = false
 
     // RootNavGraph checks recovery when Home is resumed. Running it at first composition
     // can reopen Progress just as the user returns from it.
@@ -171,16 +163,6 @@ class HomeVM(
             isRestoreDialogVisible,
             syncFault,
         ) { message, isRestoreVisible, fault ->
-            if (!hasAttemptedPendingVotingRouteRecovery) {
-                hasAttemptedPendingVotingRouteRecovery = true
-                hasRecoveredPendingVotingRoute = votingHomeHooks.recoverPendingRouteIfNeeded()
-            }
-
-            if (!hasResumedShareTracking) {
-                hasResumedShareTracking = true
-                votingHomeHooks.resumePendingShareTracking()
-            }
-
             if (fault != null) {
                 if (!hasSyncErrorBeenShown && message is HomeMessageData.Error && message.synchronizerError == fault) {
                     hasSyncErrorBeenShown = navigateToError.navigateToSyncError(message)
@@ -188,7 +170,7 @@ class HomeVM(
                 return@combine
             }
 
-            if (!hasRecoveredPendingVotingRoute && isRestoreVisible && !hasRestoreSuccessBeenShown) {
+            if (isRestoreVisible && !hasRestoreSuccessBeenShown) {
                 hasRestoreSuccessBeenShown = true
                 navigationRouter.forward(KeepOpenArgs(KeepOpenFlow.RESTORE))
             }
@@ -269,13 +251,6 @@ class HomeVM(
                 EnableTorMessageState(
                     onClick = ::onEnableTorClick,
                     onButtonClick = ::onEnableTorClick
-                )
-            }
-
-            HomeMessageData.CoinholderPolling -> {
-                CoinholderPollingMessageState(
-                    onClick = ::onCoinholderPollingMessageClick,
-                    onButtonClick = ::onCoinholderPollingMessageClick
                 )
             }
 
@@ -364,8 +339,6 @@ class HomeVM(
     private fun onWalletResyncingMessageClick() = navigationRouter.forward(WalletResyncingInfo)
 
     private fun onEnableTorClick() = navigationRouter.forward(TorOptInArgs)
-
-    private fun onCoinholderPollingMessageClick() = viewModelScope.launch { navigateToVoting() }
 
     private fun onEnableCurrencyConversionClick() = navigationRouter.forward(ExchangeRateOptInArgs)
 

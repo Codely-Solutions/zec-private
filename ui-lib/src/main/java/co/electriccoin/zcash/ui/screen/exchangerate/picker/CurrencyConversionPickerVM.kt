@@ -61,7 +61,7 @@ class CurrencyConversionPickerVM(
 
                     data.error != null -> {
                         CurrencyConversionPickerDataState.Error(
-                            stringRes(co.electriccoin.zcash.ui.design.R.string.coinVote_error_title),
+                            stringRes(co.electriccoin.zcash.ui.design.R.string.private_generic_error_title),
                             stringRes(co.electriccoin.zcash.ui.R.string.currencyConversion_pickerErrorDesc),
                             ButtonState(
                                 text = stringRes(co.electriccoin.zcash.ui.design.R.string.disconnectHWWallet_tryAgain),

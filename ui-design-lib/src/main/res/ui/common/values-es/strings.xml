@@ -10,7 +10,7 @@
     <string name="swapAndPay_failure_retryTitle">Error inesperado</string>
     <string name="swapAndPay_failure_laterDesc">Por favor, inténtalo más tarde.</string>
     <string name="swapAndPay_failure_retryDesc">Verifica tu conexión e inténtalo de nuevo.</string>
-    <string name="coinVote_error_title">Algo salió mal</string>
+    <string name="private_generic_error_title">Algo salió mal</string>
     <string name="swapAndPay_failure_wrongDesc">No pudimos cargar los activos. Verifica tu conexión e inténtalo de nuevo.</string>
     <string name="disconnectHWWallet_tryAgain">Intentar de nuevo</string>
     <string name="general_show">Mostrar</string>
@@ -159,7 +159,6 @@
     <string name="authentication_use_case_export_data">la base de datos privada</string>
     <string name="authentication_use_case_seed_recovery">Función de Recuperación de Frase Semilla</string>
     <string name="authentication_use_case_send_funds">Función de Enviar Fondos</string>
-    <string name="authentication_use_case_vote_submission">Envío de voto</string>
     <string name="authentication_use_case_tax_export">tu historial de transacciones (CSV)</string>
     <string name="authentication_toast_canceled">Autenticación cancelada</string>
     <string name="authentication_toast_failed">Autenticación fallida</string>
@@ -168,7 +167,6 @@
     <string name="authentication_error_details">
         Código de error: <xliff:g id="code" example="-1">%1$d</xliff:g>\nMensaje de error: <xliff:g id="message" example="Sin credenciales del dispositivo">%2$s</xliff:g>
     </string>
-    <string name="coinVote_common_retry">Reintentar</string>
     <string name="errorPage_action_contactSupport">Exportar diagnóstico</string>
     <string name="authentication_failed_title">Autenticación fallida</string>
     <string name="authentication_failed_text">
@@ -688,7 +686,7 @@
     <string name="scan_keystone_torch_content_description">Alternar linterna de la cámara</string>
     <string name="scan_keystone_gallery_content_description">Galería</string>
     <string name="scan_keystone_info">Escanea tu wallet Keystone para conectarte</string>
-    <string name="coinVote_delegationSigning_scanInstructions">Escanea tu wallet Keystone para firmar la transacción</string>
+    <string name="private_keystone_scan_instructions">Escanea tu wallet Keystone para firmar la transacción</string>
 
     <!-- ===== seed_recovery ===== -->
     <string name="recoveryPhraseDisplay_screenTitle">Frase de Recuperación</string>

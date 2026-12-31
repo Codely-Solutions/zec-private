@@ -11,7 +11,7 @@
     <string name="swapAndPay_failure_retryTitle">Unexpected error</string>
     <string name="swapAndPay_failure_laterDesc">Please try again later.</string>
     <string name="swapAndPay_failure_retryDesc">Please check your connection and try again.</string>
-    <string name="coinVote_error_title">Something went wrong</string>
+    <string name="private_generic_error_title">Something went wrong</string>
     <string name="swapAndPay_failure_wrongDesc">We couldn\’t load the assets. Please check your connection and try again.</string>
     <string name="disconnectHWWallet_tryAgain">Try again</string>
     <string name="disconnectHWWallet_contactSupport">Export diagnostics</string>
@@ -166,7 +166,6 @@
     <string name="authentication_use_case_export_data">the private wallet database</string>
     <string name="authentication_use_case_seed_recovery">Seed Recovery feature</string>
     <string name="authentication_use_case_send_funds">Send Funds feature</string>
-    <string name="authentication_use_case_vote_submission">Vote submission</string>
     <string name="authentication_use_case_tax_export">your transaction history (CSV)</string>
     <string name="authentication_toast_canceled">Authentication canceled</string>
     <string name="authentication_toast_failed">Authentication failed</string>
@@ -175,7 +174,6 @@
     <string name="authentication_error_details">
         Error code: <xliff:g id="code" example="-1">%1$d</xliff:g>\nError message: <xliff:g id="message" example="No device credential">%2$s</xliff:g>
     </string>
-    <string name="coinVote_common_retry">Retry</string>
     <string name="errorPage_action_contactSupport">Export diagnostics</string>
     <string name="authentication_failed_title">Authentication failed</string>
     <string name="authentication_failed_text">
@@ -454,8 +452,6 @@
     <string name="crash_report_detail_item_title_1">What is shared?</string>
     <string name="home_message_crash_reporting_title">Help improve ZEC Private</string>
     <string name="home_message_crash_reporting_subtitle">Allow sharing crash reports</string>
-    <string name="home_message_coinholder_polling_subtitle" tools:ignore="MissingTranslation">Shape the future of the Zcash network.</string>
-    <string name="home_message_coinholder_polling_button" tools:ignore="MissingTranslation">Start</string>
     <string name="balances_spendableBalance_title">Spendable Balance</string>
     <string name="balances_everythingDone">All your funds are shielded and spendable.</string>
     <string name="balances_infoPending">Pending receipt of change from a prior transaction.</string>
@@ -712,7 +708,7 @@
     <string name="scan_keystone_torch_content_description">Camera torch toggle</string>
     <string name="scan_keystone_gallery_content_description">Gallery</string>
     <string name="scan_keystone_info">Scan your Keystone wallet to connect</string>
-    <string name="coinVote_delegationSigning_scanInstructions">Scan Keystone QR code to sign the transaction</string>
+    <string name="private_keystone_scan_instructions">Scan Keystone QR code to sign the transaction</string>
 
     <!-- ===== seed_recovery ===== -->
     <string name="recoveryPhraseDisplay_screenTitle">Recovery Phrase</string>
@@ -836,7 +832,6 @@
     <string name="settings_version">Version <xliff:g example="1" id="version">%s</xliff:g></string>
     <string name="settings_addressBook">Address Book</string>
     <string name="settings_whats_new">What\'s New</string>
-    <string name="settings_coinholderPolling" tools:ignore="MissingTranslation">Beta: Coinholder Polling</string>
     <string name="settings_troubleshooting_menu_content_description">Additional settings</string>
     <string name="settings_troubleshooting_rescan">Rescan blockchain</string>
     <string name="settings_troubleshooting_enable_background_sync">Background sync</string>
@@ -853,20 +848,7 @@
     <string name="sign_keystone_transaction_bottom_sheet_subtitle">Rejecting the signature will cancel the transaction, and you’ll need to start over if you want to proceed. This action cannot be undone.</string>
     <string name="keystoneTransactionReject_goBack">Go back</string>
     <string name="keystoneTransactionReject_rejectSig">Reject Signature</string>
-    <string name="sign_keystone_voting_error_title" tools:ignore="MissingTranslation" translatable="false">Unable to prepare Keystone signing</string>
-    <string name="sign_keystone_voting_error_skip_remaining" tools:ignore="MissingTranslation" translatable="false">Unable to skip remaining Keystone bundles.</string>
-    <string name="sign_keystone_voting_error_no_account" tools:ignore="MissingTranslation" translatable="false">No selected Keystone account is available.</string>
-    <string name="sign_keystone_voting_error_prepare_request" tools:ignore="MissingTranslation" translatable="false">Failed to prepare the Keystone signing request.</string>
-    <string name="scan_keystone_voting_rejected_title" tools:ignore="MissingTranslation" translatable="false">Signature not accepted</string>
-    <string name="sign_keystone_voting_skip_remaining_bundle" tools:ignore="MissingTranslation" translatable="false">Skip remaining bundle</string>
-    <string name="sign_keystone_voting_skip_remaining_bundles" translatable="false" tools:ignore="PluralsCandidate">Skip %1$d remaining bundles</string>
-    <string name="sign_keystone_voting_skip_remaining_title" tools:ignore="MissingTranslation" translatable="false">Skip remaining bundles?</string>
-    <string name="sign_keystone_voting_skip_remaining_message" tools:ignore="MissingTranslation" translatable="false">You will submit with %1$s signed and give up %2$s from the unsigned bundles.</string>
-    <string name="sign_keystone_voting_skip_remaining_confirm" tools:ignore="MissingTranslation" translatable="false">Skip Remaining</string>
-    <string name="authorize_vote_signed_badge" translatable="false" tools:ignore="PluralsCandidate">%1$d of %2$d signed</string>
-    <string name="authorize_vote_zec_signed" tools:ignore="MissingTranslation" translatable="false">%1$s signed</string>
-    <string name="authorize_vote_zec_awaiting" tools:ignore="MissingTranslation" translatable="false">%1$s awaiting</string>
-    <string name="authorize_vote_use_signed_bundles_only_subtitle" tools:ignore="MissingTranslation" translatable="false">Continue without the remaining %1$s</string>
+    <string name="private_keystone_signing_unavailable" tools:ignore="MissingTranslation" translatable="false">Unable to prepare Keystone signing</string>
 
     <!-- ===== swap ===== -->
     <string name="swap_info_message">Swap %1$s for a supported asset or receive %2$s from another network. For incoming swaps, send the exact deposit from your other wallet and provide a refund address. When sending %3$s, check the destination asset, network and address.\n\nRefunds for failed swaps are not guaranteed. NEAR does not consider recovery requests for user mistakes under $300.</string>
@@ -1152,70 +1134,6 @@
     <!-- ===== update_contact ===== -->
     <string name="update_contact_title">Contact</string>
     <string name="addressBook_alert_message">You are about to delete this contact. This cannot be undone.</string>
-
-    <!-- ===== voting ===== -->
-    <string name="coinVote_common_screenTitle" tools:ignore="MissingTranslation">Coinholder Polling</string>
-    <string name="vote_chain_config_custom_empty" tools:ignore="MissingTranslation">No custom chains yet.</string>
-    <string name="vote_chain_config_add" tools:ignore="MissingTranslation">Add</string>
-    <string name="vote_chain_config_error_title" tools:ignore="MissingTranslation">Invalid Source</string>
-    <string name="vote_chain_config_error_name_required" tools:ignore="MissingTranslation">Enter a title for this source.</string>
-    <string name="vote_chain_config_error_url_required" tools:ignore="MissingTranslation">Enter a static config HTTPS URL.</string>
-    <string name="vote_chain_config_error_duplicate_default" tools:ignore="MissingTranslation">That URL is the default source. Select Default instead.</string>
-    <string name="vote_chain_config_error_validation_failed" tools:ignore="MissingTranslation">Unable to validate this source. Check the URL and checksum, then try again.</string>
-    <string name="vote_error_unable_to_load_polls_message" tools:ignore="MissingTranslation">Could not fetch voting rounds. Please try again.</string>
-    <string name="vote_error_confirmation_unavailable_title" tools:ignore="MissingTranslation">Confirmation unavailable</string>
-    <string name="vote_error_confirmation_unavailable_message" tools:ignore="MissingTranslation">Could not load poll details. Please try again.</string>
-    <string name="vote_error_proposal_unavailable_title" tools:ignore="MissingTranslation">Proposal unavailable</string>
-    <string name="vote_error_proposal_unavailable_message" tools:ignore="MissingTranslation">Could not load proposal. Please try again.</string>
-    <string name="vote_error_voting_unavailable_message" tools:ignore="MissingTranslation">Could not load voting proposals. Please try again.</string>
-    <string name="vote_error_results_unavailable_message" tools:ignore="MissingTranslation">Could not load voting results. Please try again.</string>
-    <string name="vote_error_unable_to_load_round_title" tools:ignore="MissingTranslation">Unable to load round</string>
-    <string name="vote_error_unable_to_load_round_message" tools:ignore="MissingTranslation">Could not fetch voting round data. Please try again.</string>
-    <string name="vote_error_something_went_wrong_message" tools:ignore="MissingTranslation">We couldn\'t connect to the voting service. Please try again later, or contact support if the issue persists.</string>
-    <string name="vote_error_wallet_update_required" tools:ignore="MissingTranslation">Wallet Update Required</string>
-    <string name="vote_error_insufficient_funds_message" tools:ignore="MissingTranslation">You don\'t have enough ZEC to cover the transaction fee. Add funds to your wallet and try again.</string>
-    <string name="vote_confirm_cta_preparing" tools:ignore="MissingTranslation">Preparing vote...</string>
-    <string name="vote_confirm_cta_resume_keystone_signing" tools:ignore="MissingTranslation">Resume Keystone signing</string>
-    <string name="vote_confirm_cta_sign_keystone" tools:ignore="MissingTranslation">Sign with Keystone</string>
-    <string name="vote_confirm_cta_submitting" tools:ignore="MissingTranslation">Submitting vote %1$d of %2$d</string>
-    <string name="vote_confirm_error_auth" tools:ignore="MissingTranslation">Authorization transaction failed. Please try again.</string>
-    <string name="vote_confirm_error_no_choices" tools:ignore="MissingTranslation">No vote choices are available to submit.</string>
-    <string name="vote_confirm_error_authentication" tools:ignore="MissingTranslation">Authentication failed. Please try again.</string>
-    <string name="vote_confirm_preparing" tools:ignore="MissingTranslation">Preparing...</string>
-    <string name="vote_confirm_memo_resume_keystone" tools:ignore="MissingTranslation">Resume the pending Keystone signing request, then continue signing the remaining delegation bundles.</string>
-    <string name="vote_confirm_memo_sign_keystone" tools:ignore="MissingTranslation">Sign each prepared delegation bundle with Keystone before submitting your votes.</string>
-    <string name="vote_confirm_memo_preparing" tools:ignore="MissingTranslation">Your wallet is still preparing the voting authorization for this poll.</string>
-    <string name="vote_delegation_signing_title" tools:ignore="MissingTranslation">Delegation signing</string>
-    <string name="vote_delegation_signing_status_generating" tools:ignore="MissingTranslation">Generating proof... %1$d%%</string>
-    <string name="vote_delegation_signing_status_complete" tools:ignore="MissingTranslation">Proof complete - submitting delegation...</string>
-    <string name="vote_delegation_signing_status_ready" tools:ignore="MissingTranslation">Ready to generate zero-knowledge proof</string>
-    <string name="vote_delegation_signing_cta_generating" tools:ignore="MissingTranslation">Generating...</string>
-    <string name="vote_delegation_signing_cta" tools:ignore="MissingTranslation">Generate delegation proof</string>
-    <string name="vote_ineligible_top_bar_title" tools:ignore="MissingTranslation">Voting Eligibility</string>
-    <string name="vote_ineligible_no_notes_at_snapshot" tools:ignore="MissingTranslation">Your wallet has no shielded notes from before snapshot block #%1$s. Only funds that existed at the snapshot block are eligible for this voting round.</string>
-    <string name="vote_ineligible_balance_too_low" tools:ignore="MissingTranslation">Your shielded voting weight at the snapshot block was %1$s ZEC, so this wallet is not eligible for this voting round.</string>
-    <string name="vote_ineligible_balance_too_low_at_snapshot" tools:ignore="MissingTranslation">Your shielded voting weight at snapshot block #%1$s was %2$s ZEC, so this wallet is not eligible for this voting round.</string>
-    <string name="vote_proposal_list_meta_line" tools:ignore="MissingTranslation">%1$s  &#8226;  %2$s</string>
-    <string name="vote_proposal_list_time_minutes_left" tools:ignore="MissingTranslation">%1$dm left</string>
-    <string name="vote_proposal_list_time_hours_left" tools:ignore="MissingTranslation">%1$dh left</string>
-    <string name="vote_proposal_list_time_day_left" tools:ignore="MissingTranslation">%1$d day left</string>
-    <string name="vote_proposal_list_time_days_left" tools:ignore="MissingTranslation">%1$d days left</string>
-    <string name="vote_proposal_detail_no_choices_message" tools:ignore="MissingTranslation">Select at least one answer before reviewing and submitting your vote.</string>
-    <string name="vote_results_ended" tools:ignore="MissingTranslation">Ended %1$s</string>
-    <string name="vote_results_voted" tools:ignore="MissingTranslation">Voted %1$s</string>
-    <string name="vote_error_mapper_pir_connection" tools:ignore="MissingTranslation">Could not connect to the privacy-preserving vote server. Please check your connection and try again.</string>
-    <string name="vote_error_mapper_insufficient_funds" tools:ignore="MissingTranslation">Insufficient funds to authorize your vote. A small fee is required.</string>
-    <string name="vote_error_mapper_wallet_sync" tools:ignore="MissingTranslation">Your wallet is not fully synced. Please wait for syncing to complete before voting.</string>
-    <string name="vote_error_mapper_network" tools:ignore="MissingTranslation">Network error. Please check your connection and try again.</string>
-    <string name="vote_error_mapper_version" tools:ignore="MissingTranslation">Your app may need an update to participate in this voting round.</string>
-    <string name="vote_error_mapper_unknown" tools:ignore="MissingTranslation">An unexpected error occurred. Please try again.</string>
-    <string name="vote_wallet_syncing_top_bar_title" tools:ignore="MissingTranslation">Wallet Sync</string>
-    <string name="vote_wallet_syncing_title" tools:ignore="MissingTranslation">Syncing your wallet</string>
-    <string name="vote_wallet_syncing_message" tools:ignore="MissingTranslation">Your wallet needs to scan up to block %1$d before you can vote. Currently at block %2$d.</string>
-    <string name="vote_wallet_syncing_progress_complete" tools:ignore="MissingTranslation">100%% complete</string>
-    <string name="vote_wallet_syncing_progress_percent" tools:ignore="MissingTranslation">%1$d%% complete</string>
-    <string name="vote_wallet_syncing_status_complete" tools:ignore="MissingTranslation">Sync complete</string>
-    <string name="vote_wallet_syncing_status_progress" tools:ignore="MissingTranslation">%1$d%% - block %2$d of %3$d</string>
 
     <!-- ===== warning ===== -->
     <string name="notEnoughFreeSpace_title">Not enough free space</string>

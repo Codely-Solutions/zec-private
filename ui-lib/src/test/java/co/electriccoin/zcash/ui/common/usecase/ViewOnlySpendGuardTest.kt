@@ -20,7 +20,6 @@ import co.electriccoin.zcash.ui.common.repository.SwapQuoteData
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
 import co.electriccoin.zcash.ui.common.repository.ZashiProposalRepository
 import co.electriccoin.zcash.ui.common.usecase.Zip321ParseUriValidationUseCase.Zip321ParseUriValidation
-import co.electriccoin.zcash.ui.common.voting.VotingSettingsEntry
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.error.ErrorArgs
 import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
@@ -222,26 +221,6 @@ class ViewOnlySpendGuardTest {
                 )
 
             assertViewOnly(assertFailsWith { useCase() })
-        }
-
-    @Test
-    fun votingShowsTheUnsupportedError() =
-        runTest {
-            val votingSettingsEntry = mockk<VotingSettingsEntry>(relaxed = true)
-            val useCase =
-                NavigateToVotingUseCase(
-                    getSelectedWalletAccount = GetSelectedWalletAccountUseCase(accountDataSource),
-                    hasSeenHowToVote = mockk(relaxed = true),
-                    hasSeenHowToVoteKeystone = mockk(relaxed = true),
-                    votingSettingsEntry = votingSettingsEntry,
-                    navigateToError = navigateToError,
-                )
-
-            useCase()
-
-            verifyViewOnlyErrorShown()
-            verify(exactly = 0) { votingSettingsEntry.navigateToCoinholderPolling() }
-            verify(exactly = 0) { votingSettingsEntry.navigateToHowToVote() }
         }
 
     @Test

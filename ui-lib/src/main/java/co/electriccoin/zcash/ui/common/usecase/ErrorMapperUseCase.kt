@@ -72,7 +72,7 @@ class ErrorMapperUseCase(
                     }
 
                     else -> {
-                        title ?: stringRes(co.electriccoin.zcash.ui.design.R.string.coinVote_error_title)
+                        title ?: stringRes(co.electriccoin.zcash.ui.design.R.string.private_generic_error_title)
                     }
                 },
             message =

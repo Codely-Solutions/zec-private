@@ -27,7 +27,6 @@ class GetHomeMessageUseCaseBackupPriorityTest {
                 backup = WalletBackupData.Available(WalletBackupLockoutDuration.TWO_DAYS),
                 isTorVisible = false,
                 isCurrencyConversionEnabled = false,
-                isCoinholderPollingVisible = false,
                 isCrashReportingVisible = false,
             )
 
@@ -42,7 +41,6 @@ class GetHomeMessageUseCaseBackupPriorityTest {
                 backup = WalletBackupData.Available(WalletBackupLockoutDuration.TWO_DAYS),
                 isTorVisible = false,
                 isCurrencyConversionEnabled = false,
-                isCoinholderPollingVisible = false,
                 isCrashReportingVisible = false,
             )
 
@@ -63,7 +61,6 @@ class GetHomeMessageUseCaseBackupPriorityTest {
                 backup = WalletBackupData.Unavailable,
                 isTorVisible = false,
                 isCurrencyConversionEnabled = false,
-                isCoinholderPollingVisible = false,
                 isCrashReportingVisible = false,
             )
 
@@ -78,7 +75,6 @@ class GetHomeMessageUseCaseBackupPriorityTest {
                 backup = WalletBackupData.Unavailable,
                 isTorVisible = false,
                 isCurrencyConversionEnabled = false,
-                isCoinholderPollingVisible = false,
                 isCrashReportingVisible = false,
             )
 
@@ -94,11 +90,10 @@ class GetHomeMessageUseCaseBackupPriorityTest {
                 backup = WalletBackupData.Unavailable,
                 isTorVisible = true,
                 isCurrencyConversionEnabled = true,
-                isCoinholderPollingVisible = true,
                 isCrashReportingVisible = true,
             )
 
-        assertEquals(HomeMessageData.CoinholderPolling, result)
+        assertEquals(HomeMessageData.EnableTor, result)
     }
 
     /**

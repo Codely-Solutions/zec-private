@@ -17,7 +17,6 @@ import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.repository.HomeMessageCacheRepository
 import co.electriccoin.zcash.ui.common.repository.HomeMessageData
-import co.electriccoin.zcash.ui.common.voting.VotingHomeMessageSource
 import co.electriccoin.zcash.ui.design.util.stringRes
 import io.mockk.mockk
 import kotlin.test.Test
@@ -64,7 +63,6 @@ class GetHomeMessageUseCaseShieldEligibilityTest {
             backup = WalletBackupData.Unavailable,
             isTorVisible = true,
             isCurrencyConversionEnabled = false,
-            isCoinholderPollingVisible = false,
             isCrashReportingVisible = false,
         )
         val prioritized = prioritizeHomeMessage(notice, cache.lastMessage, cache.lastShownMessage)
@@ -87,7 +85,6 @@ class GetHomeMessageUseCaseShieldEligibilityTest {
             single<HomeMessageCacheRepository> { mockk() }
             single<IsTorEnabledStorageProvider> { mockk() }
             single<MigrationHomeMessageSource> { mockk() }
-            single<VotingHomeMessageSource> { mockk() }
         }
         val graph = koinApplication { modules(coreModule, useCaseModule, dependencies) }
         try {

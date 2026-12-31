@@ -17,10 +17,6 @@ import co.electriccoin.zcash.ui.common.provider.EphemeralAddressStorageProviderI
 import co.electriccoin.zcash.ui.common.provider.GetMonotonicTimeProvider
 import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
 import co.electriccoin.zcash.ui.common.provider.GetZcashCurrencyProvider
-import co.electriccoin.zcash.ui.common.provider.HasSeenHowToVoteKeystoneStorageProvider
-import co.electriccoin.zcash.ui.common.provider.HasSeenHowToVoteKeystoneStorageProviderImpl
-import co.electriccoin.zcash.ui.common.provider.HasSeenHowToVoteStorageProvider
-import co.electriccoin.zcash.ui.common.provider.HasSeenHowToVoteStorageProviderImpl
 import co.electriccoin.zcash.ui.common.provider.HttpClientProvider
 import co.electriccoin.zcash.ui.common.provider.IndependentPriceProvider
 import co.electriccoin.zcash.ui.common.provider.KrakenPriceProvider
@@ -139,9 +135,6 @@ val providerModule =
         singleOf(::CrashReportingStorageProviderImpl) bind CrashReportingStorageProvider::class
         singleOf(::ShieldFundsInfoProviderImpl) bind ShieldFundsInfoProvider::class
         singleOf(::IsExchangeRateEnabledStorageProviderImpl) bind IsExchangeRateEnabledStorageProvider::class
-        singleOf(::HasSeenHowToVoteStorageProviderImpl) bind HasSeenHowToVoteStorageProvider::class
-        singleOf(::HasSeenHowToVoteKeystoneStorageProviderImpl) bind
-            HasSeenHowToVoteKeystoneStorageProvider::class
         singleOf(::IsSwapRefundWarningDismissedStorageProviderImpl) bind
             IsSwapRefundWarningDismissedStorageProvider::class
         singleOf(::IsTorEnabledStorageProviderImpl) bind IsTorEnabledStorageProvider::class

@@ -36,7 +36,7 @@ fun SignKeystoneTransactionScreen(entry: NavBackStackEntry, approvalId: String) 
 
 internal fun signingUnavailable(encodingFailed: Boolean, back: () -> Unit) =
     if (encodingFailed) {
-        unavailableReview(co.electriccoin.zcash.ui.design.R.string.sign_keystone_voting_error_title, back)
+        unavailableReview(co.electriccoin.zcash.ui.design.R.string.private_keystone_signing_unavailable, back)
     } else {
         unavailableReview(onBack = back)
     }

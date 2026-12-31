@@ -403,8 +403,6 @@ class HomeVMButtonsTest {
         navigateToSend = mockk<NavigateToSendUseCase>(relaxed = true),
         navigateToNearPay = mockk<NavigateToNearPayUseCase>(relaxed = true),
         navigateToSwap = navigateToSwap,
-        navigateToVoting = mockk(relaxed = true),
-        votingHomeHooks = mockk(relaxed = true),
         migrationHomeMessageSource = mockk(relaxed = true),
         homeMessageMapper = HomeMessageMapper(),
         walletSnapshotDataSource =

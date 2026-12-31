@@ -17,7 +17,6 @@ import co.electriccoin.zcash.ui.common.repository.HomeMessageCacheRepository
 import co.electriccoin.zcash.ui.common.repository.HomeMessageData
 import co.electriccoin.zcash.ui.common.repository.MigrationHomeMessage
 import co.electriccoin.zcash.ui.common.repository.RuntimeMessage
-import co.electriccoin.zcash.ui.common.voting.VotingHomeMessageSource
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -95,7 +94,6 @@ class GetHomeMessageUseCase(
     private val cache: HomeMessageCacheRepository,
     private val isTorEnabledStorageProvider: IsTorEnabledStorageProvider,
     private val migrationHomeMessageSource: MigrationHomeMessageSource,
-    private val votingHomeMessageSource: VotingHomeMessageSource,
     private val preferences: StandardPreferenceProvider,
 ) {
     @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
@@ -111,20 +109,14 @@ class GetHomeMessageUseCase(
                     backup,
                     observeIsTorMessageVisible(),
                     observeIsExchangeRateMessageVisible(),
-                    combine(
-                        votingHomeMessageSource.observeIsCoinholderPollingMessageVisible(),
-                        crashReportingStorageProvider.observe().map { it == null },
-                    ) { isCoinholderPollingVisible, isCrashReportingVisible ->
-                        TrailingPrioritizedInputs(isCoinholderPollingVisible, isCrashReportingVisible)
-                    },
-                ) { runtimeMessage, backup, isTorAvailable, isCCAvailable, trailing ->
+                    crashReportingStorageProvider.observe().map { it == null },
+                ) { runtimeMessage, backup, isTorAvailable, isCCAvailable, crashReporting ->
                     createHomeMessage(
                         runtimeMessage = runtimeMessage,
                         backup = backup,
                         isTorVisible = isTorAvailable,
                         isCurrencyConversionEnabled = isCCAvailable,
-                        isCoinholderPollingVisible = trailing.isCoinholderPollingVisible,
-                        isCrashReportingVisible = trailing.isCrashReportingVisible,
+                        isCrashReportingVisible = crashReporting,
                     )
                 }
 
@@ -151,17 +143,6 @@ class GetHomeMessageUseCase(
         val migration: MigrationHomeMessage?,
         val account: WalletAccount?,
         val walletSnapshot: WalletSnapshot
-    )
-
-    /**
-     * [HomeMessageData.CoinholderPolling] and [HomeMessageData.CrashReport] bundled together into
-     * one flow purely so the outer `observe()` combine (already at kotlinx's 5-flow overload
-     * ceiling) doesn't need a 6th argument — same "bundle inputs into a data class" trick as
-     * [RuntimeMessageInputs] above.
-     */
-    private data class TrailingPrioritizedInputs(
-        val isCoinholderPollingVisible: Boolean,
-        val isCrashReportingVisible: Boolean,
     )
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -278,13 +259,11 @@ internal fun createHomeMessage(
     backup: WalletBackupData,
     isTorVisible: Boolean,
     isCurrencyConversionEnabled: Boolean,
-    isCoinholderPollingVisible: Boolean,
     isCrashReportingVisible: Boolean,
 ): HomeMessageData? =
     when {
         backup is WalletBackupData.Available -> HomeMessageData.Backup
         runtimeMessage != null -> runtimeMessage
-        isCoinholderPollingVisible -> HomeMessageData.CoinholderPolling
         isTorVisible -> HomeMessageData.EnableTor
         isCurrencyConversionEnabled -> HomeMessageData.EnableCurrencyConversion
         isCrashReportingVisible -> HomeMessageData.CrashReport

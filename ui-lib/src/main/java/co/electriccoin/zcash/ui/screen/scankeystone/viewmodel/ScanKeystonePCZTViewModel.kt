@@ -30,7 +30,7 @@ internal class ScanKeystonePCZTViewModel(
         MutableStateFlow(
             ScanKeystoneState(
                 progress = null,
-                message = stringRes(R.string.coinVote_delegationSigning_scanInstructions),
+                message = stringRes(R.string.private_keystone_scan_instructions),
             )
         )
 

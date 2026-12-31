@@ -9,7 +9,6 @@ import co.electriccoin.zcash.crash.android.di.crashProviderModule
 import co.electriccoin.zcash.di.addressBookModule
 import co.electriccoin.zcash.di.coreModule
 import co.electriccoin.zcash.di.dataSourceModule
-import co.electriccoin.zcash.di.excludedVotingModule
 import co.electriccoin.zcash.di.mapperModule
 import co.electriccoin.zcash.di.metadataModule
 import co.electriccoin.zcash.di.providerModule
@@ -84,7 +83,6 @@ class ZcashApplication : CoroutineApplication() {
                 mapperModule,
                 viewModelModule,
                 featureMigrationModule,
-                excludedVotingModule,
                 featureLedgerModule,
                 featureViewingKeyModule
             )

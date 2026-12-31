@@ -365,7 +365,6 @@ private class FakeSynchronizerProvider : SynchronizerProvider {
 
     override suspend fun getSynchronizerOrNull(): Synchronizer? = synchronizer.value
 
-    override suspend fun getVotingWalletDbPath(): String = ""
 
     override fun resetSynchronizer() = Unit
 }

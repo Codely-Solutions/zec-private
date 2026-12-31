@@ -49,8 +49,6 @@ interface SynchronizerProvider {
      */
     suspend fun getSynchronizerOrNull(): Synchronizer?
 
-    suspend fun getVotingWalletDbPath(): String
-
     fun isCurrentSynchronizer(engine: Synchronizer): Boolean = matchesSynchronizerSnapshot(engine)
 
     /** A missing observer value only means idle if the coordinator also has no engine. */
@@ -166,9 +164,6 @@ class SynchronizerProviderImpl(
                 getSynchronizer()
             }
         }
-
-    override suspend fun getVotingWalletDbPath(): String =
-        getSynchronizer().getWalletDbPathForVoting()
 
     override fun matchesSynchronizerSnapshot(engine: Synchronizer?) = ownership.current(engine)
 
