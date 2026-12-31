@@ -88,7 +88,7 @@ fun AddressBookView(
     var query by remember(visit) { mutableStateOf("") }
     val context = LocalContext.current
     val items = remember(state.items, query, context) {
-        state.items.matchingRecipients(query) { it.state.name.getString(context) }
+        state.items.matchingRecipients(query) { it.getString(context) }
     }
     val hazeState = rememberZashiFrostState()
     BlankBgScaffold(

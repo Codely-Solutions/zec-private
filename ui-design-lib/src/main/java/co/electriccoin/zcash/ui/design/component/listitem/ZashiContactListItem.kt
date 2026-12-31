@@ -140,6 +140,13 @@ private fun ContactItemContent(
             fontWeight = FontWeight.SemiBold,
             color = ZashiColors.Text.textPrimary
         )
+        state.network?.let { network ->
+            Text(
+                text = network.getValue(),
+                style = ZashiTypography.textSm,
+                color = ZashiColors.Text.textSecondary
+            )
+        }
         Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = state.address.getValue(),
@@ -155,6 +162,7 @@ data class ContactListItemState(
     val isShielded: Boolean,
     val name: StringResource,
     val address: StyledStringResource,
+    val network: StringResource? = null,
     val onClick: () -> Unit,
 )
 

@@ -115,7 +115,7 @@
     <string name="addressBook_empty">Your address book is empty</string>
     <string name="address_book_version">Version <xliff:g example="1" id="version">%s</xliff:g></string>
     <string name="addressBook_scanAddress">Scan QR code</string>
-    <string name="addressBook_search">Name or address</string>
+    <string name="addressBook_search">Name, network or address</string>
     <string name="addressBook_clearSearch">Clear search</string>
     <string name="addressBook_loading">Loading saved contacts… If this takes too long, go back and try again.</string>
     <string name="addressBook_noMatches">No matches</string>

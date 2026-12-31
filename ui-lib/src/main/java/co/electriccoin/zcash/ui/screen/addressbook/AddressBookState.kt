@@ -40,7 +40,7 @@ sealed interface AddressBookItem : Itemizable {
 
 internal fun List<AddressBookItem>.matchingRecipients(
     query: String,
-    name: (AddressBookItem.Contact) -> String,
+    resolve: (StringResource) -> String,
 ): List<AddressBookItem> {
     val term = query.trim()
     if (term.isEmpty()) return this
@@ -51,7 +51,10 @@ internal fun List<AddressBookItem>.matchingRecipients(
                 is AddressBookItem.Title -> heading = item
                 AddressBookItem.Empty -> heading = null
                 is AddressBookItem.Contact -> {
-                    if (item.fullAddress.contains(term) || name(item).contains(term, ignoreCase = true)) {
+                    if (item.fullAddress.contains(term) ||
+                        resolve(item.state.name).contains(term, ignoreCase = true) ||
+                        item.state.network?.let(resolve)?.contains(term, ignoreCase = true) == true
+                    ) {
                         heading?.let { add(it) }
                         heading = null
                         add(item)

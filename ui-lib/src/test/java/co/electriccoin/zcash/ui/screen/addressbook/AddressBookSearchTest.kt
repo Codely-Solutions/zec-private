@@ -18,6 +18,9 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import co.electriccoin.zcash.ui.common.model.AddressBookContact
+import co.electriccoin.zcash.ui.common.model.SwapBlockchain
+import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.listitem.ContactListItemState
@@ -47,7 +50,7 @@ class AddressBookSearchTest {
     fun theMiddleShortenedAddressKeepsItsLastCharactersOnNarrowRows() {
         val address = "u1abcdefgh" + "example".repeat(12) + "lastdigits"
         val contact = ContactListItemState(
-            imageRes("A"), null, false, stringRes("Alex"), stringResByAddress(address), {}
+            imageRes("A"), null, false, stringRes("Alex"), stringResByAddress(address), onClick = {}
         )
         ui.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f)) {
@@ -131,9 +134,20 @@ class AddressBookSearchTest {
         ui.runOnIdle { visit.value = Any() }
         ui.onNodeWithText("Alice").assertExists()
         ui.onNodeWithContentDescription("Clear search").assertDoesNotExist()
+        val ethereum = SwapBlockchain("eth", stringRes("Ethereum"), imageRes("E"))
+        fun saved(network: SwapBlockchain?, destination: String) = EnhancedABContact(
+            AddressBookContact("Alex", destination, kotlin.time.Instant.EPOCH, network?.chainTicker),
+            network,
+        ).row { chosen.add(destination) }
         ui.runOnIdle {
-            current.value = state.copy(items = listOf(row("Alex", "u1first"), row("Alex", "u1second")))
+            current.value = state.copy(items = listOf(saved(ethereum, "0xfirst"), saved(null, "u1second")))
         }
+        search.performTextReplacement("eTHereUm")
+        ui.onNode(hasText("Alex") and hasText("Ethereum") and hasClickAction()).performClick()
+        assertEquals("0xfirst", chosen.last())
+        ui.onNodeWithText("u1second").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Clear search").performClick()
+        ui.onNode(hasText("Alex") and hasText("Zcash") and hasClickAction()).assertExists()
         ui.onNode(hasText("Alex") and hasText("u1second") and hasClickAction()).performClick()
         assertEquals("u1second", chosen.last())
     }

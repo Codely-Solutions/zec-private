@@ -39975,7 +39975,7 @@ index 9d3356708..2873b19a9 100644
 @@ -143,0 +146 @@ private fun Cell(
 +                .semantics { selected = isSelected }
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/listitem/ZashiContactListItem.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/listitem/ZashiContactListItem.kt
-index d600ac88d..cb70b14bf 100644
+index d600ac88d..29e4349f8 100644
 --- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/listitem/ZashiContactListItem.kt
 +++ b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/listitem/ZashiContactListItem.kt
 @@ -18,0 +19 @@ import androidx.compose.ui.res.painterResource
@@ -39988,9 +39988,19 @@ index d600ac88d..cb70b14bf 100644
 @@ -47 +47 @@ fun ZashiContactListItem(
 -        trailing = { ZashiListItemDefaults.TrailingItem(contentDescription = state.name.getValue(), modifier = it) },
 +        trailing = { ZashiListItemDefaults.TrailingItem(modifier = it) },
-@@ -148,2 +147,0 @@ private fun ContactItemContent(
+@@ -142,0 +143,7 @@ private fun ContactItemContent(
++        state.network?.let { network ->
++            Text(
++                text = network.getValue(),
++                style = ZashiTypography.textSm,
++                color = ZashiColors.Text.textSecondary
++            )
++        }
+@@ -148,2 +154,0 @@ private fun ContactItemContent(
 -            maxLines = 1,
 -            overflow = TextOverflow.Ellipsis
+@@ -159,0 +165 @@ data class ContactListItemState(
++    val network: StringResource? = null,
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/listitem/ZashiListItem.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/listitem/ZashiListItem.kt
 index ba351fff0..7c62562c6 100644
 --- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/listitem/ZashiListItem.kt
@@ -44361,7 +44371,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..cc1fbe57a 100644
+index 7b9af8bf7..182eacc0f 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -42 +41,0 @@
@@ -44402,7 +44412,7 @@ index 7b9af8bf7..cc1fbe57a 100644
 -    <string name="hwWallet_promo_title">Billetera de hardware Keystone</string>
 -    <string name="hwWallet_promo_message">Obtén un 5%% de descuento en una billetera de hardware aislada. Código promocional “Zodl”.</string>
 @@ -113,0 +112,4 @@
-+    <string name="addressBook_search">Nombre o dirección</string>
++    <string name="addressBook_search">Nombre, red o dirección</string>
 +    <string name="addressBook_clearSearch">Borrar búsqueda</string>
 +    <string name="addressBook_loading">Cargando contactos guardados… Si tarda demasiado, vuelve atrás e inténtalo de nuevo.</string>
 +    <string name="addressBook_noMatches">Sin resultados</string>
@@ -45246,7 +45256,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..2f31c651d 100644
+index f41234151..1dc8a4d81 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -17 +17 @@
@@ -45289,7 +45299,7 @@ index f41234151..2f31c651d 100644
 -    <string name="hwWallet_promo_title">Keystone Hardware Wallet</string>
 -    <string name="hwWallet_promo_message">Get 5%% off an airgapped hardware wallet. Promo code “Zodl”.</string>
 @@ -119,0 +118,4 @@
-+    <string name="addressBook_search">Name or address</string>
++    <string name="addressBook_search">Name, network or address</string>
 +    <string name="addressBook_clearSearch">Clear search</string>
 +    <string name="addressBook_loading">Loading saved contacts… If this takes too long, go back and try again.</string>
 +    <string name="addressBook_noMatches">No matches</string>
@@ -72423,16 +72433,16 @@ index 78b833300..d34b8f28a 100644
 -    AddressBookView(state = state)
 +    AddressBookView(state = state, visit = resumed to grant)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookState.kt
-index c89594730..e673be423 100644
+index c89594730..d3c342463 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookState.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookState.kt
 @@ -27,0 +28 @@ sealed interface AddressBookItem : Itemizable {
 +        val fullAddress: String,
-@@ -38,0 +40,24 @@ sealed interface AddressBookItem : Itemizable {
+@@ -38,0 +40,27 @@ sealed interface AddressBookItem : Itemizable {
 +
 +internal fun List<AddressBookItem>.matchingRecipients(
 +    query: String,
-+    name: (AddressBookItem.Contact) -> String,
++    resolve: (StringResource) -> String,
 +): List<AddressBookItem> {
 +    val term = query.trim()
 +    if (term.isEmpty()) return this
@@ -72443,7 +72453,10 @@ index c89594730..e673be423 100644
 +                is AddressBookItem.Title -> heading = item
 +                AddressBookItem.Empty -> heading = null
 +                is AddressBookItem.Contact -> {
-+                    if (item.fullAddress.contains(term) || name(item).contains(term, ignoreCase = true)) {
++                    if (item.fullAddress.contains(term) ||
++                        resolve(item.state.name).contains(term, ignoreCase = true) ||
++                        item.state.network?.let(resolve)?.contains(term, ignoreCase = true) == true
++                    ) {
 +                        heading?.let { add(it) }
 +                        heading = null
 +                        add(item)
@@ -72454,7 +72467,7 @@ index c89594730..e673be423 100644
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookVM.kt
-index 792f6224a..fa8c7d520 100644
+index 792f6224a..005ab002d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookVM.kt
 @@ -5 +5 @@ import androidx.lifecycle.viewModelScope
@@ -72545,7 +72558,7 @@ index 792f6224a..fa8c7d520 100644
 -                navigationRouter.replace(AddGenericABContactArgs(address = contact.address))
 -            }
 +            navigateToScanGenericAddressUseCase.openContact { AddGenericABContactArgs(address = it.address) }
-@@ -106,0 +88,13 @@ const val ADDRESS_MAX_LENGTH = 20
+@@ -106,0 +88,14 @@ const val ADDRESS_MAX_LENGTH = 20
 +
 +internal fun EnhancedABContact.row(onClick: () -> Unit) =
 +    AddressBookItem.Contact(
@@ -72556,11 +72569,12 @@ index 792f6224a..fa8c7d520 100644
 +            isShielded = false,
 +            name = stringRes(name),
 +            address = stringResByAddress(address),
++            network = blockchain?.chainName ?: stringRes("Zcash"),
 +            onClick = onClick,
 +        )
 +    )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookView.kt
-index 9eff13f86..1588b2ad4 100644
+index 9eff13f86..72f598015 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookView.kt
 @@ -5,0 +6,10 @@ import androidx.compose.foundation.Image
@@ -72586,7 +72600,7 @@ index 9eff13f86..1588b2ad4 100644
 +    var query by remember(visit) { mutableStateOf("") }
 +    val context = LocalContext.current
 +    val items = remember(state.items, query, context) {
-+        state.items.matchingRecipients(query) { it.state.name.getString(context) }
++        state.items.matchingRecipients(query) { it.getString(context) }
 +    }
 @@ -109 +125 @@ fun AddressBookView(
 -                    CircularScreenProgressIndicator()
@@ -132907,10 +132921,10 @@ index 354e7ee0b..77bec4495 100644
 +        }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookSearchTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookSearchTest.kt
 new file mode 100644
-index 000000000..66b84e9ff
+index 000000000..e3a489677
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookSearchTest.kt
-@@ -0,0 +1,140 @@
+@@ -0,0 +1,154 @@
 +package co.electriccoin.zcash.ui.screen.addressbook
 +
 +import androidx.compose.foundation.layout.width
@@ -132931,6 +132945,9 @@ index 000000000..66b84e9ff
 +import androidx.compose.ui.text.TextLayoutResult
 +import androidx.compose.ui.unit.Density
 +import androidx.compose.ui.unit.dp
++import co.electriccoin.zcash.ui.common.model.AddressBookContact
++import co.electriccoin.zcash.ui.common.model.SwapBlockchain
++import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 +import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 +import co.electriccoin.zcash.ui.design.component.ButtonState
 +import co.electriccoin.zcash.ui.design.component.listitem.ContactListItemState
@@ -132960,7 +132977,7 @@ index 000000000..66b84e9ff
 +    fun theMiddleShortenedAddressKeepsItsLastCharactersOnNarrowRows() {
 +        val address = "u1abcdefgh" + "example".repeat(12) + "lastdigits"
 +        val contact = ContactListItemState(
-+            imageRes("A"), null, false, stringRes("Alex"), stringResByAddress(address), {}
++            imageRes("A"), null, false, stringRes("Alex"), stringResByAddress(address), onClick = {}
 +        )
 +        ui.setContent {
 +            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f)) {
@@ -133044,9 +133061,20 @@ index 000000000..66b84e9ff
 +        ui.runOnIdle { visit.value = Any() }
 +        ui.onNodeWithText("Alice").assertExists()
 +        ui.onNodeWithContentDescription("Clear search").assertDoesNotExist()
++        val ethereum = SwapBlockchain("eth", stringRes("Ethereum"), imageRes("E"))
++        fun saved(network: SwapBlockchain?, destination: String) = EnhancedABContact(
++            AddressBookContact("Alex", destination, kotlin.time.Instant.EPOCH, network?.chainTicker),
++            network,
++        ).row { chosen.add(destination) }
 +        ui.runOnIdle {
-+            current.value = state.copy(items = listOf(row("Alex", "u1first"), row("Alex", "u1second")))
++            current.value = state.copy(items = listOf(saved(ethereum, "0xfirst"), saved(null, "u1second")))
 +        }
++        search.performTextReplacement("eTHereUm")
++        ui.onNode(hasText("Alex") and hasText("Ethereum") and hasClickAction()).performClick()
++        assertEquals("0xfirst", chosen.last())
++        ui.onNodeWithText("u1second").assertDoesNotExist()
++        ui.onNodeWithContentDescription("Clear search").performClick()
++        ui.onNode(hasText("Alex") and hasText("Zcash") and hasClickAction()).assertExists()
 +        ui.onNode(hasText("Alex") and hasText("u1second") and hasClickAction()).performClick()
 +        assertEquals("u1second", chosen.last())
 +    }

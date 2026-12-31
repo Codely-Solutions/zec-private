@@ -109,7 +109,7 @@
     <string name="addressBook_empty">Tu libreta de direcciones está vacía</string>
     <string name="address_book_version">Versión <xliff:g example="1" id="version">%s</xliff:g></string>
     <string name="addressBook_scanAddress">Escanear código QR</string>
-    <string name="addressBook_search">Nombre o dirección</string>
+    <string name="addressBook_search">Nombre, red o dirección</string>
     <string name="addressBook_clearSearch">Borrar búsqueda</string>
     <string name="addressBook_loading">Cargando contactos guardados… Si tarda demasiado, vuelve atrás e inténtalo de nuevo.</string>
     <string name="addressBook_noMatches">Sin resultados</string>

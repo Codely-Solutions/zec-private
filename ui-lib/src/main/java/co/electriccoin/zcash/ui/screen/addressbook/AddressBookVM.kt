@@ -95,6 +95,7 @@ internal fun EnhancedABContact.row(onClick: () -> Unit) =
             isShielded = false,
             name = stringRes(name),
             address = stringResByAddress(address),
+            network = blockchain?.chainName ?: stringRes("Zcash"),
             onClick = onClick,
         )
     )
