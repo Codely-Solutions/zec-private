@@ -6,6 +6,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onNodeWithTag
+import co.electriccoin.zcash.ui.screen.scan.ScanTag
 import androidx.compose.ui.test.performTouchInput
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.scankeystone.model.ScanKeystoneState
@@ -114,7 +116,9 @@ class ScanWarningTest {
                 )
             }
         }
-        compose.onNodeWithText("50%").assertIsDisplayed()
+        val frame = compose.onNodeWithTag(ScanTag.QR_FRAME).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val progress = compose.onNodeWithText("50%").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        kotlin.test.assertTrue(frame.bottom <= progress.top)
         val app = RuntimeEnvironment.getApplication()
         compose.onNodeWithContentDescription(app.getString(R.string.scan_keystone_torch_content_description))
             .assertIsDisplayed()
