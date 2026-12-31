@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -433,6 +435,7 @@ class SwapQuoteVMMapperTest {
                 ZcashTheme(appearanceMode = AppearanceMode.DARK) {
                     Column(
                         Modifier.width(width.dp)
+                            .verticalScroll(rememberScrollState())
                             .background(ZashiColors.Surfaces.bgPrimary)
                             .padding(24.dp)
                             .testTag("quote-rows")
@@ -463,7 +466,8 @@ class SwapQuoteVMMapperTest {
                 if (spanish) "Solo para reembolsos" else "Refund address only",
                 substring = true
             )
-            listOf(label, included, heading, refundRow)
+            val deadline = composeTestRule.onNodeWithText(" UTC", substring = true)
+            listOf(label, included, heading, refundRow, deadline)
         } else {
             refundRow.assertDoesNotExist()
             listOf(label, included, target)
@@ -514,6 +518,7 @@ class SwapQuoteVMMapperTest {
                             mode = mode,
                             destinationAddress = co.electriccoin.zcash.ui.common.model.DynamicSwapAddress(recipient),
                             refundAddress = co.electriccoin.zcash.ui.common.model.DynamicSwapAddress(refund),
+                            minimumAmountIn = if (mode == SwapMode.FLEX_INPUT) BigDecimal("1.49") else null,
                         ),
                         account = account
                     ),
@@ -521,7 +526,7 @@ class SwapQuoteVMMapperTest {
                 onSubmitQuoteClick = {},
                 onNavigateToOnRampSwap = {}
             )
-        return state.items
+        return listOfNotNull(state.minimumDeposit) + state.items
     }
 
     private fun zashi(isSelected: Boolean = true) =

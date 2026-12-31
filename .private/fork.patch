@@ -155380,15 +155380,17 @@ index 881e28b09..74f1857a7 100644
 @@ -79,0 +80 @@ class SwapQuoteVMGiftCardLinkTest {
 +            independentPrices = mockk(relaxed = true),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapperTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapperTest.kt
-index 38427672d..4f32cf349 100644
+index 38427672d..3c65fb05e 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapperTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapperTest.kt
-@@ -2,0 +3,21 @@ package co.electriccoin.zcash.ui.screen.swap.quote
+@@ -2,0 +3,23 @@ package co.electriccoin.zcash.ui.screen.swap.quote
 +import android.app.Application
 +import android.graphics.Bitmap
 +import android.graphics.Canvas
 +import android.view.View
 +import androidx.compose.foundation.background
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
 +import androidx.compose.foundation.layout.Column
 +import androidx.compose.foundation.layout.padding
 +import androidx.compose.foundation.layout.width
@@ -155405,7 +155407,7 @@ index 38427672d..4f32cf349 100644
 +import androidx.compose.ui.unit.dp
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 +import androidx.compose.ui.test.onNodeWithText
-@@ -3,0 +25,10 @@ import cash.z.ecc.android.sdk.model.Account
+@@ -3,0 +27,10 @@ import cash.z.ecc.android.sdk.model.Account
 +import cash.z.ecc.android.sdk.model.Memo
 +import cash.z.ecc.android.sdk.model.WalletAddress
 +import cash.z.ecc.android.sdk.model.Zatoshi
@@ -155416,9 +155418,9 @@ index 38427672d..4f32cf349 100644
 +import co.electriccoin.zcash.ui.common.model.ZcashShieldedSwapAddress
 +import io.mockk.every
 +import io.mockk.verify
-@@ -6,0 +38 @@ import co.electriccoin.zcash.ui.R
+@@ -6,0 +40 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.model.IndependentPriceCheck
-@@ -15,0 +48,9 @@ import co.electriccoin.zcash.ui.design.util.StyledStringResource
+@@ -15,0 +50,9 @@ import co.electriccoin.zcash.ui.design.util.StyledStringResource
 +import co.electriccoin.zcash.ui.design.util.getString
 +import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 +import co.electriccoin.zcash.ui.design.theme.AppearanceMode
@@ -155428,18 +155430,18 @@ index 38427672d..4f32cf349 100644
 +import co.electriccoin.zcash.ui.design.util.withStyle
 +import java.util.Locale
 +import org.junit.Rule
-@@ -17,0 +59 @@ import org.robolectric.RobolectricTestRunner
+@@ -17,0 +61 @@ import org.robolectric.RobolectricTestRunner
 +import org.robolectric.RuntimeEnvironment
-@@ -18,0 +61 @@ import org.robolectric.annotation.Config
+@@ -18,0 +63 @@ import org.robolectric.annotation.Config
 +import org.robolectric.annotation.GraphicsMode
-@@ -20,0 +64,2 @@ import kotlin.test.assertEquals
+@@ -20,0 +66,2 @@ import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
 +import kotlin.test.assertTrue
-@@ -31 +76,2 @@ import kotlin.test.assertEquals
+@@ -31 +78,2 @@ import kotlin.test.assertEquals
 -@Config(sdk = [34])
 +@Config(sdk = [34], qualifiers = "w411dp-h891dp")
 +@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@@ -32,0 +79,211 @@ class SwapQuoteVMMapperTest {
+@@ -32,0 +81,211 @@ class SwapQuoteVMMapperTest {
 +    @Test
 +    fun ordinaryMarketComparisonUsesOneRowWithDirectionalValueAndSourceHelp() {
 +        val cases = mapOf(
@@ -155651,7 +155653,7 @@ index 38427672d..4f32cf349 100644
 +    @get:Rule
 +    val composeTestRule = createComposeRule()
 +
-@@ -68,0 +326,176 @@ class SwapQuoteVMMapperTest {
+@@ -68,0 +328,178 @@ class SwapQuoteVMMapperTest {
 +    @Test
 +    fun incomingQuoteDoesNotInventAWalletTransactionFee() {
 +        val items = createItems(zashi(), SwapAssetTestFixture.zecAsset())
@@ -155762,6 +155764,7 @@ index 38427672d..4f32cf349 100644
 +                ZcashTheme(appearanceMode = AppearanceMode.DARK) {
 +                    Column(
 +                        Modifier.width(width.dp)
++                            .verticalScroll(rememberScrollState())
 +                            .background(ZashiColors.Surfaces.bgPrimary)
 +                            .padding(24.dp)
 +                            .testTag("quote-rows")
@@ -155792,7 +155795,8 @@ index 38427672d..4f32cf349 100644
 +                if (spanish) "Solo para reembolsos" else "Refund address only",
 +                substring = true
 +            )
-+            listOf(label, included, heading, refundRow)
++            val deadline = composeTestRule.onNodeWithText(" UTC", substring = true)
++            listOf(label, included, heading, refundRow, deadline)
 +        } else {
 +            refundRow.assertDoesNotExist()
 +            listOf(label, included, target)
@@ -155828,14 +155832,18 @@ index 38427672d..4f32cf349 100644
 +    private val refund = "bc1" + "ab".repeat(28) + "end"
 +    private val recipient = "0x" + "ab".repeat(18) + "1234"
 +
-@@ -79 +512,6 @@ class SwapQuoteVMMapperTest {
+@@ -79 +516,7 @@ class SwapQuoteVMMapperTest {
 -                        quote = FakeSwapQuote(destinationAsset = destinationAsset, mode = mode),
 +                        quote = FakeSwapQuote(
 +                            destinationAsset = destinationAsset,
 +                            mode = mode,
 +                            destinationAddress = co.electriccoin.zcash.ui.common.model.DynamicSwapAddress(recipient),
 +                            refundAddress = co.electriccoin.zcash.ui.common.model.DynamicSwapAddress(refund),
++                            minimumAmountIn = if (mode == SwapMode.FLEX_INPUT) BigDecimal("1.49") else null,
 +                        ),
+@@ -86 +529 @@ class SwapQuoteVMMapperTest {
+-        return state.items
++        return listOfNotNull(state.minimumDeposit) + state.items
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt
 index 3027e6cda..af6cacc3a 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt
