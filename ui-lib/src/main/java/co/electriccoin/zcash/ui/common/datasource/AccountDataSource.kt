@@ -189,7 +189,7 @@ class AccountDataSourceImpl(
 ) : AccountDataSource {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
-    private val hardwareImportMutex = Mutex()
+    private val accountImportMutex = Mutex()
     private val rotationMutex = Mutex()
     private val requestNextShieldedAddressChannel = MutableSharedFlow<AddressRequest>()
 
@@ -362,12 +362,24 @@ class AccountDataSourceImpl(
 
     private suspend fun importHardware(
         matchesVendor: (Account) -> Boolean,
-        importAccount: suspend (Synchronizer) -> Account,
+        setup: () -> AccountImportSetup,
+        bind: suspend (Synchronizer, Account) -> Unit = { _, _ -> },
     ): Account = withContext(Dispatchers.IO) {
-        hardwareImportMutex.withLock {
+        accountImportMutex.withLock {
             val engine = synchronizerProvider.getSynchronizer()
-            check(engine.getAccounts().none(matchesVendor)) { "Hardware wallet already connected" }
-            importAccount(engine)
+            val existing = engine.getAccounts()
+            check(existing.none(matchesVendor)) { "Hardware wallet already connected" }
+            // Import can widen an existing account in place, even for a spending key.
+            val request = setup()
+            if (engine.findAccountSharingKeyComponents(request.ufvk) != null) {
+                throw InitializeException.ImportAccountCollisionException(null)
+            }
+            val created = engine.importAccountByUfvk(request)
+            if (existing.any { it.accountUuid == created.accountUuid }) {
+                throw InitializeException.ImportAccountCollisionException(null)
+            }
+            bind(engine, created)
+            created
         }
     }
 
@@ -378,22 +390,18 @@ class AccountDataSourceImpl(
         index: Long,
         birthday: BlockHeight?
     ): Account =
-        importHardware(::isKeystoneAccount) { synchronizer ->
-            synchronizer
-                .importAccountByUfvk(
-                    AccountImportSetup(
-                        accountName = context.getString(R.string.accounts_keystone),
-                        keySource = KEYSTONE_KEYSOURCE,
-                        ufvk = UnifiedFullViewingKey(ufvk),
-                        purpose =
-                            AccountPurpose.Spending(
-                                seedFingerprint = seedFingerprint.hexToByteArray(),
-                                zip32AccountIndex = Zip32AccountIndex.new(index)
-                            ),
-                        birthday = birthday,
-                    ),
-                )
-        }
+        importHardware(::isKeystoneAccount, setup = {
+            AccountImportSetup(
+                accountName = context.getString(R.string.accounts_keystone),
+                keySource = KEYSTONE_KEYSOURCE,
+                ufvk = UnifiedFullViewingKey(ufvk),
+                purpose = AccountPurpose.Spending(
+                    seedFingerprint = seedFingerprint.hexToByteArray(),
+                    zip32AccountIndex = Zip32AccountIndex.new(index)
+                ),
+                birthday = birthday,
+            )
+        })
 
     /**
      * A Ledger account with no binding can never sign, so the import and the binding write are
@@ -407,14 +415,12 @@ class AccountDataSourceImpl(
         pairing: LedgerAccountPairing,
         birthday: BlockHeight?
     ): Account =
-        importHardware(::isLedgerAccount) { synchronizer ->
-            val created =
-                synchronizer.importAccountByUfvk(
-                    pairing.accountImportSetup(
-                        accountName = context.getString(R.string.accounts_ledger),
-                        birthday = birthday,
-                    )
-                )
+        importHardware(::isLedgerAccount, setup = {
+            pairing.accountImportSetup(
+                accountName = context.getString(R.string.accounts_ledger),
+                birthday = birthday,
+            )
+        }) { synchronizer, created ->
             try {
                 ledgerAccountBindingProvider.save(
                     accountUuid = created.accountUuid,
@@ -428,7 +434,6 @@ class AccountDataSourceImpl(
                 }
                 throw e
             }
-            created
         }
 
     /**
@@ -449,33 +454,35 @@ class AccountDataSourceImpl(
         birthday: BlockHeight?
     ): Account =
         withContext(Dispatchers.IO) {
-            val synchronizer = synchronizerProvider.getSynchronizer()
-            val overlap =
-                mapViewOnlyImportFailure {
-                    synchronizer.findAccountSharingKeyComponents(UnifiedFullViewingKey(ufvk))
-                }
-            if (overlap != null) {
-                throw ViewOnlyAccountAlreadyExistsException()
-            }
-            val existing = synchronizer.getAccounts()
-            val created =
-                mapViewOnlyImportFailure {
-                    retryViewOnlyImport {
-                        synchronizer.importAccountByUfvk(
-                            AccountImportSetup(
-                                accountName = name,
-                                keySource = VIEW_ONLY_KEYSOURCE,
-                                ufvk = UnifiedFullViewingKey(ufvk),
-                                purpose = AccountPurpose.ViewOnly,
-                                birthday = birthday,
-                            )
-                        )
+            accountImportMutex.withLock {
+                val synchronizer = synchronizerProvider.getSynchronizer()
+                val overlap =
+                    mapViewOnlyImportFailure {
+                        synchronizer.findAccountSharingKeyComponents(UnifiedFullViewingKey(ufvk))
                     }
+                if (overlap != null) {
+                    throw ViewOnlyAccountAlreadyExistsException()
                 }
-            if (existing.any { it.accountUuid == created.accountUuid }) {
-                throw ViewOnlyAccountAlreadyExistsException()
+                val existing = synchronizer.getAccounts()
+                val created =
+                    mapViewOnlyImportFailure {
+                        retryViewOnlyImport {
+                            synchronizer.importAccountByUfvk(
+                                AccountImportSetup(
+                                    accountName = name,
+                                    keySource = VIEW_ONLY_KEYSOURCE,
+                                    ufvk = UnifiedFullViewingKey(ufvk),
+                                    purpose = AccountPurpose.ViewOnly,
+                                    birthday = birthday,
+                                )
+                            )
+                        }
+                    }
+                if (existing.any { it.accountUuid == created.accountUuid }) {
+                    throw ViewOnlyAccountAlreadyExistsException()
+                }
+                created
             }
-            created
         }
 
     /**

@@ -50551,7 +50551,7 @@ index a6896cfd7..61a711eb6 100644
 -                    color = ZashiColors.Text.textLightSupport,
 +                    color = ZashiColors.HintTooltips.defaultFg,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt
-index 4d388e80f..c5bfc595e 100644
+index 4d388e80f..fa7d50951 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt
 @@ -15,0 +16,2 @@ import cash.z.ecc.android.sdk.model.Zip32AccountIndex
@@ -50638,7 +50638,7 @@ index 4d388e80f..c5bfc595e 100644
 @@ -145 +189,0 @@ class AccountDataSourceImpl(
 -    private val log = loggableNot("AccountDataSource")
 @@ -147,0 +192,2 @@ class AccountDataSourceImpl(
-+    private val hardwareImportMutex = Mutex()
++    private val accountImportMutex = Mutex()
 +    private val rotationMutex = Mutex()
 @@ -157 +203 @@ class AccountDataSourceImpl(
 -    override val allAccounts: StateFlow<List<WalletAccount>?> =
@@ -50749,7 +50749,7 @@ index 4d388e80f..c5bfc595e 100644
 +                .takeIf { it.size == registered }
 +                ?.map { createWalletAccount(it, it.account.accountUuid == snapshot.selected) as LedgerAccount }
 +        }.first()
-@@ -222 +304,9 @@ class AccountDataSourceImpl(
+@@ -222 +304,37 @@ class AccountDataSourceImpl(
 -    override suspend fun selectAccount(account: Account) =
 +    override val selectionRevision get() = selectedAccountUUIDProvider.revision
 +
@@ -50760,8 +50760,7 @@ index 4d388e80f..c5bfc595e 100644
 +        runCatchingRecoverable { confirmSelection(account) }.getOrNull() != null
 +
 +    override suspend fun confirmSelection(account: WalletAccount): ConfirmedAccountSelection? =
-@@ -224 +314,13 @@ class AccountDataSourceImpl(
--            selectedAccountUUIDProvider.setUUID(account.accountUuid)
++        withContext(Dispatchers.IO) {
 +            val engine = synchronizerProvider.synchronizer.value ?: return@withContext null
 +            val revision = selectionRevision
 +            val id = account.sdkAccount.accountUuid
@@ -50775,7 +50774,8 @@ index 4d388e80f..c5bfc595e 100644
 +            val accounts = engine.getAccounts()
 +            val committed = selectedId(accounts, selectedAccountUUIDProvider.getUUID())
 +            current.takeIf { committed == id && it.canOperate() }
-@@ -226,0 +329,17 @@ class AccountDataSourceImpl(
++        }
++
 +    // An SDK import can finish before allAccounts emits the new row.
 +    override suspend fun selectImportedAccount(account: Account, ownsImport: () -> Boolean): Boolean {
 +        val generation = walletWriteAccess.token()
@@ -50788,12 +50788,12 @@ index 4d388e80f..c5bfc595e 100644
 +
 +    override suspend fun selectAccount(account: Account) {
 +        val version = walletWriteAccess.token()
-+        withContext(Dispatchers.IO) {
+@@ -224 +342 @@ class AccountDataSourceImpl(
+-            selectedAccountUUIDProvider.setUUID(account.accountUuid)
 +            walletWriteAccess.write(version) { selectedAccountUUIDProvider.setUUID(account.accountUuid) }
-+        }
+@@ -225,0 +344 @@ class AccountDataSourceImpl(
 +    }
-+
-@@ -228,0 +348,26 @@ class AccountDataSourceImpl(
+@@ -228,0 +348,38 @@ class AccountDataSourceImpl(
 +    override suspend fun selectAccountIfAllowed(
 +        account: WalletAccount,
 +        generation: Long,
@@ -50811,29 +50811,131 @@ index 4d388e80f..c5bfc595e 100644
 +
 +    private suspend fun importHardware(
 +        matchesVendor: (Account) -> Boolean,
-+        importAccount: suspend (Synchronizer) -> Account,
++        setup: () -> AccountImportSetup,
++        bind: suspend (Synchronizer, Account) -> Unit = { _, _ -> },
 +    ): Account = withContext(Dispatchers.IO) {
-+        hardwareImportMutex.withLock {
++        accountImportMutex.withLock {
 +            val engine = synchronizerProvider.getSynchronizer()
-+            check(engine.getAccounts().none(matchesVendor)) { "Hardware wallet already connected" }
-+            importAccount(engine)
++            val existing = engine.getAccounts()
++            check(existing.none(matchesVendor)) { "Hardware wallet already connected" }
++            // Import can widen an existing account in place, even for a spending key.
++            val request = setup()
++            if (engine.findAccountSharingKeyComponents(request.ufvk) != null) {
++                throw InitializeException.ImportAccountCollisionException(null)
++            }
++            val created = engine.importAccountByUfvk(request)
++            if (existing.any { it.accountUuid == created.accountUuid }) {
++                throw InitializeException.ImportAccountCollisionException(null)
++            }
++            bind(engine, created)
++            created
 +        }
 +    }
 +
-@@ -236,3 +381,2 @@ class AccountDataSourceImpl(
+@@ -236,17 +393,12 @@ class AccountDataSourceImpl(
 -        withContext(Dispatchers.IO) {
 -            synchronizerProvider
 -                .getSynchronizer()
-+        importHardware(::isKeystoneAccount) { synchronizer ->
-+            synchronizer
-@@ -266,2 +410 @@ class AccountDataSourceImpl(
+-                .importAccountByUfvk(
+-                    AccountImportSetup(
+-                        accountName = context.getString(R.string.accounts_keystone),
+-                        keySource = KEYSTONE_KEYSOURCE,
+-                        ufvk = UnifiedFullViewingKey(ufvk),
+-                        purpose =
+-                            AccountPurpose.Spending(
+-                                seedFingerprint = seedFingerprint.hexToByteArray(),
+-                                zip32AccountIndex = Zip32AccountIndex.new(index)
+-                            ),
+-                        birthday = birthday,
+-                    ),
+-                )
+-        }
++        importHardware(::isKeystoneAccount, setup = {
++            AccountImportSetup(
++                accountName = context.getString(R.string.accounts_keystone),
++                keySource = KEYSTONE_KEYSOURCE,
++                ufvk = UnifiedFullViewingKey(ufvk),
++                purpose = AccountPurpose.Spending(
++                    seedFingerprint = seedFingerprint.hexToByteArray(),
++                    zip32AccountIndex = Zip32AccountIndex.new(index)
++                ),
++                birthday = birthday,
++            )
++        })
+@@ -266,9 +418,6 @@ class AccountDataSourceImpl(
 -        withContext(Dispatchers.IO) {
 -            val synchronizer = synchronizerProvider.getSynchronizer()
-+        importHardware(::isLedgerAccount) { synchronizer ->
-@@ -284 +427 @@ class AccountDataSourceImpl(
+-            val created =
+-                synchronizer.importAccountByUfvk(
+-                    pairing.accountImportSetup(
+-                        accountName = context.getString(R.string.accounts_ledger),
+-                        birthday = birthday,
+-                    )
+-                )
++        importHardware(::isLedgerAccount, setup = {
++            pairing.accountImportSetup(
++                accountName = context.getString(R.string.accounts_ledger),
++                birthday = birthday,
++            )
++        }) { synchronizer, created ->
+@@ -284 +433 @@ class AccountDataSourceImpl(
 -                        .onFailure { log("failed to roll back the Ledger account import", it) }
 +                        .onFailure { Twig.warn { "Failed to roll back the Ledger account import" } }
-@@ -355,9 +498,34 @@ class AccountDataSourceImpl(
+@@ -288 +436,0 @@ class AccountDataSourceImpl(
+-            created
+@@ -309,4 +457,8 @@ class AccountDataSourceImpl(
+-            val synchronizer = synchronizerProvider.getSynchronizer()
+-            val overlap =
+-                mapViewOnlyImportFailure {
+-                    synchronizer.findAccountSharingKeyComponents(UnifiedFullViewingKey(ufvk))
++            accountImportMutex.withLock {
++                val synchronizer = synchronizerProvider.getSynchronizer()
++                val overlap =
++                    mapViewOnlyImportFailure {
++                        synchronizer.findAccountSharingKeyComponents(UnifiedFullViewingKey(ufvk))
++                    }
++                if (overlap != null) {
++                    throw ViewOnlyAccountAlreadyExistsException()
+@@ -314,14 +466,12 @@ class AccountDataSourceImpl(
+-            if (overlap != null) {
+-                throw ViewOnlyAccountAlreadyExistsException()
+-            }
+-            val existing = synchronizer.getAccounts()
+-            val created =
+-                mapViewOnlyImportFailure {
+-                    retryViewOnlyImport {
+-                        synchronizer.importAccountByUfvk(
+-                            AccountImportSetup(
+-                                accountName = name,
+-                                keySource = VIEW_ONLY_KEYSOURCE,
+-                                ufvk = UnifiedFullViewingKey(ufvk),
+-                                purpose = AccountPurpose.ViewOnly,
+-                                birthday = birthday,
++                val existing = synchronizer.getAccounts()
++                val created =
++                    mapViewOnlyImportFailure {
++                        retryViewOnlyImport {
++                            synchronizer.importAccountByUfvk(
++                                AccountImportSetup(
++                                    accountName = name,
++                                    keySource = VIEW_ONLY_KEYSOURCE,
++                                    ufvk = UnifiedFullViewingKey(ufvk),
++                                    purpose = AccountPurpose.ViewOnly,
++                                    birthday = birthday,
++                                )
+@@ -329 +479 @@ class AccountDataSourceImpl(
+-                        )
++                        }
+@@ -330,0 +481,2 @@ class AccountDataSourceImpl(
++                if (existing.any { it.accountUuid == created.accountUuid }) {
++                    throw ViewOnlyAccountAlreadyExistsException()
+@@ -332,2 +484 @@ class AccountDataSourceImpl(
+-            if (existing.any { it.accountUuid == created.accountUuid }) {
+-                throw ViewOnlyAccountAlreadyExistsException()
++                created
+@@ -335 +485,0 @@ class AccountDataSourceImpl(
+-            created
+@@ -355,9 +505,34 @@ class AccountDataSourceImpl(
 -    @Suppress("TooGenericExceptionCaught")
 -    override suspend fun requestNextShieldedAddress(): String {
 -        var result: String? = null
@@ -50877,7 +50979,7 @@ index 4d388e80f..c5bfc595e 100644
 +            rotationMutex.withLock {
 +                if (!current()) return@withLock null
 +                val reply = CompletableDeferred<String?>()
-@@ -365,5 +533,6 @@ class AccountDataSourceImpl(
+@@ -365,5 +540,6 @@ class AccountDataSourceImpl(
 -                    val address = withTimeoutOrNull(ADDRESS_REQUEST_TIMEOUT) { responseChannel.receive() }
 -                    if (address == null) {
 -                        log("timed out waiting for address for $accountUuid")
@@ -50889,19 +50991,19 @@ index 4d388e80f..c5bfc595e 100644
 +                    // account. Keep later rotations queued until this exact address is visible.
 +                    if (!requireFresh && rotated != null) {
 +                        selectedAccount.first { !current() || it?.unifiedAddress == rotated }
-@@ -371,3 +540,3 @@ class AccountDataSourceImpl(
+@@ -371,3 +547,3 @@ class AccountDataSourceImpl(
 -                    result = address
 -                } catch (e: Exception) {
 -                    log("failed to receive address for $accountUuid", e)
 +                    rotated
 +                } finally {
 +                    reply.cancel()
-@@ -375,3 +544 @@ class AccountDataSourceImpl(
+@@ -375,3 +551 @@ class AccountDataSourceImpl(
 -            }.join()
 -        return (result ?: getSelectedAccount().unifiedAddress).also {
 -            log("returning address $it")
 +            }
-@@ -391,7 +558,2 @@ class AccountDataSourceImpl(
+@@ -391,7 +565,2 @@ class AccountDataSourceImpl(
 -     * Between the cleared selection and the caller's next one there is a short window in which no
 -     * account UUID is stored and the selection falls back to the default account. DisconnectUseCase
 -     * and RemoveViewOnlyAccountUseCase close it by selecting the Zodl account right after this
@@ -50911,18 +51013,18 @@ index 4d388e80f..c5bfc595e 100644
 -     * default account as well.
 +     * A cleared or missing UUID selects the default account. Callers must leave any newer
 +     * selection intact. A failed SDK deletion leaves the stored selection untouched.
-@@ -404 +566,4 @@ class AccountDataSourceImpl(
+@@ -404 +573,4 @@ class AccountDataSourceImpl(
 -                val synchronizer = synchronizerProvider.getSynchronizer()
 +                // Never wait for a replacement wallet inside the admitted removal.
 +                val synchronizer = checkNotNull(synchronizerProvider.synchronizer.value)
 +                check(synchronizer.getAccounts().any { it.accountUuid == accountUuid })
 +                check(synchronizerProvider.isCurrentSynchronizer(synchronizer))
-@@ -415,3 +580 @@ class AccountDataSourceImpl(
+@@ -415,3 +587 @@ class AccountDataSourceImpl(
 -                if (selectedAccountUUIDProvider.getUUID() == accountUuid) {
 -                    selectedAccountUUIDProvider.clearUUID()
 -                }
 +                selectedAccountUUIDProvider.clearIfSelected(accountUuid)
-@@ -430 +593,8 @@ class AccountDataSourceImpl(
+@@ -430 +600,8 @@ class AccountDataSourceImpl(
 -        synchronizerProvider.getSynchronizer().renameAccount(account.sdkAccount.accountUuid, name)
 +        val version = coroutineContext[AccountEdit]?.version ?: walletWriteAccess.token()
 +        account.checkAccountEdit()
@@ -50932,12 +51034,12 @@ index 4d388e80f..c5bfc595e 100644
 +            engine.renameAccount(account.sdkAccount.accountUuid, name)
 +        } ?: throw CancellationException("Wallet replaced before account edit")
 +        Unit
-@@ -445,2 +615,2 @@ class AccountDataSourceImpl(
+@@ -445,2 +622,2 @@ class AccountDataSourceImpl(
 -        } catch (e: Exception) {
 -            log(failureMessage, e)
 +        } catch (_: Exception) {
 +            Twig.warn { failureMessage }
-@@ -473,6 +643,3 @@ class AccountDataSourceImpl(
+@@ -473,6 +650,3 @@ class AccountDataSourceImpl(
 -    private fun createWalletAccount(
 -        sdkAccount: Account,
 -        snapshot: AccountSnapshot,
@@ -50947,10 +51049,10 @@ index 4d388e80f..c5bfc595e 100644
 +    private fun createWalletAccount(snapshot: AccountSnapshot, isSelected: Boolean): WalletAccount {
 +        val sdkAccount = snapshot.account
 +        return when {
-@@ -483 +650 @@ class AccountDataSourceImpl(
+@@ -483 +657 @@ class AccountDataSourceImpl(
 -                    transparentAddress = snapshot.transparentAddress,
 +                    transparentAddress = requireNotNull(snapshot.transparentAddress),
-@@ -487,3 +654,5 @@ class AccountDataSourceImpl(
+@@ -487,3 +661,5 @@ class AccountDataSourceImpl(
 -                    isSelected = snapshot.isSelected,
 -                    deviceIdentity = ledgerBinding?.deviceIdentityEncoding,
 -                    zip32AccountIndex = ledgerBinding?.zip32AccountIndex,
@@ -50959,17 +51061,17 @@ index 4d388e80f..c5bfc595e 100644
 +                    isSelected = isSelected,
 +                    deviceIdentity = snapshot.ledgerBinding?.deviceIdentityEncoding,
 +                    zip32AccountIndex = snapshot.ledgerBinding?.zip32AccountIndex,
-@@ -497 +666 @@ class AccountDataSourceImpl(
+@@ -497 +673 @@ class AccountDataSourceImpl(
 -                    transparentAddress = snapshot.transparentAddress,
 +                    transparentAddress = requireNotNull(snapshot.transparentAddress),
-@@ -501 +670,3 @@ class AccountDataSourceImpl(
+@@ -501 +677,3 @@ class AccountDataSourceImpl(
 -                    isSelected = snapshot.isSelected,
 +                    transparentLocked = snapshot.balance?.unshieldedLocked,
 +                    pqBalance = snapshot.balance?.tpq,
 +                    isSelected = isSelected,
-@@ -506 +676,0 @@ class AccountDataSourceImpl(
+@@ -506 +683,0 @@ class AccountDataSourceImpl(
 -                val customName = sdkAccount.accountName?.takeIf { it.isNotBlank() }
-@@ -515,3 +685,5 @@ class AccountDataSourceImpl(
+@@ -515,3 +692,5 @@ class AccountDataSourceImpl(
 -                    isSelected = snapshot.isSelected,
 -                    name = customName?.let { stringRes(it) } ?: viewOnlyContent.defaultAccountName,
 -                    customName = customName,
@@ -50978,19 +51080,19 @@ index 4d388e80f..c5bfc595e 100644
 +                    isSelected = isSelected,
 +                    name = displayName(sdkAccount),
 +                    customName = sdkAccount.customViewOnlyName(),
-@@ -526 +698 @@ class AccountDataSourceImpl(
+@@ -526 +705 @@ class AccountDataSourceImpl(
 -                    transparentAddress = snapshot.transparentAddress,
 +                    transparentAddress = requireNotNull(snapshot.transparentAddress),
-@@ -527,0 +700 @@ class AccountDataSourceImpl(
+@@ -527,0 +707 @@ class AccountDataSourceImpl(
 +                    supportsPq = snapshot.supportsPq,
-@@ -532 +705,3 @@ class AccountDataSourceImpl(
+@@ -532 +712,3 @@ class AccountDataSourceImpl(
 -                    isSelected = snapshot.isSelected,
 +                    transparentLocked = snapshot.balance?.unshieldedLocked,
 +                    pqBalance = snapshot.balance?.tpq,
 +                    isSelected = isSelected,
-@@ -535,0 +711 @@ class AccountDataSourceImpl(
+@@ -535,0 +718 @@ class AccountDataSourceImpl(
 +    }
-@@ -544,17 +720,24 @@ class AccountDataSourceImpl(
+@@ -544,17 +727,24 @@ class AccountDataSourceImpl(
 -    /**
 -     * A stored UUID that names none of [allAccounts] counts as no stored UUID, so the default account
 -     * is selected. That heals a selection [deleteAccount] could not clear, for example when the
@@ -51032,7 +51134,7 @@ index 4d388e80f..c5bfc595e 100644
 +                ledgerBinding = binding,
 +            )
 +        }
-@@ -564,16 +747,3 @@ class AccountDataSourceImpl(
+@@ -564,16 +754,3 @@ class AccountDataSourceImpl(
 -        suspend fun rotateAddress(): String {
 -            log("deriving unified address for ${sdkAccount.accountUuid}")
 -
@@ -51052,7 +51154,7 @@ index 4d388e80f..c5bfc595e 100644
 +        // ZIP 219 discourages new Sapling receivers. Legacy Sapling access is derived separately.
 +        suspend fun rotateAddress() =
 +            synchronizer.getCustomUnifiedAddress(sdkAccount, UnifiedAddressRequest.Orchard)
-@@ -582,16 +752,13 @@ class AccountDataSourceImpl(
+@@ -582,16 +759,13 @@ class AccountDataSourceImpl(
 -            send(rotateAddress())
 -
 -            launch {
@@ -51082,7 +51184,7 @@ index 4d388e80f..c5bfc595e 100644
 +                        return@collect
 +                    }
 +                    val address =
-@@ -599,4 +766,6 @@ class AccountDataSourceImpl(
+@@ -599,4 +773,6 @@ class AccountDataSourceImpl(
 -                            it.responseChannel.send(address)
 -                            it.responseChannel.close()
 -                        } catch (_: ClosedSendChannelException) {
@@ -51093,13 +51195,13 @@ index 4d388e80f..c5bfc595e 100644
 +                        } catch (e: Exception) {
 +                            it.reply.complete(null)
 +                            throw e
-@@ -603,0 +773,5 @@ class AccountDataSourceImpl(
+@@ -603,0 +780,5 @@ class AccountDataSourceImpl(
 +                    // Queued callers may still hold an account snapshot from before the last rotation.
 +                    val result = address.takeIf { next -> next != latest && it.reply.isActive && it.current() }
 +                    if (result != null) {
 +                        latest = result
 +                        send(result)
-@@ -605,8 +779,3 @@ class AccountDataSourceImpl(
+@@ -605,8 +786,3 @@ class AccountDataSourceImpl(
 -            }
 -
 -            awaitClose()
@@ -51111,10 +51213,10 @@ index 4d388e80f..c5bfc595e 100644
 +                    it.reply.complete(result)
 +                }
 +        }.retryWhen { _, attempt ->
-@@ -626 +795 @@ class AccountDataSourceImpl(
+@@ -626 +802 @@ class AccountDataSourceImpl(
 -    private fun observeTransparentAddress(synchronizer: Synchronizer, sdkAccount: Account): Flow<String> =
 +    private fun observeTransparentAddress(synchronizer: Synchronizer, sdkAccount: Account): Flow<String?> =
-@@ -628 +797,12 @@ class AccountDataSourceImpl(
+@@ -628 +804,12 @@ class AccountDataSourceImpl(
 -            emit(synchronizer.getTransparentAddress(sdkAccount))
 +            emit(resolveTransparentReceiver(
 +                mayOmit = isViewOnlyAccount(sdkAccount),
@@ -51128,12 +51230,12 @@ index 4d388e80f..c5bfc595e 100644
 +                    components.hasP2pkh
 +                },
 +            ))
-@@ -649 +829,3 @@ private data class AddressRequest(
+@@ -649 +836,3 @@ private data class AddressRequest(
 -    val responseChannel: Channel<String>
 +    val engine: Synchronizer,
 +    val reply: CompletableDeferred<String?>,
 +    val current: () -> Boolean,
-@@ -652,4 +834,23 @@ private data class AddressRequest(
+@@ -652,4 +841,23 @@ private data class AddressRequest(
 -/**
 - * Everything one account's per-field flows contribute, bundled so the Ledger binding can be combined
 - * in as a further source (kotlinx's typed [combine] tops out at five).
@@ -51161,17 +51263,17 @@ index 4d388e80f..c5bfc595e 100644
 +    val isComplete: Boolean get() = rows.size == members.size
 +}
 +
-@@ -656,0 +858 @@ private data class AccountSnapshot(
+@@ -656,0 +865 @@ private data class AccountSnapshot(
 +    val account: Account,
-@@ -657,0 +860 @@ private data class AccountSnapshot(
+@@ -657,0 +867 @@ private data class AccountSnapshot(
 +    val supportsPq: Boolean,
-@@ -659 +862 @@ private data class AccountSnapshot(
+@@ -659 +869 @@ private data class AccountSnapshot(
 -    val transparentAddress: String,
 +    val transparentAddress: String?,
-@@ -661 +864 @@ private data class AccountSnapshot(
+@@ -661 +871 @@ private data class AccountSnapshot(
 -    val isSelected: Boolean,
 +    val ledgerBinding: LedgerAccountBindingData?,
-@@ -665,0 +869,15 @@ private const val RETRY_DELAY = 3L
+@@ -665,0 +876,15 @@ private const val RETRY_DELAY = 3L
 +/** Omit only a receiver the SDK confirms the view-only key does not contain. */
 +// The public SDK has no typed missing-receiver exception; confirm the key components before omitting it.
 +@Suppress("TooGenericExceptionCaught")
@@ -51187,12 +51289,12 @@ index 4d388e80f..c5bfc595e 100644
 +    if (mayOmit && !hasTransparentReceiver()) null else throw failure
 +}
 +
-@@ -670,2 +888,2 @@ private const val RETRY_DELAY = 3L
+@@ -670,2 +895,2 @@ private const val RETRY_DELAY = 3L
 - * unbounded wait can hang indefinitely; on timeout the caller falls back to the account's current
 - * address.
 + * unbounded wait can hang indefinitely. This also bounds publication to Receive and Request.
 + * Only those screens can fall back to the current address. Quotes require fresh success.
-@@ -720,0 +939,3 @@ class AccountDeletionException(
+@@ -720,0 +946,3 @@ class AccountDeletionException(
 +
 +class FreshShieldedAddressUnavailableException :
 +    IllegalStateException("A fresh shielded address is unavailable. Wait for wallet synchronization and retry.")
@@ -115502,13 +115604,14 @@ index e40bbf794..6c91a1f4a 100644
 +private val TX_ID = FirstClassByteArray(ByteArray(32) { it.toByte() })
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/LedgerBindingLifecycleTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/LedgerBindingLifecycleTest.kt
 new file mode 100644
-index 000000000..47e392a1c
+index 000000000..9275c830d
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/LedgerBindingLifecycleTest.kt
-@@ -0,0 +1,301 @@
+@@ -0,0 +1,334 @@
 +package co.electriccoin.zcash.ui.common.datasource
 +
 +import cash.z.ecc.android.sdk.Synchronizer
++import cash.z.ecc.android.sdk.exception.InitializeException
 +import cash.z.ecc.android.sdk.ledger.LedgerAccountPairing
 +import cash.z.ecc.android.sdk.model.Account
 +import cash.z.ecc.android.sdk.model.AccountUuid
@@ -115555,6 +115658,34 @@ index 000000000..47e392a1c
 +    }
 +
 +    @Test
++    fun overlapOrReusedAccountIdCannotBindOrDeleteAnExistingAccount() = runBlocking {
++        val engine = mockk<Synchronizer>(relaxed = true) {
++            every { accountsFlow } returns MutableStateFlow(listOf(account))
++            every { walletBalances } returns MutableStateFlow(null)
++            coEvery { getAccounts() } returns listOf(account)
++            coEvery { findAccountSharingKeyComponents(any()) } returns mockk()
++            coEvery { importAccountByUfvk(any()) } returns account
++        }
++        val bindings = mockk<LedgerAccountBindingProvider>(relaxed = true)
++        val source = dataSource(engine, bindings)
++        suspend fun rejectBoth() {
++            assertFailsWith<InitializeException.ImportAccountCollisionException> {
++                source.importLedgerAccount(mockk(relaxed = true), null)
++            }
++            assertFailsWith<InitializeException.ImportAccountCollisionException> {
++                source.importKeystoneAccount("uview1synthetic", "00".repeat(32), 0L, null)
++            }
++        }
++        rejectBoth()
++        coVerify(exactly = 0) { engine.importAccountByUfvk(any()) }
++        coEvery { engine.findAccountSharingKeyComponents(any()) } returns null
++        rejectBoth()
++        coVerify(exactly = 2) { engine.importAccountByUfvk(any()) }
++        coVerify(exactly = 0) { bindings.save(any(), any(), any()) }
++        coVerify(exactly = 0) { engine.deleteAccount(any()) }
++    }
++
++    @Test
 +    fun aBindingThatCannotBeStoredRollsBackTheImportInsteadOfKeepingAnUnsignableAccount() =
 +        runBlocking {
 +            val importedUuid = AccountUuid.new(ByteArray(16) { (it + 1).toByte() })
@@ -115567,6 +115698,7 @@ index 000000000..47e392a1c
 +                    every { accountsFlow } returns MutableStateFlow(listOf(account))
 +                    every { walletBalances } returns MutableStateFlow(null)
 +                    coEvery { getAccounts() } returns listOf(account)
++                    coEvery { findAccountSharingKeyComponents(any()) } returns null
 +                    coEvery { importAccountByUfvk(any()) } returns imported
 +                    coEvery { deleteAccount(importedUuid) } returns true
 +                }
@@ -115601,6 +115733,7 @@ index 000000000..47e392a1c
 +                    every { accountsFlow } returns MutableStateFlow(listOf(account))
 +                    every { walletBalances } returns MutableStateFlow(null)
 +                    coEvery { getAccounts() } returns listOf(account)
++                    coEvery { findAccountSharingKeyComponents(any()) } returns null
 +                    coEvery { importAccountByUfvk(any()) } returns imported
 +                    coEvery { deleteAccount(importedUuid) } coAnswers {
 +                        delay(1)
@@ -115640,6 +115773,7 @@ index 000000000..47e392a1c
 +                    every { accountsFlow } returns MutableStateFlow(listOf(account))
 +                    every { walletBalances } returns MutableStateFlow(null)
 +                    coEvery { getAccounts() } returns listOf(account)
++                    coEvery { findAccountSharingKeyComponents(any()) } returns null
 +                    coEvery { importAccountByUfvk(any()) } returns imported
 +                    coEvery { deleteAccount(importedUuid) } throws RuntimeException("delete failed too")
 +                }
@@ -115669,6 +115803,7 @@ index 000000000..47e392a1c
 +                    every { accountsFlow } returns MutableStateFlow(listOf(account))
 +                    every { walletBalances } returns MutableStateFlow(null)
 +                    coEvery { getAccounts() } returns listOf(account)
++                    coEvery { findAccountSharingKeyComponents(any()) } returns null
 +                    coEvery { importAccountByUfvk(any()) } returns imported
 +                }
 +            val ledgerAccountBindingProvider =

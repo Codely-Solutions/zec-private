@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.datasource
 
 import cash.z.ecc.android.sdk.Synchronizer
+import cash.z.ecc.android.sdk.exception.InitializeException
 import cash.z.ecc.android.sdk.ledger.LedgerAccountPairing
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
@@ -47,6 +48,34 @@ class LedgerBindingLifecycleTest {
     }
 
     @Test
+    fun overlapOrReusedAccountIdCannotBindOrDeleteAnExistingAccount() = runBlocking {
+        val engine = mockk<Synchronizer>(relaxed = true) {
+            every { accountsFlow } returns MutableStateFlow(listOf(account))
+            every { walletBalances } returns MutableStateFlow(null)
+            coEvery { getAccounts() } returns listOf(account)
+            coEvery { findAccountSharingKeyComponents(any()) } returns mockk()
+            coEvery { importAccountByUfvk(any()) } returns account
+        }
+        val bindings = mockk<LedgerAccountBindingProvider>(relaxed = true)
+        val source = dataSource(engine, bindings)
+        suspend fun rejectBoth() {
+            assertFailsWith<InitializeException.ImportAccountCollisionException> {
+                source.importLedgerAccount(mockk(relaxed = true), null)
+            }
+            assertFailsWith<InitializeException.ImportAccountCollisionException> {
+                source.importKeystoneAccount("uview1synthetic", "00".repeat(32), 0L, null)
+            }
+        }
+        rejectBoth()
+        coVerify(exactly = 0) { engine.importAccountByUfvk(any()) }
+        coEvery { engine.findAccountSharingKeyComponents(any()) } returns null
+        rejectBoth()
+        coVerify(exactly = 2) { engine.importAccountByUfvk(any()) }
+        coVerify(exactly = 0) { bindings.save(any(), any(), any()) }
+        coVerify(exactly = 0) { engine.deleteAccount(any()) }
+    }
+
+    @Test
     fun aBindingThatCannotBeStoredRollsBackTheImportInsteadOfKeepingAnUnsignableAccount() =
         runBlocking {
             val importedUuid = AccountUuid.new(ByteArray(16) { (it + 1).toByte() })
@@ -59,6 +88,7 @@ class LedgerBindingLifecycleTest {
                     every { accountsFlow } returns MutableStateFlow(listOf(account))
                     every { walletBalances } returns MutableStateFlow(null)
                     coEvery { getAccounts() } returns listOf(account)
+                    coEvery { findAccountSharingKeyComponents(any()) } returns null
                     coEvery { importAccountByUfvk(any()) } returns imported
                     coEvery { deleteAccount(importedUuid) } returns true
                 }
@@ -93,6 +123,7 @@ class LedgerBindingLifecycleTest {
                     every { accountsFlow } returns MutableStateFlow(listOf(account))
                     every { walletBalances } returns MutableStateFlow(null)
                     coEvery { getAccounts() } returns listOf(account)
+                    coEvery { findAccountSharingKeyComponents(any()) } returns null
                     coEvery { importAccountByUfvk(any()) } returns imported
                     coEvery { deleteAccount(importedUuid) } coAnswers {
                         delay(1)
@@ -132,6 +163,7 @@ class LedgerBindingLifecycleTest {
                     every { accountsFlow } returns MutableStateFlow(listOf(account))
                     every { walletBalances } returns MutableStateFlow(null)
                     coEvery { getAccounts() } returns listOf(account)
+                    coEvery { findAccountSharingKeyComponents(any()) } returns null
                     coEvery { importAccountByUfvk(any()) } returns imported
                     coEvery { deleteAccount(importedUuid) } throws RuntimeException("delete failed too")
                 }
@@ -161,6 +193,7 @@ class LedgerBindingLifecycleTest {
                     every { accountsFlow } returns MutableStateFlow(listOf(account))
                     every { walletBalances } returns MutableStateFlow(null)
                     coEvery { getAccounts() } returns listOf(account)
+                    coEvery { findAccountSharingKeyComponents(any()) } returns null
                     coEvery { importAccountByUfvk(any()) } returns imported
                 }
             val ledgerAccountBindingProvider =
