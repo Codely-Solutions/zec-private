@@ -8,6 +8,7 @@ import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.screen.exchangerateunavailable.ExchangeRateUnavailableArgs
 import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType
+import co.electriccoin.zcash.ui.screen.receive.info.AddressReuseArgs
 import co.electriccoin.zcash.ui.screen.request.RequestArgs
 
 class NavigateToRequestZecUseCase(
@@ -23,9 +24,15 @@ class NavigateToRequestZecUseCase(
         }
     }
 
-    internal fun openFrom(entryId: String, addressTypeOrdinal: Int, permits: () -> Boolean) =
+    internal fun openFrom(
+        entryId: String,
+        addressTypeOrdinal: Int,
+        permits: () -> Boolean,
+        warnReuse: Boolean = false,
+    ) =
         navigationRouter.navigateFromVisit(entryId, permits) {
-            NavigationCommand.Forward(routes(addressTypeOrdinal))
+            val destinations = routes(addressTypeOrdinal)
+            NavigationCommand.Forward(if (warnReuse) destinations + AddressReuseArgs else destinations)
         }
 
     private fun routes(addressTypeOrdinal: Int): List<Any> {

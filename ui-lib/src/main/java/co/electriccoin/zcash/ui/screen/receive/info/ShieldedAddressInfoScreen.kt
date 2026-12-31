@@ -72,3 +72,25 @@ fun ShieldedAddressInfoScreen() {
 
 @Serializable
 data object ShieldedAddressInfoArgs
+
+@Serializable
+data object AddressReuseArgs
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AddressReuseScreen(router: NavigationRouter = koinInject()) {
+    BackHandler(onBack = router::back)
+    ZodlInfoBottomSheetView(
+        onBack = router::back,
+        primaryButton = ButtonState(
+            text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_ok),
+            onClick = router::back,
+        ),
+    ) {
+        Text(
+            text = stringResource(R.string.receive_address_reuse),
+            color = ZashiColors.Text.textPrimary,
+            style = ZashiTypography.textMd,
+        )
+    }
+}

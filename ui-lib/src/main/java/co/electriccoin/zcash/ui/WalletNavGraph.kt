@@ -136,6 +136,8 @@ import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType
 import co.electriccoin.zcash.ui.screen.receive.ReceiveArgs
 import co.electriccoin.zcash.ui.screen.receive.ReceiveScreen
 import co.electriccoin.zcash.ui.screen.receive.info.ShieldedAddressInfoArgs
+import co.electriccoin.zcash.ui.screen.receive.info.AddressReuseArgs
+import co.electriccoin.zcash.ui.screen.receive.info.AddressReuseScreen
 import co.electriccoin.zcash.ui.screen.receive.info.ShieldedAddressInfoScreen
 import co.electriccoin.zcash.ui.screen.receive.info.TransparentAddressInfoArgs
 import co.electriccoin.zcash.ui.screen.receive.info.TransparentAddressInfoScreen
@@ -392,6 +394,7 @@ fun NavGraphBuilder.walletNavGraph(
         composable<ThemeSettingsArgs> { ThemeSettingsScreen() }
         dialogComposable<ThemeDarkLookArgs> { ThemeDarkLookScreen(it.toRoute()) }
         composable<TorOptInArgs> { TorOptInScreen() }
+        dialogComposable<AddressReuseArgs> { AddressReuseScreen() }
         dialogComposable<ShieldedAddressInfoArgs> { ShieldedAddressInfoScreen() }
         dialogComposable<TransparentAddressInfoArgs> { TransparentAddressInfoScreen() }
         composable<ExchangeRateOptInArgs> { ExchangeRateOptInScreen() }

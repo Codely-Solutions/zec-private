@@ -8,6 +8,7 @@ import co.electriccoin.zcash.ui.common.datasource.FreshShieldedAddressUnavailabl
 import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType
 import co.electriccoin.zcash.ui.screen.receive.ReceiveArgs
+import co.electriccoin.zcash.ui.screen.receive.info.AddressReuseArgs
 import co.electriccoin.zcash.ui.screen.request.RequestArgs
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -21,17 +22,17 @@ class NavigateToReceiveUseCase(
     private val navigateToRequestZec: NavigateToRequestZecUseCase,
     private val showError: ShowErrorUseCase,
 ) {
-    suspend operator fun invoke() = rotateFor(ReceiveArgs::class) { origin ->
+    suspend operator fun invoke() = rotateFor(ReceiveArgs::class) { origin, warn ->
         navigationRouter.navigateFromVisit(origin.entryId, origin.isCurrent) {
-            NavigationCommand.Forward(listOf(ReceiveArgs))
+            NavigationCommand.Forward(listOfNotNull(ReceiveArgs, AddressReuseArgs.takeIf { warn }))
         }
     }
 
-    suspend fun requestShielded() = rotateFor(RequestArgs::class) { origin ->
-        navigateToRequestZec.openFrom(origin.entryId, ReceiveAddressType.Unified.ordinal, origin.isCurrent)
+    suspend fun requestShielded() = rotateFor(RequestArgs::class) { origin, warn ->
+        navigateToRequestZec.openFrom(origin.entryId, ReceiveAddressType.Unified.ordinal, origin.isCurrent, warn)
     }
 
-    private suspend fun rotateFor(destination: KClass<*>, open: (NavigationOrigin) -> Unit) {
+    private suspend fun rotateFor(destination: KClass<*>, open: (NavigationOrigin, Boolean) -> Unit) {
         val visit = navigationRouter.origins?.captureOrigin(destination) ?: return
         val revision = accountDataSource.selectionRevision
         val origin = NavigationOrigin(visit.entryId) {
@@ -42,11 +43,8 @@ class NavigateToReceiveUseCase(
         val failure = result.exceptionOrNull()
         if (origin.isCurrent()) {
             when (failure) {
-                null -> open(origin)
-                is FreshShieldedAddressUnavailableException -> {
-                    showError(stringRes(R.string.receive_address_reuse))
-                    open(origin)
-                }
+                null -> open(origin, false)
+                is FreshShieldedAddressUnavailableException -> open(origin, true)
                 is CancellationException -> showError(stringRes(R.string.receive_address_unavailable))
                 else -> throw failure
             }

@@ -12,6 +12,6 @@
     <string name="tor_protection_restart_message">Fuerza la detención de ZEC Private en los ajustes de Android y vuelve a abrirla.</string>
     <string name="tor_protection_open_android_settings">Abrir los ajustes de Android</string>
     <string name="tor_protection_gift_restart">No se guardó el ajuste de Tor. Fuerza la detención de la aplicación en Ajustes de Android, vuelve a abrirla e inténtalo de nuevo.</string>
-    <string name="receive_address_reuse">Esta dirección podría haberse usado antes. Vuelve a abrir la pantalla para obtener otra.</string>
+    <string name="receive_address_reuse">Es posible que ya hayas usado esta dirección. Quienes comparen direcciones podrían relacionar sus pagos contigo. Para obtener una dirección nueva, vuelve atrás e inténtalo de nuevo.</string>
     <string name="receive_address_unavailable">No se pudo obtener una dirección para recibir. Espera a que la billetera se vuelva a conectar e inténtalo de nuevo.</string>
 </resources>

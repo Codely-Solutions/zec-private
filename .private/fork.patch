@@ -49864,7 +49864,7 @@ index 000000000..ad5b310f6
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
-index 4b540bea1..b9a6592c1 100644
+index 4b540bea1..89e7f0081 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui
@@ -49891,35 +49891,38 @@ index 4b540bea1..b9a6592c1 100644
 -import co.electriccoin.zcash.ui.screen.home.resyncing.AndroidWalletResyncingInfo
 @@ -116 +112,0 @@ import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldFundsInfo
 -import co.electriccoin.zcash.ui.screen.home.syncing.AndroidWalletSyncingInfo
-@@ -151,0 +148 @@ import co.electriccoin.zcash.ui.screen.redeemgift.paste.PasteGiftCardLinkScreen
+@@ -142,0 +139,2 @@ import co.electriccoin.zcash.ui.screen.receive.info.ShieldedAddressInfoArgs
++import co.electriccoin.zcash.ui.screen.receive.info.AddressReuseArgs
++import co.electriccoin.zcash.ui.screen.receive.info.AddressReuseScreen
+@@ -151,0 +150 @@ import co.electriccoin.zcash.ui.screen.redeemgift.paste.PasteGiftCardLinkScreen
 +import co.electriccoin.zcash.ui.screen.redeemgift.rememberGiftScreenOrigin
-@@ -171,0 +169 @@ import co.electriccoin.zcash.ui.screen.scan.thirdparty.ThirdPartyScan
+@@ -171,0 +171 @@ import co.electriccoin.zcash.ui.screen.scan.thirdparty.ThirdPartyScan
 +import co.electriccoin.zcash.ui.screen.scankeystone.BoundKeystoneScanArgs
-@@ -179,0 +178 @@ import co.electriccoin.zcash.ui.screen.send.WrapSend
+@@ -179,0 +180 @@ import co.electriccoin.zcash.ui.screen.send.WrapSend
 +import co.electriccoin.zcash.ui.screen.signkeystonetransaction.BoundKeystoneSignArgs
-@@ -199 +198 @@ import co.electriccoin.zcash.ui.screen.swap.lock.EphemeralLockArgs
+@@ -199 +200 @@ import co.electriccoin.zcash.ui.screen.swap.lock.EphemeralLockArgs
 -import co.electriccoin.zcash.ui.screen.swap.lock.EphemeralLockScreen
 +import co.electriccoin.zcash.ui.screen.reviewtransaction.ExpiredPaymentScreen
-@@ -233,0 +233 @@ import co.electriccoin.zcash.ui.screen.transactionnote.TransactionNote
+@@ -233,0 +235 @@ import co.electriccoin.zcash.ui.screen.transactionnote.TransactionNote
 +import co.electriccoin.zcash.ui.screen.transactionprogress.BoundTransactionProgressArgs
-@@ -240 +239,0 @@ import co.electriccoin.zcash.ui.screen.warning.viewmodel.StorageCheckViewModel
+@@ -240 +241,0 @@ import co.electriccoin.zcash.ui.screen.warning.viewmodel.StorageCheckViewModel
 -import co.electriccoin.zcash.ui.screen.whatsnew.WrapWhatsNew
-@@ -245,0 +245 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -245,0 +247 @@ fun NavGraphBuilder.walletNavGraph(
 +    navController: NavController,
-@@ -268,3 +268,2 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -268,3 +270,2 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable<WalletBackup> { AndroidWalletBackup(it.toRoute()) }
 -        composable<FeedbackArgs> { FeedbackScreen() }
 -        composable<ResetZashiArgs> { ResetZashiScreen() }
 +        composable<WalletBackup> { entry -> AndroidWalletBackup(entry.toRoute(), entry) }
 +        composable<ResetZashiArgs> { ResetZashiScreen(it) }
-@@ -272,2 +271,4 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -272,2 +273,4 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable(NavigationTargets.WHATS_NEW) { WrapWhatsNew() }
 -        dialogComposable<IntegrationsArgs> { IntegrationsScreen() }
 +        composable<co.electriccoin.zcash.ui.screen.donation.DonationArgs> {
 +            co.electriccoin.zcash.ui.screen.donation.DonationScreen(it)
 +        }
 +        dialogComposable<IntegrationsArgs> { IntegrationsScreen(it) }
-@@ -276,8 +277,18 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -276,8 +279,18 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable<ScanKeystoneSignInRequest> { WrapScanKeystoneSignInRequest() }
 -        composable<ScanKeystonePCZTRequest> { WrapScanKeystonePCZTRequest() }
 -        composable<SignKeystoneTransactionArgs> { SignKeystoneTransactionScreen() }
@@ -49946,26 +49949,26 @@ index 4b540bea1..b9a6592c1 100644
 +        composable<EditAccountArgs> { EditAccountScreen(it.toRoute(), it) }
 +        composable<ScanArgs> { ScanZashiAddressScreen(it.toRoute(), it) }
 +        composable(NavigationTargets.EXPORT_PRIVATE_DATA) { WrapExportPrivateData(it) }
-@@ -293,3 +304,3 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -293,3 +306,3 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable<AddressBookArgs> { AddressBookScreen() }
 -        composable<SelectABRecipientArgs> { SelectABRecipientScreen() }
 -        composable<AddZashiABContactArgs> { AddZashiABContactScreen(it.toRoute()) }
 +        composable<AddressBookArgs> { AddressBookScreen(navController, it) }
 +        composable<SelectABRecipientArgs> { SelectABRecipientScreen(navController, it) }
 +        composable<AddZashiABContactArgs> { AddZashiABContactScreen(it.toRoute(), it) }
-@@ -302 +313 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -302 +315 @@ fun NavGraphBuilder.walletNavGraph(
 -            QrCodeScreen(addressType)
 +            QrCodeScreen(addressType, backStackEntry)
-@@ -304 +315 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -304 +317 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable<RequestArgs> { RequestScreen(it.toRoute()) }
 +        composable<RequestArgs> { RequestScreen(it.toRoute(), it) }
-@@ -324,2 +335,3 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -324,2 +337,3 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable<ReviewTransactionArgs> { AndroidReviewTransaction() }
 -        composable<TransactionProgressArgs> { TransactionProgressScreen(it.toRoute()) }
 +        composable<ReviewTransactionArgs> { AndroidReviewTransaction(it.toRoute(), it) }
 +        composable<TransactionProgressArgs> { TransactionProgressScreen(BoundTransactionProgressArgs(null), it.id) }
 +        composable<BoundTransactionProgressArgs> { TransactionProgressScreen(it.toRoute(), it.id) }
-@@ -328,5 +340,7 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -328,5 +342,7 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable<TransactionDetailArgs> { TransactionDetailScreen(it.toRoute()) }
 -        dialogComposable<TransactionNote> { AndroidTransactionNote(it.toRoute()) }
 -        composable<TaxExport> { AndroidTaxExport() }
@@ -49978,10 +49981,10 @@ index 4b540bea1..b9a6592c1 100644
 +        composable<TaxExport> { AndroidTaxExport(it) }
 +        composable<ReceiveArgs> { ReceiveScreen(it) }
 +        composable<Send> { WrapSend(it.toRoute(), it) }
-@@ -337 +351 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -337 +353 @@ fun NavGraphBuilder.walletNavGraph(
 -        dialogComposable<SeedBackupInfo> { AndroidWalletBackupInfo() }
 +        walletBackupInfoDestination(navController)
-@@ -339,4 +353,4 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -339,4 +355,4 @@ fun NavGraphBuilder.walletNavGraph(
 -        dialogComposable<WalletDisconnectedInfo> { AndroidWalletDisconnectedInfo() }
 -        dialogComposable<WalletRestoringInfo> { AndroidWalletRestoringInfo() }
 -        dialogComposable<WalletSyncingInfo> { AndroidWalletSyncingInfo() }
@@ -49990,15 +49993,15 @@ index 4b540bea1..b9a6592c1 100644
 +        dialogComposable<WalletRestoringInfo> { WalletScanInfo(it) }
 +        dialogComposable<WalletSyncingInfo> { WalletScanInfo(it) }
 +        dialogComposable<WalletResyncingInfo> { WalletScanInfo(it) }
-@@ -344,2 +358,2 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -344,2 +360,2 @@ fun NavGraphBuilder.walletNavGraph(
 -        dialogComposable<ErrorDialog> { AndroidErrorDialog() }
 -        dialogComposable<ErrorBottomSheet> { AndroidErrorBottomSheet() }
 +        dialogComposable<ErrorDialog> { AndroidErrorDialog(it) }
 +        dialogComposable<ErrorBottomSheet> { AndroidErrorBottomSheet(it) }
-@@ -347 +361 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -347 +363 @@ fun NavGraphBuilder.walletNavGraph(
 -        dialogComposable<SyncErrorArgs> { SyncErrorScreen() }
 +        dialogComposable<SyncErrorArgs> { SyncErrorScreen(it) }
-@@ -351,7 +365,9 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -351,7 +367,9 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable<ThirdPartyScan> { AndroidThirdPartyScan() }
 -        composable<ScanGiftCardArgs> { ScanGiftCardScreen(it.toRoute()) }
 -        composable<PasteGiftCardLinkArgs> { PasteGiftCardLinkScreen() }
@@ -50015,10 +50018,10 @@ index 4b540bea1..b9a6592c1 100644
 +        dialogComposable<CurrencyConversionPickerArgs> {
 +            CurrencyConversionPickerScreen(it.toRoute(), navController, it)
 +        }
-@@ -359 +375 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -359 +377 @@ fun NavGraphBuilder.walletNavGraph(
 -        dialogComposable<SwapSlippageArgs> { SwapSlippageScreen(it.toRoute()) }
 +        dialogComposable<SwapSlippageArgs> { SwapSlippageScreen(it.toRoute(), navController, it) }
-@@ -364,6 +380,11 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -364,6 +382,11 @@ fun NavGraphBuilder.walletNavGraph(
 -        dialogComposable<SwapQuoteArgs> { SwapQuoteScreen() }
 -        composable<ScanGenericAddressArgs> { ScanGenericAddressScreen(it.toRoute()) }
 -        composable<SelectABSwapRecipientArgs> { SelectSwapABRecipientScreen(it.toRoute()) }
@@ -50036,13 +50039,15 @@ index 4b540bea1..b9a6592c1 100644
 +        composable<UpdateABContactByIdentityArgs> {
 +            UpdateGenericABContactScreen(it.toRoute<UpdateABContactByIdentityArgs>(), it)
 +        }
-@@ -379,2 +400,3 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -373,0 +397 @@ fun NavGraphBuilder.walletNavGraph(
++        dialogComposable<AddressReuseArgs> { AddressReuseScreen() }
+@@ -379,2 +403,3 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable<ORSwapConfirmationArgs> { ORSwapConfirmationScreen() }
 -        composable<SwapDetailArgs> { SwapDetailScreen(it.toRoute()) }
 +        composable<BoundDepositArgs> { entry -> ORSwapConfirmationScreen(entry) }
 +        composable<ORSwapConfirmationArgs> { entry -> ORSwapConfirmationScreen(entry) }
 +        composable<SwapDetailArgs> { SwapDetailScreen(it.toRoute(), it) }
-@@ -382,9 +404,6 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -382,9 +407,6 @@ fun NavGraphBuilder.walletNavGraph(
 -        dialogComposable<SwapSupportArgs> { SwapSupportScreen(it.toRoute()) }
 -        dialogComposable<SwapQuoteMismatchArgs> { SwapQuoteMismatchScreen(it.toRoute()) }
 -        dialogComposable<EphemeralHotfixArgs> { EphemeralHotfixScreen(it.toRoute()) }
@@ -50058,7 +50063,7 @@ index 4b540bea1..b9a6592c1 100644
 +        dialogComposable<EnhancementHotfixArgs> { EnhancementHotfixScreen(it) }
 +        dialogComposable<EphemeralLockArgs> { ExpiredPaymentScreen(it, navigationRouter) }
 +        debugWalletRoutes()
-@@ -413,0 +433,9 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -413,0 +436,9 @@ fun NavGraphBuilder.walletNavGraph(
 +
 +internal fun NavGraphBuilder.debugWalletRoutes() {
 +    if (BuildConfig.DEBUG) {
@@ -66325,7 +66330,7 @@ index 3161ddbfe..70f170920 100644
 -        //     navigateToError(ErrorArgs.General(e))
 -        // }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToReceiveUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToReceiveUseCase.kt
-index 4ba3d6781..ed72e530f 100644
+index 4ba3d6781..d89310a3a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToReceiveUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToReceiveUseCase.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -66335,33 +66340,34 @@ index 4ba3d6781..ed72e530f 100644
 +import co.electriccoin.zcash.ui.common.datasource.FreshShieldedAddressUnavailableException
 +import co.electriccoin.zcash.ui.navigateFromVisit
 +import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType
-@@ -5,0 +11,6 @@ import co.electriccoin.zcash.ui.screen.receive.ReceiveArgs
+@@ -5,0 +11,7 @@ import co.electriccoin.zcash.ui.screen.receive.ReceiveArgs
++import co.electriccoin.zcash.ui.screen.receive.info.AddressReuseArgs
 +import co.electriccoin.zcash.ui.screen.request.RequestArgs
 +import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.design.util.stringRes
 +import kotlinx.coroutines.CancellationException
 +import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
 +import kotlin.reflect.KClass
-@@ -9 +20,3 @@ class NavigateToReceiveUseCase(
+@@ -9 +21,3 @@ class NavigateToReceiveUseCase(
 -    private val accountDataSource: AccountDataSource
 +    private val accountDataSource: AccountDataSource,
 +    private val navigateToRequestZec: NavigateToRequestZecUseCase,
 +    private val showError: ShowErrorUseCase,
-@@ -11,3 +24,30 @@ class NavigateToReceiveUseCase(
+@@ -11,3 +25,27 @@ class NavigateToReceiveUseCase(
 -    suspend operator fun invoke() {
 -        accountDataSource.requestNextShieldedAddress()
 -        navigationRouter.forward(ReceiveArgs)
-+    suspend operator fun invoke() = rotateFor(ReceiveArgs::class) { origin ->
++    suspend operator fun invoke() = rotateFor(ReceiveArgs::class) { origin, warn ->
 +        navigationRouter.navigateFromVisit(origin.entryId, origin.isCurrent) {
-+            NavigationCommand.Forward(listOf(ReceiveArgs))
++            NavigationCommand.Forward(listOfNotNull(ReceiveArgs, AddressReuseArgs.takeIf { warn }))
 +        }
 +    }
 +
-+    suspend fun requestShielded() = rotateFor(RequestArgs::class) { origin ->
-+        navigateToRequestZec.openFrom(origin.entryId, ReceiveAddressType.Unified.ordinal, origin.isCurrent)
++    suspend fun requestShielded() = rotateFor(RequestArgs::class) { origin, warn ->
++        navigateToRequestZec.openFrom(origin.entryId, ReceiveAddressType.Unified.ordinal, origin.isCurrent, warn)
 +    }
 +
-+    private suspend fun rotateFor(destination: KClass<*>, open: (NavigationOrigin) -> Unit) {
++    private suspend fun rotateFor(destination: KClass<*>, open: (NavigationOrigin, Boolean) -> Unit) {
 +        val visit = navigationRouter.origins?.captureOrigin(destination) ?: return
 +        val revision = accountDataSource.selectionRevision
 +        val origin = NavigationOrigin(visit.entryId) {
@@ -66372,11 +66378,8 @@ index 4ba3d6781..ed72e530f 100644
 +        val failure = result.exceptionOrNull()
 +        if (origin.isCurrent()) {
 +            when (failure) {
-+                null -> open(origin)
-+                is FreshShieldedAddressUnavailableException -> {
-+                    showError(stringRes(R.string.receive_address_reuse))
-+                    open(origin)
-+                }
++                null -> open(origin, false)
++                is FreshShieldedAddressUnavailableException -> open(origin, true)
 +                is CancellationException -> showError(stringRes(R.string.receive_address_unavailable))
 +                else -> throw failure
 +            }
@@ -66443,17 +66446,25 @@ index 215fbe03c..000000000
 -    }
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestZecUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestZecUseCase.kt
-index db2346d13..3fb2985e2 100644
+index db2346d13..90d0d7447 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestZecUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestZecUseCase.kt
 @@ -3,0 +4 @@ import cash.z.ecc.android.sdk.model.FiatCurrency
 +import co.electriccoin.zcash.ui.NavigationCommand
 @@ -6,0 +8 @@ import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 +import co.electriccoin.zcash.ui.navigateFromVisit
-@@ -23,0 +26,10 @@ class NavigateToRequestZecUseCase(
-+    internal fun openFrom(entryId: String, addressTypeOrdinal: Int, permits: () -> Boolean) =
+@@ -8,0 +11 @@ import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType
++import co.electriccoin.zcash.ui.screen.receive.info.AddressReuseArgs
+@@ -23,0 +27,16 @@ class NavigateToRequestZecUseCase(
++    internal fun openFrom(
++        entryId: String,
++        addressTypeOrdinal: Int,
++        permits: () -> Boolean,
++        warnReuse: Boolean = false,
++    ) =
 +        navigationRouter.navigateFromVisit(entryId, permits) {
-+            NavigationCommand.Forward(routes(addressTypeOrdinal))
++            val destinations = routes(addressTypeOrdinal)
++            NavigationCommand.Forward(if (warnReuse) destinations + AddressReuseArgs else destinations)
 +        }
 +
 +    private fun routes(addressTypeOrdinal: Int): List<Any> {
@@ -85929,6 +85940,33 @@ index 31b503b72..5bd47e21b 100644
 -            appBarState = ZashiMainTopAppBarStateFixture.new()
 -        )
 -    }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/receive/info/ShieldedAddressInfoScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/receive/info/ShieldedAddressInfoScreen.kt
+index 54eaab6cd..b7c21ac77 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/receive/info/ShieldedAddressInfoScreen.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/receive/info/ShieldedAddressInfoScreen.kt
+@@ -74,0 +75,22 @@ data object ShieldedAddressInfoArgs
++
++@Serializable
++data object AddressReuseArgs
++
++@OptIn(ExperimentalMaterial3Api::class)
++@Composable
++internal fun AddressReuseScreen(router: NavigationRouter = koinInject()) {
++    BackHandler(onBack = router::back)
++    ZodlInfoBottomSheetView(
++        onBack = router::back,
++        primaryButton = ButtonState(
++            text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_ok),
++            onClick = router::back,
++        ),
++    ) {
++        Text(
++            text = stringResource(R.string.receive_address_reuse),
++            color = ZashiColors.Text.textPrimary,
++            style = ZashiTypography.textMd,
++        )
++    }
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/GiftCardStatusState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/GiftCardStatusState.kt
 index 7a106cfe8..cb113966e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/GiftCardStatusState.kt
@@ -108341,7 +108379,7 @@ index 000000000..2e776329d
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values-es/wallet_initialization_strings.xml b/ui-lib/src/main/res/ui/common/values-es/wallet_initialization_strings.xml
 new file mode 100644
-index 000000000..7e1f01957
+index 000000000..63e70bf4f
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values-es/wallet_initialization_strings.xml
 @@ -0,0 +1,17 @@
@@ -108359,7 +108397,7 @@ index 000000000..7e1f01957
 +    <string name="tor_protection_restart_message">Fuerza la detención de ZEC Private en los ajustes de Android y vuelve a abrirla.</string>
 +    <string name="tor_protection_open_android_settings">Abrir los ajustes de Android</string>
 +    <string name="tor_protection_gift_restart">No se guardó el ajuste de Tor. Fuerza la detención de la aplicación en Ajustes de Android, vuelve a abrirla e inténtalo de nuevo.</string>
-+    <string name="receive_address_reuse">Esta dirección podría haberse usado antes. Vuelve a abrir la pantalla para obtener otra.</string>
++    <string name="receive_address_reuse">Es posible que ya hayas usado esta dirección. Quienes comparen direcciones podrían relacionar sus pagos contigo. Para obtener una dirección nueva, vuelve atrás e inténtalo de nuevo.</string>
 +    <string name="receive_address_unavailable">No se pudo obtener una dirección para recibir. Espera a que la billetera se vuelva a conectar e inténtalo de nuevo.</string>
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values-es/wallet_reliability_strings.xml b/ui-lib/src/main/res/ui/common/values-es/wallet_reliability_strings.xml
@@ -108572,7 +108610,7 @@ index 000000000..f7dd35a37
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/wallet_initialization_strings.xml b/ui-lib/src/main/res/ui/common/values/wallet_initialization_strings.xml
 new file mode 100644
-index 000000000..96e87869f
+index 000000000..0a32db55d
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values/wallet_initialization_strings.xml
 @@ -0,0 +1,17 @@
@@ -108590,7 +108628,7 @@ index 000000000..96e87869f
 +    <string name="tor_protection_restart_message">Force stop ZEC Private in Android Settings, then reopen it.</string>
 +    <string name="tor_protection_open_android_settings">Open Android Settings</string>
 +    <string name="tor_protection_gift_restart">Tor setting not saved. Force stop the app in Android Settings, reopen it and try again.</string>
-+    <string name="receive_address_reuse">This address may have been used before. Reopen for a new one.</string>
++    <string name="receive_address_reuse">This address may have been used before. Senders who compare addresses could link their payments to you. For a new address, go back and try again.</string>
 +    <string name="receive_address_unavailable">Couldn’t get a receiving address. Wait for the wallet to reconnect, then try again.</string>
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/wallet_reliability_strings.xml b/ui-lib/src/main/res/ui/common/values/wallet_reliability_strings.xml
@@ -129376,22 +129414,21 @@ index b26eef1cd..37a4013a7 100644
 -            assertEquals(state, useCase().first())
 -        }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestZecUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestZecUseCaseTest.kt
-index 91626b622..0d9659841 100644
+index 91626b622..c2d0b8fc5 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestZecUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestZecUseCaseTest.kt
-@@ -3,0 +4,11 @@ import androidx.navigation.NavBackStackEntry
+@@ -3,0 +4,10 @@ import androidx.navigation.NavBackStackEntry
 +import co.electriccoin.zcash.ui.NavigationOrigin
 +import co.electriccoin.zcash.ui.NavigationOrigins
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.datasource.FreshShieldedAddressUnavailableException
-+import co.electriccoin.zcash.ui.design.util.StringResource
-+import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.screen.receive.info.AddressReuseArgs
 +import co.electriccoin.zcash.ui.screen.receive.ReceiveArgs
 +import io.mockk.coEvery
 +import io.mockk.every
 +import io.mockk.mockk
 +import kotlinx.coroutines.test.runTest
-@@ -28,0 +40,94 @@ class NavigateToRequestZecUseCaseTest {
+@@ -28,0 +39,90 @@ class NavigateToRequestZecUseCaseTest {
 +    @Test
 +    fun showRetryOnlyIfTheUserIsStillOnTheSameAccount() = runTest {
 +        val router = RequestFakeNavigationRouter()
@@ -129423,28 +129460,24 @@ index 91626b622..0d9659841 100644
 +        )
 +        router.origins.bindOrigin { NavigationOrigin("home") { true } }
 +        var revision = 0L
-+        var switched = false
 +        val accounts = mockk<AccountDataSource> {
 +            every { selectionRevision } answers { revision }
-+            coEvery { requestNextShieldedAddress() } answers {
-+                if (switched) revision++
-+                throw FreshShieldedAddressUnavailableException()
-+            }
++            coEvery { requestNextShieldedAddress() } throws FreshShieldedAddressUnavailableException()
 +        }
 +        val warning = mockk<ShowErrorUseCase>(relaxed = true)
 +        val receive = NavigateToReceiveUseCase(router, accounts, NavigateToRequestZecUseCase(router, repo), warning)
++        val entry = mockk<NavBackStackEntry> { every { id } returns "home" }
 +        receive()
-+        kotlin.test.assertNotNull(router.queued)
-+        router.queued = null
++        val show = router.queued?.invoke(entry) as NavigationCommand.FromEntry
++        assertEquals(NavigationCommand.Forward(listOf(ReceiveArgs, AddressReuseArgs)), show.resolve(entry))
 +        receive.requestShielded()
-+        kotlin.test.assertNotNull(router.queued)
-+        router.queued = null
-+        switched = true
-+        receive()
-+        assertEquals(null, router.queued)
-+        io.mockk.verify(exactly = 2) {
-+            warning(match { (it as StringResource.ByResource).resource == R.string.receive_address_reuse })
-+        }
++        val request = router.queued?.invoke(entry) as NavigationCommand.FromEntry
++        val routes = listOf(RequestArgs(ReceiveAddressType.Unified.ordinal), ExchangeRateUnavailableArgs, AddressReuseArgs)
++        assertEquals(NavigationCommand.Forward(routes), request.resolve(entry))
++        revision++
++        assertEquals(null, show.resolve(entry))
++        assertEquals(null, request.resolve(entry))
++        io.mockk.verify(exactly = 0) { warning(any()) }
 +    }
 +
 +    @Test
@@ -129486,10 +129519,10 @@ index 91626b622..0d9659841 100644
 +        assertEquals(null, router.queued)
 +    }
 +
-@@ -84,0 +190,2 @@ private class RequestFakeNavigationRouter : NavigationRouter {
+@@ -84,0 +185,2 @@ private class RequestFakeNavigationRouter : NavigationRouter {
 +    override val origins = NavigationOrigins()
 +    var queued: ((NavBackStackEntry?) -> NavigationCommand?)? = null
-@@ -101 +208,3 @@ private class RequestFakeNavigationRouter : NavigationRouter {
+@@ -101 +203,3 @@ private class RequestFakeNavigationRouter : NavigationRouter {
 -    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
 +    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
 +        queued = block
@@ -143619,6 +143652,52 @@ index 84ae9d368..f6d6103e0 100644
 +    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
 +        pending = block
 +    }
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/receive/ReceiveAddressNoticeTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/receive/ReceiveAddressNoticeTest.kt
+new file mode 100644
+index 000000000..fab094ae8
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/receive/ReceiveAddressNoticeTest.kt
+@@ -0,0 +1,40 @@
++package co.electriccoin.zcash.ui.screen.receive
++
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.screen.receive.info.AddressReuseScreen
++import io.mockk.mockk
++import io.mockk.verify
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34], qualifiers = "w360dp-h640dp")
++class ReceiveAddressNoticeTest {
++    @get:Rule val compose = createComposeRule()
++
++    @Test
++    fun explainsLinkability() = checkNotice("compare addresses")
++
++    @Test
++    @Config(qualifiers = "es-w360dp-h640dp")
++    fun explainsLinkabilityInSpanish() = checkNotice("comparen direcciones")
++
++    private fun checkNotice(reason: String) {
++        val router = mockk<NavigationRouter>(relaxed = true)
++        compose.setContent { ZcashTheme { AddressReuseScreen(router) } }
++        compose.onNodeWithText(reason, substring = true).assertIsDisplayed()
++        val ok = RuntimeEnvironment.getApplication().getString(co.electriccoin.zcash.ui.design.R.string.general_ok)
++        compose.onNodeWithText(ok).assertIsDisplayed().performClick()
++        compose.waitForIdle()
++        verify(exactly = 1) { router.back() }
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/receive/ReceiveVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/receive/ReceiveVMTest.kt
 index 39f9284c9..692de80d5 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/receive/ReceiveVMTest.kt

@@ -5,8 +5,7 @@ import co.electriccoin.zcash.ui.NavigationOrigin
 import co.electriccoin.zcash.ui.NavigationOrigins
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.FreshShieldedAddressUnavailableException
-import co.electriccoin.zcash.ui.design.util.StringResource
-import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.screen.receive.info.AddressReuseArgs
 import co.electriccoin.zcash.ui.screen.receive.ReceiveArgs
 import io.mockk.coEvery
 import io.mockk.every
@@ -68,28 +67,24 @@ class NavigateToRequestZecUseCaseTest {
         )
         router.origins.bindOrigin { NavigationOrigin("home") { true } }
         var revision = 0L
-        var switched = false
         val accounts = mockk<AccountDataSource> {
             every { selectionRevision } answers { revision }
-            coEvery { requestNextShieldedAddress() } answers {
-                if (switched) revision++
-                throw FreshShieldedAddressUnavailableException()
-            }
+            coEvery { requestNextShieldedAddress() } throws FreshShieldedAddressUnavailableException()
         }
         val warning = mockk<ShowErrorUseCase>(relaxed = true)
         val receive = NavigateToReceiveUseCase(router, accounts, NavigateToRequestZecUseCase(router, repo), warning)
+        val entry = mockk<NavBackStackEntry> { every { id } returns "home" }
         receive()
-        kotlin.test.assertNotNull(router.queued)
-        router.queued = null
+        val show = router.queued?.invoke(entry) as NavigationCommand.FromEntry
+        assertEquals(NavigationCommand.Forward(listOf(ReceiveArgs, AddressReuseArgs)), show.resolve(entry))
         receive.requestShielded()
-        kotlin.test.assertNotNull(router.queued)
-        router.queued = null
-        switched = true
-        receive()
-        assertEquals(null, router.queued)
-        io.mockk.verify(exactly = 2) {
-            warning(match { (it as StringResource.ByResource).resource == R.string.receive_address_reuse })
-        }
+        val request = router.queued?.invoke(entry) as NavigationCommand.FromEntry
+        val routes = listOf(RequestArgs(ReceiveAddressType.Unified.ordinal), ExchangeRateUnavailableArgs, AddressReuseArgs)
+        assertEquals(NavigationCommand.Forward(routes), request.resolve(entry))
+        revision++
+        assertEquals(null, show.resolve(entry))
+        assertEquals(null, request.resolve(entry))
+        io.mockk.verify(exactly = 0) { warning(any()) }
     }
 
     @Test
