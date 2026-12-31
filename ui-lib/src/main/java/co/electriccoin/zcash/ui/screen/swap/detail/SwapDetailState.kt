@@ -16,7 +16,7 @@ data class SwapDetailState(
     val status: TransactionDetailSwapStatusRowState,
     val depositTo: TransactionDetailInfoRowState?,
     val recipient: TransactionDetailInfoRowState,
-    val totalFees: TransactionDetailInfoRowState,
+    val outputDetail: TransactionDetailInfoRowState,
     val maxSlippage: TransactionDetailInfoRowState,
     val timestamp: TransactionDetailInfoRowState,
     val message: ZashiMessageState?,
@@ -34,6 +34,7 @@ data class SwapDetailState(
     val offlineSupport: ButtonState? = null,
     val showLiveDetails: Boolean = true,
 ) {
-    // A refund has no destination payout. Keep the labeled quote available in More.
-    val showExchangePreview get() = showLiveDetails && status.status != SwapStatus.REFUNDED
+    // A quote is not a payout. Keep it in More when a deposit falls short or is refunded.
+    val incomplete get() = status.status == SwapStatus.INCOMPLETE_DEPOSIT
+    val showExchangePreview get() = showLiveDetails && !incomplete && status.status != SwapStatus.REFUNDED
 }

@@ -59,6 +59,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
@@ -122,6 +123,9 @@ class SwapDetailVMTest {
         val saved = saved(SwapStatus.INCOMPLETE_DEPOSIT).copy(originalMinimumDeposit = BigDecimal("0.98"))
         val offline = SwapQuoteStatusData(isLoading = false, savedMetadata = saved, error = unavailable())
         val harness = harness(offline)
+        assertFalse(harness.state().showExchangePreview)
+        assertNotNull(harness.state().outputDetail.message)
+        assertEquals(stringRes(R.string.private_swap_saved_output), harness.state().outputDetail.title)
         val original = assertNotNull(harness.state().minimumDeposit)
         assertEquals(stringRes(R.string.private_original_minimum), original.title)
         val report = status(SwapStatus.INCOMPLETE_DEPOSIT)
@@ -129,6 +133,8 @@ class SwapDetailVMTest {
         harness.emit(live)
         runCurrent()
         val conflict = harness.state()
+        assertFalse(conflict.showExchangePreview)
+        assertEquals(stringRes(R.string.private_quoted_output), conflict.outputDetail.title)
         assertEquals(original.message, conflict.minimumDeposit?.message)
         assertEquals(styledStringResource(R.string.private_deposit_minimum_conflict), conflict.message?.text)
         assertNotNull(conflict.refresh)
@@ -390,7 +396,7 @@ class SwapDetailVMTest {
         assertEquals(live.originAsset.tokenTicker, details.state().transactionHeader.ticker)
         assertEquals(true, details.state().showLiveDetails)
         assertEquals(false, details.state().showExchangePreview)
-        assertNotNull(details.state().totalFees.message)
+        assertNotNull(details.state().outputDetail.message)
         val zero = status(SwapStatus.REFUNDED)
         every { zero.refundedFormatted } returns BigDecimal.ZERO
         details.emit(offline.copy(status = zero, savedMetadata = saved.copy(refund = BigDecimal.ONE)))

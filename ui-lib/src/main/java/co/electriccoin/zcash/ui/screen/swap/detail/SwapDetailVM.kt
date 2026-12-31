@@ -123,7 +123,7 @@ class SwapDetailVM(
                         )
                     } else null,
                     recipient = createRecipientState(swapData),
-                    totalFees = createQuotedOutputState(swapData),
+                    outputDetail = createOutputDetail(swapData),
                     maxSlippage = createSlippageState(swapData),
                     timestamp = swapData.updateTimeRow(),
                     message = getSwapMessage.getMessage(
@@ -190,17 +190,23 @@ class SwapDetailVM(
         }
     }
 
-    private fun createQuotedOutputState(swapData: SwapData): TransactionDetailInfoRowState =
-        TransactionDetailInfoRowState(
-            title = stringRes(R.string.private_quoted_output),
-            message =
-                swapData.status?.let {
-                    stringResByCurrencyNumber(
-                        amount = it.quotedAmountOut,
-                        ticker = it.destinationAsset.tokenTicker
-                    )
-                }?.withStyle()
+    private fun createOutputDetail(swapData: SwapData): TransactionDetailInfoRowState {
+        val live = swapData.status
+        val saved = swapData.savedMetadata?.takeIf {
+            live == null && it.status == INCOMPLETE_DEPOSIT && it.depositAddress == args.depositAddress &&
+                !it.payoutUnconfirmed && it.amountOutFormatted.signum() > 0
+        }
+        val amount = live?.quotedAmountOut ?: saved?.amountOutFormatted
+        val ticker = live?.destinationAsset?.tokenTicker ?: saved?.destination?.tokenTicker
+        return TransactionDetailInfoRowState(
+            title = stringRes(if (saved == null) R.string.private_quoted_output else R.string.private_swap_saved_output),
+            message = if (amount != null && ticker != null) {
+                stringResByCurrencyNumber(amount, ticker).withStyle()
+            } else {
+                null
+            }
         )
+    }
 
     private fun createRecipientState(swapData: SwapData): TransactionDetailInfoRowState {
         val destinationAddress = swapData.data.recipientAddress

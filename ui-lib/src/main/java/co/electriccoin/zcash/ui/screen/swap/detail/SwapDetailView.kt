@@ -70,7 +70,6 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionDetailHeader
 import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionDetailHeaderState
 import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionErrorFooter
 import co.electriccoin.zcash.ui.screen.transactiondetail.SwapTransactionIds
-import co.electriccoin.zcash.ui.screen.transactiondetail.info.RefundQuote
 import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionExplorerLinks
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoContainer
 import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoRow
@@ -155,12 +154,19 @@ fun SwapDetailView(
                                 start = 0.dp,
                                 end = 0.dp
                             ),
-                    state = state.transactionHeader
+                    state = state.transactionHeader,
+                    showAmount = !state.incomplete,
                 )
                 var isExpanded by rememberSaveable { mutableStateOf(false) }
                 Column(
                     modifier = Modifier.scaffoldPadding(paddingValues, top = 24.dp),
                 ) {
+                    if (state.incomplete) {
+                        state.message?.let {
+                            ZashiMessage(it)
+                            Spacer(16.dp)
+                        }
+                    }
                     if (state.showExchangePreview) {
                         ZashiSwapQuoteHeader(state.quoteHeader)
                         Spacer(20.dp)
@@ -187,16 +193,20 @@ fun SwapDetailView(
                             exit = shrinkVertically(shrinkTowards = Alignment.Top)
                         ) {
                             Column {
-                                RefundQuote(state.status.status, state.quoteHeader)
+                                if (state.showLiveDetails && !state.showExchangePreview && state.quoteHeader.from != null) {
+                                    ZashiSwapQuoteHeader(state.quoteHeader)
+                                }
                                 SwapTransactionIds(state.explorerLinks)
                                 SwapAddresses(state)
                                 state.refundedAmount?.let {
                                     ZashiHorizontalDivider()
                                     TransactionDetailInfoRow(it, stacked = true, selectableValue = true)
                                 }
-                                if (state.showLiveDetails) {
+                                if (state.showLiveDetails || state.outputDetail.message != null) {
                                     ZashiHorizontalDivider()
-                                    TransactionDetailInfoRow(state.totalFees, stacked = true, selectableValue = true)
+                                    TransactionDetailInfoRow(state.outputDetail, stacked = true, selectableValue = true)
+                                }
+                                if (state.showLiveDetails) {
                                     ZashiHorizontalDivider()
                                     CompositionLocalProvider(LocalBalancesAvailable provides true) {
                                         TransactionDetailInfoRow(state.maxSlippage)
@@ -207,7 +217,7 @@ fun SwapDetailView(
                         ZashiHorizontalDivider()
                         TransactionDetailInfoRow(state.timestamp, stacked = true, selectableValue = true)
                     }
-                    state.message?.let {
+                    state.message?.takeUnless { state.incomplete }?.let {
                         Spacer(8.dp)
                         ZashiMessage(it)
                     }
@@ -348,10 +358,10 @@ private fun Preview() =
                             message = stringRes("recipient").withStyle(),
                             trailingIcon = R.drawable.ic_transaction_detail_info_copy,
                         ),
-                    totalFees =
+                    outputDetail =
                         TransactionDetailInfoRowState(
                             title = stringRes("Total fees"),
-                            message = stringRes("totalFees").withStyle(),
+                            message = stringRes("outputDetail").withStyle(),
                         ),
                     maxSlippage =
                         TransactionDetailInfoRowState(

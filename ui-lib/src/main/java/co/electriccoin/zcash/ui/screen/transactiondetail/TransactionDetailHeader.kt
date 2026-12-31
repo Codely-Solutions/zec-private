@@ -39,7 +39,8 @@ import co.electriccoin.zcash.ui.design.util.withStyle
 @Composable
 fun TransactionDetailHeader(
     state: TransactionDetailHeaderState,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showAmount: Boolean = true,
 ) {
     Column(
         modifier =
@@ -65,6 +66,7 @@ fun TransactionDetailHeader(
             fontWeight = FontWeight.Medium,
             color = ZashiColors.Text.textTertiary
         )
+        if (!showAmount) return@Column
         Spacer(Modifier.height(2.dp))
         SelectionContainer {
             Row {

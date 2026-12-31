@@ -5,6 +5,12 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import co.electriccoin.zcash.ui.common.model.SwapStatus
+import co.electriccoin.zcash.ui.screen.swap.detail.SwapDetailState
+import co.electriccoin.zcash.ui.screen.swap.detail.SwapDetailView
+import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailInfoRowState
+import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailSwapStatusRowState
 import co.electriccoin.zcash.ui.screen.transactiondetail.info.SendShielded
 import co.electriccoin.zcash.ui.screen.transactiondetail.info.SendSwap
 import co.electriccoin.zcash.ui.screen.transactiondetail.info.SendSwapState
@@ -116,6 +122,42 @@ class SwapDetailAmountRenderTest {
         compose.onNodeWithText("one-time swap address", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Reload details").assertIsDisplayed().performClick()
         kotlin.test.assertEquals(1, clicks)
+    }
+
+    @Test
+    fun incompleteReceiptLeadsWithTheWarningAndKeepsTheSavedAmountInMore() {
+        val warning = co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper().getMessage(
+            null, refreshFailed = true, savedStatus = SwapStatus.INCOMPLETE_DEPOSIT,
+        )
+        val row = TransactionDetailInfoRowState(stringRes("Date"), stringRes("Today").withStyle())
+        val receipt = SwapDetailState(
+            transactionHeader = TransactionDetailHeaderState(
+                title = stringRes("Swap incomplete"),
+                amount = stringRes("12.345"),
+                icons = listOf(imageRes(R.drawable.ic_chain_placeholder)),
+            ),
+            quoteHeader = SwapQuoteHeaderState(null, null),
+            status = TransactionDetailSwapStatusRowState(stringRes("Saved status"), SwapStatus.INCOMPLETE_DEPOSIT),
+            depositTo = null,
+            recipient = row,
+            outputDetail = TransactionDetailInfoRowState(stringRes("Saved output"), stringRes("12.345 ZEC").withStyle()),
+            maxSlippage = row,
+            timestamp = row,
+            message = warning,
+            errorFooter = null,
+            infoFooter = null,
+            primaryButton = null,
+            onBack = {},
+            showLiveDetails = false,
+        )
+        compose.setContent {
+            ZcashTheme(appearanceMode = AppearanceMode.DARK) { SwapDetailView(receipt, null) }
+        }
+        compose.onNodeWithText("Tap Refresh status", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("12.345", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("More").performScrollTo().performClick()
+        compose.onNodeWithText("Saved output").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("12.345 ZEC").performScrollTo().assertIsDisplayed()
     }
 
     @Test
