@@ -108,7 +108,7 @@ class GetFilteredActivitiesUseCase(
         }
         result.copy(rows = matches, searchPending = pending, retryMemoSearch = retry)
     }.distinctUntilChanged().flowOn(Dispatchers.Default).transformLatest { result ->
-        if (result.searchPending && result.retryMemoSearch == null && result.retryHistory == null) {
+        if (result.searchPending && result.retryMemoSearch == null) {
             // Keep known matches visible while slower lookups finish.
             emit(if (result.rows.isNullOrEmpty()) ActivityResults(null) else result.copy(searchPending = false))
             delay(SEARCH_PROGRESS_DELAY_MS)

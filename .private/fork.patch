@@ -64017,7 +64017,7 @@ index adf8626c5..000000000
 -    suspend operator fun invoke() = exchangeRateRepository.state.first()
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
-index 48c238fb1..b42c6bab8 100644
+index 48c238fb1..b8be3c790 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
 @@ -4,0 +5 @@ import cash.z.ecc.android.sdk.model.TransactionId
@@ -64246,7 +64246,7 @@ index 48c238fb1..b42c6bab8 100644
 +        }
 +        result.copy(rows = matches, searchPending = pending, retryMemoSearch = retry)
 +    }.distinctUntilChanged().flowOn(Dispatchers.Default).transformLatest { result ->
-+        if (result.searchPending && result.retryMemoSearch == null && result.retryHistory == null) {
++        if (result.searchPending && result.retryMemoSearch == null) {
 +            // Keep known matches visible while slower lookups finish.
 +            emit(if (result.rows.isNullOrEmpty()) ActivityResults(null) else result.copy(searchPending = false))
 +            delay(SEARCH_PROGRESS_DELAY_MS)
