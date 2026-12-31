@@ -21,6 +21,7 @@ import co.electriccoin.zcash.ui.design.component.YearMonthWheelConfirmation
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.fixture.WalletFixture
 import co.electriccoin.zcash.ui.screen.common.BirthdayPickerState
+import co.electriccoin.zcash.ui.screen.common.recoveryStart
 import co.electriccoin.zcash.ui.screen.restore.estimation.RestoreEstimationArgs
 import co.electriccoin.zcash.ui.screen.restore.info.SeedInfo
 import kotlinx.coroutines.currentCoroutineContext
@@ -30,8 +31,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import java.time.YearMonth
-import java.time.ZoneId
-import kotlin.time.toKotlinInstant
 
 class RestoreDateVM(
     private val args: RestoreDateArgs,
@@ -79,17 +78,10 @@ class RestoreDateVM(
             if (!canEstimate()) return@guardLoading
             estimateLce.execute {
                 if (!canEstimate()) return@execute
-                val instant =
-                    yearMonth
-                        .atDay(1)
-                        .atStartOfDay()
-                        .atZone(ZoneId.systemDefault())
-                        .toInstant()
-                        .toKotlinInstant()
                 val bday =
                     SdkSynchronizer.estimateBirthdayHeight(
                         context = application,
-                        date = instant,
+                        date = yearMonth.recoveryStart(),
                         network = VersionInfo.NETWORK
                     )
                 currentCoroutineContext().ensureActive()

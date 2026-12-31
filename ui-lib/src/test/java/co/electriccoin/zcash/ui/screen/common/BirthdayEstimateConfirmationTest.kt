@@ -114,6 +114,8 @@ class BirthdayEstimateConfirmationTest {
                 val observe = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { states.collect {} }
                 try {
                     runCurrent()
+                    assertNotNull(states.value.content).onYearMonthChange(YearMonth.of(2026, 11))
+                    runCurrent()
 
                     assertNotNull(states.value.content).confirmSelection { false }
                     runCurrent()
@@ -158,7 +160,13 @@ class BirthdayEstimateConfirmationTest {
                     vm.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
                 }
             }
-            coVerify(exactly = 9) { SdkSynchronizer.estimateBirthdayHeight(any(), any(), VersionInfo.NETWORK) }
+            coVerify(exactly = 9) {
+                SdkSynchronizer.estimateBirthdayHeight(
+                    any(),
+                    kotlin.time.Instant.parse("2026-10-31T10:00:00Z"),
+                    VersionInfo.NETWORK
+                )
+            }
         } finally {
             unmockkObject(SdkSynchronizer.Companion)
             Dispatchers.resetMain()

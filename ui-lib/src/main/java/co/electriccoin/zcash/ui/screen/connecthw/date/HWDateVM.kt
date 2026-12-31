@@ -23,6 +23,7 @@ import co.electriccoin.zcash.ui.design.component.YearMonthWheelConfirmation
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.fixture.WalletFixture
 import co.electriccoin.zcash.ui.screen.common.BirthdayPickerState
+import co.electriccoin.zcash.ui.screen.common.recoveryStart
 import co.electriccoin.zcash.ui.screen.connecthw.brandingOf
 import co.electriccoin.zcash.ui.screen.connecthw.estimation.HWEstimationArgs
 import co.electriccoin.zcash.ui.screen.connecthw.height.HWHeightArgs
@@ -34,8 +35,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import java.time.YearMonth
-import java.time.ZoneId
-import kotlin.time.toKotlinInstant
 
 /**
  * Picks the month the enrolled account first transacted in, and estimates the birthday height from
@@ -103,17 +102,10 @@ class HWDateVM(
             if (!canEstimate()) return@guardLoading
             estimateLce.execute {
                 if (!canEstimate()) return@execute
-                val instant =
-                    yearMonth
-                        .atDay(1)
-                        .atStartOfDay()
-                        .atZone(ZoneId.systemDefault())
-                        .toInstant()
-                        .toKotlinInstant()
                 val bday =
                     SdkSynchronizer.estimateBirthdayHeight(
                         context = application,
-                        date = instant,
+                        date = yearMonth.recoveryStart(),
                         network = VersionInfo.NETWORK,
                     )
                 currentCoroutineContext().ensureActive()

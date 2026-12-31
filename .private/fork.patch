@@ -76007,14 +76007,22 @@ index cc829b5e8..7e87d2024 100644
 @@ -698 +620,0 @@ private fun ChooseServerPreviewValidationDialog() =
 -                    reason = stringRes("reason")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/BirthdayPickerState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/BirthdayPickerState.kt
-index 24ed2eb4d..d237ba233 100644
+index 24ed2eb4d..fda01cbe5 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/BirthdayPickerState.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/BirthdayPickerState.kt
 @@ -4,0 +5 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
 +import co.electriccoin.zcash.ui.design.component.YearMonthWheelConfirmation
-@@ -17,0 +19,2 @@ data class BirthdayPickerState(
+@@ -8,0 +10,2 @@ import java.time.YearMonth
++import java.time.ZoneOffset
++import kotlin.time.toKotlinInstant
+@@ -17,0 +21,2 @@ data class BirthdayPickerState(
 +    val wheelConfirmation: YearMonthWheelConfirmation,
 +    val confirmSelection: (isStillSelected: () -> Boolean) -> Unit,
+@@ -22,0 +28,4 @@ data class BirthdayPickerState(
++
++// The first payment may have arrived in another time zone. Start at the earliest civil midnight.
++internal fun YearMonth.recoveryStart() =
++    atDay(1).atStartOfDay().toInstant(ZoneOffset.of("+14:00")).toKotlinInstant()
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/BirthdayPickerView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/BirthdayPickerView.kt
 index 61d54cff3..de2df8981 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/BirthdayPickerView.kt
@@ -76158,7 +76166,7 @@ index 263cf2572..82d370851 100644
 -    data object ViewOnly : HWWalletEnrollment
 +    data class ViewOnly(val importId: String = "") : HWWalletEnrollment
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/date/HWDateVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/date/HWDateVM.kt
-index 32493930f..b0ccbbfe0 100644
+index 32493930f..6553b20c3 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/date/HWDateVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/date/HWDateVM.kt
 @@ -4,0 +5,2 @@ import androidx.lifecycle.ViewModel
@@ -76170,17 +76178,22 @@ index 32493930f..b0ccbbfe0 100644
 +import co.electriccoin.zcash.ui.common.model.guardLoading
 @@ -17,0 +22 @@ import co.electriccoin.zcash.ui.design.component.IconButtonState
 +import co.electriccoin.zcash.ui.design.component.YearMonthWheelConfirmation
-@@ -24,0 +30,2 @@ import co.electriccoin.zcash.ui.screen.heightinfo.HeightInfoArgs
+@@ -20,0 +26 @@ import co.electriccoin.zcash.ui.screen.common.BirthdayPickerState
++import co.electriccoin.zcash.ui.screen.common.recoveryStart
+@@ -24,0 +31,2 @@ import co.electriccoin.zcash.ui.screen.heightinfo.HeightInfoArgs
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
-@@ -48,0 +56 @@ class HWDateVM(
+@@ -30,2 +37,0 @@ import java.time.YearMonth
+-import java.time.ZoneId
+-import kotlin.time.toKotlinInstant
+@@ -48,0 +55 @@ class HWDateVM(
 +    private val wheelConfirmation = YearMonthWheelConfirmation()
-@@ -74 +81,0 @@ class HWDateVM(
+@@ -74 +80,0 @@ class HWDateVM(
 -                    onClick = { onEstimateClick(yearMonth) },
-@@ -75,0 +83,2 @@ class HWDateVM(
+@@ -75,0 +82,2 @@ class HWDateVM(
 +            wheelConfirmation = wheelConfirmation,
 +            confirmSelection = { onEstimateClick(yearMonth, it) },
-@@ -91,21 +100,32 @@ class HWDateVM(
+@@ -91,21 +99,25 @@ class HWDateVM(
 -    private fun onEstimateClick(yearMonth: YearMonth) =
 -        estimateLce.execute {
 -            val instant =
@@ -76208,17 +76221,10 @@ index 32493930f..b0ccbbfe0 100644
 +            if (!canEstimate()) return@guardLoading
 +            estimateLce.execute {
 +                if (!canEstimate()) return@execute
-+                val instant =
-+                    yearMonth
-+                        .atDay(1)
-+                        .atStartOfDay()
-+                        .atZone(ZoneId.systemDefault())
-+                        .toInstant()
-+                        .toKotlinInstant()
 +                val bday =
 +                    SdkSynchronizer.estimateBirthdayHeight(
 +                        context = application,
-+                        date = instant,
++                        date = yearMonth.recoveryStart(),
 +                        network = VersionInfo.NETWORK,
 +                    )
 +                currentCoroutineContext().ensureActive()
@@ -87805,7 +87811,7 @@ index 217012be9..000000000
 -    val onYearMonthChange: (YearMonth) -> Unit,
 -)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateVM.kt
-index a6d2baca8..1415b8ca4 100644
+index a6d2baca8..edab4392c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateVM.kt
 @@ -4,0 +5,2 @@ import androidx.lifecycle.ViewModel
@@ -87817,17 +87823,22 @@ index a6d2baca8..1415b8ca4 100644
 +import co.electriccoin.zcash.ui.common.model.guardLoading
 @@ -15,0 +20 @@ import co.electriccoin.zcash.ui.design.component.IconButtonState
 +import co.electriccoin.zcash.ui.design.component.YearMonthWheelConfirmation
-@@ -20,0 +26,2 @@ import co.electriccoin.zcash.ui.screen.restore.info.SeedInfo
+@@ -18,0 +24 @@ import co.electriccoin.zcash.ui.screen.common.BirthdayPickerState
++import co.electriccoin.zcash.ui.screen.common.recoveryStart
+@@ -20,0 +27,2 @@ import co.electriccoin.zcash.ui.screen.restore.info.SeedInfo
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
-@@ -37,0 +45 @@ class RestoreDateVM(
+@@ -26,2 +33,0 @@ import java.time.YearMonth
+-import java.time.ZoneId
+-import kotlin.time.toKotlinInstant
+@@ -37,0 +44 @@ class RestoreDateVM(
 +    private val wheelConfirmation = YearMonthWheelConfirmation()
-@@ -54 +61,0 @@ class RestoreDateVM(
+@@ -54 +60,0 @@ class RestoreDateVM(
 -                    onClick = ::onEstimateClick,
-@@ -55,0 +63,2 @@ class RestoreDateVM(
+@@ -55,0 +62,2 @@ class RestoreDateVM(
 +            wheelConfirmation = wheelConfirmation,
 +            confirmSelection = { onEstimateClick(selection, it) },
-@@ -67,16 +76,32 @@ class RestoreDateVM(
+@@ -67,16 +75,25 @@ class RestoreDateVM(
 -    private fun onEstimateClick() =
 -        estimateLce.execute {
 -            val instant =
@@ -87850,17 +87861,10 @@ index a6d2baca8..1415b8ca4 100644
 +            if (!canEstimate()) return@guardLoading
 +            estimateLce.execute {
 +                if (!canEstimate()) return@execute
-+                val instant =
-+                    yearMonth
-+                        .atDay(1)
-+                        .atStartOfDay()
-+                        .atZone(ZoneId.systemDefault())
-+                        .toInstant()
-+                        .toKotlinInstant()
 +                val bday =
 +                    SdkSynchronizer.estimateBirthdayHeight(
 +                        context = application,
-+                        date = instant,
++                        date = yearMonth.recoveryStart(),
 +                        network = VersionInfo.NETWORK
 +                    )
 +                currentCoroutineContext().ensureActive()
@@ -89237,7 +89241,7 @@ index 48d942fba..cf8f34d2d 100644
 -            confirmResync(height)
 +            check(confirmResync(height))
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/date/ResyncDateVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/date/ResyncDateVM.kt
-index d54443e9d..6b139c65c 100644
+index d54443e9d..f3215320a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/date/ResyncDateVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/date/ResyncDateVM.kt
 @@ -4,0 +5,2 @@ import androidx.lifecycle.ViewModel
@@ -89251,22 +89255,27 @@ index d54443e9d..6b139c65c 100644
 +import co.electriccoin.zcash.ui.common.model.guardLoading
 @@ -17,0 +23 @@ import co.electriccoin.zcash.ui.design.component.IconButtonState
 +import co.electriccoin.zcash.ui.design.component.YearMonthWheelConfirmation
-@@ -22,0 +29,2 @@ import co.electriccoin.zcash.ui.screen.resync.height.ResyncHeightArgs
+@@ -19,0 +26 @@ import co.electriccoin.zcash.ui.screen.common.BirthdayPickerState
++import co.electriccoin.zcash.ui.screen.common.recoveryStart
+@@ -22,0 +30,2 @@ import co.electriccoin.zcash.ui.screen.resync.height.ResyncHeightArgs
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
-@@ -38,0 +47 @@ class ResyncDateVM(
+@@ -27,2 +35,0 @@ import java.time.YearMonth
+-import java.time.ZoneId
+-import kotlin.time.toKotlinInstant
+@@ -38,0 +46 @@ class ResyncDateVM(
 +    private val wheelConfirmation = YearMonthWheelConfirmation()
-@@ -55 +64,3 @@ class ResyncDateVM(
+@@ -55 +63,3 @@ class ResyncDateVM(
 -        }.withLce(groupLce(initLce, estimateLce), errorStateMapper::mapToState)
 +        }.withLce(groupLce(initLce, estimateLce)) { error ->
 +            errorStateMapper.mapToState(error.exitOnLoadFailure(initLce, ::onBack))
 +        }
-@@ -69 +79,0 @@ class ResyncDateVM(
+@@ -69 +78,0 @@ class ResyncDateVM(
 -                onClick = { onEstimateClick(selection) },
-@@ -70,0 +81,2 @@ class ResyncDateVM(
+@@ -70,0 +80,2 @@ class ResyncDateVM(
 +        wheelConfirmation = wheelConfirmation,
 +        confirmSelection = { onEstimateClick(selection, it) },
-@@ -86,16 +98,34 @@ class ResyncDateVM(
+@@ -86,16 +97,27 @@ class ResyncDateVM(
 -    private fun onEstimateClick(yearMonth: YearMonth) =
 -        estimateLce.execute {
 -            val instant =
@@ -89291,17 +89300,10 @@ index d54443e9d..6b139c65c 100644
 +            if (!canEstimate()) return@guardLoading
 +            estimateLce.execute {
 +                if (!canEstimate()) return@execute
-+                val instant =
-+                    yearMonth
-+                        .atDay(1)
-+                        .atStartOfDay()
-+                        .atZone(ZoneId.systemDefault())
-+                        .toInstant()
-+                        .toKotlinInstant()
 +                val height =
 +                    SdkSynchronizer.estimateBirthdayHeight(
 +                        context = application,
-+                        date = instant,
++                        date = yearMonth.recoveryStart(),
 +                        network = VersionInfo.NETWORK
 +                    )
 +                currentCoroutineContext().ensureActive()
@@ -137500,10 +137502,10 @@ index b110e1944..ec8456617 100644
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/common/BirthdayEstimateConfirmationTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/common/BirthdayEstimateConfirmationTest.kt
 new file mode 100644
-index 000000000..eddd71310
+index 000000000..ac1f80862
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/common/BirthdayEstimateConfirmationTest.kt
-@@ -0,0 +1,173 @@
+@@ -0,0 +1,181 @@
 +package co.electriccoin.zcash.ui.screen.common
 +
 +import androidx.lifecycle.ViewModel
@@ -137620,6 +137622,8 @@ index 000000000..eddd71310
 +                val observe = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { states.collect {} }
 +                try {
 +                    runCurrent()
++                    assertNotNull(states.value.content).onYearMonthChange(YearMonth.of(2026, 11))
++                    runCurrent()
 +
 +                    assertNotNull(states.value.content).confirmSelection { false }
 +                    runCurrent()
@@ -137664,7 +137668,13 @@ index 000000000..eddd71310
 +                    vm.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
 +                }
 +            }
-+            coVerify(exactly = 9) { SdkSynchronizer.estimateBirthdayHeight(any(), any(), VersionInfo.NETWORK) }
++            coVerify(exactly = 9) {
++                SdkSynchronizer.estimateBirthdayHeight(
++                    any(),
++                    kotlin.time.Instant.parse("2026-10-31T10:00:00Z"),
++                    VersionInfo.NETWORK
++                )
++            }
 +        } finally {
 +            unmockkObject(SdkSynchronizer.Companion)
 +            Dispatchers.resetMain()

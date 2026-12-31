@@ -23,6 +23,7 @@ import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.component.YearMonthWheelConfirmation
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.common.BirthdayPickerState
+import co.electriccoin.zcash.ui.screen.common.recoveryStart
 import co.electriccoin.zcash.ui.screen.heightinfo.HeightInfoArgs
 import co.electriccoin.zcash.ui.screen.resync.estimation.ResyncEstimationArgs
 import co.electriccoin.zcash.ui.screen.resync.height.ResyncHeightArgs
@@ -32,8 +33,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import java.time.YearMonth
-import java.time.ZoneId
-import kotlin.time.toKotlinInstant
 
 class ResyncDateVM(
     private val args: ResyncDateArgs,
@@ -103,17 +102,10 @@ class ResyncDateVM(
             if (!canEstimate()) return@guardLoading
             estimateLce.execute {
                 if (!canEstimate()) return@execute
-                val instant =
-                    yearMonth
-                        .atDay(1)
-                        .atStartOfDay()
-                        .atZone(ZoneId.systemDefault())
-                        .toInstant()
-                        .toKotlinInstant()
                 val height =
                     SdkSynchronizer.estimateBirthdayHeight(
                         context = application,
-                        date = instant,
+                        date = yearMonth.recoveryStart(),
                         network = VersionInfo.NETWORK
                     )
                 currentCoroutineContext().ensureActive()
