@@ -25,6 +25,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsActions
 import co.electriccoin.zcash.ui.fixture.ZashiMainTopAppBarStateFixture
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
@@ -73,7 +74,9 @@ class SwapUnitLayoutTest {
         }
         val destination = compose.onNodeWithText("BTC\n$address")
         destination.performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Alice").performScrollTo().performClick()
+        val selected = compose.onNodeWithText("Alice").performScrollTo()
+        assertEquals("Quitar destinatario", selected.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
+        selected.performClick()
         destination.assertDoesNotExist()
     }
 

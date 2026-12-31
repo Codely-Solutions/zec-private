@@ -106,6 +106,7 @@ internal fun SwapRecipientField(
                     ) {
                         ZashiChipButton(
                             saved.chip,
+                            onClickLabel = stringRes(co.electriccoin.zcash.ui.R.string.swap_clear_recipient).getValue(),
                             contentPadding = PaddingValues(start = 10.dp, top = 4.5.dp, end = 4.5.dp, bottom = 4.5.dp),
                             useTint = false,
                             shape = RoundedCornerShape(6.dp),

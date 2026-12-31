@@ -4,6 +4,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
@@ -88,7 +89,7 @@ class CrossPayRecoveryLayoutTest {
             blockchain = SwapAssetTestFixture.blockchain("btc")
         )
         var removals = 0
-        val input = mutableStateOf(form().copy(selectedABContact = recipient))
+        val input = mutableStateOf(form().copy(selectedABContact = recipient, isRequestingQuote = true))
         val actions = callbacks.copy(onDeleteSelectedContactClick = {
             removals++
             input.value = input.value.copy(selectedABContact = null)
@@ -101,6 +102,11 @@ class CrossPayRecoveryLayoutTest {
         }
         val destination = compose.onNodeWithText("BTC\n$address")
         destination.performScrollTo().assertIsDisplayed()
+        val contact = compose.onNodeWithText("Alice")
+        contact.assertIsNotEnabled()
+        assertEquals(null, contact.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
+        compose.runOnIdle { input.value = input.value.copy(isRequestingQuote = false) }
+        assertEquals("Quitar destinatario", contact.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
         val field = compose.onAllNodes(hasSetTextAction())[0]
         field.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         field.performKeyInput { pressKey(Key.Backspace) }

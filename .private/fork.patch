@@ -39236,15 +39236,18 @@ index c1524f2de..581efb189 100644
 -            )
 +            ZashiSelectionIndicator(isChecked = true, isEnabled = isEnabled)
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiChipButton.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiChipButton.kt
-index 2a5cac5d7..78903a866 100644
+index 2a5cac5d7..9e52fce3b 100644
 --- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiChipButton.kt
 +++ b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiChipButton.kt
 @@ -25,0 +26,2 @@ import androidx.compose.ui.res.painterResource
 +import androidx.compose.ui.semantics.selected
 +import androidx.compose.ui.semantics.semantics
-@@ -50,0 +53 @@ fun ZashiChipButton(
+@@ -50,0 +53,2 @@ fun ZashiChipButton(
 +    isSelected: Boolean? = null,
-@@ -68,3 +71,3 @@ fun ZashiChipButton(
++    onClickLabel: String? = null,
+@@ -64,0 +69 @@ fun ZashiChipButton(
++                    onClickLabel = onClickLabel.takeIf { state.isEnabled },
+@@ -68,3 +73,3 @@ fun ZashiChipButton(
 -                ) then
 -                    Modifier.padding
 -                        (contentPadding),
@@ -96874,10 +96877,10 @@ index 000000000..5e20fa517
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SavedSwapRecipient.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SavedSwapRecipient.kt
 new file mode 100644
-index 000000000..3cbb58238
+index 000000000..ca7c13bd3
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SavedSwapRecipient.kt
-@@ -0,0 +1,158 @@
+@@ -0,0 +1,159 @@
 +package co.electriccoin.zcash.ui.screen.swap
 +
 +import androidx.compose.foundation.BorderStroke
@@ -96986,6 +96989,7 @@ index 000000000..3cbb58238
 +                    ) {
 +                        ZashiChipButton(
 +                            saved.chip,
++                            onClickLabel = stringRes(co.electriccoin.zcash.ui.R.string.swap_clear_recipient).getValue(),
 +                            contentPadding = PaddingValues(start = 10.dp, top = 4.5.dp, end = 4.5.dp, bottom = 4.5.dp),
 +                            useTint = false,
 +                            shape = RoundedCornerShape(6.dp),
@@ -110046,12 +110050,13 @@ index 000000000..f760b1099
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values-es/swap_action_strings.xml b/ui-lib/src/main/res/ui/common/values-es/swap_action_strings.xml
 new file mode 100644
-index 000000000..1fdaba6a0
+index 000000000..f31e293a1
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values-es/swap_action_strings.xml
-@@ -0,0 +1,9 @@
+@@ -0,0 +1,10 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
++    <string name="swap_clear_recipient">Quitar destinatario</string>
 +    <string name="swap_enter_usd">Introducir el importe en USD</string>
 +    <string name="swap_enter_token">Introducir el importe en tokens</string>
 +    <string name="swap_send_zec">Cambiar a enviar ZEC</string>
@@ -110264,12 +110269,13 @@ index 000000000..eda14af18
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/swap_action_strings.xml b/ui-lib/src/main/res/ui/common/values/swap_action_strings.xml
 new file mode 100644
-index 000000000..6d650b565
+index 000000000..4759477c7
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values/swap_action_strings.xml
-@@ -0,0 +1,9 @@
+@@ -0,0 +1,10 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
++    <string name="swap_clear_recipient">Clear recipient</string>
 +    <string name="swap_enter_usd">Enter amount in USD</string>
 +    <string name="swap_enter_token">Enter amount in tokens</string>
 +    <string name="swap_send_zec">Switch to sending ZEC</string>
@@ -144466,16 +144472,17 @@ index 000000000..faaf27442
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/CrossPayRecoveryLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/CrossPayRecoveryLayoutTest.kt
 new file mode 100644
-index 000000000..444cf5368
+index 000000000..44df4f921
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/CrossPayRecoveryLayoutTest.kt
-@@ -0,0 +1,125 @@
+@@ -0,0 +1,131 @@
 +package co.electriccoin.zcash.ui.screen.pay
 +
 +import androidx.compose.runtime.mutableStateOf
 +import androidx.compose.ui.input.key.Key
 +import androidx.compose.ui.test.assertIsDisplayed
 +import androidx.compose.ui.test.assertIsFocused
++import androidx.compose.ui.test.assertIsNotEnabled
 +import androidx.compose.ui.test.hasSetTextAction
 +import androidx.compose.ui.test.performKeyInput
 +import androidx.compose.ui.test.pressKey
@@ -144560,7 +144567,7 @@ index 000000000..444cf5368
 +            blockchain = SwapAssetTestFixture.blockchain("btc")
 +        )
 +        var removals = 0
-+        val input = mutableStateOf(form().copy(selectedABContact = recipient))
++        val input = mutableStateOf(form().copy(selectedABContact = recipient, isRequestingQuote = true))
 +        val actions = callbacks.copy(onDeleteSelectedContactClick = {
 +            removals++
 +            input.value = input.value.copy(selectedABContact = null)
@@ -144573,6 +144580,11 @@ index 000000000..444cf5368
 +        }
 +        val destination = compose.onNodeWithText("BTC\n$address")
 +        destination.performScrollTo().assertIsDisplayed()
++        val contact = compose.onNodeWithText("Alice")
++        contact.assertIsNotEnabled()
++        assertEquals(null, contact.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
++        compose.runOnIdle { input.value = input.value.copy(isRequestingQuote = false) }
++        assertEquals("Quitar destinatario", contact.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
 +        val field = compose.onAllNodes(hasSetTextAction())[0]
 +        field.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
 +        field.performKeyInput { pressKey(Key.Backspace) }
@@ -152466,10 +152478,10 @@ index 000000000..d9d89fcba
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapUnitLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapUnitLayoutTest.kt
 new file mode 100644
-index 000000000..e91518a7b
+index 000000000..8658f5eb0
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapUnitLayoutTest.kt
-@@ -0,0 +1,144 @@
+@@ -0,0 +1,147 @@
 +package co.electriccoin.zcash.ui.screen.swap
 +
 +import co.electriccoin.zcash.ui.common.model.AddressBookContact
@@ -152497,6 +152509,7 @@ index 000000000..e91518a7b
 +import androidx.compose.ui.test.assert
 +import androidx.compose.ui.semantics.LiveRegionMode
 +import androidx.compose.ui.semantics.SemanticsProperties
++import androidx.compose.ui.semantics.SemanticsActions
 +import co.electriccoin.zcash.ui.fixture.ZashiMainTopAppBarStateFixture
 +import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.design.theme.ZcashTheme
@@ -152545,7 +152558,9 @@ index 000000000..e91518a7b
 +        }
 +        val destination = compose.onNodeWithText("BTC\n$address")
 +        destination.performScrollTo().assertIsDisplayed()
-+        compose.onNodeWithText("Alice").performScrollTo().performClick()
++        val selected = compose.onNodeWithText("Alice").performScrollTo()
++        assertEquals("Quitar destinatario", selected.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
++        selected.performClick()
 +        destination.assertDoesNotExist()
 +    }
 +

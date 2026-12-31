@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="swap_clear_recipient">Quitar destinatario</string>
     <string name="swap_enter_usd">Introducir el importe en USD</string>
     <string name="swap_enter_token">Introducir el importe en tokens</string>
     <string name="swap_send_zec">Cambiar a enviar ZEC</string>

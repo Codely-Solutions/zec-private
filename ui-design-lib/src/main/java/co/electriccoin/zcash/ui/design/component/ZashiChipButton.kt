@@ -51,6 +51,7 @@ fun ZashiChipButton(
     textStyle: TextStyle = ZashiChipButtonDefaults.textStyle,
     endIconSpacer: Dp = ZashiChipButtonDefaults.endIconSpacer,
     isSelected: Boolean? = null,
+    onClickLabel: String? = null,
 ) {
     val normalizedColor by animateColorAsState(color)
     val normalizedTextColor by animateColorAsState(textStyle.color)
@@ -65,6 +66,7 @@ fun ZashiChipButton(
             modifier =
                 Modifier.clickable(
                     onClick = state.onClick,
+                    onClickLabel = onClickLabel.takeIf { state.isEnabled },
                     enabled = state.isEnabled,
                     interactionSource = interactionSource,
                     indication = ripple()
