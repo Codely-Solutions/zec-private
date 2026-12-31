@@ -6,6 +6,7 @@ import cash.z.ecc.android.sdk.model.TransactionId
 import cash.z.ecc.android.sdk.model.SubmitRejection
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.SubmitResult
+import co.electriccoin.zcash.ui.common.usecase.SwapReservationRefusedException
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.withStyle
 import io.mockk.mockk
@@ -19,6 +20,16 @@ import kotlin.test.assertNull
  * present; otherwise nothing failure-specific is shown and the caller uses the proposal default.
  */
 class TransactionProgressPendingDescriptionTest {
+    @Test
+    fun onlyAnExplicitReservationRefusalConfirmsNothingWasSent() {
+        assertEquals(
+            R.string.private_swap_reservation_refused,
+            SubmitResult.Error(SwapReservationRefusedException()).swapFailureMessage()
+        )
+        assertEquals(R.string.swapAndPay_failureSwapInfo, SubmitResult.Error(IllegalStateException()).swapFailureMessage())
+        assertEquals(R.string.swapAndPay_failureSwapInfo, SubmitResult.Failure(listOf("id"), 1, "").swapFailureMessage())
+    }
+
     @Test
     fun onlyCurrentSubmissionVerdictsApplyAndLateAcceptanceRemovesThem() {
         val id = TransactionId.new(ByteArray(32) { it.toByte() })

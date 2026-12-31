@@ -26,6 +26,7 @@ import co.electriccoin.zcash.ui.common.repository.SubmitProposalState
 import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
 import co.electriccoin.zcash.ui.common.usecase.SubmissionProgressStore
+import co.electriccoin.zcash.ui.common.usecase.SwapReservationRefusedException
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.ButtonStyle
 import co.electriccoin.zcash.ui.design.util.StyledStringResource
@@ -286,13 +287,7 @@ class TransactionProgressVM(
                         stringRes(R.string.send_confirmation_failure_anchor_subtitle)
                     }
 
-                    proposal is ExactInputSwapTransactionProposal -> {
-                        stringRes(R.string.swapAndPay_failureSwapInfo)
-                    }
-
-                    proposal is ExactOutputSwapTransactionProposal -> {
-                        stringRes(R.string.swapAndPay_failureSwapInfo)
-                    }
+                    proposal is SwapTransactionProposal -> stringRes(result.swapFailureMessage())
 
                     proposal is ShieldTransactionProposal -> {
                         stringRes(R.string.send_failureShieldingInfo)
@@ -476,3 +471,10 @@ private fun getAddressAbbreviated(proposal: TransactionProposal?): StyledStringR
     val address = (proposal as? SendTransactionProposal)?.destination?.address
     return address?.let { stringResByAddress(it) } ?: stringRes("").withStyle()
 }
+
+internal fun SubmitResult.NonResubmittableError.swapFailureMessage(): Int =
+    if (this is SubmitResult.Error && cause is SwapReservationRefusedException) {
+        R.string.private_swap_reservation_refused
+    } else {
+        R.string.swapAndPay_failureSwapInfo
+    }

@@ -31,7 +31,7 @@ class ProcessReviewedFundingTest {
     fun duplicateDepositCannotReachWalletOrNotifyProvider() = runTest {
         coEvery { metadata.reserveSwapFunding(any()) } returns false
         val funding = ProcessSwapTransactionUseCase(metadata, swaps)
-        assertFailsWith<IllegalStateException> {
+        assertFailsWith<SwapReservationRefusedException> {
             funding.submitReviewedFunding(proposal, account, { true }) {
                 throw AssertionError("Duplicate deposit reached the wallet")
             }

@@ -48,7 +48,7 @@ class ProcessSwapTransactionUseCase(
         checkFunding()
         try {
             val recorded = withContext(NonCancellable) { metadataRepository.reserveSwapFunding(reservation) }
-            check(recorded) { "The swap is already tracked or tracking could not be saved." }
+            if (!recorded) throw SwapReservationRefusedException()
             currentCoroutineContext().ensureActive()
             checkFunding()
             val result = submit(PaymentSubmissionAdmission(
@@ -106,5 +106,8 @@ class ProcessSwapTransactionUseCase(
             }
     }
 }
+
+internal class SwapReservationRefusedException :
+    IllegalStateException("The swap is already tracked or tracking could not be saved.")
 
 private val DEPOSIT_NOTIFICATION_BUDGET = 8.seconds

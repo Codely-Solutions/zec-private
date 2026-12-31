@@ -782,7 +782,8 @@
     <string name="send_confirmation_multiple_trx_failure_report_unable_open_email">No se pudo abrir la app de correo.</string>
     <string name="send_confirmation_multiple_trx_failure_copy_tag">IDs de Transacción</string>
     <string name="swapAndPay_successSwapInfo">Iniciaste un intercambio exitosamente.\nSigue su estatus en la pantalla de transacciones.</string>
-    <string name="swapAndPay_failureSwapInfo">Hubo un error al iniciar un intercambio.\nPor favor, inténtalo de nuevo.</string>
+    <string name="swapAndPay_failureSwapInfo">Antes de volver a intentarlo, revisa Actividad para ver si los fondos salieron de tu billetera.</string>
+    <string name="private_swap_reservation_refused">No se enviaron fondos en este intento. La billetera no pudo guardar un nuevo intercambio. Revisa Actividad por si ya pagaste antes de pedir otra cotización.</string>
     <string name="swapAndPay_sendingInfo">Tus monedas se están enviando a la dirección de depósito…</string>
     <string name="swapAndPay_checkStatus">Revisar estatus</string>
     <string name="keystone_confirmPay">Pagar con Keystone</string>

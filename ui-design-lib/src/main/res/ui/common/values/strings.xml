@@ -807,7 +807,8 @@
     <string name="send_confirmation_multiple_trx_failure_report_unable_open_email">Unable to launch email app.</string>
     <string name="send_confirmation_multiple_trx_failure_copy_tag">Transaction IDs</string>
     <string name="swapAndPay_successSwapInfo">You successfully initiated a swap.\nFollow its status on the transaction screen.</string>
-    <string name="swapAndPay_failureSwapInfo">There was an error initiating a swap.\nTry it again, please.</string>
+    <string name="swapAndPay_failureSwapInfo">Check Activity to see if funds left your wallet before you try again.</string>
+    <string name="private_swap_reservation_refused">This attempt sent no funds. The wallet could not save a new swap. Check Activity for an earlier payment before requesting another quote.</string>
     <string name="swapAndPay_sendingInfo">Your coins are being sent to the deposit address…</string>
     <string name="swapAndPay_checkStatus">Check status</string>
     <string name="keystone_confirmPay">Pay with Keystone</string>
