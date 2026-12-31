@@ -98,7 +98,9 @@ class ReceiveVM(
                         ) },
                     ),
                 isLoading = false,
-                receiverNotice = if (account.isSpendable) null else viewOnlyContent.receiveNotice,
+                receiverNotice = if (account.isSpendable) null else {
+                    stringRes(R.string.receive_named_notice, account.name, viewOnlyContent.receiveNotice)
+                },
                 onBack = { onBack(entryId, visit) }
             )
         }

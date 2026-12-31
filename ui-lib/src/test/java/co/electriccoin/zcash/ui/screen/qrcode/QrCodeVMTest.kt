@@ -153,9 +153,12 @@ class QrCodeVMTest {
                     every { receiveNotice } returns stringRes("View only")
                     every { receiveTransparentTitle } returns VIEW_ONLY_TRANSPARENT
                 }
+            val original = viewOnlyAccount()
+            val selection = MutableStateFlow<List<WalletAccount>?>(listOf(original))
             val shielded =
                 startedVm(
-                    account = viewOnlyAccount(),
+                    selection = selection,
+                    account = original,
                     addressType = ReceiveAddressType.Unified,
                     viewOnlyContent = viewOnlyContent
                 )
@@ -166,8 +169,11 @@ class QrCodeVMTest {
                     viewOnlyContent = viewOnlyContent
                 )
 
-            kotlin.test.assertTrue(assertIs<QrCodeState.Prepared>(shielded.state.value).receiverNotice != null)
-            kotlin.test.assertTrue(assertIs<QrCodeState.Prepared>(transparent.state.value).receiverNotice != null)
+            fun notice(name: String) = stringRes(R.string.receive_named_notice, stringRes(name), stringRes("View only"))
+            assertEquals(notice("Savings"), assertIs<QrCodeState.Prepared>(shielded.state.value).receiverNotice)
+            assertEquals(notice("Savings"), assertIs<QrCodeState.Prepared>(transparent.state.value).receiverNotice)
+            selection.value = listOf(original.copy(name = stringRes("Travel"), customName = "Travel"))
+            assertEquals(notice("Travel"), assertIs<QrCodeState.Prepared>(shielded.state.value).receiverNotice)
             assertEquals(VIEW_ONLY_SHIELDED, assertIs<QrCodeState.Prepared>(shielded.state.value).title)
             assertEquals(VIEW_ONLY_TRANSPARENT, assertIs<QrCodeState.Prepared>(transparent.state.value).title)
         }

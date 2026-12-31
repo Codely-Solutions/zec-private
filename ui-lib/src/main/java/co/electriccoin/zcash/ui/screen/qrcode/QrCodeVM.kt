@@ -43,8 +43,10 @@ class QrCodeVM(
     internal val visit = MutableStateFlow<ScreenVisit?>(null)
     private val receivers = ReceivingSelection(accounts, addressTypeOrdinal)
     internal val state =
-        combine(receivers.changes, visit, access.grant, wallet.version) { receiver, owner, grant, generation ->
+        combine(receivers.changes, visit, access.grant, wallet.version, receivers.names) {
+                receiver, owner, grant, generation, label ->
             val account = receiver?.account ?: return@combine QrCodeState.Loading
+            val name = label?.takeIf { it.first == receiver.identity.id }?.second ?: return@combine QrCodeState.Loading
             val allowed = {
                 owner?.isCurrent() == true && owner === visit.value &&
                     access.permits(grant) && wallet.permits(generation) && receivers.permits(receiver)
@@ -78,7 +80,9 @@ class QrCodeVM(
                             )
                         }
                     },
-                    receiverNotice = if (account.isSpendable) null else viewOnlyContent.receiveNotice,
+                    receiverNotice = if (account.isSpendable) null else {
+                        stringRes(R.string.receive_named_notice, name, viewOnlyContent.receiveNotice)
+                    },
                     title = addressTitle(account, walletAddress)
                 )
             }

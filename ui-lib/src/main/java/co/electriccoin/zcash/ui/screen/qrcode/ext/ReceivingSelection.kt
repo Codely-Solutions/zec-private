@@ -4,6 +4,7 @@ import cash.z.ecc.android.sdk.model.AccountUuid
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -17,6 +18,11 @@ internal class ReceivingSelection(private val accounts: AccountDataSource, ordin
     val changes = accounts.allAccounts.map { rows ->
         rows?.singleOrNull { it.isSelected }?.let { Receiver(it, identity(it)) }
     }.distinctUntilChangedBy { it?.identity }.onEach { current = it }
+
+    // Keep labels current without treating a rename or balance refresh as a different destination.
+    val names = accounts.allAccounts.map { rows ->
+        rows?.singleOrNull { it.isSelected }?.let { it.sdkAccount.accountUuid to it.name }
+    }.distinctUntilChanged()
 
     fun permits(receiver: Receiver): Boolean =
         current === receiver && accounts.allAccounts.value?.singleOrNull { it.isSelected }

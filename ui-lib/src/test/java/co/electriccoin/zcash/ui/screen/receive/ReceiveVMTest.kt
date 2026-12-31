@@ -73,7 +73,10 @@ class ReceiveVMTest {
     fun anOrchardOnlyViewingAccountHasNoTransparentReceiveAction() = runTest {
         val account = EditAccountFixtures.viewOnly().copy(transparentAddress = null)
         val state = receive(MutableStateFlow(account)).states(ENTRY_ID, ScreenVisit()).first { !it.isLoading }
-        assertTrue(state.receiverNotice != null)
+        assertEquals(
+            stringRes(R.string.receive_named_notice, account.name, stringRes("View only")),
+            state.receiverNotice,
+        )
         val items = assertNotNull(state.items)
 
         assertEquals(1, items.size)

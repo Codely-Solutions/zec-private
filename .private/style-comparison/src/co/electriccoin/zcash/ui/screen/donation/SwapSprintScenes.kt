@@ -58,7 +58,7 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                 }
             }
         }
-        "receive-qr-public", "receive-qr-shielded" -> {
+        "receive-qr-public", "receive-qr-shielded", "receive-qr-view" -> {
             val public = screen == "receive-qr-public"
             val address = androidx.compose.runtime.produceState<cash.z.ecc.android.sdk.model.WalletAddress?>(null) {
                 value = if (public) {
@@ -72,6 +72,11 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                     title = stringRes(if (public) R.string.accounts_zashi_transparentAddress
                         else R.string.accounts_zashi_shieldedAddress),
                     walletAddress = address,
+                    receiverNotice = if (screen == "receive-qr-view") {
+                        stringRes(R.string.receive_named_notice, stringRes("Savings"), stringRes(
+                            "View only. You can track payments here, but you can’t spend them from this account."
+                        ))
+                    } else null,
                     onAddressCopy = {}, onQrCodeShare = {},
                 ),
                 snackbarHostState = androidx.compose.material3.SnackbarHostState(),
