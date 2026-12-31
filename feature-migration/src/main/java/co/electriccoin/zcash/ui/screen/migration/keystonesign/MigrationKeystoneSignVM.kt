@@ -251,13 +251,9 @@ class MigrationKeystoneSignVM(
         )
 
     private fun reject(displayed: SigningRound?): NavigationCommand? {
-        if (dismissed) return null
-        val current = displayed?.let { shown ->
-            // QR preparation can finish between pressing Back and delivery.
-            val latest = activeRound?.takeIf { it.attempt === shown.attempt } ?: return null
-            if (!canUse(latest)) return null
-            latest
-        }
+        // QR preparation can finish between pressing Back and delivery.
+        val current = activeRound?.takeIf { it.attempt === displayed?.attempt && canUse(it) }
+        if (dismissed || (displayed != null && current == null)) return null
         dismissed = true
         build?.cancel()
         if (current != null && pendingSchedule.clearIfCurrent(current.owner.accountKey, current.schedule)) {
