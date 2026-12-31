@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import patch
 import assemble_release as assembly
 import prepare_release as preparation
+from acceptance_policy import profile_input
 from release_metadata import Metadata
 from release_inputs import selected_baseline
 
@@ -64,6 +65,10 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(job['owner'], 'release-test-owner')
             self.assertEqual(Path(job['argv'][2]).name, 'run_tor_emulator.py')
             assembly.verify_runtime_bindings(manifest)
+            for path in (preparation.SOURCE/'.private').glob('core-network-policy*.json'):
+                self.assertIn(str(path), manifest['acceptanceRuntimeBindings'])
+                for profile in ('core-testnet', 'core-runtime'):
+                    self.assertTrue(profile_input('.private/' + path.name, profile), path.name)
         with self.assertRaisesRegex(ValueError, 'Fresh task-output'):
             self.prepare()
 
@@ -124,6 +129,7 @@ class ReleaseTests(unittest.TestCase):
         helper.write_text('changed')
         with self.assertRaisesRegex(ValueError,'helper changed'):
             assembly.verify_runtime_bindings(manifest)
+
 
 
     def test_selected_quotes_does_not_fetch_core_producer(self):

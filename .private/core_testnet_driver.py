@@ -17,7 +17,7 @@ from pathlib import Path
 from core_faucet import FundingWindowExpired, ready_session as faucet_ready_session
 from published_history import source_revision
 from acceptance_policy import (
-    git,
+    git, SDK_BOOTSTRAP,
     BASELINE_INSTRUMENTATION_STAGES, CANDIDATE_INSTRUMENTATION_STAGES, TOR_MODE_STAGES, validate_tor_mode_transition,
 )
 
@@ -50,37 +50,31 @@ def unclassified_connections(connections, allowed, bulk_targets, inventories):
                    and not all((address, port) in inventories[role] for role in roles)})
 
 
-SDK_BOOTSTRAP = {
-    '6.0.0': 'core-network-policy.json',
-    '9.1.0-20261222.212006-1': 'core-network-policy-sdk9.json',
-    '9.2.0-20261229.174900-1': 'core-network-policy-sdk92.json',
-}
-
-
-def bootstrap_inventories(policy, manifest, targets):
-    inventories = {}
-    versions = {}
+def bootstrap_inventories(manifest, targets):
+    inventories, versions, hashes = {}, {}, {}
     for role, key in [('baseline', 'baseline_source_sha'), ('candidate', 'build_source_sha')]:
         revision = manifest[key]
         if not re.fullmatch('[0-9a-f]{40}', revision):
             raise RuntimeError('Exact wallet source required for Tor inventory')
         revision = source_revision(revision)
-        sdk = policy
         properties = git('show', f'{revision}:gradle.properties').decode().splitlines()
-        for version, filename in SDK_BOOTSTRAP.items():
-            if 'ZCASH_SDK_VERSION=' + version in properties:
-                sdk = json.loads(Path(__file__).with_name(filename).read_bytes())
-                break
-        if [line for line in properties if line.startswith('ZCASH_SDK_VERSION=')] != ['ZCASH_SDK_VERSION='+sdk['sdk_version']]:
+        pins = [line.removeprefix('ZCASH_SDK_VERSION=') for line in properties if line.startswith('ZCASH_SDK_VERSION=')]
+        if len(pins) != 1 or pins[0] not in SDK_BOOTSTRAP:
+            raise RuntimeError('Expected one reviewed Tor inventory for the compiled SDK')
+        version = pins[0]
+        raw = Path(__file__).with_name(SDK_BOOTSTRAP[version]).read_bytes()
+        sdk = json.loads(raw)
+        if sdk['sdk_version'] != version:
             raise RuntimeError('Tor bootstrap inventory does not match the compiled SDK')
-        versions[role] = sdk['sdk_version']
+        versions[role] = version
+        hashes[role] = hashlib.sha256(raw).hexdigest()
         peers = {(str(ipaddress.ip_address(row['address'])), int(row['port'])) for row in sdk['addresses']}
         if not 50 < len(peers) < 2000 or any(not 1 <= port <= 65535 for _, port in peers):
             raise RuntimeError('Tor bootstrap inventory outside reviewed bounds')
         if {address for address, _ in peers} & targets:
             raise RuntimeError('Tor bootstrap inventory overlaps direct wallet/provider destinations')
         inventories[role] = peers
-    return inventories, versions
+    return inventories, versions, hashes
 
 
 def verify_installed_wallet(stage, clear_wallet):
@@ -447,7 +441,7 @@ def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=Fa
             sensitive_targets=len(targets), direct_bulk_targets=sorted(bulk_targets),
             metadata_no_direct_fallback_observed=transport_exercised,
             metadata_rpc_scope=['getServerInfo', 'getLatestBlockHeight'] if transport_exercised else [],
-            sdk_transport_policy='Bulk direct, sensitive calls Tor. See bootstrap_sdk_versions')
+            sdk_transport_policy='Direct bulk access permitted. Bulk route not measured. See metadata_rpc_scope.')
         report['passed'] = True
 
     def clear_wallet():
@@ -601,16 +595,11 @@ def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=Fa
                     allowed.add(str(ipaddress.ip_address(host)))
             if not 1000 <= len(allowed) <= 40000:
                 raise RuntimeError('Tor relay inventory outside reviewed bound')
-            bootstrap_path=Path(__file__).with_name('core-network-policy-nu8.json')
-            bootstrap=json.loads(bootstrap_path.read_text())
-            inventories, versions = bootstrap_inventories(bootstrap, manifest, targets | bulk_targets)
+            inventories, versions, hashes = bootstrap_inventories(manifest, targets | bulk_targets)
             bootstrap_peers = inventories['baseline']
             report['bootstrap_sdk_versions'] = versions
-            policies = {v: Path(__file__).with_name(name) for v, name in SDK_BOOTSTRAP.items()}
-            policies[bootstrap['sdk_version']] = bootstrap_path
-            report['bootstrap_policy_hashes'] = {
-                role: hashlib.sha256(policies[version].read_bytes()).hexdigest() for role, version in versions.items()}
-            report['bootstrap_policy_sha256'] = report['bootstrap_policy_hashes']['candidate']
+            report['bootstrap_policy_hashes'] = hashes
+            report['bootstrap_policy_sha256'] = hashes['candidate']
             # Snapshot established app TCP sockets after native Tor bootstrap.
             peers = set()
             for table in ('tcp', 'tcp6'):

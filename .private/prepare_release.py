@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import shutil
 import sys
-from acceptance_policy import input_fingerprint
+from acceptance_policy import BOOTSTRAP_PATHS, input_fingerprint
 from acceptance_planning import plan_execution
 from release_inputs import git, selected_baseline, version_code
 from release_metadata import Metadata, require
@@ -50,7 +50,7 @@ def prepare(source, sha, candidate_run, core_run, owner, out, *, baseline_path=N
           ('core-testnet', 'core-runtime', 'core-build', 'production-quotes')}
     paths = sorted(p.resolve() for p in (source / '.private').rglob('*.py'))
     paths += [source / p for p in ('.private/upgrade-baseline.json', '.private/maintenance-assets.json',
-        '.private/core-network-policy.json', '.private/core-network-policy-nu8.json', '.private/core-network-policy-sdk9.json', '.private/core-network-policy-sdk92.json', '.private/nu8-transition.json', '.private/core-wallet/include.gradle',
+        *BOOTSTRAP_PATHS, '.private/nu8-transition.json', '.private/core-wallet/include.gradle',
         '.private/core-wallet/src/co/electriccoin/zcash/app/CoreWalletAcceptance.kt',
         '.github/workflows/build-release.yml', '.github/workflows/core-validation.yml')]
     common = dict(build_source_sha=sha, product_source_sha=sha, stable_candidate_run=candidate_run,

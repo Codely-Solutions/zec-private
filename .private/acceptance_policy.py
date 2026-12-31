@@ -14,6 +14,14 @@ from published_history import source_revision
 ROOT = Path(__file__).resolve().parents[1]
 POLICY_VERSION = 1
 
+SDK_BOOTSTRAP = {
+    '6.0.0': 'core-network-policy.json',
+    '8.2.1-20261216.001043-1': 'core-network-policy-nu8.json',
+    '9.1.0-20261222.212006-1': 'core-network-policy-sdk9.json',
+    '9.2.0-20261229.174900-1': 'core-network-policy-sdk92.json',
+}
+BOOTSTRAP_PATHS = tuple('.private/' + name for name in SDK_BOOTSTRAP.values())
+
 
 def validate_live_contract(receipt, source_sha):
     required = {
@@ -179,7 +187,7 @@ def relevant(path):
     if path.startswith(('.private/', '.github/')):
         return path.startswith(('.private/core-wallet/',)) or path in {
             '.private/acceptance_policy.py', '.private/core_testnet_driver.py',
-            '.private/run_tor_emulator.py', '.private/admit_core_emulator.py', '.private/core-network-policy.json', '.private/core-network-policy-nu8.json', '.private/core-network-policy-sdk9.json', '.private/core-network-policy-sdk92.json',
+            '.private/run_tor_emulator.py', '.private/admit_core_emulator.py', *BOOTSTRAP_PATHS,
             '.private/emulator_session.py', '.private/emulator_batch.py', '.private/admit_emulator_batch.py',
             '.private/tor_differential_driver.py', '.private/strip_emulator_apk.py',
             '.private/core_faucet.py', '.private/faucet_pow.cjs', '.private/upgrade-baseline.json',
