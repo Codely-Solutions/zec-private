@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="authentication_unavailable_remedy">Authentication unavailable. Check your device screen lock in Android Settings, then try again.</string>
+    <string name="approval_missing">Couldn’t open the approval prompt. Try again.</string>
+    <string name="approval_wait">Too many attempts. Wait a moment before trying again.</string>
+    <string name="approval_unlock">Unlock your phone with your PIN, pattern or password and try again.</string>
+    <string name="approval_timeout">Approval timed out. Try again.</string>
+    <string name="approval_failed">Approval failed. Try again or use your screen lock if offered.</string>
 </resources>

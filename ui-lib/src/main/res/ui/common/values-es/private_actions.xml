@@ -51,4 +51,9 @@
     <string name="private_recipient_uri">Solicitud de pago no compatible. Comprueba la red y los datos obligatorios.</string>
     <string name="private_contacts_network_title">Contactos de %1$s</string>
     <string name="private_contacts_network_empty">No hay contactos en %1$s. Escanea una dirección o agrega un contacto.</string>
+    <string name="approval_missing">No se pudo abrir la solicitud de autorización. Inténtalo de nuevo.</string>
+    <string name="approval_wait">Demasiados intentos. Espera un momento y vuelve a intentarlo.</string>
+    <string name="approval_unlock">Desbloquea el teléfono con tu PIN, patrón o contraseña y vuelve a intentarlo.</string>
+    <string name="approval_timeout">Se agotó el tiempo para autorizar. Inténtalo de nuevo.</string>
+    <string name="approval_failed">No se pudo autorizar. Inténtalo de nuevo o usa el bloqueo de pantalla si se ofrece.</string>
 </resources>

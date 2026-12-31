@@ -4,6 +4,7 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
 import co.electriccoin.zcash.spackle.AndroidApiVersion
 import co.electriccoin.zcash.ui.BiometricActivity
 import co.electriccoin.zcash.ui.R
@@ -43,7 +44,8 @@ sealed interface BiometricResult {
     ) : BiometricResult
 
     data class Failure(
-        override val requestCode: String
+        override val requestCode: String,
+        val errorCode: Int
     ) : BiometricResult
 
     data class Cancelled(
@@ -70,30 +72,14 @@ class BiometricRepositoryImpl(
     private val active = AtomicReference<Prompt?>()
 
     override val allowedAuthenticators: Int
-        get() =
-            when {
-                // Android SDK version == 27
-                (AndroidApiVersion.isExactlyO) -> {
-                    BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                        BiometricManager.Authenticators.DEVICE_CREDENTIAL
-                }
+        get() = deviceAuthenticators()
 
-                // Android SDK version >= 30
-                (AndroidApiVersion.isAtLeastR) -> {
-                    BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                        BiometricManager.Authenticators.DEVICE_CREDENTIAL
-                }
-
-                // Android SDK version == 28 || 29
-                (AndroidApiVersion.isExactlyP || AndroidApiVersion.isExactlyQ) -> {
-                    BiometricManager.Authenticators.BIOMETRIC_WEAK or
-                        BiometricManager.Authenticators.DEVICE_CREDENTIAL
-                }
-
-                else -> {
-                    error("Unsupported Android SDK version")
-                }
-            }
+    private suspend fun deny(message: Int): Nothing {
+        withContext(Dispatchers.Main) {
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        }
+        throw BiometricsFailureException()
+    }
 
     override fun attachPrompt(requestCode: String): Boolean {
         val prompt = active.get()
@@ -112,10 +98,7 @@ class BiometricRepositoryImpl(
         val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
         if (permitsUnsecuredDeviceAccess(capability, keyguard?.isDeviceSecure)) return
         if (capability != BiometricManager.BIOMETRIC_SUCCESS) {
-            withContext(Dispatchers.Main) {
-                Toast.makeText(context, R.string.authentication_unavailable_remedy, Toast.LENGTH_LONG).show()
-            }
-            throw BiometricsFailureException()
+            deny(R.string.authentication_unavailable_remedy)
         }
 
         currentCoroutineContext().ensureActive()
@@ -126,12 +109,18 @@ class BiometricRepositoryImpl(
                 context.startActivity(
                     BiometricActivity.createIntent(context, prompt.code, request.message.getString(context))
                 )
-            }.getOrElse { throw BiometricsFailureException() }
+            }.getOrElse {
+                active.compareAndSet(prompt, null)
+                deny(R.string.approval_missing)
+            }
             // Android may suppress an activity launch without throwing. Never time the user's response.
-            withTimeoutOrNull(PROMPT_LAUNCH_TIMEOUT) { prompt.attached.await() } ?: throw BiometricsFailureException()
-            when (prompt.result.await()) {
+            if (withTimeoutOrNull(PROMPT_LAUNCH_TIMEOUT) { prompt.attached.await() } == null) {
+                active.compareAndSet(prompt, null)
+                deny(R.string.approval_missing)
+            }
+            when (val result = prompt.result.await()) {
                 is BiometricResult.Cancelled -> throw BiometricsCancelledException()
-                is BiometricResult.Failure -> throw BiometricsFailureException()
+                is BiometricResult.Failure -> deny(approvalError(result.errorCode))
                 is BiometricResult.Success -> Unit
             }
         } finally {
@@ -149,3 +138,20 @@ internal fun permitsUnsecuredDeviceAccess(capability: Int, isDeviceSecure: Boole
     isDeviceSecure == false &&
         (capability == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED ||
             capability == BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE)
+
+// Android 9 and 10 require the weak biometric combination to offer device credentials.
+internal fun deviceAuthenticators(): Int {
+    val biometric = when {
+        AndroidApiVersion.isExactlyP || AndroidApiVersion.isExactlyQ -> BiometricManager.Authenticators.BIOMETRIC_WEAK
+        AndroidApiVersion.isExactlyO || AndroidApiVersion.isAtLeastR -> BiometricManager.Authenticators.BIOMETRIC_STRONG
+        else -> error("Unsupported Android SDK version")
+    }
+    return biometric or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+}
+
+private fun approvalError(code: Int): Int = when (code) {
+    BiometricPrompt.ERROR_LOCKOUT -> R.string.approval_wait
+    BiometricPrompt.ERROR_LOCKOUT_PERMANENT -> R.string.approval_unlock
+    BiometricPrompt.ERROR_TIMEOUT -> R.string.approval_timeout
+    else -> R.string.approval_failed
+}

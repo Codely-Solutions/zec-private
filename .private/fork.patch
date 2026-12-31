@@ -48361,7 +48361,7 @@ index 000000000..7e47dd014
 +    val choice: Boolean? = null,
 +)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/BiometricActivity.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/BiometricActivity.kt
-index dadb429fd..0db2e30b3 100644
+index dadb429fd..f62bd80e1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/BiometricActivity.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/BiometricActivity.kt
 @@ -5,0 +6 @@ import android.os.Bundle
@@ -48386,6 +48386,9 @@ index dadb429fd..0db2e30b3 100644
 +        super.onDestroy()
 +    }
 +
+@@ -78 +95 @@ internal fun Int.toBiometricResult(requestCode: String): BiometricResult =
+-        else -> BiometricResult.Failure(requestCode)
++        else -> BiometricResult.Failure(requestCode, this)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/ExternalPaymentScanRequest.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/ExternalPaymentScanRequest.kt
 new file mode 100644
 index 000000000..e61e0729f
@@ -58182,20 +58185,22 @@ index 322328a32..1b516e667 100644
 +            synchronizer?.confirmServerSwitch(candidate)
 +        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/BiometricRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/BiometricRepository.kt
-index f2e4afbff..484191e5c 100644
+index f2e4afbff..53f3faeee 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/BiometricRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/BiometricRepository.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.repository
 +import android.app.KeyguardManager
 @@ -3,0 +5 @@ import android.content.Context
 +import android.widget.Toast
-@@ -6,0 +9 @@ import co.electriccoin.zcash.ui.BiometricActivity
+@@ -4,0 +7 @@ import androidx.biometric.BiometricManager
++import androidx.biometric.BiometricPrompt
+@@ -6,0 +10 @@ import co.electriccoin.zcash.ui.BiometricActivity
 +import co.electriccoin.zcash.ui.R
-@@ -9 +12,2 @@ import co.electriccoin.zcash.ui.design.util.getString
+@@ -9 +13,2 @@ import co.electriccoin.zcash.ui.design.util.getString
 -import kotlinx.coroutines.CoroutineScope
 +import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 +import kotlinx.coroutines.CompletableDeferred
-@@ -11,5 +15,6 @@ import kotlinx.coroutines.Dispatchers
+@@ -11,5 +16,6 @@ import kotlinx.coroutines.Dispatchers
 -import kotlinx.coroutines.SupervisorJob
 -import kotlinx.coroutines.flow.MutableSharedFlow
 -import kotlinx.coroutines.flow.filter
@@ -58207,25 +58212,65 @@ index f2e4afbff..484191e5c 100644
 +import kotlinx.coroutines.withContext
 +import kotlinx.coroutines.withTimeoutOrNull
 +import kotlin.time.Duration.Companion.seconds
-@@ -20,0 +26,2 @@ interface BiometricRepository {
+@@ -20,0 +27,2 @@ interface BiometricRepository {
 +    fun attachPrompt(requestCode: String): Boolean
 +
-@@ -29 +35,0 @@ data class BiometricRequest(
+@@ -29 +36,0 @@ data class BiometricRequest(
 -    val requestCode: String = UUID.randomUUID().toString(),
-@@ -51,0 +58,2 @@ class BiometricsCancelledException : Exception()
+@@ -40 +47,2 @@ sealed interface BiometricResult {
+-        override val requestCode: String
++        override val requestCode: String,
++        val errorCode: Int
+@@ -51,0 +60,2 @@ class BiometricsCancelledException : Exception()
 +private val PROMPT_LAUNCH_TIMEOUT = 15.seconds
 +
-@@ -56 +64,5 @@ class BiometricRepositoryImpl(
+@@ -56 +66,5 @@ class BiometricRepositoryImpl(
 -    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 +    private class Prompt {
 +        val code = UUID.randomUUID().toString()
 +        val attached = CompletableDeferred<Unit>()
 +        val result = CompletableDeferred<BiometricResult>()
 +    }
-@@ -58 +70 @@ class BiometricRepositoryImpl(
+@@ -58 +72 @@ class BiometricRepositoryImpl(
 -    private val onBiometricsResult = MutableSharedFlow<BiometricResult>()
 +    private val active = AtomicReference<Prompt?>()
-@@ -85,0 +98,7 @@ class BiometricRepositoryImpl(
+@@ -61,24 +75 @@ class BiometricRepositoryImpl(
+-        get() =
+-            when {
+-                // Android SDK version == 27
+-                (AndroidApiVersion.isExactlyO) -> {
+-                    BiometricManager.Authenticators.BIOMETRIC_STRONG or
+-                        BiometricManager.Authenticators.DEVICE_CREDENTIAL
+-                }
+-
+-                // Android SDK version >= 30
+-                (AndroidApiVersion.isAtLeastR) -> {
+-                    BiometricManager.Authenticators.BIOMETRIC_STRONG or
+-                        BiometricManager.Authenticators.DEVICE_CREDENTIAL
+-                }
+-
+-                // Android SDK version == 28 || 29
+-                (AndroidApiVersion.isExactlyP || AndroidApiVersion.isExactlyQ) -> {
+-                    BiometricManager.Authenticators.BIOMETRIC_WEAK or
+-                        BiometricManager.Authenticators.DEVICE_CREDENTIAL
+-                }
+-
+-                else -> {
+-                    error("Unsupported Android SDK version")
+-                }
+-            }
++        get() = deviceAuthenticators()
+@@ -86,3 +77,3 @@ class BiometricRepositoryImpl(
+-    override fun onBiometricResult(result: BiometricResult) {
+-        scope.launch {
+-            onBiometricsResult.emit(result)
++    private suspend fun deny(message: Int): Nothing {
++        withContext(Dispatchers.Main) {
++            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+@@ -89,0 +81,13 @@ class BiometricRepositoryImpl(
++        throw BiometricsFailureException()
++    }
++
 +    override fun attachPrompt(requestCode: String): Boolean {
 +        val prompt = active.get()
 +        if (prompt == null || prompt.code != requestCode || prompt.result.isCompleted) return false
@@ -58233,18 +58278,19 @@ index f2e4afbff..484191e5c 100644
 +        return true
 +    }
 +
-@@ -87,3 +106,2 @@ class BiometricRepositoryImpl(
--        scope.launch {
--            onBiometricsResult.emit(result)
--        }
++    override fun onBiometricResult(result: BiometricResult) {
 +        val prompt = active.get() ?: return
 +        if (prompt.code == result.requestCode && prompt.attached.isCompleted) prompt.result.complete(result)
-@@ -93,21 +111,6 @@ class BiometricRepositoryImpl(
+@@ -93,3 +97,5 @@ class BiometricRepositoryImpl(
 -        if (!canAuthenticate()) {
 -            // do nothing
 -            return
--        }
--
++        val capability = biometricManager.canAuthenticate(allowedAuthenticators)
++        val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
++        if (permitsUnsecuredDeviceAccess(capability, keyguard?.isDeviceSecure)) return
++        if (capability != BiometricManager.BIOMETRIC_SUCCESS) {
++            deny(R.string.authentication_unavailable_remedy)
+@@ -98,12 +104,11 @@ class BiometricRepositoryImpl(
 -        context.startActivity(
 -            BiometricActivity.createIntent(
 -                context = context,
@@ -58257,22 +58303,6 @@ index f2e4afbff..484191e5c 100644
 -        ) {
 -            is BiometricResult.Cancelled -> {
 -                throw BiometricsCancelledException()
--            }
--
--            is BiometricResult.Failure -> {
--                throw BiometricsFailureException()
-+        val capability = biometricManager.canAuthenticate(allowedAuthenticators)
-+        val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-+        if (permitsUnsecuredDeviceAccess(capability, keyguard?.isDeviceSecure)) return
-+        if (capability != BiometricManager.BIOMETRIC_SUCCESS) {
-+            withContext(Dispatchers.Main) {
-+                Toast.makeText(context, R.string.authentication_unavailable_remedy, Toast.LENGTH_LONG).show()
-@@ -114,0 +118,2 @@ class BiometricRepositoryImpl(
-+            throw BiometricsFailureException()
-+        }
-@@ -116,2 +121,15 @@ class BiometricRepositoryImpl(
--            is BiometricResult.Success -> {
--                // do nothing
 +        currentCoroutineContext().ensureActive()
 +        val prompt = Prompt()
 +        if (!active.compareAndSet(null, prompt)) throw BiometricsCancelledException()
@@ -58281,25 +58311,36 @@ index f2e4afbff..484191e5c 100644
 +                context.startActivity(
 +                    BiometricActivity.createIntent(context, prompt.code, request.message.getString(context))
 +                )
-+            }.getOrElse { throw BiometricsFailureException() }
++            }.getOrElse {
++                active.compareAndSet(prompt, null)
++                deny(R.string.approval_missing)
+@@ -111,3 +116,4 @@ class BiometricRepositoryImpl(
+-
+-            is BiometricResult.Failure -> {
+-                throw BiometricsFailureException()
 +            // Android may suppress an activity launch without throwing. Never time the user's response.
-+            withTimeoutOrNull(PROMPT_LAUNCH_TIMEOUT) { prompt.attached.await() } ?: throw BiometricsFailureException()
-+            when (prompt.result.await()) {
++            if (withTimeoutOrNull(PROMPT_LAUNCH_TIMEOUT) { prompt.attached.await() } == null) {
++                active.compareAndSet(prompt, null)
++                deny(R.string.approval_missing)
+@@ -115,3 +121,4 @@ class BiometricRepositoryImpl(
+-
+-            is BiometricResult.Success -> {
+-                // do nothing
++            when (val result = prompt.result.await()) {
 +                is BiometricResult.Cancelled -> throw BiometricsCancelledException()
-+                is BiometricResult.Failure -> throw BiometricsFailureException()
++                is BiometricResult.Failure -> deny(approvalError(result.errorCode))
 +                is BiometricResult.Success -> Unit
-@@ -118,0 +137,2 @@ class BiometricRepositoryImpl(
+@@ -118,0 +126,2 @@ class BiometricRepositoryImpl(
 +        } finally {
 +            active.compareAndSet(prompt, null)
-@@ -121,6 +140,0 @@ class BiometricRepositoryImpl(
--
+@@ -120,0 +130 @@ class BiometricRepositoryImpl(
++}
+@@ -122,5 +132,25 @@ class BiometricRepositoryImpl(
 -    private fun canAuthenticate(): Boolean =
 -        when (biometricManager.canAuthenticate(allowedAuthenticators)) {
 -            BiometricManager.BIOMETRIC_SUCCESS -> true
 -            else -> false
 -        }
-@@ -127,0 +142,10 @@ class BiometricRepositoryImpl(
-+
 +/**
 + * Devices without a configured screen lock retain the app's credential-free behavior. Only an explicit
 + * absence of credentials/hardware and an independent keyguard confirmation permit it. Capability
@@ -58309,6 +58350,22 @@ index f2e4afbff..484191e5c 100644
 +    isDeviceSecure == false &&
 +        (capability == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED ||
 +            capability == BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE)
++
++// Android 9 and 10 require the weak biometric combination to offer device credentials.
++internal fun deviceAuthenticators(): Int {
++    val biometric = when {
++        AndroidApiVersion.isExactlyP || AndroidApiVersion.isExactlyQ -> BiometricManager.Authenticators.BIOMETRIC_WEAK
++        AndroidApiVersion.isExactlyO || AndroidApiVersion.isAtLeastR -> BiometricManager.Authenticators.BIOMETRIC_STRONG
++        else -> error("Unsupported Android SDK version")
++    }
++    return biometric or BiometricManager.Authenticators.DEVICE_CREDENTIAL
++}
++
++private fun approvalError(code: Int): Int = when (code) {
++    BiometricPrompt.ERROR_LOCKOUT -> R.string.approval_wait
++    BiometricPrompt.ERROR_LOCKOUT_PERMANENT -> R.string.approval_unlock
++    BiometricPrompt.ERROR_TIMEOUT -> R.string.approval_timeout
++    else -> R.string.approval_failed
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ConfigurationRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ConfigurationRepository.kt
 deleted file mode 100644
 index 549fbf800..000000000
@@ -71233,18 +71290,23 @@ index 3e12c9c99..b0e24a5a9 100644
 +
 +private val addressOnly = Regex("zcash:([a-zA-Z0-9]+)")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewmodel/AuthenticationViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewmodel/AuthenticationViewModel.kt
-index 5c0129d9c..7148c72a8 100644
+index 5c0129d9c..a847094d9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewmodel/AuthenticationViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewmodel/AuthenticationViewModel.kt
 @@ -4,0 +5 @@ import android.app.Application
 +import android.app.KeyguardManager
-@@ -12 +12,0 @@ import androidx.lifecycle.viewModelScope
+@@ -6 +6,0 @@ import androidx.biometric.BiometricManager
+-import androidx.biometric.BiometricManager.Authenticators
+@@ -12 +11,0 @@ import androidx.lifecycle.viewModelScope
 -import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
-@@ -17,0 +18 @@ import co.electriccoin.zcash.ui.R
+@@ -15 +14 @@ import co.electriccoin.zcash.preference.model.entry.BooleanPreferenceDefault
+-import co.electriccoin.zcash.spackle.AndroidApiVersion
++import co.electriccoin.zcash.ui.common.repository.deviceAuthenticators
+@@ -17,0 +17 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
-@@ -19,0 +21 @@ import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
+@@ -19,0 +20 @@ import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
 +import co.electriccoin.zcash.ui.common.repository.permitsUnsecuredDeviceAccess
-@@ -21,2 +23,5 @@ import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
+@@ -21,2 +22,5 @@ import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
 -import co.electriccoin.zcash.ui.screen.authentication.AuthenticationUseCase
 -import kotlinx.coroutines.delay
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
@@ -71252,32 +71314,56 @@ index 5c0129d9c..7148c72a8 100644
 +import java.util.concurrent.Executor
 +import kotlin.time.Duration.Companion.minutes
 +import kotlinx.coroutines.CoroutineScope
-@@ -26 +30,0 @@ import kotlinx.coroutines.flow.StateFlow
+@@ -26 +29,0 @@ import kotlinx.coroutines.flow.StateFlow
 -import kotlinx.coroutines.flow.WhileSubscribed
-@@ -33,4 +36,0 @@ import kotlinx.coroutines.launch
+@@ -33,4 +35,0 @@ import kotlinx.coroutines.launch
 -import java.util.concurrent.Executor
 -import kotlin.time.Duration
 -import kotlin.time.Duration.Companion.milliseconds
 -import kotlin.time.Duration.Companion.minutes
-@@ -38 +38 @@ import kotlin.time.Duration.Companion.minutes
+@@ -38 +37 @@ import kotlin.time.Duration.Companion.minutes
 -private const val DEFAULT_INITIAL_DELAY = 0
 +private val SHORT_TIMEOUT = 1.minutes.inWholeMilliseconds
-@@ -47 +47,3 @@ class AuthenticationViewModel(
+@@ -47 +46,3 @@ class AuthenticationViewModel(
 -    private val walletViewModel: WalletViewModel,
 +    walletViewModel: WalletViewModel,
 +    internal val appAccessSession: AppAccessSession,
 +    resetProgressStore: ResetProgressStore,
-@@ -50,2 +51,0 @@ class AuthenticationViewModel(
+@@ -50,2 +50,0 @@ class AuthenticationViewModel(
 -    private lateinit var biometricPrompt: BiometricPrompt
 -    private lateinit var promptInfo: BiometricPrompt.PromptInfo
-@@ -52,0 +53,6 @@ class AuthenticationViewModel(
+@@ -52,0 +52,2 @@ class AuthenticationViewModel(
 +    private var authenticationAttempt = 0L
 +    private var biometricPrompt: BiometricPrompt? = null
-+
+@@ -54,18 +55,3 @@ class AuthenticationViewModel(
+-    // This provides [allowedAuthenticators] on the current user device according to Android Compatibility Definition
+-    // Document (CDD). See https://source.android.com/docs/compatibility/cdd
+-    private val allowedAuthenticators: Int =
+-        when {
+-            // Android SDK version == 27
+-            (AndroidApiVersion.isExactlyO) -> {
+-                Authenticators.BIOMETRIC_STRONG or Authenticators.DEVICE_CREDENTIAL
+-            }
+-
+-            // Android SDK version >= 30
+-            (AndroidApiVersion.isAtLeastR) -> {
+-                Authenticators.BIOMETRIC_STRONG or Authenticators.DEVICE_CREDENTIAL
+-            }
+-
+-            // Android SDK version == 28 || 29
+-            (AndroidApiVersion.isExactlyP || AndroidApiVersion.isExactlyQ) -> {
+-                Authenticators.BIOMETRIC_WEAK or Authenticators.DEVICE_CREDENTIAL
+-            }
 +    init {
 +        appAccessSession.lock()
 +    }
-@@ -87,9 +92,0 @@ class AuthenticationViewModel(
+@@ -73,4 +59 @@ class AuthenticationViewModel(
+-            else -> {
+-                error("Unsupported Android SDK version")
+-            }
+-        }
++    private val allowedAuthenticators = deviceAuthenticators()
+@@ -87,9 +69,0 @@ class AuthenticationViewModel(
 -    /**
 -     * Authentication failed UI state
 -     */
@@ -71287,10 +71373,10 @@ index 5c0129d9c..7148c72a8 100644
 -        authFailed.value = true
 -    }
 -
-@@ -100 +97 @@ class AuthenticationViewModel(
+@@ -100 +74 @@ class AuthenticationViewModel(
 -        booleanStateFlow(StandardPreferenceKeys.IS_APP_ACCESS_AUTHENTICATION)
 +        standardPreferenceProvider.observeFlag(viewModelScope, StandardPreferenceKeys.IS_APP_ACCESS_AUTHENTICATION)
-@@ -110 +107,6 @@ class AuthenticationViewModel(
+@@ -110 +84,6 @@ class AuthenticationViewModel(
 -        ) { required: Boolean, state: AuthenticationUIState, secretState: SecretState ->
 +            showWelcomeAnimation,
 +            resetProgressStore.isPending,
@@ -71298,7 +71384,7 @@ index 5c0129d9c..7148c72a8 100644
 +            val requiresWalletAccess = resetPending ||
 +                secretState == SecretState.INCOMPLETE || secretState == SecretState.UNAVAILABLE ||
 +                (secretState == SecretState.SETTING_UP && appAccessSession.grant.value == null)
-@@ -115,0 +118,7 @@ class AuthenticationViewModel(
+@@ -115,0 +95,7 @@ class AuthenticationViewModel(
 +                state == AuthenticationUIState.NotRequired && requiresWalletAccess -> {
 +                    appAccessAuthentication.value = AuthenticationUIState.Initial
 +                    AuthenticationUIState.Required
@@ -71306,13 +71392,13 @@ index 5c0129d9c..7148c72a8 100644
 +
 +                resetPending && state == AuthenticationUIState.Initial -> AuthenticationUIState.Required
 +
-@@ -118,2 +127,3 @@ class AuthenticationViewModel(
+@@ -118,2 +104,3 @@ class AuthenticationViewModel(
 -                        SecretState.LOADING -> {
 -                            AuthenticationUIState.Initial
 +                        SecretState.LOADING -> AuthenticationUIState.Initial
 +                        SecretState.NONE -> AuthenticationUIState.NotRequired.also {
 +                            appAccessAuthentication.value = it
-@@ -121,7 +131 @@ class AuthenticationViewModel(
+@@ -121,7 +108 @@ class AuthenticationViewModel(
 -
 -                        SecretState.NONE -> {
 -                            appAccessAuthentication.value = AuthenticationUIState.NotRequired
@@ -71321,9 +71407,9 @@ index 5c0129d9c..7148c72a8 100644
 -
 -                        SecretState.READY -> {
 +                        SecretState.SETTING_UP, SecretState.INCOMPLETE, SecretState.READY, SecretState.UNAVAILABLE ->
-@@ -129 +132,0 @@ class AuthenticationViewModel(
+@@ -129 +109,0 @@ class AuthenticationViewModel(
 -                        }
-@@ -135,0 +139,8 @@ class AuthenticationViewModel(
+@@ -135,0 +116,8 @@ class AuthenticationViewModel(
 +            }.also { result ->
 +                if (result == AuthenticationUIState.Successful ||
 +                    (result == AuthenticationUIState.NotRequired && !animate)
@@ -71332,18 +71418,18 @@ index 5c0129d9c..7148c72a8 100644
 +                } else {
 +                    appAccessSession.lock()
 +                }
-@@ -139 +150 @@ class AuthenticationViewModel(
+@@ -139 +127 @@ class AuthenticationViewModel(
 -            SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 +            SharingStarted.Eagerly,
-@@ -142,0 +154,2 @@ class AuthenticationViewModel(
+@@ -142,0 +131,2 @@ class AuthenticationViewModel(
 +    internal val unlockGeneration = MutableStateFlow(0L)
 +
-@@ -143,0 +157,4 @@ class AuthenticationViewModel(
+@@ -143,0 +134,4 @@ class AuthenticationViewModel(
 +        authenticationAttempt++
 +        biometricPrompt?.cancelAuthentication()
 +        biometricPrompt = null
 +        resetAppAccessResult()
-@@ -145,0 +163,20 @@ class AuthenticationViewModel(
+@@ -145,0 +140,20 @@ class AuthenticationViewModel(
 +        appAccessSession.lock()
 +        unlockGeneration.value++
 +    }
@@ -71364,7 +71450,7 @@ index 5c0129d9c..7148c72a8 100644
 +                true
 +            }
 +        }
-@@ -152,2 +189,8 @@ class AuthenticationViewModel(
+@@ -152,2 +166,8 @@ class AuthenticationViewModel(
 -
 -        if ((getMonotonicTime() - latestAppBackgroundedElapsedRealtimeMillis) > AUTHENTICATE_TIMEOUT) {
 +        this.latestAppBackgroundedElapsedRealtimeMillis = null
@@ -71375,19 +71461,19 @@ index 5c0129d9c..7148c72a8 100644
 +            isAppAccessAuthenticationRequired.value != false &&
 +            !versionInfo.isRunningUnderTestService
 +        ) {
-@@ -162,5 +205 @@ class AuthenticationViewModel(
+@@ -162,5 +182 @@ class AuthenticationViewModel(
 -    /**
 -     * Authentication framework result
 -     */
 -    internal val authenticationResult: MutableStateFlow<AuthenticationResult> =
 -        MutableStateFlow(AuthenticationResult.None)
 +    internal val appAccessResult = MutableStateFlow<AuthenticationResult>(AuthenticationResult.None)
-@@ -168,2 +207,2 @@ class AuthenticationViewModel(
+@@ -168,2 +184,2 @@ class AuthenticationViewModel(
 -    internal fun resetAuthenticationResult() {
 -        authenticationResult.value = AuthenticationResult.None
 +    internal fun resetAppAccessResult() {
 +        appAccessResult.value = AuthenticationResult.None
-@@ -172,18 +211,6 @@ class AuthenticationViewModel(
+@@ -172,18 +188,6 @@ class AuthenticationViewModel(
 -    fun authenticate(
 -        activity: FragmentActivity,
 -        initialAuthSystemWindowDelay: Duration = DEFAULT_INITIAL_DELAY.milliseconds,
@@ -71412,12 +71498,12 @@ index 5c0129d9c..7148c72a8 100644
 +        val result = appAccessResult.value
 +        return current && result.canRetry && appAccessResult.compareAndSet(result, AuthenticationResult.None)
 +    }
-@@ -191 +218,3 @@ class AuthenticationViewModel(
+@@ -191 +195,3 @@ class AuthenticationViewModel(
 -        biometricPrompt =
 +    internal fun authenticate(activity: FragmentActivity) {
 +        val attempt = ++authenticationAttempt
 +        val prompt =
-@@ -210,6 +239,2 @@ class AuthenticationViewModel(
+@@ -210,6 +216,2 @@ class AuthenticationViewModel(
 -                        Twig.warn { "Authentication error: $errorCode: $errorString" }
 -
 -                        // Note that we process most of the following authentication errors the same. A potential
@@ -71426,7 +71512,7 @@ index 5c0129d9c..7148c72a8 100644
 -                        // All available error codes are implemented
 +                        if (attempt != authenticationAttempt) return
 +                        Twig.warn { "Authentication error: $errorCode" }
-@@ -217,35 +242,3 @@ class AuthenticationViewModel(
+@@ -217,35 +219,3 @@ class AuthenticationViewModel(
 -                        when (errorCode) {
 -                            // The hardware is unavailable. Try again later
 -                            BiometricPrompt.ERROR_HW_UNAVAILABLE,
@@ -71465,7 +71551,7 @@ index 5c0129d9c..7148c72a8 100644
 +                        appAccessResult.value = when (errorCode) {
 +                            BiometricPrompt.ERROR_USER_CANCELED,
 +                            BiometricPrompt.ERROR_CANCELED -> AuthenticationResult.Canceled
-@@ -253,20 +245,0 @@ class AuthenticationViewModel(
+@@ -253,20 +222,0 @@ class AuthenticationViewModel(
 -                            // The user canceled the operation. Upon receiving this, applications should use alternate
 -                            // authentication, such as a password. The application should also provide the user a way of
 -                            // returning to biometric authentication, such as a button. The operation was canceled
@@ -71486,9 +71572,9 @@ index 5c0129d9c..7148c72a8 100644
 -                            }
 -
 -                            // The user does not have any biometrics enrolled
-@@ -274 +246,0 @@ class AuthenticationViewModel(
+@@ -274 +223,0 @@ class AuthenticationViewModel(
 -                            // The device does not have pin, pattern, or password set up
-@@ -276,3 +248,8 @@ class AuthenticationViewModel(
+@@ -276,3 +225,8 @@ class AuthenticationViewModel(
 -                                // Allow unauthenticated access if no authentication method is available on the device
 -                                // These 2 errors can come for a different Android SDK versions, but they mean the same
 -                                authenticationResult.value = AuthenticationResult.Success
@@ -71500,24 +71586,24 @@ index 5c0129d9c..7148c72a8 100644
 +                                } else {
 +                                    AuthenticationResult.Error(errorCode)
 +                                }
-@@ -279,0 +257,2 @@ class AuthenticationViewModel(
+@@ -279,0 +234,2 @@ class AuthenticationViewModel(
 +
 +                            else -> AuthenticationResult.Error(errorCode)
-@@ -293,0 +273 @@ class AuthenticationViewModel(
+@@ -293,0 +250 @@ class AuthenticationViewModel(
 +                        if (attempt != authenticationAttempt) return
-@@ -295 +275 @@ class AuthenticationViewModel(
+@@ -295 +252 @@ class AuthenticationViewModel(
 -                        authenticationResult.value = AuthenticationResult.Success
 +                        appAccessResult.value = AuthenticationResult.Success
-@@ -303,0 +284 @@ class AuthenticationViewModel(
+@@ -303,0 +261 @@ class AuthenticationViewModel(
 +                        if (attempt != authenticationAttempt) return
-@@ -305 +286 @@ class AuthenticationViewModel(
+@@ -305 +263 @@ class AuthenticationViewModel(
 -                        authenticationResult.value = AuthenticationResult.Failed
 +                        appAccessResult.value = AuthenticationResult.Failed
-@@ -310 +291,2 @@ class AuthenticationViewModel(
+@@ -310 +268,2 @@ class AuthenticationViewModel(
 -        promptInfo =
 +        biometricPrompt = prompt
 +        val promptInfo =
-@@ -319,14 +301 @@ class AuthenticationViewModel(
+@@ -319,14 +278 @@ class AuthenticationViewModel(
 -                        getString(
 -                            R.string.authentication_system_ui_subtitle,
 -                            getString(
@@ -71533,7 +71619,7 @@ index 5c0129d9c..7148c72a8 100644
 -                            )
 -                        )
 +                        getString(R.string.authentication_system_ui_subtitle, getString(R.string.app_name))
-@@ -338,7 +307 @@ class AuthenticationViewModel(
+@@ -338,7 +284 @@ class AuthenticationViewModel(
 -        // TODO [#7]: Consider integrating with the keystore to unlock cryptographic operations
 -        // TODO [#7]: https://github.com/Electric-Coin-Company/zashi/issues/7
 -
@@ -71542,7 +71628,7 @@ index 5c0129d9c..7148c72a8 100644
 -            biometricPrompt.authenticate(promptInfo)
 -        }
 +        if (attempt == authenticationAttempt) prompt.authenticate(promptInfo)
-@@ -346,74 +308,0 @@ class AuthenticationViewModel(
+@@ -346,74 +285,0 @@ class AuthenticationViewModel(
 -
 -    private fun getBiometricAuthenticationSupport(allowedAuthenticators: Int): BiometricSupportResult =
 -        when (biometricManager.canAuthenticate(allowedAuthenticators)) {
@@ -71617,7 +71703,7 @@ index 5c0129d9c..7148c72a8 100644
 -            SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 -            null
 -        )
-@@ -421,0 +311,7 @@ class AuthenticationViewModel(
+@@ -421,0 +288,7 @@ class AuthenticationViewModel(
 +private fun StandardPreferenceProvider.observeFlag(
 +    scope: CoroutineScope,
 +    default: BooleanPreferenceDefault,
@@ -71625,14 +71711,14 @@ index 5c0129d9c..7148c72a8 100644
 +    emitAll(default.observe(invoke()))
 +}.stateIn(scope, SharingStarted.Eagerly, null)
 +
-@@ -432,0 +329,2 @@ sealed class AuthenticationResult {
+@@ -432,0 +306,2 @@ sealed class AuthenticationResult {
 +    internal val canRetry: Boolean get() = this is Error || this == Failed || this == Canceled
 +
-@@ -438,2 +336 @@ sealed class AuthenticationResult {
+@@ -438,2 +313 @@ sealed class AuthenticationResult {
 -        val errorCode: Int,
 -        val errorMessage: String
 +        val errorCode: Int
-@@ -446,18 +342,0 @@ sealed class AuthenticationResult {
+@@ -446,18 +319,0 @@ sealed class AuthenticationResult {
 -
 -private sealed class BiometricSupportResult {
 -    data object Success : BiometricSupportResult()
@@ -105989,10 +106075,10 @@ Kk$Jm+-+us)Rn*`B
 
 diff --git a/ui-lib/src/main/res/ui/common/values-es/private_actions.xml b/ui-lib/src/main/res/ui/common/values-es/private_actions.xml
 new file mode 100644
-index 000000000..312d2f973
+index 000000000..c72b31bec
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values-es/private_actions.xml
-@@ -0,0 +1,54 @@
+@@ -0,0 +1,59 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <string name="authentication_unavailable_remedy">Autenticación no disponible. Revisa el bloqueo de pantalla en los ajustes de Android y vuelve a intentarlo.</string>
@@ -106046,6 +106132,11 @@ index 000000000..312d2f973
 +    <string name="private_recipient_uri">Solicitud de pago no compatible. Comprueba la red y los datos obligatorios.</string>
 +    <string name="private_contacts_network_title">Contactos de %1$s</string>
 +    <string name="private_contacts_network_empty">No hay contactos en %1$s. Escanea una dirección o agrega un contacto.</string>
++    <string name="approval_missing">No se pudo abrir la solicitud de autorización. Inténtalo de nuevo.</string>
++    <string name="approval_wait">Demasiados intentos. Espera un momento y vuelve a intentarlo.</string>
++    <string name="approval_unlock">Desbloquea el teléfono con tu PIN, patrón o contraseña y vuelve a intentarlo.</string>
++    <string name="approval_timeout">Se agotó el tiempo para autorizar. Inténtalo de nuevo.</string>
++    <string name="approval_failed">No se pudo autorizar. Inténtalo de nuevo o usa el bloqueo de pantalla si se ofrece.</string>
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values-es/private_quote_expiry_strings.xml b/ui-lib/src/main/res/ui/common/values-es/private_quote_expiry_strings.xml
 new file mode 100644
@@ -106306,13 +106397,18 @@ index 000000000..c65e2f085
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/authentication_remedy_strings.xml b/ui-lib/src/main/res/ui/common/values/authentication_remedy_strings.xml
 new file mode 100644
-index 000000000..72b89c557
+index 000000000..935efb670
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values/authentication_remedy_strings.xml
-@@ -0,0 +1,4 @@
+@@ -0,0 +1,9 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <string name="authentication_unavailable_remedy">Authentication unavailable. Check your device screen lock in Android Settings, then try again.</string>
++    <string name="approval_missing">Couldn’t open the approval prompt. Try again.</string>
++    <string name="approval_wait">Too many attempts. Wait a moment before trying again.</string>
++    <string name="approval_unlock">Unlock your phone with your PIN, pattern or password and try again.</string>
++    <string name="approval_timeout">Approval timed out. Try again.</string>
++    <string name="approval_failed">Approval failed. Try again or use your screen lock if offered.</string>
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/private_quote_expiry_strings.xml b/ui-lib/src/main/res/ui/common/values/private_quote_expiry_strings.xml
 new file mode 100644
@@ -119570,12 +119666,16 @@ index bd304eb7c..edfc7a76d 100644
 +        coEvery { walletRepository.switchWalletEndpoint(any(), any(), any(), any()) } returns true
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/BiometricRepositoryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/BiometricRepositoryTest.kt
 new file mode 100644
-index 000000000..a3c7bf927
+index 000000000..32b90859f
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/BiometricRepositoryTest.kt
-@@ -0,0 +1,183 @@
+@@ -0,0 +1,224 @@
 +package co.electriccoin.zcash.ui.common.repository
 +
++import androidx.biometric.BiometricPrompt
++import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.toBiometricResult
++import org.robolectric.shadows.ShadowToast
 +import android.app.KeyguardManager
 +import android.content.Context
 +import android.content.Intent
@@ -119655,7 +119755,7 @@ index 000000000..a3c7bf927
 +                launches.add(id)
 +                assertTrue(repository.attachPrompt(id))
 +                repository.onBiometricResult(BiometricResult.Success(id))
-+                repository.onBiometricResult(BiometricResult.Failure(id))
++                repository.onBiometricResult(BiometricResult.Failure(id, BiometricPrompt.ERROR_TIMEOUT))
 +            }
 +        }
 +        repository = BiometricRepositoryImpl(context, manager)
@@ -119666,7 +119766,42 @@ index 000000000..a3c7bf927
 +    }
 +
 +    @Test
++    fun failedApprovalsExplainTheNextStepButCancellationStaysQuiet() = runTest {
++        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
++        val app = org.robolectric.RuntimeEnvironment.getApplication()
++        val manager = mockk<BiometricManager> {
++            every { canAuthenticate(any()) } returns BiometricManager.BIOMETRIC_SUCCESS
++        }
++        lateinit var repository: BiometricRepositoryImpl
++        var code = BiometricPrompt.ERROR_USER_CANCELED
++        val context = object : android.content.ContextWrapper(app) {
++            override fun startActivity(intent: Intent) {
++                val id = checkNotNull(intent.getStringExtra("EXTRA_REQUEST_CODE"))
++                assertTrue(repository.attachPrompt(id))
++                repository.onBiometricResult(code.toBiometricResult(id))
++                repository.onBiometricResult(BiometricResult.Success(id))
++            }
++        }
++        repository = BiometricRepositoryImpl(context, manager)
++        val request = BiometricRequest(stringRes("Synthetic"))
++        assertFailsWith<BiometricsCancelledException> { repository.requestBiometrics(request) }
++        assertEquals(0, ShadowToast.shownToastCount())
++        listOf(
++            BiometricPrompt.ERROR_LOCKOUT to R.string.approval_wait,
++            BiometricPrompt.ERROR_LOCKOUT_PERMANENT to R.string.approval_unlock,
++            BiometricPrompt.ERROR_TIMEOUT to R.string.approval_timeout,
++            BiometricPrompt.ERROR_HW_UNAVAILABLE to R.string.approval_failed
++        ).forEach { (error, message) ->
++            code = error
++            assertFailsWith<BiometricsFailureException> { repository.requestBiometrics(request) }
++            assertEquals(app.getString(message), ShadowToast.getTextOfLatestToast())
++        }
++        assertEquals(4, ShadowToast.shownToastCount())
++    }
++
++    @Test
 +    fun cancellationAndLaunchFailureRetireOnlyTheOriginalPrompt() = runTest {
++        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
 +        val app = org.robolectric.RuntimeEnvironment.getApplication()
 +        val manager = mockk<BiometricManager> {
 +            every { canAuthenticate(any()) } returns BiometricManager.BIOMETRIC_SUCCESS
@@ -119702,6 +119837,8 @@ index 000000000..a3c7bf927
 +        repository.onBiometricResult(BiometricResult.Success(suppressed))
 +        advanceTimeBy(16_000)
 +        missing.await()
++        assertEquals(2, ShadowToast.shownToastCount())
++        assertEquals(app.getString(R.string.approval_missing), ShadowToast.getTextOfLatestToast())
 +        assertFalse(repository.attachPrompt(suppressed))
 +        val second = async { repository.requestBiometrics(request) }
 +        runCurrent()

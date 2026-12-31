@@ -92,5 +92,5 @@ internal fun Int.toBiometricResult(requestCode: String): BiometricResult =
         BiometricPrompt.ERROR_NEGATIVE_BUTTON,
         BiometricPrompt.ERROR_USER_CANCELED -> BiometricResult.Cancelled(requestCode)
 
-        else -> BiometricResult.Failure(requestCode)
+        else -> BiometricResult.Failure(requestCode, this)
     }

@@ -1,5 +1,9 @@
 package co.electriccoin.zcash.ui.common.repository
 
+import androidx.biometric.BiometricPrompt
+import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.toBiometricResult
+import org.robolectric.shadows.ShadowToast
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
@@ -79,7 +83,7 @@ class BiometricRepositoryTest {
                 launches.add(id)
                 assertTrue(repository.attachPrompt(id))
                 repository.onBiometricResult(BiometricResult.Success(id))
-                repository.onBiometricResult(BiometricResult.Failure(id))
+                repository.onBiometricResult(BiometricResult.Failure(id, BiometricPrompt.ERROR_TIMEOUT))
             }
         }
         repository = BiometricRepositoryImpl(context, manager)
@@ -90,7 +94,42 @@ class BiometricRepositoryTest {
     }
 
     @Test
+    fun failedApprovalsExplainTheNextStepButCancellationStaysQuiet() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val manager = mockk<BiometricManager> {
+            every { canAuthenticate(any()) } returns BiometricManager.BIOMETRIC_SUCCESS
+        }
+        lateinit var repository: BiometricRepositoryImpl
+        var code = BiometricPrompt.ERROR_USER_CANCELED
+        val context = object : android.content.ContextWrapper(app) {
+            override fun startActivity(intent: Intent) {
+                val id = checkNotNull(intent.getStringExtra("EXTRA_REQUEST_CODE"))
+                assertTrue(repository.attachPrompt(id))
+                repository.onBiometricResult(code.toBiometricResult(id))
+                repository.onBiometricResult(BiometricResult.Success(id))
+            }
+        }
+        repository = BiometricRepositoryImpl(context, manager)
+        val request = BiometricRequest(stringRes("Synthetic"))
+        assertFailsWith<BiometricsCancelledException> { repository.requestBiometrics(request) }
+        assertEquals(0, ShadowToast.shownToastCount())
+        listOf(
+            BiometricPrompt.ERROR_LOCKOUT to R.string.approval_wait,
+            BiometricPrompt.ERROR_LOCKOUT_PERMANENT to R.string.approval_unlock,
+            BiometricPrompt.ERROR_TIMEOUT to R.string.approval_timeout,
+            BiometricPrompt.ERROR_HW_UNAVAILABLE to R.string.approval_failed
+        ).forEach { (error, message) ->
+            code = error
+            assertFailsWith<BiometricsFailureException> { repository.requestBiometrics(request) }
+            assertEquals(app.getString(message), ShadowToast.getTextOfLatestToast())
+        }
+        assertEquals(4, ShadowToast.shownToastCount())
+    }
+
+    @Test
     fun cancellationAndLaunchFailureRetireOnlyTheOriginalPrompt() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val app = org.robolectric.RuntimeEnvironment.getApplication()
         val manager = mockk<BiometricManager> {
             every { canAuthenticate(any()) } returns BiometricManager.BIOMETRIC_SUCCESS
@@ -126,6 +165,8 @@ class BiometricRepositoryTest {
         repository.onBiometricResult(BiometricResult.Success(suppressed))
         advanceTimeBy(16_000)
         missing.await()
+        assertEquals(2, ShadowToast.shownToastCount())
+        assertEquals(app.getString(R.string.approval_missing), ShadowToast.getTextOfLatestToast())
         assertFalse(repository.attachPrompt(suppressed))
         val second = async { repository.requestBiometrics(request) }
         runCurrent()
