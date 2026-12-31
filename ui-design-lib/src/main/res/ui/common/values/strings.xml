@@ -183,6 +183,11 @@
     </string>
     <string name="authentication_failed_welcome_icon_cont_desc">Tap to unlock <xliff:g id="app_name" example="ZEC Private">%1$s</xliff:g> app</string>
     <string name="splash_authTitle">Your ZEC Private account is secured.</string>
+    <string name="unlock_wait">Too many attempts. Wait a moment, then tap the key to try again.</string>
+    <string name="unlock_device_first">Unlock your phone with your PIN, pattern or password, then return and tap the key.</string>
+    <string name="unlock_sensor">The biometric sensor is unavailable. Tap the key to try again or use your screen lock if offered.</string>
+    <string name="unlock_timeout">Unlock timed out. Tap the key to try again.</string>
+    <string name="unlock_update">Android requires a security update for biometrics. Tap the key and use your screen lock if offered.</string>
     <string name="authentication_failed_welcome_subtitle">Tap the key icon to unlock it.</string>
 
     <!-- ===== balances ===== -->

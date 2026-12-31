@@ -43,9 +43,7 @@ import co.electriccoin.zcash.ui.design.component.ConfigurationOverride
 import co.electriccoin.zcash.ui.design.component.Override
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.screen.ScreenTimeoutVM
-import co.electriccoin.zcash.ui.screen.authentication.AuthenticationUseCase
 import co.electriccoin.zcash.ui.screen.authentication.AppAccessBoundary
-import co.electriccoin.zcash.ui.screen.authentication.RETRY_TRIGGER_DELAY
 import co.electriccoin.zcash.ui.screen.authentication.WrapAuthentication
 import co.electriccoin.zcash.ui.screen.authentication.view.AnimationConstants
 import co.electriccoin.zcash.ui.screen.authentication.view.WelcomeAnimationAutostart
@@ -234,21 +232,8 @@ class MainActivity : FragmentActivity() {
     private fun AuthenticationForAppAccess() {
         val authState = authenticationViewModel.appAccessAuthenticationResultState.collectAsStateWithLifecycle().value
         val animateAppAccess = authenticationViewModel.showWelcomeAnimation.collectAsStateWithLifecycle().value
-        val authFailed = authenticationViewModel.authFailed.collectAsStateWithLifecycle().value
-
-        if (animateAppAccess) {
-            WelcomeAnimationAutostart(
-                delay = AnimationConstants.INITIAL_DELAY.milliseconds,
-                showAuthLogo = authFailed,
-                onRetry = {
-                    authenticationViewModel.resetAppAccessResult()
-                    authenticationViewModel.authenticate(
-                        activity = this,
-                        initialAuthSystemWindowDelay = RETRY_TRIGGER_DELAY.milliseconds,
-                        useCase = AuthenticationUseCase.AppAccess
-                    )
-                }
-            )
+        if (animateAppAccess && authState != AuthenticationUIState.Required) {
+            WelcomeAnimationAutostart()
         }
 
         when (authState) {
@@ -269,20 +254,7 @@ class MainActivity : FragmentActivity() {
             AuthenticationUIState.Required -> {
                 Twig.debug { "App access authentication required" }
 
-                // Check and trigger app access authentication if required
-                // Note that the Welcome animation is part of its logic
-                WrapAuthentication(
-                    onSuccess = {
-                        authenticationViewModel.appAccessAuthentication.value = AuthenticationUIState.Successful
-                    },
-                    onCancel = {
-                        authenticationViewModel.setAuthFailed()
-                    },
-                    onFail = {
-                        authenticationViewModel.setAuthFailed()
-                    },
-                    useCase = AuthenticationUseCase.AppAccess
-                )
+                WrapAuthentication()
             }
 
             AuthenticationUIState.Successful -> {

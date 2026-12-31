@@ -3,240 +3,57 @@ package co.electriccoin.zcash.ui.screen.authentication
 import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.res.stringResource
-import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import co.electriccoin.zcash.di.koinActivityViewModel
-import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.MainActivity
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.viewmodel.AuthenticationResult
-import co.electriccoin.zcash.ui.common.viewmodel.AuthenticationViewModel
+import co.electriccoin.zcash.ui.common.viewmodel.AuthenticationUIState
 import co.electriccoin.zcash.ui.screen.authentication.view.AnimationConstants
 import co.electriccoin.zcash.ui.screen.authentication.view.AppAccessAuthentication
-import co.electriccoin.zcash.ui.screen.authentication.view.AuthenticationErrorDialog
 import kotlinx.coroutines.delay
-import kotlin.time.Duration.Companion.milliseconds
-
-private const val APP_ACCESS_TRIGGER_DELAY = 0
-private const val SEND_FUNDS_DELAY = 0
-internal const val RETRY_TRIGGER_DELAY = 0
 
 @Composable
-internal fun MainActivity.WrapAuthentication(
-    onSuccess: () -> Unit,
-    onCancel: () -> Unit,
-    onFail: () -> Unit,
-    useCase: AuthenticationUseCase,
-    goSupport: (() -> Unit)? = null,
-) {
-    WrapAuthenticationUseCases(
-        activity = this,
-        goSupport = goSupport,
-        onSuccess = onSuccess,
-        onCancel = onCancel,
-        onFail = onFail,
-        useCase = useCase
-    )
-}
-
-@Composable
-@Suppress("LongParameterList")
-private fun WrapAuthenticationUseCases(
-    activity: FragmentActivity,
-    onSuccess: () -> Unit,
-    onCancel: () -> Unit,
-    onFail: () -> Unit,
-    useCase: AuthenticationUseCase,
-    goSupport: (() -> Unit)? = null,
-) {
-    when (useCase) {
-        AuthenticationUseCase.AppAccess -> {
-            Twig.debug { "App Access Authentication" }
-            WrapAppAccessAuth(
-                activity = activity,
-                goToAppContent = onSuccess,
-                onCancel = onCancel,
-                onFail = onFail
-            )
-        }
-
-        AuthenticationUseCase.SendFunds -> {
-            Twig.debug { "Send Funds Authentication" }
-            WrapSendFundsAuth(
-                activity = activity,
-                onSendFunds = onSuccess,
-                goSupport = goSupport ?: {},
-                onCancel = onCancel,
-                onFail = onFail
-            )
-        }
-    }
-}
-
-@Composable
-@Suppress("LongMethod")
-private fun WrapSendFundsAuth(
-    activity: FragmentActivity,
-    goSupport: () -> Unit,
-    onSendFunds: () -> Unit,
-    onCancel: () -> Unit,
-    onFail: () -> Unit,
-) {
-    val authenticationViewModel = koinActivityViewModel<AuthenticationViewModel>()
-
-    val authenticationResult =
-        authenticationViewModel.authenticationResult
-            .collectAsStateWithLifecycle(initialValue = AuthenticationResult.None)
-            .value
-
-    when (authenticationResult) {
-        AuthenticationResult.None -> {
-            Twig.info { "Authentication result: initiating" }
-            // Initial state
-        }
-
-        AuthenticationResult.Success -> {
-            Twig.info { "Authentication result: successful" }
-            authenticationViewModel.resetAuthenticationResult()
-            onSendFunds()
-        }
-
-        AuthenticationResult.Canceled -> {
-            Twig.info { "Authentication result: canceled" }
-            authenticationViewModel.resetAuthenticationResult()
-            onCancel()
-        }
-
-        AuthenticationResult.Failed -> {
-            Twig.warn { "Authentication result: failed" }
-            authenticationViewModel.resetAuthenticationResult()
-            onFail()
-            Toast
-                .makeText(activity, stringResource(id = R.string.authentication_toast_failed), Toast.LENGTH_SHORT)
-                .show()
-        }
-
-        is AuthenticationResult.Error -> {
-            Twig.error {
-                "Authentication result: error: ${authenticationResult.errorCode}: ${authenticationResult.errorMessage}"
-            }
-            AuthenticationErrorDialog(
-                onDismiss = {
-                    // Reset authentication states
-                    authenticationViewModel.resetAuthenticationResult()
-                    onCancel()
-                },
-                onRetry = {
-                    authenticationViewModel.resetAuthenticationResult()
-                    authenticationViewModel.authenticate(
-                        activity = activity,
-                        initialAuthSystemWindowDelay = RETRY_TRIGGER_DELAY.milliseconds,
-                        useCase = AuthenticationUseCase.SendFunds
-                    )
-                },
-                onSupport = {
-                    authenticationViewModel.resetAuthenticationResult()
-                    goSupport()
-                },
-                reason = authenticationResult
-            )
-        }
-    }
-
-    // Starting authentication
-    LaunchedEffect(key1 = true) {
-        authenticationViewModel.authenticate(
-            activity = activity,
-            initialAuthSystemWindowDelay = SEND_FUNDS_DELAY.milliseconds,
-            useCase = AuthenticationUseCase.SendFunds
-        )
-    }
-}
-
-@Composable
-@Suppress("LongMethod")
-private fun WrapAppAccessAuth(
-    activity: FragmentActivity,
-    goToAppContent: () -> Unit,
-    onCancel: () -> Unit,
-    onFail: () -> Unit,
-) {
-    val authenticationViewModel = koinActivityViewModel<AuthenticationViewModel>()
-
-    val welcomeAnimVisibility = authenticationViewModel.showWelcomeAnimation.collectAsStateWithLifecycle().value
-
-    val authFailed = authenticationViewModel.authFailed.collectAsStateWithLifecycle().value
-
+internal fun MainActivity.WrapAuthentication() {
+    val model = authenticationViewModel
+    val result = model.appAccessResult.collectAsStateWithLifecycle().value
+    val generation = model.unlockGeneration.collectAsStateWithLifecycle().value
     AppAccessAuthentication(
         onRetry = {
-            authenticationViewModel.resetAppAccessResult()
-            authenticationViewModel.authenticate(
-                activity = activity,
-                initialAuthSystemWindowDelay = RETRY_TRIGGER_DELAY.milliseconds,
-                useCase = AuthenticationUseCase.AppAccess
-            )
+            if (model.beginRetry(generation)) model.authenticate(this)
         },
-        showAuthLogo = authFailed,
-        welcomeAnimVisibility = welcomeAnimVisibility
+        showAuthLogo = model.authFailed.collectAsStateWithLifecycle().value,
+        welcomeAnimVisibility = model.showWelcomeAnimation.collectAsStateWithLifecycle().value,
+        failure = result as? AuthenticationResult.Error,
     )
 
-    val authenticationResult =
-        authenticationViewModel.appAccessResult
-            .collectAsStateWithLifecycle()
-            .value
-
-    when (authenticationResult) {
-        AuthenticationResult.None -> {
-            Twig.debug { "Authentication result: initiating" }
-            // Initial state
-        }
-
-        AuthenticationResult.Success -> {
-            LaunchedEffect(authenticationResult) {
-                authenticationViewModel.setWelcomeAnimationDisplayed()
+    LaunchedEffect(result, generation) {
+        if (model.unlockGeneration.value != generation || model.appAccessResult.value !== result) return@LaunchedEffect
+        when (result) {
+            AuthenticationResult.None -> Unit
+            AuthenticationResult.Success -> {
+                model.setWelcomeAnimationDisplayed()
                 delay(AnimationConstants.durationOnly())
-                if (authenticationViewModel.appAccessResult.value == AuthenticationResult.Success) {
-                    authenticationViewModel.resetAppAccessResult()
-                    goToAppContent()
+                if (model.unlockGeneration.value == generation && model.appAccessResult.value === result) {
+                    model.resetAppAccessResult()
+                    model.appAccessAuthentication.value = AuthenticationUIState.Successful
                 }
             }
-        }
-
-        AuthenticationResult.Canceled -> {
-            LaunchedEffect(authenticationResult) {
-                authenticationViewModel.resetAppAccessResult()
-                Toast.makeText(activity, R.string.authentication_toast_canceled, Toast.LENGTH_SHORT).show()
-                onCancel()
+            AuthenticationResult.Canceled -> {
+                model.resetAppAccessResult()
+                Toast.makeText(this@WrapAuthentication, R.string.authentication_toast_canceled, Toast.LENGTH_SHORT)
+                    .show()
+                model.setAuthFailed()
             }
-        }
-
-        AuthenticationResult.Failed -> {
-            Twig.warn { "Authentication result: failed" }
-            LaunchedEffect(authenticationResult) { onFail() }
-        }
-
-        is AuthenticationResult.Error -> {
-            Twig.error {
-                "Authentication result: error: ${authenticationResult.errorCode}: ${authenticationResult.errorMessage}"
-            }
-            LaunchedEffect(authenticationResult) { onFail() }
+            AuthenticationResult.Failed, is AuthenticationResult.Error -> model.setAuthFailed()
         }
     }
 
     // The lock screen can stay mounted after cancellation and another background timeout.
-    val generation = authenticationViewModel.unlockGeneration.collectAsStateWithLifecycle().value
     LaunchedEffect(generation) {
-        authenticationViewModel.authenticate(
-            activity = activity,
-            initialAuthSystemWindowDelay = APP_ACCESS_TRIGGER_DELAY.milliseconds,
-            useCase = AuthenticationUseCase.AppAccess
-        )
+        if (model.unlockGeneration.value == generation && model.appAccessResult.value == AuthenticationResult.None &&
+            !model.authFailed.value
+        ) {
+            model.authenticate(this@WrapAuthentication)
+        }
     }
-}
-
-sealed class AuthenticationUseCase {
-    data object AppAccess : AuthenticationUseCase()
-
-    data object SendFunds : AuthenticationUseCase()
 }

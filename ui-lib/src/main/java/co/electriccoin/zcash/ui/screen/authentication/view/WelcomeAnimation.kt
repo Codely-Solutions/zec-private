@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,17 +66,15 @@ object AnimationConstants {
 
 @Composable
 fun WelcomeAnimationAutostart(
-    showAuthLogo: Boolean,
-    onRetry: (() -> Unit),
     modifier: Modifier = Modifier,
     delay: Duration = INITIAL_DELAY.milliseconds,
 ) {
     var currentAnimationState by remember { mutableStateOf(true) }
 
     WelcomeScreenView(
-        showAuthLogo = showAuthLogo,
+        showAuthLogo = false,
         animationState = currentAnimationState,
-        onRetry = onRetry,
+        onRetry = {},
         modifier = modifier.testTag(WELCOME_ANIM_TEST_TAG)
     )
 
@@ -92,6 +92,7 @@ fun WelcomeScreenView(
     showAuthLogo: Boolean,
     onRetry: (() -> Unit),
     modifier: Modifier = Modifier,
+    guidance: Int = R.string.authentication_failed_welcome_subtitle,
 ) {
     val revealProgress by animateFloatAsState(
         targetValue = if (!animationState) 1f else 0f,
@@ -149,7 +150,7 @@ fun WelcomeScreenView(
 
         // Foreground centered content
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -198,7 +199,7 @@ fun WelcomeScreenView(
                         Spacer(modifier = Modifier.height(ZashiDimensions.Spacing.spacingXl))
 
                         Text(
-                            stringResource(id = R.string.authentication_failed_welcome_subtitle),
+                            stringResource(id = guidance),
                             style = ZashiTypography.textSm,
                             color = ZashiColors.NoTheme.welcomeText,
                             textAlign = TextAlign.Center,
@@ -216,7 +217,7 @@ fun WelcomeScreenView(
 @Composable
 private fun WelcomeScreenPreview() {
     ZcashTheme {
-        WelcomeAnimationAutostart(false, {})
+        WelcomeAnimationAutostart()
     }
 }
 
@@ -224,6 +225,6 @@ private fun WelcomeScreenPreview() {
 @Composable
 private fun WelcomeScreenAuthPreview() {
     ZcashTheme {
-        WelcomeAnimationAutostart(true, {})
+        AppAccessAuthentication({}, true, true)
     }
 }

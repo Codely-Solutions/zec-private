@@ -211,6 +211,24 @@ class AuthenticationViewModelTest {
     }
 
     @Test
+    fun retryConsumesOneCurrentFailureAndNeverReplacesSuccess() = runTest {
+        val (auth, _, _) = newViewModel(SecretState.READY)
+        advanceUntilIdle()
+        val generation = auth.unlockGeneration.value
+        auth.appAccessResult.value = AuthenticationResult.Error(androidx.biometric.BiometricPrompt.ERROR_LOCKOUT)
+        auth.setAuthFailed()
+        assertFalse(auth.beginRetry(generation - 1))
+        assertTrue(auth.beginRetry(generation))
+        assertEquals(AuthenticationResult.None, auth.appAccessResult.value)
+        assertFalse(auth.beginRetry(generation))
+        auth.setAuthFailed()
+        auth.appAccessResult.value = AuthenticationResult.Success
+        assertFalse(auth.beginRetry(generation))
+        assertEquals(AuthenticationResult.Success, auth.appAccessResult.value)
+        assertEquals(AuthenticationUIState.Required, auth.appAccessAuthenticationResultState.value)
+    }
+
+    @Test
     fun anotherTimeoutAfterCancellationStartsOneFreshUnlockAttempt() = runTest {
         val (auth, _, now) = newViewModel(SecretState.READY)
         auth.appAccessAuthentication.value = AuthenticationUIState.Successful

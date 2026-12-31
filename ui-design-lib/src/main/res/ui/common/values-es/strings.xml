@@ -177,6 +177,11 @@
     <string name="disconnectHWWallet_contactSupport">Exportar diagnóstico</string>
     <string name="authentication_failed_welcome_icon_cont_desc">Toca para desbloquear la aplicación <xliff:g id="app_name" example="ZEC Private">%1$s</xliff:g></string>
     <string name="splash_authTitle">Tu cuenta de ZEC Private está protegida.</string>
+    <string name="unlock_wait">Demasiados intentos. Espera un momento y toca la llave para volver a intentarlo.</string>
+    <string name="unlock_device_first">Desbloquea el teléfono con tu PIN, patrón o contraseña. Después vuelve y toca la llave.</string>
+    <string name="unlock_sensor">El sensor biométrico no está disponible. Toca la llave para reintentar o usa el bloqueo de pantalla si aparece.</string>
+    <string name="unlock_timeout">Se agotó el tiempo. Toca la llave para volver a intentarlo.</string>
+    <string name="unlock_update">Android requiere una actualización de seguridad para la biometría. Toca la llave y usa el bloqueo de pantalla si aparece.</string>
     <string name="authentication_failed_welcome_subtitle">Toca el ícono de la llave para desbloquearla.</string>
 
     <!-- ===== balances ===== -->

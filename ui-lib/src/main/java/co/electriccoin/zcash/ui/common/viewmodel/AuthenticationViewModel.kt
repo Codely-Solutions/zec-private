@@ -20,15 +20,11 @@ import co.electriccoin.zcash.ui.common.provider.GetMonotonicTimeProvider
 import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
 import co.electriccoin.zcash.ui.common.repository.permitsUnsecuredDeviceAccess
 import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
-import co.electriccoin.zcash.ui.screen.authentication.AuthenticationUseCase
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import java.io.IOException
 import java.util.concurrent.Executor
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -39,7 +35,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-private const val DEFAULT_INITIAL_DELAY = 0
 private val SHORT_TIMEOUT = 1.minutes.inWholeMilliseconds
 private val AUTHENTICATE_TIMEOUT = 15.minutes.inWholeMilliseconds
 
@@ -171,7 +166,6 @@ class AuthenticationViewModel(
         authenticationAttempt++
         biometricPrompt?.cancelAuthentication()
         biometricPrompt = null
-        resetAuthenticationResult()
         resetAppAccessResult()
         authFailed.value = false
         appAccessAuthentication.value = AuthenticationUIState.Initial
@@ -218,47 +212,23 @@ class AuthenticationViewModel(
         latestAppBackgroundedElapsedRealtimeMillis = getMonotonicTime()
     }
 
-    /**
-     * Authentication framework result
-     */
-    internal val authenticationResult: MutableStateFlow<AuthenticationResult> =
-        MutableStateFlow(AuthenticationResult.None)
-
     internal val appAccessResult = MutableStateFlow<AuthenticationResult>(AuthenticationResult.None)
-
-    internal fun resetAuthenticationResult() {
-        authenticationResult.value = AuthenticationResult.None
-    }
 
     internal fun resetAppAccessResult() {
         appAccessResult.value = AuthenticationResult.None
     }
 
-    fun authenticate(
-        activity: FragmentActivity,
-        initialAuthSystemWindowDelay: Duration = DEFAULT_INITIAL_DELAY.milliseconds,
-        useCase: AuthenticationUseCase
-    ) {
+    internal fun beginRetry(generation: Long): Boolean {
+        if (generation != unlockGeneration.value ||
+            appAccessAuthenticationResultState.value != AuthenticationUIState.Required ||
+            appAccessResult.value == AuthenticationResult.Success || !authFailed.compareAndSet(true, false)
+        ) return false
+        resetAppAccessResult()
+        return true
+    }
+
+    internal fun authenticate(activity: FragmentActivity) {
         val attempt = ++authenticationAttempt
-        val resultFlow =
-            when (useCase) {
-                AuthenticationUseCase.AppAccess -> appAccessResult
-                AuthenticationUseCase.SendFunds -> authenticationResult
-            }
-        val biometricsSupportResult = getBiometricAuthenticationSupport(allowedAuthenticators)
-        Twig.debug { "Authentication getBiometricAuthenticationSupport: $biometricsSupportResult" }
-
-        when (biometricsSupportResult) {
-            BiometricSupportResult.Success -> {
-                // No action needed, let user proceed to the authentication steps
-            }
-
-            else -> {
-                // Otherwise biometric authentication might not be available, but users still can use the
-                // device credential authentication path
-            }
-        }
-
         val prompt =
             BiometricPrompt(
                 activity,
@@ -279,83 +249,25 @@ class AuthenticationViewModel(
                     ) {
                         super.onAuthenticationError(errorCode, errorString)
                         if (attempt != authenticationAttempt) return
-                        Twig.warn { "Authentication error: $errorCode: $errorString" }
-
-                        // Note that we process most of the following authentication errors the same. A potential
-                        // improvement in the future could be let user take a different action for a different error.
-
-                        // All available error codes are implemented
+                        Twig.warn { "Authentication error: $errorCode" }
                         @SuppressLint("SwitchIntDef")
-                        when (errorCode) {
-                            // The hardware is unavailable. Try again later
-                            BiometricPrompt.ERROR_HW_UNAVAILABLE,
-                            // The sensor was unable to process the current image
-                            BiometricPrompt.ERROR_UNABLE_TO_PROCESS,
-                            // The current operation has been running too long and has timed out. This is intended to
-                            // prevent programs from waiting for the biometric sensor indefinitely. The timeout is
-                            // platform and sensor-specific, but is generally on the order of ~30 seconds.
-                            BiometricPrompt.ERROR_TIMEOUT,
-                            // The operation can't be completed because there is not enough device storage remaining
-                            BiometricPrompt.ERROR_NO_SPACE,
-                            // The operation was canceled because the API is locked out due to too many attempts. This
-                            // occurs after 5 failed attempts, and lasts for 30 seconds.
-                            BiometricPrompt.ERROR_LOCKOUT,
-                            // The operation failed due to a vendor-specific error. This error code may be used by
-                            // hardware vendors to extend this list to cover errors that don't fall under one of the
-                            // other predefined categories. Vendors are responsible for providing the strings for these
-                            // errors. These messages are typically reserved for internal operations such as enrollment
-                            // but may be used to express any error that is not otherwise covered. In this case,
-                            // applications are expected to show the error message, but they are advised not to rely on
-                            // the message ID, since this may vary by vendor and device.
-                            BiometricPrompt.ERROR_VENDOR,
-                            // Biometric authentication is disabled until the user unlocks with their device credential
-                            // (i.e. PIN, pattern, or password).
-                            BiometricPrompt.ERROR_LOCKOUT_PERMANENT,
-                            // The device does not have the required authentication hardware
-                            BiometricPrompt.ERROR_HW_NOT_PRESENT,
-                            // The user pressed the negative button
-                            BiometricPrompt.ERROR_NEGATIVE_BUTTON,
-                            // A security vulnerability has been discovered with one or more hardware sensors. The
-                            // affected sensor(s) are unavailable until a security update has addressed the issue
-                            BiometricPrompt.ERROR_SECURITY_UPDATE_REQUIRED -> {
-                                resultFlow.value =
-                                    AuthenticationResult.Error(errorCode, errorString.toString())
-                            }
+                        appAccessResult.value = when (errorCode) {
+                            BiometricPrompt.ERROR_USER_CANCELED,
+                            BiometricPrompt.ERROR_CANCELED -> AuthenticationResult.Canceled
 
-                            // The user canceled the operation. Upon receiving this, applications should use alternate
-                            // authentication, such as a password. The application should also provide the user a way of
-                            // returning to biometric authentication, such as a button. The operation was canceled
-                            // because [BiometricPrompt.ERROR_LOCKOUT] occurred too many times.
-                            BiometricPrompt.ERROR_USER_CANCELED -> {
-                                resultFlow.value = AuthenticationResult.Canceled
-                            }
-
-                            // The operation was canceled because the biometric sensor is unavailable. This may happen
-                            // when user is switched, the device is locked, or another pending operation prevents it.
-                            BiometricPrompt.ERROR_CANCELED -> {
-                                // We could consider splitting ERROR_CANCELED from ERROR_USER_CANCELED
-                                resultFlow.value = AuthenticationResult.Canceled
-                            }
-
-                            // The user does not have any biometrics enrolled
                             BiometricPrompt.ERROR_NO_BIOMETRICS,
-                            // The device does not have pin, pattern, or password set up
                             BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL -> {
-                                val isDeviceSecure =
-                                    ContextCompat.getSystemService(activity, KeyguardManager::class.java)
-                                        ?.isDeviceSecure
+                                val secure = ContextCompat.getSystemService(activity, KeyguardManager::class.java)
+                                    ?.isDeviceSecure
                                 val capability = biometricManager.canAuthenticate(allowedAuthenticators)
-                                resultFlow.value =
-                                    if (permitsUnsecuredDeviceAccess(capability, isDeviceSecure)) {
-                                        AuthenticationResult.Success
-                                    } else {
-                                        AuthenticationResult.Error(errorCode, errorString.toString())
-                                    }
+                                if (permitsUnsecuredDeviceAccess(capability, secure)) {
+                                    AuthenticationResult.Success
+                                } else {
+                                    AuthenticationResult.Error(errorCode)
+                                }
                             }
 
-                            else -> {
-                                resultFlow.value = AuthenticationResult.Error(errorCode, errorString.toString())
-                            }
+                            else -> AuthenticationResult.Error(errorCode)
                         }
                     }
 
@@ -372,7 +284,7 @@ class AuthenticationViewModel(
                         super.onAuthenticationSucceeded(result)
                         if (attempt != authenticationAttempt) return
                         Twig.info { "Authentication successful" }
-                        resultFlow.value = AuthenticationResult.Success
+                        appAccessResult.value = AuthenticationResult.Success
                     }
 
                     /**
@@ -383,7 +295,7 @@ class AuthenticationViewModel(
                         super.onAuthenticationFailed()
                         if (attempt != authenticationAttempt) return
                         Twig.error { "Authentication failed" }
-                        resultFlow.value = AuthenticationResult.Failed
+                        appAccessResult.value = AuthenticationResult.Failed
                     }
                 }
             )
@@ -398,98 +310,14 @@ class AuthenticationViewModel(
                     }
                 ).setSubtitle(
                     getApplication<Application>().applicationContext.run {
-                        getString(
-                            R.string.authentication_system_ui_subtitle,
-                            getString(
-                                when (useCase) {
-                                    AuthenticationUseCase.AppAccess -> {
-                                        R.string.app_name
-                                    }
-
-                                    AuthenticationUseCase.SendFunds -> {
-                                        R.string.authentication_use_case_send_funds
-                                    }
-                                }
-                            )
-                        )
+                        getString(R.string.authentication_system_ui_subtitle, getString(R.string.app_name))
                     }
                 ).setConfirmationRequired(false)
                 .setAllowedAuthenticators(allowedAuthenticators)
                 .build()
 
-        // TODO [#7]: Consider integrating with the keystore to unlock cryptographic operations
-        // TODO [#7]: https://github.com/Electric-Coin-Company/zashi/issues/7
-
-        viewModelScope.launch {
-            delay(initialAuthSystemWindowDelay)
-            if (attempt == authenticationAttempt) prompt.authenticate(promptInfo)
-        }
+        if (attempt == authenticationAttempt) prompt.authenticate(promptInfo)
     }
-
-    private fun getBiometricAuthenticationSupport(allowedAuthenticators: Int): BiometricSupportResult =
-        when (biometricManager.canAuthenticate(allowedAuthenticators)) {
-            BiometricManager.BIOMETRIC_SUCCESS -> {
-                Twig.debug { "Auth canAuthenticate BIOMETRIC_SUCCESS: App can authenticate using biometrics." }
-                BiometricSupportResult.Success
-            }
-
-            BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE -> {
-                Twig.info {
-                    "Auth canAuthenticate BIOMETRIC_ERROR_NO_HARDWARE: No biometric features available on " +
-                        "this device."
-                }
-                BiometricSupportResult.ErrorNoHardware
-            }
-
-            BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE -> {
-                Twig.error {
-                    "Auth canAuthenticate BIOMETRIC_ERROR_HW_UNAVAILABLE: Biometric features are currently " +
-                        "unavailable."
-                }
-                BiometricSupportResult.ErrorHwUnavailable
-            }
-
-            BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> {
-                Twig.warn {
-                    "Auth canAuthenticate BIOMETRIC_ERROR_NONE_ENROLLED: Prompts the user to create " +
-                        "credentials that your app accepts."
-                }
-                BiometricSupportResult.ErrorNoneEnrolled
-            }
-
-            BiometricManager.BIOMETRIC_ERROR_SECURITY_UPDATE_REQUIRED -> {
-                Twig.error {
-                    "Auth canAuthenticate BIOMETRIC_ERROR_SECURITY_UPDATE_REQUIRED: The user can't authenticate " +
-                        "because a security vulnerability has been discovered with one or more hardware sensors. The " +
-                        "affected sensor(s) are unavailable until a security update has addressed the issue."
-                }
-                BiometricSupportResult.ErrorSecurityUpdateRequired
-            }
-
-            BiometricManager.BIOMETRIC_ERROR_UNSUPPORTED -> {
-                Twig.error {
-                    "Auth canAuthenticate BIOMETRIC_ERROR_UNSUPPORTED: The user can't authenticate because " +
-                        "the specified options are incompatible with the current Android version."
-                }
-                BiometricSupportResult.ErrorUnsupported
-            }
-
-            BiometricManager.BIOMETRIC_STATUS_UNKNOWN -> {
-                Twig.error {
-                    "Auth canAuthenticate BIOMETRIC_STATUS_UNKNOWN: Unable to determine whether the user can" +
-                        " authenticate. This status code may be returned on older Android versions due to partial " +
-                        "incompatibility with a newer API. Applications that wish to enable biometric authentication " +
-                        "on affected devices may still call BiometricPrompt#authenticate() after receiving this " +
-                        "status code but should be prepared to handle possible errors."
-                }
-                BiometricSupportResult.StatusUnknown
-            }
-
-            else -> {
-                Twig.error { "Unexpected biometric framework status" }
-                BiometricSupportResult.StatusUnexpected
-            }
-        }
 }
 
 private fun StandardPreferenceProvider.observeFlag(
@@ -515,29 +343,10 @@ sealed class AuthenticationResult {
     data object Success : AuthenticationResult()
 
     data class Error(
-        val errorCode: Int,
-        val errorMessage: String
+        val errorCode: Int
     ) : AuthenticationResult()
 
     data object Canceled : AuthenticationResult()
 
     data object Failed : AuthenticationResult()
-}
-
-private sealed class BiometricSupportResult {
-    data object Success : BiometricSupportResult()
-
-    data object ErrorNoHardware : BiometricSupportResult()
-
-    data object ErrorHwUnavailable : BiometricSupportResult()
-
-    data object ErrorNoneEnrolled : BiometricSupportResult()
-
-    data object ErrorSecurityUpdateRequired : BiometricSupportResult()
-
-    data object ErrorUnsupported : BiometricSupportResult()
-
-    data object StatusUnknown : BiometricSupportResult()
-
-    data object StatusUnexpected : BiometricSupportResult()
 }
