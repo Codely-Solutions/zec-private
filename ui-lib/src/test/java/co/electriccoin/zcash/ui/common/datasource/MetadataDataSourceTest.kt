@@ -418,6 +418,32 @@ class MetadataDataSourceTest {
         }
 
     @Test
+    fun temporaryHistoryFailureBlocksFundingUntilTheOriginalDepositCanBeChecked() = runTest {
+        val written = slot<MetadataV3>()
+        every { metadataStorageProvider.getStorageFiles(key) } returns listOf(canonicalFile, legacyFile)
+        every { metadataProvider.readMetadataFromFile(canonicalFile, key) } answers {
+            if (written.isCaptured) written.captured else metadata(lastUpdated = 1)
+        }
+        every { metadataProvider.writeMetadataToFile(canonicalFile, capture(written), key) } just Runs
+        every { metadataProvider.readMetadataFromFile(legacyFile, key) } throws IOException()
+        val source = dataSource()
+        val attempt = swap("deposit", "new", 3).copy(status = SwapStatus.PENDING, fundingReservation = "new")
+        assertFalse(source.reserveSwap(attempt, key))
+        verify(exactly = 3) { metadataProvider.readMetadataFromFile(legacyFile, key) }
+        assertFalse(written.isCaptured)
+
+        val original = swap("deposit", "original", 2)
+        every { metadataProvider.readMetadataFromFile(legacyFile, key) } returns
+            metadata(lastUpdated = 2, swapIds = listOf(original))
+        assertFalse(source.reserveSwap(attempt, key))
+        assertEquals(original, written.captured.accountMetadata.swaps.swapIds.single())
+        every { metadataStorageProvider.getStorageFiles(key) } returns listOf(canonicalFile)
+        val fresh = attempt.copy(depositAddress = "different")
+        assertTrue(source.reserveSwap(fresh, key))
+        assertEquals(listOf(original, fresh), written.captured.accountMetadata.swaps.swapIds)
+    }
+
+    @Test
     fun aMissingSwapCannotBeInferredFromAnUnreadableCanonicalFile() = runTest {
         every { metadataStorageProvider.getStorageFiles(key) } returns listOf(canonicalFile)
         every { metadataProvider.readMetadataFromFile(canonicalFile, key) } throws IOException()

@@ -51151,7 +51151,7 @@ index 6127bbaef..5a9200ee1 100644
 -    val canShowShieldMessage: Boolean,
 +    val shieldingAccounts: Set<AccountUuid>,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
-index abf14322d..28fe1490c 100644
+index abf14322d..d49bf86d1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -51282,7 +51282,7 @@ index abf14322d..28fe1490c 100644
 -                it.copy(
 -                    content = null,
 -                    lastUpdated = Instant.now(),
-+            updateMetadata(key, editingNote = true) { metadata ->
++            updateMetadata(key, rejectTransientReadFailure = true) { metadata ->
 +                // A file missing when the editor opened can rejoin the merge before this write.
 +                if (metadata.annotations.find { it.txId == txId }?.content != expected) return@updateMetadata null
 +                metadata.copy(
@@ -51337,7 +51337,7 @@ index abf14322d..28fe1490c 100644
 -                                    }
 -                        ),
 +    override suspend fun reserveSwap(swap: SwapMetadataV3, key: MetadataKey) = mutex.withLock {
-+        updateMetadata(key) { metadata ->
++        updateMetadata(key, rejectTransientReadFailure = true) { metadata ->
 +            val saved = metadata.swaps
 +            if (swap.status != SwapStatus.PENDING || saved.swapIds.any { it.depositAddress == swap.depositAddress }) {
 +                return@updateMetadata null
@@ -51549,7 +51549,7 @@ index abf14322d..28fe1490c 100644
 -
 @@ -654 +575,2 @@ class MetadataDataSourceImpl(
 -        transform: (AccountMetadataV3) -> AccountMetadataV3
-+        editingNote: Boolean = false,
++        rejectTransientReadFailure: Boolean = false,
 +        transform: (AccountMetadataV3) -> AccountMetadataV3?
 @@ -657,2 +579,2 @@ class MetadataDataSourceImpl(
 -            val read = readMetadata(key)
@@ -51559,15 +51559,15 @@ index abf14322d..28fe1490c 100644
 @@ -662 +583,0 @@ class MetadataDataSourceImpl(
 -            val metadata = read.metadata
 @@ -663,0 +585,5 @@ class MetadataDataSourceImpl(
-+            // Don't timestamp a replacement while a transient failure could be hiding a newer note.
-+            if (editingNote && metadata.access == MetadataAccess.RETRYABLE) {
++            // An unreadable sibling can hide a newer note or a deposit that is already reserved.
++            if (rejectTransientReadFailure && metadata.access == MetadataAccess.RETRYABLE) {
 +                metadataUpdatePipeline.emit(key to metadata)
 +                return@withContext false
 +            }
 @@ -669 +595,4 @@ class MetadataDataSourceImpl(
 -                    accountMetadata = transform(accountMetadata)
 +                    accountMetadata = transform(accountMetadata) ?: run {
-+                        if (editingNote) metadataUpdatePipeline.emit(key to metadata)
++                        if (rejectTransientReadFailure) metadataUpdatePipeline.emit(key to metadata)
 +                        return@withContext false
 +                    }
 @@ -694,6 +622,0 @@ class MetadataDataSourceImpl(
@@ -112588,7 +112588,7 @@ index aa5a81f8c..f18a436e4 100644
 +        status = SwapStatus.PENDING,
 +    )
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceTest.kt
-index 555126883..4ae5b18bc 100644
+index 555126883..835748b45 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceTest.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -112603,7 +112603,33 @@ index 555126883..4ae5b18bc 100644
 -            assertEquals(metadata(lastUpdated = 1), result)
 +            assertEquals(metadata(lastUpdated = 1).copy(access = MetadataAccess.PARTIAL), result)
 +            assertTrue(result.isWritable)
-@@ -415,0 +420,17 @@ class MetadataDataSourceTest {
+@@ -415,0 +420,43 @@ class MetadataDataSourceTest {
++    @Test
++    fun temporaryHistoryFailureBlocksFundingUntilTheOriginalDepositCanBeChecked() = runTest {
++        val written = slot<MetadataV3>()
++        every { metadataStorageProvider.getStorageFiles(key) } returns listOf(canonicalFile, legacyFile)
++        every { metadataProvider.readMetadataFromFile(canonicalFile, key) } answers {
++            if (written.isCaptured) written.captured else metadata(lastUpdated = 1)
++        }
++        every { metadataProvider.writeMetadataToFile(canonicalFile, capture(written), key) } just Runs
++        every { metadataProvider.readMetadataFromFile(legacyFile, key) } throws IOException()
++        val source = dataSource()
++        val attempt = swap("deposit", "new", 3).copy(status = SwapStatus.PENDING, fundingReservation = "new")
++        assertFalse(source.reserveSwap(attempt, key))
++        verify(exactly = 3) { metadataProvider.readMetadataFromFile(legacyFile, key) }
++        assertFalse(written.isCaptured)
++
++        val original = swap("deposit", "original", 2)
++        every { metadataProvider.readMetadataFromFile(legacyFile, key) } returns
++            metadata(lastUpdated = 2, swapIds = listOf(original))
++        assertFalse(source.reserveSwap(attempt, key))
++        assertEquals(original, written.captured.accountMetadata.swaps.swapIds.single())
++        every { metadataStorageProvider.getStorageFiles(key) } returns listOf(canonicalFile)
++        val fresh = attempt.copy(depositAddress = "different")
++        assertTrue(source.reserveSwap(fresh, key))
++        assertEquals(listOf(original, fresh), written.captured.accountMetadata.swaps.swapIds)
++    }
++
 +    @Test
 +    fun aMissingSwapCannotBeInferredFromAnUnreadableCanonicalFile() = runTest {
 +        every { metadataStorageProvider.getStorageFiles(key) } returns listOf(canonicalFile)
@@ -112621,29 +112647,28 @@ index 555126883..4ae5b18bc 100644
 +        verify(exactly = 0) { metadataProvider.writeMetadataToFile(any(), any(), any()) }
 +    }
 +
-@@ -429 +450,2 @@ class MetadataDataSourceTest {
+@@ -429 +476,2 @@ class MetadataDataSourceTest {
 -            assertEquals(metadata(lastUpdated = 2, read = listOf("r1")), result)
 +            assertEquals(metadata(lastUpdated = 2, read = listOf("r1")).copy(access = MetadataAccess.READ_ONLY), result)
 +            assertFalse(result.isWritable)
-@@ -772,3 +794,3 @@ class MetadataDataSourceTest {
+@@ -772,3 +820,3 @@ class MetadataDataSourceTest {
 -            assertTrue(dataSource.flipTxAsBookmarked("tx1", key))
 -            assertTrue(dataSource.createOrUpdateTxNote("tx1", "note", key))
 -            assertTrue(dataSource.deleteTxNote("tx1", key))
 +            assertTrue(dataSource.setTxBookmarked("tx1", key, true))
 +            assertTrue(dataSource.replaceTxNote("tx1", key, null, "note"))
 +            assertTrue(dataSource.replaceTxNote("tx1", key, null, null))
-@@ -779,3 +801,3 @@ class MetadataDataSourceTest {
+@@ -779,3 +827,3 @@ class MetadataDataSourceTest {
 -            assertFalse(dataSource.flipTxAsBookmarked("tx1", key))
 -            assertFalse(dataSource.createOrUpdateTxNote("tx1", "note", key))
 -            assertFalse(dataSource.deleteTxNote("tx1", key))
 +            assertFalse(dataSource.setTxBookmarked("tx1", key, true))
 +            assertFalse(dataSource.replaceTxNote("tx1", key, null, "note"))
 +            assertFalse(dataSource.replaceTxNote("tx1", key, null, null))
-@@ -833 +855,25 @@ class MetadataDataSourceTest {
+@@ -833 +881 @@ class MetadataDataSourceTest {
 -    fun aBookmarkFlipKeepsTheStoredAppearance() =
 +    fun recoveringHistoryPreservesUnseenNotesAndTheRequestedBookmark() =
-+        runTest {
-+            val written = storedWithAppearance()
+@@ -835,0 +884,12 @@ class MetadataDataSourceTest {
 +            every { metadataStorageProvider.getStorageFiles(key) } returns listOf(canonicalFile, legacyFile)
 +            every { metadataProvider.readMetadataFromFile(legacyFile, key) } throws IOException("offline")
 +            val source = dataSource()
@@ -112656,7 +112681,8 @@ index 555126883..4ae5b18bc 100644
 +                bookmarked = listOf(bookmark("tx1", true, 2))
 +            )
 +            every { metadataProvider.readMetadataFromFile(legacyFile, key) } returns recovered
-+
+@@ -837 +897,13 @@ class MetadataDataSourceTest {
+-            assertTrue(dataSource().flipTxAsBookmarked("tx1", key))
 +            assertFalse(source.replaceTxNote("tx1", key, null, "draft"))
 +            assertFalse(source.replaceTxNote("tx1", key, "older", null))
 +            assertTrue(source.setTxBookmarked("tx1", key, true))
@@ -112666,13 +112692,14 @@ index 555126883..4ae5b18bc 100644
 +
 +    @Test
 +    fun settingABookmarkKeepsTheStoredAppearance() =
-@@ -837 +883 @@ class MetadataDataSourceTest {
--            assertTrue(dataSource().flipTxAsBookmarked("tx1", key))
++        runTest {
++            val written = storedWithAppearance()
++
 +            assertTrue(dataSource().setTxBookmarked("tx1", key, true))
-@@ -853 +899 @@ class MetadataDataSourceTest {
+@@ -853 +925 @@ class MetadataDataSourceTest {
 -            assertTrue(dataSource().createOrUpdateTxNote("tx1", "rent", key))
 +            assertTrue(dataSource().replaceTxNote("tx1", key, null, "rent"))
-@@ -862,0 +909,21 @@ class MetadataDataSourceTest {
+@@ -862,0 +935,21 @@ class MetadataDataSourceTest {
 +    @Test
 +    fun revokedEditCannotWriteAfterFileAcquisition() =
 +        runTest {
@@ -112694,21 +112721,21 @@ index 555126883..4ae5b18bc 100644
 +            verify(exactly = 0) { metadataProvider.writeMetadataToFile(any(), any(), any()) }
 +        }
 +
-@@ -911 +977,0 @@ class MetadataDataSourceTest {
+@@ -911 +1003,0 @@ class MetadataDataSourceTest {
 -                    simpleSwapAssetProvider = mockk<SimpleSwapAssetProvider>(),
-@@ -933 +999 @@ class MetadataDataSourceTest {
+@@ -933 +1025 @@ class MetadataDataSourceTest {
 -            assertFalse(dataSource().createOrUpdateTxNote("tx1", "note", key))
 +            assertFalse(dataSource().replaceTxNote("tx1", key, null, "note"))
-@@ -1016 +1082 @@ class MetadataDataSourceTest {
+@@ -1016 +1108 @@ class MetadataDataSourceTest {
 -            every { metadataStorageProvider.deleteStorageFiles(key) } just Runs
 +            every { metadataStorageProvider.deleteStorageFiles() } just Runs
-@@ -1019 +1085 @@ class MetadataDataSourceTest {
+@@ -1019 +1111 @@ class MetadataDataSourceTest {
 -            dataSource().delete(key)
 +            dataSource().delete()
-@@ -1021 +1087 @@ class MetadataDataSourceTest {
+@@ -1021 +1113 @@ class MetadataDataSourceTest {
 -            verify(exactly = 1) { metadataStorageProvider.deleteStorageFiles(key) }
 +            verify(exactly = 1) { metadataStorageProvider.deleteStorageFiles() }
-@@ -1207 +1272,0 @@ class MetadataDataSourceTest {
+@@ -1207 +1298,0 @@ class MetadataDataSourceTest {
 -            simpleSwapAssetProvider = mockk<SimpleSwapAssetProvider>(),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MultiEndpointTransactionSubmitterTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MultiEndpointTransactionSubmitterTest.kt
 index 6cb0997ff..a3357ffbe 100644

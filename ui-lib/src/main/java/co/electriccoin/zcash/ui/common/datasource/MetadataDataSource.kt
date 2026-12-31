@@ -173,7 +173,7 @@ class MetadataDataSourceImpl(
 
     override suspend fun replaceTxNote(txId: String, key: MetadataKey, expected: String?, note: String?) =
         mutex.withLock {
-            updateMetadata(key, editingNote = true) { metadata ->
+            updateMetadata(key, rejectTransientReadFailure = true) { metadata ->
                 // A file missing when the editor opened can rejoin the merge before this write.
                 if (metadata.annotations.find { it.txId == txId }?.content != expected) return@updateMetadata null
                 metadata.copy(
@@ -200,7 +200,7 @@ class MetadataDataSourceImpl(
         }
 
     override suspend fun reserveSwap(swap: SwapMetadataV3, key: MetadataKey) = mutex.withLock {
-        updateMetadata(key) { metadata ->
+        updateMetadata(key, rejectTransientReadFailure = true) { metadata ->
             val saved = metadata.swaps
             if (swap.status != SwapStatus.PENDING || saved.swapIds.any { it.depositAddress == swap.depositAddress }) {
                 return@updateMetadata null
@@ -572,7 +572,7 @@ class MetadataDataSourceImpl(
 
     private suspend fun updateMetadata(
         key: MetadataKey,
-        editingNote: Boolean = false,
+        rejectTransientReadFailure: Boolean = false,
         transform: (AccountMetadataV3) -> AccountMetadataV3?
     ): Boolean =
         withContext(ioDispatcher) {
@@ -582,8 +582,8 @@ class MetadataDataSourceImpl(
                 return@withContext false
             }
 
-            // Don't timestamp a replacement while a transient failure could be hiding a newer note.
-            if (editingNote && metadata.access == MetadataAccess.RETRYABLE) {
+            // An unreadable sibling can hide a newer note or a deposit that is already reserved.
+            if (rejectTransientReadFailure && metadata.access == MetadataAccess.RETRYABLE) {
                 metadataUpdatePipeline.emit(key to metadata)
                 return@withContext false
             }
@@ -593,7 +593,7 @@ class MetadataDataSourceImpl(
                 metadata.copy(
                     lastUpdated = Instant.now(),
                     accountMetadata = transform(accountMetadata) ?: run {
-                        if (editingNote) metadataUpdatePipeline.emit(key to metadata)
+                        if (rejectTransientReadFailure) metadataUpdatePipeline.emit(key to metadata)
                         return@withContext false
                     }
                 )
