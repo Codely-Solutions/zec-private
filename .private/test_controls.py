@@ -29,6 +29,7 @@ class ControlsTest(unittest.TestCase):
                 fields = ('depositAddress amountIn amountInFormatted amountInUsd minAmountIn '
                           'amountOut amountOutFormatted amountOutUsd minAmountOut deadline')
                 details = dict.fromkeys(fields.split(), 'synthetic')
+                details.update(amountIn=request['amount'], amountInFormatted='1.00000000', deadline=request['deadline'])
                 return 200, {'quoteRequest': request | echo_changes, 'quote': details | quote_changes}
             with patch.object(live_near, 'request', reply):
                 live_near.quote('EXACT_INPUT', False, dry=False)
@@ -37,6 +38,10 @@ class ControlsTest(unittest.TestCase):
         simulate({'depositMode': 'SIMPLE'}, {})
         simulate({'depositType': None, 'refundType': None, 'recipientType': None}, {'depositMemo': None})
         for echo, details in [
+            ({'slippageTolerance': 101}, {}), ({'originAsset': 'other'}, {}), ({'destinationAsset': 'other'}, {}),
+            ({'amount': '2'}, {}), ({}, {'amountIn': '2'}), ({}, {'amountInFormatted': '1.00000001'}),
+            ({}, {'amountIn': 'private-tag'}), ({}, {'deadline': '2000-01-01T00:00:00Z'}),
+            ({'deadline': '2000-01-01T00:00:00Z'}, {}), ({}, {'deadline': 'private-tag'}),
             ({'depositMode': 'MEMO'}, {}), ({}, {'depositMemo': 'private-tag'}),
             ({'appFees': [{'recipient': 'synthetic', 'fee': 5}]}, {}), ({'dry': True}, {}),
             ({'depositType': 'INTENTS'}, {}), ({'refundType': 'OTHER'}, {}), ({'recipientType': 'INTENTS'}, {}),
@@ -44,6 +49,20 @@ class ControlsTest(unittest.TestCase):
             with self.subTest(fields=list(echo) + list(details)), self.assertRaises(RuntimeError) as rejection:
                 simulate(echo, details)
             self.assertNotIn('private-tag', str(rejection.exception))
+
+    def test_quote_status_belongs_to_same_deposit_and_exact_output_checks_the_received_side(self):
+        import live_near
+        echo = dict(swapType='EXACT_OUTPUT', amount='100000', originAsset='zec', destinationAsset='btc',
+                    recipient='receiver', refundTo='sender', slippageTolerance=100, dry=False, appFees=[])
+        details = dict(amountOut='100000', amountOutFormatted='0.001', depositAddress='synthetic')
+        original = dict(quoteRequest=echo, quote=details)
+        def check(**changes):
+            status = dict(quoteRequest=echo, quote=details | changes)
+            live_near.require_pending_status(original, dict(status='PENDING_DEPOSIT', quoteResponse=status))
+        check()
+        for change in (dict(depositAddress='other'), dict(amountOut='100001'), dict(amountOutFormatted='0.01')):
+            with self.subTest(field=list(change)), self.assertRaises(RuntimeError):
+                check(**change)
 
     def test_active_repository_references_follow_transfer(self):
         legacy='Sammy'+'-Lastre/zec-private'

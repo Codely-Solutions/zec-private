@@ -1,4 +1,5 @@
 """Unfunded API contract checks using public SDK addresses, never a real wallet."""
+from decimal import Decimal, InvalidOperation
 import datetime,json,os,re,subprocess,time,urllib.parse
 from pathlib import Path
 
@@ -58,22 +59,55 @@ def quote(mode,incoming,dry=True):
         reason=result.get('http_error','') if result else ''
         raise RuntimeError('Unauthenticated '+mode+' quote failed: HTTP '+str(status)+' '+reason)
     echo=result['quoteRequest']
-    if (echo['swapType']!=mode or echo['recipient']!=body['recipient'] or echo['refundTo']!=body['refundTo']):
-        raise RuntimeError('NEAR quote echo is incompatible; publication stopped')
+    details=result['quote']
+    require_quote_terms(body, echo, details)
     if not dry:
-        require_funding_terms(body, echo, result['quote'])
-        required=('depositAddress','amountIn','amountInFormatted','amountInUsd','minAmountIn',
-                  'amountOut','amountOutFormatted','amountOutUsd','minAmountOut','deadline')
-        if any(result['quote'].get(field) is None for field in required):
-            raise RuntimeError('NEAR production quote response is incomplete')
+        require_funding_terms(body, echo, details)
     return result
+
+
+def require_quote_terms(requested, echo, details):
+    for field in ('swapType', 'originAsset', 'destinationAsset', 'recipient', 'refundTo', 'slippageTolerance'):
+        if echo.get(field) != requested[field]:
+            raise RuntimeError('NEAR changed quote field: '+field)
+    if echo.get('dry') is not requested['dry'] or echo.get('appFees') != []:
+        raise RuntimeError('Unexpected NEAR quote mode or fees')
+    # Both public fixture assets use eight decimals. Check the user-fixed side in atomic units.
+    fixed='amountOut' if requested['swapType']=='EXACT_OUTPUT' else 'amountIn'
+    try:
+        amount=Decimal(requested['amount'])
+        if Decimal(str(details.get(fixed))) != amount or Decimal(str(echo.get('amount'))) != amount:
+            raise RuntimeError('NEAR changed the requested amount')
+        if Decimal(str(details.get(fixed+'Formatted'))) != amount.scaleb(-8):
+            raise RuntimeError('NEAR changed the displayed amount')
+    except InvalidOperation:
+        raise RuntimeError('Invalid NEAR quote amount') from None
+
+
+def require_pending_status(result, poll):
+    if poll.get('status')!='PENDING_DEPOSIT':
+        raise RuntimeError('Unauthenticated unused-quote status contract changed')
+    response=poll['quoteResponse']
+    if response['quote'].get('depositAddress') != result['quote']['depositAddress']:
+        raise RuntimeError('NEAR status changed the deposit address')
+    require_quote_terms(result['quoteRequest'], response['quoteRequest'], response['quote'])
+
 
 def require_funding_terms(requested, echo, details):
     for key in ('depositType', 'refundType', 'recipientType'):
         if echo.get(key) not in (None, requested[key]):
             raise RuntimeError('Unexpected swap route in production quote')
-    if echo.get('dry') is not False or echo.get('appFees') != []:
-        raise RuntimeError('Expected a live quote without app fees')
+    required=('depositAddress','amountIn','amountInFormatted','amountInUsd','minAmountIn',
+              'amountOut','amountOutFormatted','amountOutUsd','minAmountOut','deadline')
+    if any(details.get(field) is None for field in required):
+        raise RuntimeError('NEAR production quote response is incomplete')
+    try:
+        ends=[datetime.datetime.fromisoformat(value.replace('Z','+00:00'))
+              for value in (requested['deadline'], echo['deadline'], details['deadline'])]
+        if min(ends) <= datetime.datetime.now(datetime.timezone.utc):
+            raise RuntimeError('NEAR funding window already closed')
+    except (TypeError, ValueError, KeyError, AttributeError):
+        raise RuntimeError('Invalid NEAR funding deadline') from None
     if echo.get('depositMode') not in (None, 'SIMPLE') or details.get('depositMemo') is not None:
         raise RuntimeError('Unsupported swap deposit instructions')
 
@@ -88,11 +122,9 @@ def main():
     if not address.startswith(('t1','t3','u1','zs1')):
         raise RuntimeError('Unrecognized provider Zcash deposit address type')
     status,poll=request('/v0/status?'+urllib.parse.urlencode({'depositAddress':address}))
-    if status!=200 or poll['status']!='PENDING_DEPOSIT':
+    if status!=200:
         raise RuntimeError('Unauthenticated unused-quote status contract changed')
-    if (poll['quoteResponse']['quoteRequest']['refundTo']!=FIXTURE['unified'] or
-            poll['quoteResponse']['quoteRequest']['recipient']!=FIXTURE['bitcoin']):
-        raise RuntimeError('NEAR status changed recipient or refund destination')
+    require_pending_status(result, poll)
     status,_=request('/v0/deposit/submit',{})
     if status not in (400,422):
         raise RuntimeError('Unauthenticated deposit input-validation contract changed: HTTP '+str(status))
