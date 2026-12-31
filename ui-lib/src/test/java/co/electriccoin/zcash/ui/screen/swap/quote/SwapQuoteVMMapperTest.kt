@@ -438,9 +438,10 @@ class SwapQuoteVMMapperTest {
                             .verticalScroll(rememberScrollState())
                             .background(ZashiColors.Surfaces.bgPrimary)
                             .padding(24.dp)
-                            .testTag("quote-rows")
                     ) {
-                        items.forEach { item -> SwapQuoteInfo(item) }
+                        Column(Modifier.testTag("quote-rows")) {
+                            items.forEach { item -> SwapQuoteInfo(item) }
+                        }
                     }
                 }
             }

@@ -155380,7 +155380,7 @@ index 881e28b09..74f1857a7 100644
 @@ -79,0 +80 @@ class SwapQuoteVMGiftCardLinkTest {
 +            independentPrices = mockk(relaxed = true),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapperTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapperTest.kt
-index 38427672d..3c65fb05e 100644
+index 38427672d..e9090a9cb 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapperTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapperTest.kt
 @@ -2,0 +3,23 @@ package co.electriccoin.zcash.ui.screen.swap.quote
@@ -155653,7 +155653,7 @@ index 38427672d..3c65fb05e 100644
 +    @get:Rule
 +    val composeTestRule = createComposeRule()
 +
-@@ -68,0 +328,178 @@ class SwapQuoteVMMapperTest {
+@@ -68,0 +328,179 @@ class SwapQuoteVMMapperTest {
 +    @Test
 +    fun incomingQuoteDoesNotInventAWalletTransactionFee() {
 +        val items = createItems(zashi(), SwapAssetTestFixture.zecAsset())
@@ -155767,9 +155767,10 @@ index 38427672d..3c65fb05e 100644
 +                            .verticalScroll(rememberScrollState())
 +                            .background(ZashiColors.Surfaces.bgPrimary)
 +                            .padding(24.dp)
-+                            .testTag("quote-rows")
 +                    ) {
-+                        items.forEach { item -> SwapQuoteInfo(item) }
++                        Column(Modifier.testTag("quote-rows")) {
++                            items.forEach { item -> SwapQuoteInfo(item) }
++                        }
 +                    }
 +                }
 +            }
@@ -155832,7 +155833,7 @@ index 38427672d..3c65fb05e 100644
 +    private val refund = "bc1" + "ab".repeat(28) + "end"
 +    private val recipient = "0x" + "ab".repeat(18) + "1234"
 +
-@@ -79 +516,7 @@ class SwapQuoteVMMapperTest {
+@@ -79 +517,7 @@ class SwapQuoteVMMapperTest {
 -                        quote = FakeSwapQuote(destinationAsset = destinationAsset, mode = mode),
 +                        quote = FakeSwapQuote(
 +                            destinationAsset = destinationAsset,
@@ -155841,7 +155842,7 @@ index 38427672d..3c65fb05e 100644
 +                            refundAddress = co.electriccoin.zcash.ui.common.model.DynamicSwapAddress(refund),
 +                            minimumAmountIn = if (mode == SwapMode.FLEX_INPUT) BigDecimal("1.49") else null,
 +                        ),
-@@ -86 +529 @@ class SwapQuoteVMMapperTest {
+@@ -86 +530 @@ class SwapQuoteVMMapperTest {
 -        return state.items
 +        return listOfNotNull(state.minimumDeposit) + state.items
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt
