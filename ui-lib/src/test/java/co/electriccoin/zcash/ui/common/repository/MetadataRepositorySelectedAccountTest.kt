@@ -295,6 +295,15 @@ class MetadataRepositorySelectedAccountTest {
     }
 
     @Test
+    fun invalidRecentChoicesDoNotHideGoodSuggestionsOrDuplicateACurrency() = runTest {
+        val history = setOf("btc", ":btc", FIRST_ASSET, "BTC:BTC", "eth:", "btc:eth:sol", SECOND_ASSET)
+        firstMetadata.value = metadata(history, FIRST_SWAP, FIRST_COLOR)
+        val choices = repository.observeLastUsedAssetHistory().first { it != null }
+        assertEquals(listOf(asset(FIRST_ASSET), asset(SECOND_ASSET)), choices?.toList())
+        assertEquals(history, firstMetadata.value?.accountMetadata?.swaps?.lastUsedAssetHistory)
+    }
+
+    @Test
     fun openPickerReceivesTheNewOrderEvenWhenAccountsHaveTheSameAssets() = runTest {
         firstMetadata.value = metadata(setOf(FIRST_ASSET, SECOND_ASSET), FIRST_SWAP, FIRST_COLOR)
         secondMetadata.value = metadata(setOf(SECOND_ASSET, FIRST_ASSET), SECOND_SWAP, SECOND_COLOR)

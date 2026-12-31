@@ -545,11 +545,14 @@ class MetadataRepositoryImpl(
         }
     }
 
+    // Recent choices only affect suggestions. Keep stored records intact if one key is unusable.
     private fun Set<String>.toSimpleAssetSet() =
-        this
-            .map {
-                val data = it.split(":")
-                simpleSwapAssetProvider.get(tokenTicker = data[0], chainTicker = data[1])
+        distinctBy { it.lowercase() }
+            .mapNotNull { key ->
+                val token = key.substringBefore(':')
+                val chain = key.substringAfter(':', "")
+                if (token.isBlank() || chain.isBlank() || ':' in chain) return@mapNotNull null
+                simpleSwapAssetProvider.get(tokenTicker = token, chainTicker = chain)
             }.toSet()
 }
 
