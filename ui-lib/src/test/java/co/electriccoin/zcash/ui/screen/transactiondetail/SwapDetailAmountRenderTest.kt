@@ -130,6 +130,7 @@ class SwapDetailAmountRenderTest {
             null, refreshFailed = true, savedStatus = SwapStatus.INCOMPLETE_DEPOSIT,
         )
         val row = TransactionDetailInfoRowState(stringRes("Date"), stringRes("Today").withStyle())
+        var refreshes = 0
         val receipt = SwapDetailState(
             transactionHeader = TransactionDetailHeaderState(
                 title = stringRes("Swap incomplete"),
@@ -151,6 +152,10 @@ class SwapDetailAmountRenderTest {
             infoFooter = null,
             primaryButton = null,
             onBack = {},
+            refresh = co.electriccoin.zcash.ui.design.component.ButtonState(
+                text = stringRes("Refresh status"),
+                onClick = { refreshes++ },
+            ),
             showLiveDetails = false,
         )
         compose.setContent {
@@ -158,6 +163,8 @@ class SwapDetailAmountRenderTest {
         }
         compose.onNodeWithText("Tap Refresh status", substring = true).assertIsDisplayed()
         compose.onNodeWithText("12.345", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Refresh status").assertIsDisplayed().performClick()
+        compose.runOnIdle { kotlin.test.assertEquals(1, refreshes) }
         compose.onNodeWithText("More").performScrollTo().performClick()
         compose.onNodeWithText("Saved output").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("12.345 ZEC").performScrollTo().assertIsDisplayed()
@@ -170,8 +177,21 @@ class SwapDetailAmountRenderTest {
             refreshFailed = true,
             savedStatus = co.electriccoin.zcash.ui.common.model.SwapStatus.INCOMPLETE_DEPOSIT,
         )
-        swap(null, message = warning)
+        val icon = imageRes(R.drawable.ic_chain_placeholder)
+        val token = SwapTokenAmountState(
+            amount = stringRes("0.5"),
+            fiatAmount = null,
+            token = stringRes("ZEC"),
+            chain = stringRes("Zcash"),
+            bigIcon = icon,
+            smallIcon = icon,
+        )
+        val quote = SwapQuoteHeaderState(token, token.copy(amount = stringRes("2.35"), token = stringRes("USDC")))
+        swap(null, message = warning, incompleteQuote = quote)
         compose.onNodeWithText("Tap Refresh status", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("2.35", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("More").performClick()
+        compose.onNodeWithText("2.35", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -224,17 +244,18 @@ class SwapDetailAmountRenderTest {
         refund: String? = null,
         diagnostics: co.electriccoin.zcash.ui.design.component.ButtonState? = null,
         message: co.electriccoin.zcash.ui.design.component.ZashiMessageState? = null,
+        incompleteQuote: SwapQuoteHeaderState? = null,
     ) {
         val state = SendSwapState(
-            status = if (refund != null) {
-                co.electriccoin.zcash.ui.common.model.SwapStatus.REFUNDED
-            } else {
-                co.electriccoin.zcash.ui.common.model.SwapStatus.PENDING
+            status = when {
+                refund != null -> SwapStatus.REFUNDED
+                incompleteQuote != null -> SwapStatus.INCOMPLETE_DEPOSIT
+                else -> SwapStatus.PENDING
             },
             diagnostics = diagnostics,
             pendingLabel = label?.let { stringRes(it) },
             message = message,
-            quoteHeader = SwapQuoteHeaderState(from = null, to = null),
+            quoteHeader = incompleteQuote ?: SwapQuoteHeaderState(from = null, to = null),
             depositAddress = deposit?.let { stringRes(it).withStyle() },
             totalFees = null,
             recipientAddress = null,

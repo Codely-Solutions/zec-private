@@ -94752,18 +94752,19 @@ index 2e9fcdef9..bb55f555a 100644
 -    BackHandler { state?.onBack() }
 +    BackHandler(enabled = state != null) { state?.onBack() }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailState.kt
-index 22fac8c3b..957068d38 100644
+index 22fac8c3b..bacc20083 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailState.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailState.kt
-@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.swap.detail
+@@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.screen.swap.detail
 +import co.electriccoin.zcash.ui.common.model.SwapStatus
-@@ -16 +17 @@ data class SwapDetailState(
++import co.electriccoin.zcash.ui.screen.transactiondetail.info.quoteInDetails
+@@ -16 +18 @@ data class SwapDetailState(
 -    val depositTo: TransactionDetailInfoRowState,
 +    val depositTo: TransactionDetailInfoRowState?,
-@@ -18 +19 @@ data class SwapDetailState(
+@@ -18 +20 @@ data class SwapDetailState(
 -    val totalFees: TransactionDetailInfoRowState,
 +    val outputDetail: TransactionDetailInfoRowState,
-@@ -26 +27,15 @@ data class SwapDetailState(
+@@ -26 +28,15 @@ data class SwapDetailState(
 -)
 +    val explorerLinks: List<co.electriccoin.zcash.ui.screen.transactiondetail.TransactionExplorerLink> = emptyList(),
 +    val refundedAmount: TransactionDetailInfoRowState? = null,
@@ -94778,7 +94779,7 @@ index 22fac8c3b..957068d38 100644
 +    // A quote is not a payout. Keep it in More when a deposit falls short or is refunded.
 +    val incomplete get() = status.status == SwapStatus.INCOMPLETE_DEPOSIT
 +    val showQuoteInDetails get() = showLiveDetails && !showExchangePreview && quoteHeader.from != null
-+    val showExchangePreview get() = showLiveDetails && !incomplete && status.status != SwapStatus.REFUNDED
++    val showExchangePreview get() = showLiveDetails && !status.status.quoteInDetails
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 index a874453ef..0d4d81e4c 100644
@@ -95202,13 +95203,15 @@ index a874453ef..0d4d81e4c 100644
 +        message = stringResByCurrencyNumber(amount = amount, ticker = ticker).withStyle(),
 +    )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt
-index 48d3039d5..c177ffc53 100644
+index 48d3039d5..5855500ae 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt
-@@ -71,0 +72,2 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionErrorFooter
+@@ -68,0 +69 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.ErrorFooter
++import co.electriccoin.zcash.ui.screen.transactiondetail.info.SwapSummary
+@@ -71,0 +73,2 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionErrorFooter
 +import co.electriccoin.zcash.ui.screen.transactiondetail.SwapTransactionIds
 +import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionExplorerLinks
-@@ -78,0 +81,15 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
+@@ -78,0 +82,15 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
 +@Composable
 +private fun SwapAddresses(state: SwapDetailState) {
 +    val recipient = state.recipient.takeIf { state.showLiveDetails && it.message != null }
@@ -95224,24 +95227,15 @@ index 48d3039d5..c177ffc53 100644
 +    TransactionDetailInfoRow(row, stacked = true)
 +}
 +
-@@ -140 +157,2 @@ fun SwapDetailView(
+@@ -140 +158,2 @@ fun SwapDetailView(
 -                    state = state.transactionHeader
 +                    state = state.transactionHeader,
 +                    showAmount = !state.incomplete,
-@@ -146,2 +164,10 @@ fun SwapDetailView(
+@@ -146,2 +165 @@ fun SwapDetailView(
 -                    ZashiSwapQuoteHeader(state.quoteHeader)
 -                    Spacer(20.dp)
-+                    if (state.incomplete) {
-+                        state.message?.let {
-+                            ZashiMessage(it)
-+                            Spacer(16.dp)
-+                        }
-+                    }
-+                    if (state.showExchangePreview) {
-+                        ZashiSwapQuoteHeader(state.quoteHeader)
-+                        Spacer(20.dp)
-+                    }
-@@ -155,0 +182,8 @@ fun SwapDetailView(
++                    SwapSummary(state.status.status, state.quoteHeader.takeIf { state.showLiveDetails }, state.message)
+@@ -155,0 +174,8 @@ fun SwapDetailView(
 +                        state.originalDeadline?.let {
 +                            ZashiHorizontalDivider()
 +                            TransactionDetailInfoRow(it, stacked = true, selectableValue = true)
@@ -95250,7 +95244,7 @@ index 48d3039d5..c177ffc53 100644
 +                            ZashiHorizontalDivider()
 +                            TransactionDetailInfoRow(it, stacked = true)
 +                        }
-@@ -161,12 +195 @@ fun SwapDetailView(
+@@ -161,12 +187 @@ fun SwapDetailView(
 -                            Column {
 -                                ZashiHorizontalDivider()
 -                                TransactionDetailInfoRow(state.depositTo)
@@ -95264,13 +95258,13 @@ index 48d3039d5..c177ffc53 100644
 -                                }
 -                            }
 +                            ExpandedSwapDetails(state)
-@@ -175 +198 @@ fun SwapDetailView(
+@@ -175 +190 @@ fun SwapDetailView(
 -                        TransactionDetailInfoRow(state = state.timestamp)
 +                        TransactionDetailInfoRow(state.timestamp, stacked = true, selectableValue = true)
-@@ -177 +200 @@ fun SwapDetailView(
+@@ -177 +192 @@ fun SwapDetailView(
 -                    state.message?.let {
 +                    state.message?.takeUnless { state.incomplete }?.let {
-@@ -180,0 +204,10 @@ fun SwapDetailView(
+@@ -180,0 +196,10 @@ fun SwapDetailView(
 +                    if (isExpanded) {
 +                        (state.offlineSupport ?: state.primaryButton?.takeIf { state.refresh != null })?.let {
 +                            Spacer(8.dp)
@@ -95281,7 +95275,7 @@ index 48d3039d5..c177ffc53 100644
 +                        Spacer(8.dp)
 +                        TransactionExplorerLinks(state.explorerLinks)
 +                    }
-@@ -186,0 +220,25 @@ fun SwapDetailView(
+@@ -186,0 +212,25 @@ fun SwapDetailView(
 +@Composable
 +private fun ExpandedSwapDetails(state: SwapDetailState) {
 +    Column {
@@ -95307,18 +95301,18 @@ index 48d3039d5..c177ffc53 100644
 +    }
 +}
 +
-@@ -211 +269 @@ private fun BottomBar(
+@@ -211 +261 @@ private fun BottomBar(
 -        state.primaryButton?.let {
 +        (state.refresh ?: state.primaryButton)?.let {
-@@ -299 +357 @@ private fun Preview() =
+@@ -299 +349 @@ private fun Preview() =
 -                            title = stringRes("Deposit to"),
 +                            title = stringRes(R.string.private_past_deposit),
-@@ -301 +358,0 @@ private fun Preview() =
+@@ -301 +350,0 @@ private fun Preview() =
 -                            trailingIcon = R.drawable.ic_transaction_detail_info_copy,
-@@ -309 +366 @@ private fun Preview() =
+@@ -309 +358 @@ private fun Preview() =
 -                    totalFees =
 +                    outputDetail =
-@@ -312 +369 @@ private fun Preview() =
+@@ -312 +361 @@ private fun Preview() =
 -                            message = stringRes("totalFees").withStyle(),
 +                            message = stringRes("outputDetail").withStyle(),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/support/SwapSupportScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/support/SwapSupportScreen.kt
@@ -99889,7 +99883,7 @@ index 13b042bd7..4424a747a 100644
 -                ZashiHorizontalDivider(thickness = 2.dp)
 +                if (hasRecipient || isExpanded) ZashiHorizontalDivider(thickness = 2.dp)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt
-index ad8bc8549..0e46af685 100644
+index ad8bc8549..5080b2db9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt
 @@ -17,0 +18,2 @@ import co.electriccoin.zcash.ui.R
@@ -99906,17 +99900,13 @@ index ad8bc8549..0e46af685 100644
 +    modifier: Modifier = Modifier,
 +    links: List<TransactionExplorerLink> = emptyList(),
 +) {
-@@ -47,4 +55,5 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -47,4 +55 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -        ZashiSwapQuoteHeader(
 -            state = state.quoteHeader
 -        )
 -        Spacer(20.dp)
-+        val refunded = state.status == SwapStatus.REFUNDED
-+        if (!refunded) {
-+            ZashiSwapQuoteHeader(state = state.quoteHeader)
-+            Spacer(20.dp)
-+        }
-@@ -62,2 +71,5 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
++        SwapSummary(state.status, state.quoteHeader, state.message)
+@@ -62,2 +67,5 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -                        title = stringRes(R.string.swapAndPay_status),
 -                        status = state.status
 +                        title = stringRes(
@@ -99924,7 +99914,7 @@ index ad8bc8549..0e46af685 100644
 +                        ),
 +                        status = state.status,
 +                        pendingLabel = state.pendingLabel,
-@@ -66,11 +78,13 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -66,11 +74,13 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -            ZashiHorizontalDivider(thickness = 2.dp)
 -            TransactionDetailInfoRow(
 -                modifier = Modifier.fillMaxWidth(),
@@ -99949,7 +99939,7 @@ index ad8bc8549..0e46af685 100644
 +                    stacked = true,
 +                )
 +            }
-@@ -83,12 +97,3 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -83,10 +93,2 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -                    if (state.status == SwapStatus.REFUNDED) {
 -                        ZashiHorizontalDivider(thickness = 2.dp)
 -                        TransactionDetailInfoRow(
@@ -99960,14 +99950,15 @@ index ad8bc8549..0e46af685 100644
 -                                    message = state.refundedAmount?.withStyle(),
 -                                )
 -                        )
--                    }
++                    if (state.status.quoteInDetails && state.quoteHeader.from != null) {
++                        ZashiSwapQuoteHeader(state.quoteHeader)
+@@ -94 +96,2 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -                    if (state.status != SwapStatus.REFUNDED) {
-+                    RefundQuote(state.status, state.quoteHeader)
 +                    SwapTransactionIds(links)
 +                    if (state.status != SwapStatus.REFUNDED && state.recipientAddress != null) {
-@@ -96,0 +102 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -96,0 +100 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 +                            stacked = true,
-@@ -108,10 +114 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -108,10 +112 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -                    TransactionDetailInfoRow(
 -                        modifier = Modifier.fillMaxWidth(),
 -                        state =
@@ -99979,16 +99970,19 @@ index ad8bc8549..0e46af685 100644
 -                            )
 -                    )
 +                    TransactionIdRow(state.transactionId, state.onTransactionIdClick)
-@@ -119,0 +117,2 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -119,0 +115,2 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 +                        selectableValue = true,
 +                        stacked = true,
-@@ -123 +122 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -123 +120 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -                                title = stringRes(R.string.swapAndPay_totalFees),
 +                                title = stringRes(R.string.private_wallet_transaction_fee),
-@@ -144,0 +144,2 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -144,0 +142,2 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 +                        selectableValue = true,
 +                        stacked = true,
-@@ -170,0 +172,30 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -167 +166 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+-        state.message?.let {
++        state.message?.takeUnless { state.status == SwapStatus.INCOMPLETE_DEPOSIT }?.let {
+@@ -170,0 +170,39 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 +        if (isExpanded) {
 +            state.diagnostics?.let {
 +                Spacer(8.dp)
@@ -100015,11 +100009,20 @@ index ad8bc8549..0e46af685 100644
 +    }
 +}
 +
++internal val SwapStatus?.quoteInDetails
++    get() = this == SwapStatus.REFUNDED || this == SwapStatus.INCOMPLETE_DEPOSIT
++
 +@Composable
-+internal fun RefundQuote(status: SwapStatus?, quote: SwapQuoteHeaderState) {
-+    if (status == SwapStatus.REFUNDED && quote.from != null) {
++internal fun SwapSummary(status: SwapStatus?, quote: SwapQuoteHeaderState?, message: ZashiMessageState?) {
++    if (status == SwapStatus.INCOMPLETE_DEPOSIT) {
++        message?.let {
++            ZashiMessage(it)
++            Spacer(16.dp)
++        }
++    } else if (!status.quoteInDetails && quote != null) {
 +        ZashiSwapQuoteHeader(state = quote)
-@@ -191 +221,0 @@ private fun Preview() =
++        Spacer(20.dp)
+@@ -191 +228,0 @@ private fun Preview() =
 -                        onDepositAddressClick = {},
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendTransparent.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendTransparent.kt
 index 4dc191b75..d3b1bd6e5 100644
@@ -151992,10 +151995,10 @@ index d33a0ac72..4a0925886 100644
 +        assertEquals(generic.chainIcon, generic.swapQuoteChainIcon(ZcashTransparentSwapAddress("public")))
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/SwapDetailAmountRenderTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/SwapDetailAmountRenderTest.kt
 new file mode 100644
-index 000000000..b95ecc87b
+index 000000000..ddac216e1
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/SwapDetailAmountRenderTest.kt
-@@ -0,0 +1,255 @@
+@@ -0,0 +1,276 @@
 +package co.electriccoin.zcash.ui.screen.transactiondetail
 +
 +import androidx.compose.ui.test.assertHasNoClickAction
@@ -152128,6 +152131,7 @@ index 000000000..b95ecc87b
 +            null, refreshFailed = true, savedStatus = SwapStatus.INCOMPLETE_DEPOSIT,
 +        )
 +        val row = TransactionDetailInfoRowState(stringRes("Date"), stringRes("Today").withStyle())
++        var refreshes = 0
 +        val receipt = SwapDetailState(
 +            transactionHeader = TransactionDetailHeaderState(
 +                title = stringRes("Swap incomplete"),
@@ -152149,6 +152153,10 @@ index 000000000..b95ecc87b
 +            infoFooter = null,
 +            primaryButton = null,
 +            onBack = {},
++            refresh = co.electriccoin.zcash.ui.design.component.ButtonState(
++                text = stringRes("Refresh status"),
++                onClick = { refreshes++ },
++            ),
 +            showLiveDetails = false,
 +        )
 +        compose.setContent {
@@ -152156,6 +152164,8 @@ index 000000000..b95ecc87b
 +        }
 +        compose.onNodeWithText("Tap Refresh status", substring = true).assertIsDisplayed()
 +        compose.onNodeWithText("12.345", substring = true).assertDoesNotExist()
++        compose.onNodeWithText("Refresh status").assertIsDisplayed().performClick()
++        compose.runOnIdle { kotlin.test.assertEquals(1, refreshes) }
 +        compose.onNodeWithText("More").performScrollTo().performClick()
 +        compose.onNodeWithText("Saved output").performScrollTo().assertIsDisplayed()
 +        compose.onNodeWithText("12.345 ZEC").performScrollTo().assertIsDisplayed()
@@ -152168,8 +152178,21 @@ index 000000000..b95ecc87b
 +            refreshFailed = true,
 +            savedStatus = co.electriccoin.zcash.ui.common.model.SwapStatus.INCOMPLETE_DEPOSIT,
 +        )
-+        swap(null, message = warning)
++        val icon = imageRes(R.drawable.ic_chain_placeholder)
++        val token = SwapTokenAmountState(
++            amount = stringRes("0.5"),
++            fiatAmount = null,
++            token = stringRes("ZEC"),
++            chain = stringRes("Zcash"),
++            bigIcon = icon,
++            smallIcon = icon,
++        )
++        val quote = SwapQuoteHeaderState(token, token.copy(amount = stringRes("2.35"), token = stringRes("USDC")))
++        swap(null, message = warning, incompleteQuote = quote)
 +        compose.onNodeWithText("Tap Refresh status", substring = true).assertIsDisplayed()
++        compose.onNodeWithText("2.35", substring = true).assertDoesNotExist()
++        compose.onNodeWithText("More").performClick()
++        compose.onNodeWithText("2.35", substring = true).assertIsDisplayed()
 +    }
 +
 +    @Test
@@ -152222,17 +152245,18 @@ index 000000000..b95ecc87b
 +        refund: String? = null,
 +        diagnostics: co.electriccoin.zcash.ui.design.component.ButtonState? = null,
 +        message: co.electriccoin.zcash.ui.design.component.ZashiMessageState? = null,
++        incompleteQuote: SwapQuoteHeaderState? = null,
 +    ) {
 +        val state = SendSwapState(
-+            status = if (refund != null) {
-+                co.electriccoin.zcash.ui.common.model.SwapStatus.REFUNDED
-+            } else {
-+                co.electriccoin.zcash.ui.common.model.SwapStatus.PENDING
++            status = when {
++                refund != null -> SwapStatus.REFUNDED
++                incompleteQuote != null -> SwapStatus.INCOMPLETE_DEPOSIT
++                else -> SwapStatus.PENDING
 +            },
 +            diagnostics = diagnostics,
 +            pendingLabel = label?.let { stringRes(it) },
 +            message = message,
-+            quoteHeader = SwapQuoteHeaderState(from = null, to = null),
++            quoteHeader = incompleteQuote ?: SwapQuoteHeaderState(from = null, to = null),
 +            depositAddress = deposit?.let { stringRes(it).withStyle() },
 +            totalFees = null,
 +            recipientAddress = null,

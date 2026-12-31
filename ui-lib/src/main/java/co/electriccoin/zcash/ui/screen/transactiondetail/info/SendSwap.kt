@@ -52,11 +52,7 @@ fun SendSwap(
         modifier = modifier
     ) {
         var isExpanded by rememberSaveable { mutableStateOf(false) }
-        val refunded = state.status == SwapStatus.REFUNDED
-        if (!refunded) {
-            ZashiSwapQuoteHeader(state = state.quoteHeader)
-            Spacer(20.dp)
-        }
+        SwapSummary(state.status, state.quoteHeader, state.message)
         TransactionDetailRowHeader(
             title = stringRes(R.string.transactionHistory_details),
             isExpanded = isExpanded,
@@ -94,7 +90,9 @@ fun SendSwap(
                 exit = shrinkVertically(shrinkTowards = Alignment.Top)
             ) {
                 Column {
-                    RefundQuote(state.status, state.quoteHeader)
+                    if (state.status.quoteInDetails && state.quoteHeader.from != null) {
+                        ZashiSwapQuoteHeader(state.quoteHeader)
+                    }
                     SwapTransactionIds(links)
                     if (state.status != SwapStatus.REFUNDED && state.recipientAddress != null) {
                         ZashiHorizontalDivider(thickness = 2.dp)
@@ -165,7 +163,7 @@ fun SendSwap(
                 )
             }
         }
-        state.message?.let {
+        state.message?.takeUnless { state.status == SwapStatus.INCOMPLETE_DEPOSIT }?.let {
             Spacer(8.dp)
             ZashiMessage(it)
         }
@@ -195,10 +193,19 @@ private fun LinkedRefundRow(state: SendSwapState) {
     }
 }
 
+internal val SwapStatus?.quoteInDetails
+    get() = this == SwapStatus.REFUNDED || this == SwapStatus.INCOMPLETE_DEPOSIT
+
 @Composable
-internal fun RefundQuote(status: SwapStatus?, quote: SwapQuoteHeaderState) {
-    if (status == SwapStatus.REFUNDED && quote.from != null) {
+internal fun SwapSummary(status: SwapStatus?, quote: SwapQuoteHeaderState?, message: ZashiMessageState?) {
+    if (status == SwapStatus.INCOMPLETE_DEPOSIT) {
+        message?.let {
+            ZashiMessage(it)
+            Spacer(16.dp)
+        }
+    } else if (!status.quoteInDetails && quote != null) {
         ZashiSwapQuoteHeader(state = quote)
+        Spacer(20.dp)
     }
 }
 

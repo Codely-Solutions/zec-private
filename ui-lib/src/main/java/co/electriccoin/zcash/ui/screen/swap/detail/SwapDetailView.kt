@@ -66,6 +66,7 @@ import co.electriccoin.zcash.ui.design.util.stringResByDynamicNumber
 import co.electriccoin.zcash.ui.design.util.withStyle
 import co.electriccoin.zcash.ui.fixture.ZashiMainTopAppBarStateFixture
 import co.electriccoin.zcash.ui.screen.transactiondetail.ErrorFooter
+import co.electriccoin.zcash.ui.screen.transactiondetail.info.SwapSummary
 import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionDetailHeader
 import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionDetailHeaderState
 import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionErrorFooter
@@ -161,16 +162,7 @@ fun SwapDetailView(
                 Column(
                     modifier = Modifier.scaffoldPadding(paddingValues, top = 24.dp),
                 ) {
-                    if (state.incomplete) {
-                        state.message?.let {
-                            ZashiMessage(it)
-                            Spacer(16.dp)
-                        }
-                    }
-                    if (state.showExchangePreview) {
-                        ZashiSwapQuoteHeader(state.quoteHeader)
-                        Spacer(20.dp)
-                    }
+                    SwapSummary(state.status.status, state.quoteHeader.takeIf { state.showLiveDetails }, state.message)
                     TransactionDetailRowHeader(
                         title = stringRes(R.string.swapToZec_swapDetails),
                         isExpanded = isExpanded,
