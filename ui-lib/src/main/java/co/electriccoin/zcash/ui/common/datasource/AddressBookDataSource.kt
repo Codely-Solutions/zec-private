@@ -3,7 +3,7 @@ package co.electriccoin.zcash.ui.common.datasource
 import co.electriccoin.zcash.ui.common.model.CONTACT_NAME_MAX_LENGTH
 import co.electriccoin.zcash.ui.common.model.AddressBook
 import co.electriccoin.zcash.ui.common.model.AddressBookContact
-import co.electriccoin.zcash.ui.common.model.matchesZcashOrSui
+import co.electriccoin.zcash.ui.common.model.matchesRecipient
 import co.electriccoin.zcash.ui.common.provider.ADDRESS_BOOK_TEMP_FILE_SUFFIX
 import co.electriccoin.zcash.ui.common.provider.AddressBookProvider
 import co.electriccoin.zcash.ui.common.provider.AddressBookStorageProvider
@@ -112,7 +112,7 @@ class AddressBookDataSourceImpl(
             contacts
         } else {
             contacts.checkNewName(replacement.name)
-            check(contacts.none { it.matchesZcashOrSui(replacement.address, replacement.chain) }) {
+            check(contacts.none { it.matchesRecipient(replacement.address, replacement.chain) }) {
                 "Contact recipient already exists"
             }
             contacts + replacement
@@ -131,8 +131,8 @@ class AddressBookDataSourceImpl(
         val index = contacts.indexOf(contact)
         if (index >= 0) {
             if (replacement.name != contact.name) contacts.checkNewName(replacement.name)
-            if (!contact.matchesZcashOrSui(replacement.address, replacement.chain)) {
-                check(contacts.none { it.matchesZcashOrSui(replacement.address, replacement.chain) }) {
+            if (!contact.matchesRecipient(replacement.address, replacement.chain)) {
+                check(contacts.none { it.matchesRecipient(replacement.address, replacement.chain) }) {
                     "Contact recipient already exists"
                 }
             }

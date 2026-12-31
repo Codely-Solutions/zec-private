@@ -2,7 +2,7 @@ package co.electriccoin.zcash.ui.common.usecase
 
 import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
 import co.electriccoin.zcash.ui.common.model.SwapBlockchain
-import co.electriccoin.zcash.ui.common.model.matchesZcashOrSui
+import co.electriccoin.zcash.ui.common.model.matchesRecipient
 import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
@@ -54,17 +54,13 @@ class ValidateSwapABContactAddressUseCase(
 
             parsed == null -> ContactAddressValidationResult.Invalid
 
-            exclude?.contact?.matchesZcashOrSui(parsed, ticker) == true -> ContactAddressValidationResult.Valid
+            exclude?.contact?.matchesRecipient(parsed, ticker) == true -> ContactAddressValidationResult.Valid
 
             addressBookRepository.contacts
                 .filterNotNull()
                 .first()
                 .any { candidate ->
-                    candidate != exclude && (
-                        candidate.contact.matchesZcashOrSui(parsed, ticker) ||
-                            candidate.blockchain?.chainTicker.equals(ticker, ignoreCase = true) &&
-                            candidate.address == parsed
-                    )
+                    candidate != exclude && candidate.contact.matchesRecipient(parsed, ticker)
                 } -> ContactAddressValidationResult.NotUnique
 
             else -> ContactAddressValidationResult.Valid

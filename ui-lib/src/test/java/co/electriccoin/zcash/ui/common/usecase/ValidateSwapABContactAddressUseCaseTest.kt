@@ -84,6 +84,18 @@ class ValidateSwapABContactAddressUseCaseTest {
     }
 
     @Test
+    fun evmCaseDoesNotCreateAnotherRecipientOnTheSameNetwork() = runTest {
+        val eth = SwapAssetTestFixture.blockchain("eth")
+        val address = "0x" + "a".repeat(40)
+        val saved = existing.copy(contact = existing.contact.copy(address = address, chain = "ETH"), blockchain = eth)
+        every { addressBookRepository.contacts } returns MutableStateFlow(listOf(saved))
+        val upper = "0x" + "A".repeat(40)
+        assertEquals(ContactAddressValidationResult.NotUnique, validate(upper, eth))
+        assertEquals(ContactAddressValidationResult.Valid, validate(upper, SwapAssetTestFixture.blockchain("base")))
+        assertEquals(ContactAddressValidationResult.Valid, validate(upper, eth, exclude = saved))
+    }
+
+    @Test
     fun equivalentSuiAddressIsAlreadyInTheBook() = runTest {
         val sui = SwapAssetTestFixture.blockchain("sui")
         val legacy = existing.copy(contact = existing.contact.copy(address = "0x1", chain = "SUI"), blockchain = sui)

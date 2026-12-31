@@ -30,7 +30,23 @@ class AddressBookRecipientUniquenessTest {
     @get:Rule val directory = TemporaryFolder()
 
     @Test
-    fun equivalentSuiRecipientCannotBeAddedOrUsedToReplaceAnotherContact() = runTest {
+    fun storageRejectsDuplicateSwapRecipientsEvenIfFormValidationHasNotFinished() = runTest {
+        val (source, key, file) = encryptedBook()
+        val btc = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
+        val evm = "0x" + "a".repeat(40)
+        source.saveContact("Bitcoin", btc, "btc", key)
+        source.saveContact("Ethereum", evm, "eth", key)
+        source.saveContact("Base", evm, "base", key)
+        val base = source.observe(key).filterNotNull().first().contacts.single { it.name == "Base" }
+        val before = file.readBytes()
+        for ((address, network) in listOf(btc to "BTC", ("0x" + "A".repeat(40)) to "eth")) {
+            assertFailsWith<IllegalStateException> { source.saveContact("Duplicate", address, network, key) }
+            assertFailsWith<IllegalStateException> { source.updateContact(base, "Changed", address, network, key) }
+        }
+        assertContentEquals(before, file.readBytes())
+    }
+
+    private fun encryptedBook(): Triple<AddressBookDataSourceImpl, AddressBookKey, File> {
         val key = AddressBookKey(
             SecretBytes.copyFrom(ByteArray(ADDRESS_BOOK_ENCRYPTION_KEY_SIZE), InsecureSecretKeyAccess.get())
         )
@@ -45,6 +61,12 @@ class AddressBookRecipientUniquenessTest {
         val sync = DirectorySync {}
         val provider = AddressBookProviderImpl(AddressBookEncryptorImpl(serializer), serializer, sync)
         val source = AddressBookDataSourceImpl(storage, provider, sync)
+        return Triple(source, key, file)
+    }
+
+    @Test
+    fun equivalentSuiRecipientCannotBeAddedOrUsedToReplaceAnotherContact() = runTest {
+        val (source, key, file) = encryptedBook()
         source.saveContact("Original", "0x1", "SUI", key)
         source.saveContact("Original", "0x1", "SUI", key)
         source.saveContact("Other", "0x2", "sui", key)

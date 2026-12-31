@@ -28,9 +28,12 @@ internal const val CONTACT_NAME_MAX_LENGTH = 32
 internal val AddressBookContact.isZcashContact: Boolean
     get() = chain == null || chain.equals("zec", ignoreCase = true)
 
-internal fun AddressBookContact.matchesZcashOrSui(otherAddress: String, otherChain: String?): Boolean =
-    if (isZcashContact && (otherChain == null || otherChain.equals("zec", ignoreCase = true))) {
-        address == otherAddress
-    } else {
-        matchesSuiRecipient(otherAddress, otherChain)
+internal fun AddressBookContact.matchesRecipient(otherAddress: String, otherChain: String?): Boolean {
+    val network = chain?.lowercase() ?: "zec"
+    if (!network.equals(otherChain ?: "zec", ignoreCase = true)) return false
+    return when {
+        network == "sui" -> matchesSuiRecipient(otherAddress, otherChain)
+        RecipientAddressPolicy.isEvmNetwork(network) -> address.equals(otherAddress, ignoreCase = true)
+        else -> address == otherAddress
     }
+}

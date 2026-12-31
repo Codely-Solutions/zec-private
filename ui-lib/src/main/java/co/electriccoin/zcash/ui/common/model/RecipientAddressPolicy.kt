@@ -47,6 +47,8 @@ object RecipientAddressPolicy {
     }
 
     private val evmNetworks = setOf("arb", "avax", "base", "bsc", "eth", "pol")
+    internal fun isEvmNetwork(network: String): Boolean = network in evmNetworks
+
     private val chainIds = mapOf("1" to "eth", "56" to "bsc", "137" to "pol",
         "8453" to "base", "42161" to "arb", "43114" to "avax")
     private val uriNetworks = mapOf(
