@@ -275,6 +275,24 @@ class NearSwapCatalogTest {
     }
 
     @Test
+    fun rejectWrongNetworkAndPaymentInstructionsBeforeShowingAnExternalDeposit() = runBlocking {
+        val route = Route(bitcoin, zec, SwapType.FLEX_INPUT)
+        val valid = Json.decodeFromString<QuoteResponseDto>(quoteJson(route))
+        for (invalid in listOf("", " ${route.deposit}", "bitcoin:${route.deposit}?amount=9",
+            SwapCatalogTestFixture.address("ltc"), route.deposit.dropLast(1))) {
+            val response = valid.copy(quote = valid.quote.copy(depositAddress = invalid))
+            coEvery { nearApiProvider.requestQuote(any()) } returns response
+            val failure = assertFailsWith<SwapQuoteMismatchException> { requestQuote(route, SwapMode.FLEX_INPUT) }
+            assertEquals(SwapQuoteMismatchType.FUNDING_TERMS, failure.type)
+            assertEquals(null, failure.depositAddress)
+        }
+        val old = statusResponse(route, ProviderSwapStatus.PROCESSING)
+        val historical = valid.copy(quote = valid.quote.copy(depositAddress = "old-deposit"))
+        coEvery { nearApiProvider.checkSwapStatus("old-deposit") } returns old.copy(quoteResponse = historical)
+        assertEquals(SwapStatus.PROCESSING, dataSource.checkSwapStatus("old-deposit", catalog).status)
+    }
+
+    @Test
     fun plainDepositRemainsAvailableAndStatusDoesNotAuthorizeNewFunding() = runBlocking {
         val route = Route(bitcoin, zec, SwapType.FLEX_INPUT)
         val simple = quoteJson(route).replace("\"quoteRequest\": {", "\"quoteRequest\": {\"depositMode\":\"SIMPLE\",")
@@ -431,7 +449,7 @@ class NearSwapCatalogTest {
     private data class Route(val origin: NearSwapAsset, val destination: NearSwapAsset, val type: SwapType) {
         val outgoing = type != SwapType.FLEX_INPUT
         val label = "${origin.assetId} to ${destination.assetId} ($type)"
-        val deposit = if (outgoing) ZEC_DEPOSIT else "synthetic-external-deposit"
+        val deposit = if (outgoing) ZEC_DEPOSIT else SwapCatalogTestFixture.address(origin.chainTicker)
         val recipient = if (outgoing) "synthetic-external-recipient" else ZEC_RECIPIENT
         val refund = if (outgoing) ZEC_REFUND else "synthetic-external-refund"
         val originAmount =

@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.common.datasource
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.type.AddressType
 import co.electriccoin.zcash.ui.common.model.DynamicSwapAddress
+import co.electriccoin.zcash.ui.common.model.RecipientAddressPolicy
 import co.electriccoin.zcash.ui.common.model.SwapAddress
 import co.electriccoin.zcash.ui.common.model.SwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapMode
@@ -163,6 +164,8 @@ class NearSwapDataSource(
                 )
             }
 
+        // Reject before attaching quote context. An invalid deposit may be a URI with unrelated instructions.
+        if (swapMode == SwapMode.FLEX_INPUT) response.requireExternalDeposit(originAsset)
         return try {
             if (response.quoteRequest.swapType != request.swapType) {
                 throw SwapQuoteMismatchException.Rejected(
@@ -273,6 +276,17 @@ class NearSwapDataSource(
 
             is AddressType.Invalid -> throw IllegalArgumentException("Zcash address is invalid")
         }
+}
+
+private fun QuoteResponseDto.requireExternalDeposit(origin: SwapAsset) {
+    val network = origin.chainTicker.lowercase()
+    val syntax = RecipientAddressPolicy.validate(quote.depositAddress, network)
+    if (network == "zec" || syntax !is RecipientAddressPolicy.Validation.Valid) {
+        throw SwapQuoteMismatchException.Rejected(
+            type = SwapQuoteMismatchType.FUNDING_TERMS,
+            message = "Invalid swap deposit address for the selected network"
+        )
+    }
 }
 
 // Only new funding is gated. Existing deposits must remain visible even when terms change.
