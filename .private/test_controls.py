@@ -69,6 +69,10 @@ class ControlsTest(unittest.TestCase):
             status = dict(timestamp=timestamp, quoteRequest=request, quote=details | changes)
             live_near.require_pending_status(original, dict(status='PENDING_DEPOSIT', updatedAt=updated, quoteResponse=status))
         check()
+        check(timestamp='2025-01-01T00:00:00.123456789-18:00')
+        for zone in ('+00:60', '+18:01', '-19:00'):
+            with self.subTest(zone=zone), self.assertRaises(RuntimeError):
+                check(timestamp='2025-01-01T00:00:00'+zone)
         flex = echo | dict(swapType='FLEX_INPUT', amount='100001')
         flexible = details | dict(minAmountOut='99000', minAmountIn='100001')
         live_near.require_quote_terms(flex, flex, flexible)
