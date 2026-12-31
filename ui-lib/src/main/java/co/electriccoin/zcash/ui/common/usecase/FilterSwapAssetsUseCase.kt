@@ -16,45 +16,38 @@ class FilterSwapAssetsUseCase(
         text: String,
         onlyChainTicker: String?,
     ): SwapAssetsData {
-        if (assets.data == null) return assets
+        val catalog = assets.data ?: return assets
+        val query = text.trim()
+        val available = catalog.filter {
+            onlyChainTicker == null || it.chainTicker.equals(onlyChainTicker, ignoreCase = true)
+        }
+        val ordered = if (query.isEmpty()) available else available.sortedBy { it.tokenTicker.replace("$", "") }
+        val ranked = ordered.reorderByTrending().reorderByLatestAssets(latestUsedAssets)
+        if (query.isEmpty()) return assets.copy(data = ranked)
 
-        val result =
-            if (text.isEmpty()) {
-                assets.data
-                    .filter {
-                        if (onlyChainTicker == null) {
-                            true
-                        } else {
-                            it.chainTicker.equals(onlyChainTicker, ignoreCase = true)
-                        }
-                    }.reorderByTrending()
-                    .reorderByLatestAssets(latestUsedAssets)
+        // Match every word on the same row. Preserve the order of recent assets within each rank.
+        val words = query.split(WORD_BREAK)
+        val matches = ranked.mapNotNull { asset ->
+            val fields = listOf(
+                asset.tokenTicker, asset.tokenName.getString(context),
+                asset.chainTicker, asset.chainName.getString(context),
+            )
+            if (words.all { word -> fields.any { it.contains(word, ignoreCase = true) } }) {
+                asset to fields.matchRank(query)
             } else {
-                val sorted =
-                    assets.data
-                        .filter {
-                            if (onlyChainTicker == null) {
-                                true
-                            } else {
-                                it.chainTicker.equals(onlyChainTicker, ignoreCase = true)
-                            }
-                        }.sortedBy { it.tokenTicker.replace("$", "") }
-                        .reorderByTrending()
-                        .reorderByLatestAssets(latestUsedAssets)
-
-                buildSet {
-                    addAll(sorted.filter { it.tokenTicker.startsWith(text, ignoreCase = true) })
-                    addAll(sorted.filter { it.tokenTicker.contains(text, ignoreCase = true) })
-                    addAll(sorted.filter { it.tokenName.getString(context).startsWith(text, ignoreCase = true) })
-                    addAll(sorted.filter { it.tokenName.getString(context).contains(text, ignoreCase = true) })
-                    addAll(sorted.filter { it.chainTicker.startsWith(text, ignoreCase = true) })
-                    addAll(sorted.filter { it.chainTicker.contains(text, ignoreCase = true) })
-                    addAll(sorted.filter { it.chainName.getString(context).startsWith(text, ignoreCase = true) })
-                    addAll(sorted.filter { it.chainName.getString(context).contains(text, ignoreCase = true) })
-                }.toList()
+                null
             }
+        }
+        return assets.copy(data = matches.sortedBy { it.second }.map { it.first })
+    }
 
-        return assets.copy(data = result)
+    // Prefer a ticker to a name, then the network. Within a field prefer a prefix to a substring.
+    private fun List<String>.matchRank(query: String): Int {
+        forEachIndexed { index, field ->
+            val start = field.indexOf(query, ignoreCase = true)
+            if (start >= 0) return index * 2 + if (start == 0) 0 else 1
+        }
+        return size * 2
     }
 
     private fun List<SwapAsset>.reorderByTrending(): List<SwapAsset> {
@@ -100,3 +93,5 @@ class FilterSwapAssetsUseCase(
         add(index, asset)
     }
 }
+
+private val WORD_BREAK = Regex("[\\s\\p{Z}]+")

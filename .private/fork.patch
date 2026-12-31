@@ -63787,6 +63787,81 @@ index 81540cc83..b3d519263 100644
 +}
 +
 +private const val ZEC_DECIMAL_PLACES = 8
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/FilterSwapAssetsUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/FilterSwapAssetsUseCase.kt
+index 83eeb1d48..a5a3227e8 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/FilterSwapAssetsUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/FilterSwapAssetsUseCase.kt
+@@ -19 +19,8 @@ class FilterSwapAssetsUseCase(
+-        if (assets.data == null) return assets
++        val catalog = assets.data ?: return assets
++        val query = text.trim()
++        val available = catalog.filter {
++            onlyChainTicker == null || it.chainTicker.equals(onlyChainTicker, ignoreCase = true)
++        }
++        val ordered = if (query.isEmpty()) available else available.sortedBy { it.tokenTicker.replace("$", "") }
++        val ranked = ordered.reorderByTrending().reorderByLatestAssets(latestUsedAssets)
++        if (query.isEmpty()) return assets.copy(data = ranked)
+@@ -21,11 +28,9 @@ class FilterSwapAssetsUseCase(
+-        val result =
+-            if (text.isEmpty()) {
+-                assets.data
+-                    .filter {
+-                        if (onlyChainTicker == null) {
+-                            true
+-                        } else {
+-                            it.chainTicker.equals(onlyChainTicker, ignoreCase = true)
+-                        }
+-                    }.reorderByTrending()
+-                    .reorderByLatestAssets(latestUsedAssets)
++        // Match every word on the same row. Preserve the order of recent assets within each rank.
++        val words = query.split(WORD_BREAK)
++        val matches = ranked.mapNotNull { asset ->
++            val fields = listOf(
++                asset.tokenTicker, asset.tokenName.getString(context),
++                asset.chainTicker, asset.chainName.getString(context),
++            )
++            if (words.all { word -> fields.any { it.contains(word, ignoreCase = true) } }) {
++                asset to fields.matchRank(query)
+@@ -33,22 +38 @@ class FilterSwapAssetsUseCase(
+-                val sorted =
+-                    assets.data
+-                        .filter {
+-                            if (onlyChainTicker == null) {
+-                                true
+-                            } else {
+-                                it.chainTicker.equals(onlyChainTicker, ignoreCase = true)
+-                            }
+-                        }.sortedBy { it.tokenTicker.replace("$", "") }
+-                        .reorderByTrending()
+-                        .reorderByLatestAssets(latestUsedAssets)
+-
+-                buildSet {
+-                    addAll(sorted.filter { it.tokenTicker.startsWith(text, ignoreCase = true) })
+-                    addAll(sorted.filter { it.tokenTicker.contains(text, ignoreCase = true) })
+-                    addAll(sorted.filter { it.tokenName.getString(context).startsWith(text, ignoreCase = true) })
+-                    addAll(sorted.filter { it.tokenName.getString(context).contains(text, ignoreCase = true) })
+-                    addAll(sorted.filter { it.chainTicker.startsWith(text, ignoreCase = true) })
+-                    addAll(sorted.filter { it.chainTicker.contains(text, ignoreCase = true) })
+-                    addAll(sorted.filter { it.chainName.getString(context).startsWith(text, ignoreCase = true) })
+-                    addAll(sorted.filter { it.chainName.getString(context).contains(text, ignoreCase = true) })
+-                }.toList()
++                null
+@@ -55,0 +40,3 @@ class FilterSwapAssetsUseCase(
++        }
++        return assets.copy(data = matches.sortedBy { it.second }.map { it.first })
++    }
+@@ -57 +44,7 @@ class FilterSwapAssetsUseCase(
+-        return assets.copy(data = result)
++    // Prefer a ticker to a name, then the network. Within a field prefer a prefix to a substring.
++    private fun List<String>.matchRank(query: String): Int {
++        forEachIndexed { index, field ->
++            val start = field.indexOf(query, ignoreCase = true)
++            if (start >= 0) return index * 2 + if (start == 0) 0 else 1
++        }
++        return size * 2
+@@ -102,0 +96,2 @@ class FilterSwapAssetsUseCase(
++
++private val WORD_BREAK = Regex("[\\s\\p{Z}]+")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/FilterSwapBlockchainsUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/FilterSwapBlockchainsUseCase.kt
 index 4507e5ed3..f407f5e85 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/FilterSwapBlockchainsUseCase.kt
@@ -97625,18 +97700,51 @@ index 9eaf2bbbb..3d8999c2f 100644
 +        SwapAssetPickerView(state)
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapAssetPickerVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapAssetPickerVM.kt
-index 145323d43..eb824033e 100644
+index 145323d43..02f90245b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapAssetPickerVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapAssetPickerVM.kt
+@@ -7,0 +8 @@ import co.electriccoin.zcash.ui.common.model.SwapAsset
++import co.electriccoin.zcash.ui.common.model.resolveSelection
+@@ -23 +23,0 @@ import kotlinx.coroutines.flow.combine
+-import kotlinx.coroutines.flow.map
 @@ -26 +25,0 @@ import kotlinx.coroutines.flow.update
 -import kotlinx.coroutines.launch
-@@ -35,0 +35,2 @@ class SwapAssetPickerVM(
+@@ -36 +35 @@ class SwapAssetPickerVM(
+-    private val searchText = MutableStateFlow("")
 +    internal val requests get() = navigateToSwapAssetPicker.requests
-+
-@@ -112 +113 @@ class SwapAssetPickerVM(
+@@ -38 +37 @@ class SwapAssetPickerVM(
+-    private val searchTextFieldState = searchText.map { createTextFieldState(it) }
++    private val searchText = MutableStateFlow("")
+@@ -40 +39 @@ class SwapAssetPickerVM(
+-    private val filteredSwapAssets =
++    val state: StateFlow<SwapAssetPickerState?> =
+@@ -46 +45 @@ class SwapAssetPickerVM(
+-            filterSwapAssets(
++            val matches = filterSwapAssets(
+@@ -52,5 +51 @@ class SwapAssetPickerVM(
+-        }
+-
+-    val state: StateFlow<SwapAssetPickerState?> =
+-        combine(filteredSwapAssets, searchTextFieldState) { assets, search ->
+-            createState(assets, search)
++            createState(matches, text)
+@@ -63 +58 @@ class SwapAssetPickerVM(
+-    private fun createState(assets: SwapAssetsData, search: TextFieldState): SwapAssetPickerState =
++    private fun createState(assets: SwapAssetsData, query: String): SwapAssetPickerState =
+@@ -75 +70 @@ class SwapAssetPickerVM(
+-                                    onClick = { onSwapAssetClick(it) },
++                                    onClick = { onSwapAssetClick(it, query) },
+@@ -99 +94 @@ class SwapAssetPickerVM(
+-            search = search,
++            search = createTextFieldState(query),
+@@ -111,2 +106,4 @@ class SwapAssetPickerVM(
+-    private fun onSwapAssetClick(asset: SwapAsset) {
 -        viewModelScope.launch { navigateToSwapAssetPicker.onSelected(asset, args) }
-+        navigateToSwapAssetPicker.onSelected(asset, args)
-@@ -116 +117 @@ class SwapAssetPickerVM(
++    private fun onSwapAssetClick(asset: SwapAsset, query: String) {
++        if (searchText.value != query) return
++        val current = swapRepository.assets.value.data?.resolveSelection(asset) ?: return
++        navigateToSwapAssetPicker.onSelected(current, args)
+@@ -116 +113 @@ class SwapAssetPickerVM(
 -        viewModelScope.launch { navigateToSwapAssetPicker.onSelectionCancelled(args) }
 +        navigateToSwapAssetPicker.onSelectionCancelled(args)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapAssetPickerView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapAssetPickerView.kt
@@ -126778,15 +126886,29 @@ index 000000000..6b4f2b0a1
 +        )
 +    }
 +}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/FilterSwapAssetsUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/FilterSwapAssetsUseCaseTest.kt
+index 4d3db1c43..1d455a9a5 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/FilterSwapAssetsUseCaseTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/FilterSwapAssetsUseCaseTest.kt
+@@ -33,0 +34,13 @@ class FilterSwapAssetsUseCaseTest {
++    @Test
++    fun searchesTokensAndNetworksTogetherWithoutEscapingTheSelectedChain() {
++        val eth = SwapAssetTestFixture.asset("usdc", "eth")
++        val sol = SwapAssetTestFixture.asset("usdc", "sol")
++        val assets = SwapAssetTestFixture.assetsData(data = listOf(eth, sol, SwapAssetTestFixture.asset("usdt", "sol")))
++        fun matches(text: String, chain: String? = null) = useCase(assets, null, text, chain).data
++        assertEquals(listOf(sol), matches("  USDC  SoL "))
++        assertEquals(listOf(sol), matches("sol\tusdc"))
++        assertEquals(emptyList(), matches("usdc sol", "eth"))
++        assertEquals(listOf(eth), matches(" USDC ", "ETH"))
++        assertEquals(matches(""), matches("  "))
++    }
++
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/FilterSwapBlockchainsUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/FilterSwapBlockchainsUseCaseTest.kt
-index 87bec64b6..15443814e 100644
+index 87bec64b6..fafb2c4ec 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/FilterSwapBlockchainsUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/FilterSwapBlockchainsUseCaseTest.kt
-@@ -3,4 +3,15 @@ package co.electriccoin.zcash.ui.common.usecase
--import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
--import co.electriccoin.zcash.ui.common.provider.SimpleSwapAssetProvider
--import co.electriccoin.zcash.ui.common.repository.SwapAssetsData
--import io.mockk.every
+@@ -2,0 +3,15 @@ package co.electriccoin.zcash.ui.common.usecase
 +import androidx.compose.runtime.collectAsState
 +import androidx.compose.ui.test.hasSetTextAction
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -126802,26 +126924,37 @@ index 87bec64b6..15443814e 100644
 +import co.electriccoin.zcash.ui.screen.swap.picker.SwapAssetPickerView
 +import co.electriccoin.zcash.ui.screen.swap.picker.SwapBlockchainPickerArgs
 +import co.electriccoin.zcash.ui.screen.swap.picker.SwapBlockchainPickerVM
-@@ -7,0 +19,2 @@ import io.mockk.mockk
+@@ -4,2 +19,8 @@ import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
+-import co.electriccoin.zcash.ui.common.provider.SimpleSwapAssetProvider
+-import co.electriccoin.zcash.ui.common.repository.SwapAssetsData
++import co.electriccoin.zcash.ui.common.model.near.NearSwapAsset
++import co.electriccoin.zcash.ui.common.repository.SwapRepository
++import co.electriccoin.zcash.ui.common.repository.MetadataRepository
++import co.electriccoin.zcash.ui.screen.swap.picker.SwapAssetPickerArgs
++import co.electriccoin.zcash.ui.screen.swap.picker.SwapAssetPickerDataState
++import co.electriccoin.zcash.ui.screen.swap.picker.SwapAssetPickerVM
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.flowOf
+@@ -7,0 +29,2 @@ import io.mockk.mockk
 +import io.mockk.verify
 +import org.junit.Rule
-@@ -16,6 +28,0 @@ import kotlin.test.assertTrue
+@@ -16,6 +38,0 @@ import kotlin.test.assertTrue
 -/**
 - * [FilterSwapBlockchainsUseCase] derives the selectable blockchains from the loaded assets
 - * (de-duplicated by name, sorted by ticker), filters them by the search text, and falls back to the
 - * hardcoded list when no assets are loaded. Runs under Robolectric because the filter resolves
 - * [co.electriccoin.zcash.ui.design.util.StringResource]s against a real [android.content.Context].
 - */
-@@ -24,0 +32 @@ class FilterSwapBlockchainsUseCaseTest {
+@@ -24,0 +42 @@ class FilterSwapBlockchainsUseCaseTest {
 +    @get:Rule val compose = createComposeRule()
-@@ -26,2 +34,4 @@ class FilterSwapBlockchainsUseCaseTest {
+@@ -26,2 +44,4 @@ class FilterSwapBlockchainsUseCaseTest {
 -    private val simpleSwapAssetProvider = mockk<SimpleSwapAssetProvider>(relaxed = true)
 -    private val useCase = FilterSwapBlockchainsUseCase(context, simpleSwapAssetProvider)
 +    private val assets = SimpleSwapAssetProviderImpl(
 +        TokenIconProviderImpl(context), TokenNameProviderImpl(), BlockchainProviderImpl(context)
 +    )
 +    private val networks = FilterSwapBlockchainsUseCase(context, assets)
-@@ -30,31 +40,6 @@ class FilterSwapBlockchainsUseCaseTest {
+@@ -30,31 +50,6 @@ class FilterSwapBlockchainsUseCaseTest {
 -    fun mapsAssetsToDistinctBlockchainsSortedByTicker() {
 -        val assets =
 -            SwapAssetTestFixture.assetsData(
@@ -126859,7 +126992,7 @@ index 87bec64b6..15443814e 100644
 +        assertEquals(listOf("eth"), networks("  EtH  ").map { it.chainTicker })
 +        assertEquals(listOf("bch", "btc"), networks("Bitcoin").map { it.chainTicker })
 +        assertTrue(networks("no such network").isEmpty())
-@@ -64,17 +49,10 @@ class FilterSwapBlockchainsUseCaseTest {
+@@ -64,10 +59,10 @@ class FilterSwapBlockchainsUseCaseTest {
 -    fun fallsBackToCuratedBlockchainsWhenNoData() {
 -        every { simpleSwapAssetProvider.getCuratedSwapAssets() } returns
 -            listOf(
@@ -126870,13 +127003,6 @@ index 87bec64b6..15443814e 100644
 -        val result = useCase(SwapAssetsData(data = null), text = "")
 -
 -        assertEquals(listOf("btc", "sol"), result.data?.map { it.chainTicker })
--    }
--
--    @Test
--    fun propagatesLoadingFlag() {
--        val result = useCase(SwapAssetsData(data = null, isLoading = true), text = "")
--
--        assertTrue(result.isLoading)
 +    fun filteringAndChoosingANetworkReturnsItToTheOpeningRequest() {
 +        val args = SwapBlockchainPickerArgs()
 +        val router = mockk<NavigateToSelectSwapBlockchainUseCase>(relaxed = true)
@@ -126887,6 +127013,43 @@ index 87bec64b6..15443814e 100644
 +        compose.onNode(hasSetTextAction()).performTextInput("bch")
 +        compose.onNodeWithText("Bitcoin Cash").performClick()
 +        verify(exactly = 1) { router.onSelected(match<SwapBlockchain> { it.chainTicker == "bch" }, args) }
+@@ -77,4 +72,32 @@ class FilterSwapBlockchainsUseCaseTest {
+-    fun propagatesLoadingFlag() {
+-        val result = useCase(SwapAssetsData(data = null, isLoading = true), text = "")
+-
+-        assertTrue(result.isLoading)
++    fun onlyTheCurrentTokenAndNetworkCanReturnToTheCaller() {
++        fun usdc(chain: String): NearSwapAsset {
++            val item = assets.get("USDC", chain)
++            return NearSwapAsset("USDC", item.tokenName, item.tokenIcon, null, "usdc-$chain", 6, item.blockchain)
++        }
++        val solana = usdc("sol")
++        val ethereum = usdc("eth")
++        val catalog = MutableStateFlow(SwapAssetTestFixture.assetsData(listOf(ethereum, solana)))
++        val swaps = mockk<SwapRepository> { every { this@mockk.assets } returns catalog }
++        val metadata = mockk<MetadataRepository> { every { observeLastUsedAssetHistory() } returns flowOf(emptySet()) }
++        val router = mockk<NavigateToSwapAssetPickerUseCase>(relaxed = true)
++        val args = SwapAssetPickerArgs(null)
++        val picker = SwapAssetPickerVM(
++            args, GetCuratedSwapAssetsUseCase(swaps, assets), metadata, router, FilterSwapAssetsUseCase(context), swaps
++        )
++        compose.setContent {
++            ZcashTheme { SwapAssetPickerView(picker.state.collectAsState().value) }
++        }
++        fun rows() = (checkNotNull(picker.state.value).data as SwapAssetPickerDataState.Success).items
++        val previous = compose.runOnIdle { checkNotNull(rows().first().onClick) }
++        compose.onNode(hasSetTextAction()).performTextInput("USDC solana")
++        compose.onNodeWithText("Ethereum").assertDoesNotExist()
++        compose.runOnIdle { previous() }
++        verify(exactly = 0) { router.onSelected(any(), any()) }
++        val current = compose.runOnIdle { checkNotNull(rows().single().onClick) }
++        compose.onNodeWithText("Solana").performClick()
++        verify(exactly = 1) { router.onSelected(solana, args) }
++        compose.runOnIdle {
++            catalog.value = SwapAssetTestFixture.assetsData(listOf(ethereum, solana.copy(decimals = 8)))
++            current()
++        }
++        verify(exactly = 1) { router.onSelected(any(), any()) }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/FixEphemeralAddressUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/FixEphemeralAddressUseCaseTest.kt
 new file mode 100644
 index 000000000..2871f4aa7

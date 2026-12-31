@@ -32,6 +32,19 @@ class FilterSwapAssetsUseCaseTest {
     }
 
     @Test
+    fun searchesTokensAndNetworksTogetherWithoutEscapingTheSelectedChain() {
+        val eth = SwapAssetTestFixture.asset("usdc", "eth")
+        val sol = SwapAssetTestFixture.asset("usdc", "sol")
+        val assets = SwapAssetTestFixture.assetsData(data = listOf(eth, sol, SwapAssetTestFixture.asset("usdt", "sol")))
+        fun matches(text: String, chain: String? = null) = useCase(assets, null, text, chain).data
+        assertEquals(listOf(sol), matches("  USDC  SoL "))
+        assertEquals(listOf(sol), matches("sol\tusdc"))
+        assertEquals(emptyList(), matches("usdc sol", "eth"))
+        assertEquals(listOf(eth), matches(" USDC ", "ETH"))
+        assertEquals(matches(""), matches("  "))
+    }
+
+    @Test
     fun filtersByChainTicker() {
         val assets =
             SwapAssetTestFixture.assetsData(

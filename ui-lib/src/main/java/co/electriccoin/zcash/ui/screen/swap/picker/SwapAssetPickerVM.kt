@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.SwapAsset
+import co.electriccoin.zcash.ui.common.model.resolveSelection
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 import co.electriccoin.zcash.ui.common.repository.SwapAssetsData
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
@@ -20,7 +21,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 
@@ -36,32 +36,26 @@ class SwapAssetPickerVM(
 
     private val searchText = MutableStateFlow("")
 
-    private val searchTextFieldState = searchText.map { createTextFieldState(it) }
-
-    private val filteredSwapAssets =
+    val state: StateFlow<SwapAssetPickerState?> =
         combine(
             getSwapAssets.observe(),
             metadataRepository.observeLastUsedAssetHistory(),
             searchText
         ) { assets, latestUsedAssets, text ->
-            filterSwapAssets(
+            val matches = filterSwapAssets(
                 assets = assets,
                 latestUsedAssets = latestUsedAssets,
                 text = text,
                 onlyChainTicker = args.onlyChainTicker
             )
-        }
-
-    val state: StateFlow<SwapAssetPickerState?> =
-        combine(filteredSwapAssets, searchTextFieldState) { assets, search ->
-            createState(assets, search)
+            createState(matches, text)
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
             initialValue = null
         )
 
-    private fun createState(assets: SwapAssetsData, search: TextFieldState): SwapAssetPickerState =
+    private fun createState(assets: SwapAssetsData, query: String): SwapAssetPickerState =
         SwapAssetPickerState(
             data =
                 when {
@@ -73,7 +67,7 @@ class SwapAssetPickerVM(
                                     smallIcon = it.chainIcon,
                                     title = stringRes(it.tokenTicker),
                                     subtitle = it.chainName,
-                                    onClick = { onSwapAssetClick(it) },
+                                    onClick = { onSwapAssetClick(it, query) },
                                     contentType = "token",
                                     key = "${it.chainTicker}_${it.tokenTicker}_${it.assetId}"
                                 )
@@ -97,7 +91,7 @@ class SwapAssetPickerVM(
                     }
                 },
             onBack = ::onBack,
-            search = search,
+            search = createTextFieldState(query),
             title = stringRes(R.string.swap_select_token)
         )
 
@@ -109,8 +103,10 @@ class SwapAssetPickerVM(
 
     private fun onSearchTextChange(new: String) = searchText.update { new }
 
-    private fun onSwapAssetClick(asset: SwapAsset) {
-        navigateToSwapAssetPicker.onSelected(asset, args)
+    private fun onSwapAssetClick(asset: SwapAsset, query: String) {
+        if (searchText.value != query) return
+        val current = swapRepository.assets.value.data?.resolveSelection(asset) ?: return
+        navigateToSwapAssetPicker.onSelected(current, args)
     }
 
     private fun onBack() {
