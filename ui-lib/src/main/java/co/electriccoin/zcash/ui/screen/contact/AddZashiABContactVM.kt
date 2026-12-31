@@ -60,7 +60,7 @@ class AddZashiABContactVM(
                 value = stringRes(address),
                 error = contactAddressError,
                 onValueChange = { newValue ->
-                    contactAddress.update { newValue }
+                    if (!isSavingContact.value) contactAddress.update { newValue }
                 }
             )
         }
@@ -80,7 +80,7 @@ class AddZashiABContactVM(
                 value = stringRes(name),
                 error = contactNameError,
                 onValueChange = { newValue ->
-                    contactName.update { newValue }
+                    if (!isSavingContact.value) contactName.update { newValue }
                 }
             )
         }
@@ -103,17 +103,7 @@ class AddZashiABContactVM(
     val state =
         combine(contactAddressState, contactNameState, saveButtonState, refusedGiftCardLink.storageError) {
             address, name, saveButton, storageError ->
-            ABContactState(
-                info = null,
-                title = stringRes(R.string.addressBook_addNewContact),
-                walletAddress = address,
-                contactName = name,
-                chain = null,
-                negativeButton = null,
-                positiveButton = saveButton,
-                operationError = storageError,
-                onBack = ::onBack
-            )
+            newContactForm(address, name, saveButton, null, storageError, ::onBack)
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),

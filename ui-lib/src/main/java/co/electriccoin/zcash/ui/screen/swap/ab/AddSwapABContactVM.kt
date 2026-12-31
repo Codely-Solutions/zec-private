@@ -19,7 +19,7 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.PickerState
 import co.electriccoin.zcash.ui.design.component.TextFieldState
 import co.electriccoin.zcash.ui.design.util.stringRes
-import co.electriccoin.zcash.ui.screen.contact.ABContactState
+import co.electriccoin.zcash.ui.screen.contact.newContactForm
 import co.electriccoin.zcash.ui.screen.contact.RefusedGiftCardLinkAddress
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -126,7 +126,7 @@ class AddSwapABContactVM(
                 value = stringRes(name),
                 error = contactNameError,
                 onValueChange = { newValue ->
-                    contactName.update { newValue }
+                    if (!isSavingContact.value) contactName.update { newValue }
                 }
             )
         }
@@ -160,17 +160,7 @@ class AddSwapABContactVM(
             blockChainPickerState,
             refusedGiftCardLink.storageError,
         ) { address, name, saveButton, picker, storageError ->
-            ABContactState(
-                info = null,
-                title = stringRes(R.string.addressBook_addNewContact),
-                walletAddress = address,
-                contactName = name,
-                chain = picker,
-                negativeButton = null,
-                positiveButton = saveButton,
-                operationError = storageError,
-                onBack = ::onBack
-            )
+            newContactForm(address, name, saveButton, picker, storageError, ::onBack)
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
@@ -179,10 +169,9 @@ class AddSwapABContactVM(
 
     private fun onBlockchainClick() =
         viewModelScope.launch {
+            if (isSavingContact.value || args.network != null) return@launch
             val result = navigateToSelectSwapBlockchain()
-            if (result != null &&
-                (args.network == null || args.network.equals(result.chainTicker, ignoreCase = true))
-            ) {
+            if (result != null && !isSavingContact.value) {
                 selectedBlockchain.update { result }
             }
         }
@@ -191,7 +180,9 @@ class AddSwapABContactVM(
         if (!isSavingContact.value) navigationRouter.back()
     }
 
-    private fun onAddressChange(newValue: String) = contactAddress.update { newValue.trim() }
+    private fun onAddressChange(newValue: String) {
+        if (!isSavingContact.value) contactAddress.update { newValue.trim() }
+    }
 
     internal fun onSaveButtonClick(origin: ContactSaveOrigin? = null) =
         viewModelScope.launch {

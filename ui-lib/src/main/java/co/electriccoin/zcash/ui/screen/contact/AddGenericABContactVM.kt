@@ -188,17 +188,7 @@ class AddGenericABContactVM(
             blockChainPickerState,
             refusedGiftCardLink.storageError,
         ) { address, name, saveButton, picker, storageError ->
-            ABContactState(
-                info = null,
-                title = stringRes(R.string.addressBook_addNewContact),
-                walletAddress = address.copy(isEnabled = !saveButton.isLoading),
-                contactName = name.copy(isEnabled = !saveButton.isLoading),
-                chain = picker,
-                negativeButton = null,
-                positiveButton = saveButton,
-                operationError = storageError,
-                onBack = ::onBack
-            )
+            newContactForm(address, name, saveButton, picker, storageError, ::onBack)
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),

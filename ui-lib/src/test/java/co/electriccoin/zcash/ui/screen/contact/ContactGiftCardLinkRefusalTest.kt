@@ -1,5 +1,7 @@
 package co.electriccoin.zcash.ui.screen.contact
 
+import co.electriccoin.zcash.ui.screen.swap.ab.AddSwapABContactArgs
+import co.electriccoin.zcash.ui.screen.swap.ab.AddSwapABContactVM
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.type.AddressType
 import co.electriccoin.zcash.ui.NavigationRouter
@@ -302,6 +304,42 @@ class ContactGiftCardLinkRefusalTest {
         coVerify(exactly = 1) {
             addressBookRepository.updateContact(explicit, explicit.name, replacement, "btc", any())
         }
+    }
+
+    @Test
+    fun savingKeepsTheApprovedNameNetworkAndAddressUntilTheWriteEnds() = runTest {
+        val network = SwapAssetTestFixture.blockchain("btc")
+        val picker = mockk<NavigateToSelectSwapBlockchainUseCase> { coEvery { this@mockk() } returns network }
+        val address = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
+        val write = CompletableDeferred<Unit>()
+        coEvery { addressBookRepository.saveContact(any(), any(), any(), any()) } coAnswers { write.await() }
+        val vm = AddSwapABContactVM(
+            AddSwapABContactArgs(address), validateSwapAddress, validateName,
+            SaveABContactUseCase(addressBookRepository, navigationRouter, mockk()),
+            navigationRouter, picker, mockk { every { getCuratedSwapAssets() } returns emptyList() },
+        )
+        val state = observe(vm.state)
+        state().contactName.onValueChange("Savings")
+        requireNotNull(state().chain).onClick()
+        runCurrent()
+        val before = state()
+        before.positiveButton.onClick()
+        runCurrent()
+        assertTrue(state().positiveButton.isLoading)
+        assertFalse(state().walletAddress.isEnabled)
+        assertFalse(state().contactName.isEnabled)
+        assertFalse(requireNotNull(state().chain).isEnabled)
+        before.walletAddress.onValueChange("different")
+        before.contactName.onValueChange("Changed")
+        requireNotNull(before.chain).onClick()
+        runCurrent()
+        assertEquals(stringRes(address), state().walletAddress.value)
+        assertEquals(stringRes("Savings"), state().contactName.value)
+        coVerify(exactly = 1) { picker() }
+        write.complete(Unit)
+        runCurrent()
+        coVerify(exactly = 1) { addressBookRepository.saveContact("Savings", address, "btc", any()) }
+        verify(exactly = 1) { navigationRouter.back() }
     }
 
     @Test
