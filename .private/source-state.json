@@ -2854,7 +2854,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt": "75c180e652102fa418cc02bc6c4a4325eed8a05bbbb995058f6e275bb7735580",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceTest.kt": "c17d6c9631180769ab2f743c6526ccad7abe7ae8ff96a8d9924789b7184db735",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MultiEndpointTransactionSubmitterTest.kt": "233f762b51993b6deb831605d2820631353b384be229cf5d448357535243b88a",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapCatalogTest.kt": "0ea45babd2fd30eef4520c14bbc2a4df37cdbfbadd31a259b25e4ed3064efb6d",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapCatalogTest.kt": "109a0f5f79cc2b7ce15d62267c37a0a132e3cb48a68b18a5552cfc1d4fa16588",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSourceGiftCardLinkTest.kt": "b3793e81277beb4b2a0217cd67199be27718de2a0464dd74e4009e9b89084e0f",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSourceTest.kt": "976d41d79fcb075f033b1412fc2db4be5fedc83873ee4ba02d7e5c4c43e31a5d",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapSlippageTest.kt": "f02f0a92386e3c3f593be212cc7f8a52b611a85c951287be04bfdfbaa9407b26",

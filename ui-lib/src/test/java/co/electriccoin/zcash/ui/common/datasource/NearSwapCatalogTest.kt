@@ -312,8 +312,10 @@ class NearSwapCatalogTest {
             val bridgedBitcoin = externalAssets.single { it.assetId == "nep141:nbtc.bridge.near" }
             val incoming = Route(bitcoin, zec, SwapType.FLEX_INPUT)
             val outgoing = Route(zec, bitcoin, SwapType.EXACT_OUTPUT)
+            // Keep the BTC deposit valid so only the echoed asset changes.
+            val changed = Json.decodeFromString<QuoteResponseDto>(quoteJson(incoming.copy(origin = bridgedBitcoin)))
             coEvery { nearApiProvider.requestQuote(any()) } returns
-                Json.decodeFromString<QuoteResponseDto>(quoteJson(incoming.copy(origin = bridgedBitcoin)))
+                changed.copy(quote = changed.quote.copy(depositAddress = incoming.deposit))
             val rejectedOrigin = assertFailsWith<SwapQuoteMismatchException.Rejected>(incoming.label) {
                 requestQuote(incoming, SwapMode.FLEX_INPUT)
             }

@@ -116351,10 +116351,10 @@ index 6cb0997ff..a3357ffbe 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapCatalogTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapCatalogTest.kt
 new file mode 100644
-index 000000000..d3cd94c74
+index 000000000..f64a33f71
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapCatalogTest.kt
-@@ -0,0 +1,477 @@
+@@ -0,0 +1,479 @@
 +package co.electriccoin.zcash.ui.common.datasource
 +
 +import cash.z.ecc.android.sdk.Synchronizer
@@ -116669,8 +116669,10 @@ index 000000000..d3cd94c74
 +            val bridgedBitcoin = externalAssets.single { it.assetId == "nep141:nbtc.bridge.near" }
 +            val incoming = Route(bitcoin, zec, SwapType.FLEX_INPUT)
 +            val outgoing = Route(zec, bitcoin, SwapType.EXACT_OUTPUT)
++            // Keep the BTC deposit valid so only the echoed asset changes.
++            val changed = Json.decodeFromString<QuoteResponseDto>(quoteJson(incoming.copy(origin = bridgedBitcoin)))
 +            coEvery { nearApiProvider.requestQuote(any()) } returns
-+                Json.decodeFromString<QuoteResponseDto>(quoteJson(incoming.copy(origin = bridgedBitcoin)))
++                changed.copy(quote = changed.quote.copy(depositAddress = incoming.deposit))
 +            val rejectedOrigin = assertFailsWith<SwapQuoteMismatchException.Rejected>(incoming.label) {
 +                requestQuote(incoming, SwapMode.FLEX_INPUT)
 +            }
