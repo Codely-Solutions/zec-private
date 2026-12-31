@@ -66,6 +66,9 @@ class MigrationSetupVMViewOnlyTest {
             val rates = MutableStateFlow<ExchangeRateState>(ExchangeRateState.OptIn)
             val title = stringRes(co.electriccoin.zcash.ui.R.string.error_general_title)
             val getOrchardBalance = mockk<GetOrchardBalanceUseCase>(relaxed = true)
+            val router = mockk<co.electriccoin.zcash.ui.NavigationRouter>(relaxed = true)
+            every { router.origins?.captureVisit("setup") } returns
+                co.electriccoin.zcash.ui.NavigationOrigin("setup") { true }
             val vm =
                 MigrationSetupVM(
                     getSelectedWalletAccount =
@@ -78,7 +81,7 @@ class MigrationSetupVMViewOnlyTest {
                         mockk<ExchangeRateRepository>(relaxed = true) {
                             every { state } returns rates
                         },
-                    navigationRouter = mockk(relaxed = true),
+                    navigationRouter = router,
                     errorStateMapper =
                         ErrorMapperUseCase(
                             sendEmail = mockk(relaxed = true),
@@ -98,6 +101,9 @@ class MigrationSetupVMViewOnlyTest {
             val error = assertIs<LceError.BottomSheet>(vm.state.value.error)
             assertEquals(title, error.state.title)
             rates.value = ExchangeRateState.OptedOut
+            kotlin.test.assertSame(error, vm.state.value.error)
+            error.state.onBack()
+            coVerify(exactly = 1) { router.sendVisit(any()) }
             kotlin.test.assertSame(error, vm.state.value.error)
             coVerify(exactly = 0) { getOrchardBalance() }
         }

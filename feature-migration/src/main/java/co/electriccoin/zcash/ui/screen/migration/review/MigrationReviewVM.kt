@@ -268,7 +268,7 @@ class MigrationReviewVM(
         }
     }
 
-    private val errors = MigrationErrorSheet(migrationWrites)
+    private val errors = MigrationErrorSheet(migrationWrites, proposeLce, ::navigateBack)
     private val expired =
         LceContent.Error(IllegalStateException("Migration review expired"), ::navigateBack, ::navigateBack)
 

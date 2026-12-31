@@ -6,6 +6,7 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.navigateFromVisit
+import co.electriccoin.zcash.ui.queueFromVisit
 import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
 import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
@@ -92,7 +93,7 @@ class MigrationSetupVM(
         viewModelScope.launch { refreshGateWhileSyncing() }
     }
 
-    private val errors = MigrationErrorSheet(writes)
+    private val errors = MigrationErrorSheet(writes, accountLce, ::onBack)
     private val expired = LceContent.Error(IllegalStateException("Wallet changed"), ::loadAccount, ::onBack)
 
     val state: StateFlow<LceState<MigrationSetupState>> =
@@ -177,7 +178,13 @@ class MigrationSetupVM(
         }
     }
 
-    private fun onBack() = navigationRouter.back()
+    private var exit: kotlinx.coroutines.Job? = null
+
+    private fun onBack() {
+        if (exit?.isActive == true) return
+        val visit = navigationRouter.origins?.captureVisit(entryId) ?: return
+        exit = navigationRouter.queueFromVisit(viewModelScope, entryId, visit.isCurrent) { NavigationCommand.Back }
+    }
 
     private companion object {
         val GATE_RETRY_DELAY = 3.seconds

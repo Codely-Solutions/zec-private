@@ -130,6 +130,32 @@ class MigrationReviewVMTest {
     }
 
     @Test
+    fun dismissingAFailedProposalLeavesReviewButAnOldDismissCannotExitAfterRetry() = runTest {
+        val router = FakeNavigationRouter()
+        val lookup = mockk<GetOrchardMigrationSdkUseCase>()
+        coEvery { lookup() } throws IllegalStateException("Offline")
+        val review = vm(
+            router = router,
+            getOrchardMigrationSdk = lookup,
+            mapper = ErrorMapperUseCase(mockk(), mockk()),
+        )
+        val collect = launch { review.state.collect {} }
+        advanceUntilIdle()
+        val first = assertIs<LceError.BottomSheet>(review.state.value.error).state
+        first.primaryAction.onClick()
+        advanceUntilIdle()
+        coVerify(exactly = 2) { lookup() }
+        first.onBack()
+        advanceUntilIdle()
+        assertEquals(0, router.backCount)
+        val second = assertIs<LceError.BottomSheet>(review.state.value.error).state
+        second.onBack()
+        advanceUntilIdle()
+        assertEquals(1, router.backCount)
+        collect.cancel()
+    }
+
+    @Test
     fun softwareSweepUsesTheProposalFromTheDisplayedReview() = runTest {
         verifyReviewedSweep(spendable<ZodlAccount>(), useTor = true)
     }
