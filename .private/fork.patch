@@ -40336,20 +40336,31 @@ index 9d3356708..2873b19a9 100644
 @@ -143,0 +146 @@ private fun Cell(
 +                .semantics { selected = isSelected }
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/listitem/ZashiContactListItem.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/listitem/ZashiContactListItem.kt
-index d600ac88d..29e4349f8 100644
+index d600ac88d..c4ffe4b94 100644
 --- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/listitem/ZashiContactListItem.kt
 +++ b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/listitem/ZashiContactListItem.kt
 @@ -18,0 +19 @@ import androidx.compose.ui.res.painterResource
 +import androidx.compose.ui.semantics.clearAndSetSemantics
 @@ -21 +21,0 @@ import androidx.compose.ui.text.style.TextAlign
 -import androidx.compose.ui.text.style.TextOverflow
-@@ -45 +45 @@ fun ZashiContactListItem(
+@@ -24,0 +25 @@ import co.electriccoin.zcash.ui.design.component.BlankSurface
++import co.electriccoin.zcash.ui.design.component.ZashiAutoSizeText
+@@ -45 +46 @@ fun ZashiContactListItem(
 -        leading = { ContactItemLeading(modifier = it, state = state) },
 +        leading = { ContactItemLeading(modifier = it.clearAndSetSemantics {}, state = state) },
-@@ -47 +47 @@ fun ZashiContactListItem(
+@@ -47 +48 @@ fun ZashiContactListItem(
 -        trailing = { ZashiListItemDefaults.TrailingItem(contentDescription = state.name.getValue(), modifier = it) },
 +        trailing = { ZashiListItemDefaults.TrailingItem(modifier = it) },
-@@ -142,0 +143,7 @@ private fun ContactItemContent(
+@@ -86 +87 @@ private fun ContactItemLeading(
+-                Text(
++                ZashiAutoSizeText(
+@@ -91,2 +92,3 @@ private fun ContactItemLeading(
+-                            .padding(top = 11.dp)
+-                            .align(Alignment.Center),
++                            .padding(3.dp),
++                    contentAlignment = Alignment.Center,
++                    maxLines = 1,
+@@ -142,0 +145,7 @@ private fun ContactItemContent(
 +        state.network?.let { network ->
 +            Text(
 +                text = network.getValue(),
@@ -40357,10 +40368,10 @@ index d600ac88d..29e4349f8 100644
 +                color = ZashiColors.Text.textSecondary
 +            )
 +        }
-@@ -148,2 +154,0 @@ private fun ContactItemContent(
+@@ -148,2 +156,0 @@ private fun ContactItemContent(
 -            maxLines = 1,
 -            overflow = TextOverflow.Ellipsis
-@@ -159,0 +165 @@ data class ContactListItemState(
+@@ -159,0 +167 @@ data class ContactListItemState(
 +    val network: StringResource? = null,
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/listitem/ZashiListItem.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/listitem/ZashiListItem.kt
 index ba351fff0..7c62562c6 100644
@@ -138620,10 +138631,10 @@ index 354e7ee0b..77bec4495 100644
 +        }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookSearchTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookSearchTest.kt
 new file mode 100644
-index 000000000..cd809b1c1
+index 000000000..769602f2f
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookSearchTest.kt
-@@ -0,0 +1,172 @@
+@@ -0,0 +1,176 @@
 +package co.electriccoin.zcash.ui.screen.addressbook
 +
 +import androidx.compose.foundation.layout.width
@@ -138694,13 +138705,17 @@ index 000000000..cd809b1c1
 +    fun theMiddleShortenedAddressKeepsItsLastCharactersOnNarrowRows() {
 +        val address = "u1abcdefgh" + "example".repeat(12) + "lastdigits"
 +        val contact = ContactListItemState(
-+            imageRes("A"), null, false, stringRes("Alex"), stringResByAddress(address), onClick = {}
++            imageRes("\uD83D\uDE80M"), null, false, stringRes("Alex"), stringResByAddress(address), onClick = {}
 +        )
 +        ui.setContent {
 +            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f)) {
 +                ZcashTheme { ZashiContactListItem(contact, Modifier.width(290.dp)) }
 +            }
 +        }
++        val initials = mutableListOf<TextLayoutResult>()
++        ui.onNodeWithText("\uD83D\uDE80M", useUnmergedTree = true)
++            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(initials) }
++        assertFalse(initials.single().hasVisualOverflow)
 +        val layouts = mutableListOf<TextLayoutResult>()
 +        ui.onNodeWithText("u1abcdefgh...lastdigits", useUnmergedTree = true)
 +            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }

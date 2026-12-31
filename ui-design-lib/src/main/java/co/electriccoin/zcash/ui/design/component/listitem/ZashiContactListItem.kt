@@ -22,6 +22,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.design.R
 import co.electriccoin.zcash.ui.design.component.BlankSurface
+import co.electriccoin.zcash.ui.design.component.ZashiAutoSizeText
 import co.electriccoin.zcash.ui.design.newcomponent.PreviewScreens
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
@@ -83,13 +84,14 @@ private fun ContactItemLeading(
             Box(
                 modifier.size(40.dp)
             ) {
-                Text(
+                ZashiAutoSizeText(
                     modifier =
                         Modifier
                             .background(ZashiColors.Avatars.avatarBg, CircleShape)
                             .size(40.dp)
-                            .padding(top = 11.dp)
-                            .align(Alignment.Center),
+                            .padding(3.dp),
+                    contentAlignment = Alignment.Center,
+                    maxLines = 1,
                     text = state.bigIcon.value,
                     style = ZashiTypography.textSm,
                     color = ZashiColors.Avatars.avatarTextFg,

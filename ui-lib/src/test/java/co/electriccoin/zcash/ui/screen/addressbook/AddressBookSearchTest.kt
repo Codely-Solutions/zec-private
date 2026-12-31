@@ -68,13 +68,17 @@ class AddressBookSearchTest {
     fun theMiddleShortenedAddressKeepsItsLastCharactersOnNarrowRows() {
         val address = "u1abcdefgh" + "example".repeat(12) + "lastdigits"
         val contact = ContactListItemState(
-            imageRes("A"), null, false, stringRes("Alex"), stringResByAddress(address), onClick = {}
+            imageRes("\uD83D\uDE80M"), null, false, stringRes("Alex"), stringResByAddress(address), onClick = {}
         )
         ui.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f)) {
                 ZcashTheme { ZashiContactListItem(contact, Modifier.width(290.dp)) }
             }
         }
+        val initials = mutableListOf<TextLayoutResult>()
+        ui.onNodeWithText("\uD83D\uDE80M", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(initials) }
+        assertFalse(initials.single().hasVisualOverflow)
         val layouts = mutableListOf<TextLayoutResult>()
         ui.onNodeWithText("u1abcdefgh...lastdigits", useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
