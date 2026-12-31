@@ -219,6 +219,7 @@
     <string name="server_address_relay">OHTTP addresses cannot be used as custom servers.</string>
     <string name="serverSetup_placeholder">&lt;hostname&gt;:&lt;port&gt;</string>
     <string name="serverSetup_save">Save selection</string>
+    <string name="choose_server_saved">Selection saved</string>
     <string name="choose_server_saving">Saving selection</string>
     <string name="choose_server_validation_dialog_error_title">Couldn’t save server selection</string>
     <string name="choose_server_validation_dialog_error_text">Check your connection and try again. For a custom server, check the host and port.</string>

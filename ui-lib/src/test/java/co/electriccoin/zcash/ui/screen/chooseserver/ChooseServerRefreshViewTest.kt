@@ -80,13 +80,26 @@ class ChooseServerRefreshViewTest {
                 onClick = { clicks++ },
             ),
         )
-        compose.setContent { ZcashTheme { ChooseServerView(state.copy(connectionMode = modes)) } }
+        val selected = androidx.compose.runtime.mutableStateOf(false)
+        compose.setContent {
+            val button = if (selected.value) {
+                ButtonState(stringRes(R.string.choose_server_saved), isEnabled = false)
+            } else {
+                state.saveButton
+            }
+            ZcashTheme { ChooseServerView(state.copy(connectionMode = modes, saveButton = button)) }
+        }
         val notice = RuntimeEnvironment.getApplication().getString(R.string.choose_server_multi_server_info)
         compose.onNodeWithText(notice).assertIsDisplayed()
         compose.onNodeWithText("Save").assertIsDisplayed()
         compose.onNodeWithText(title).assertIsDisplayed().performClick()
         compose.onNodeWithText(refreshLabel).assertDoesNotExist()
-        compose.runOnIdle { assertEquals(1, clicks) }
+        compose.runOnIdle {
+            assertEquals(1, clicks)
+            selected.value = true
+        }
+        val saved = RuntimeEnvironment.getApplication().getString(R.string.choose_server_saved)
+        compose.onNodeWithText(saved).assertIsDisplayed().assertIsNotEnabled()
     }
 
     @Test

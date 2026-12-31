@@ -213,17 +213,17 @@ class ChooseServerVM(
     }
 
     private fun createSaveButton(local: InnerState.Local, persisted: InnerState.Persisted): ButtonState {
-        val isSaveInProgress = local.isSaveInProgress
+        val selection = local.selectionStatus(persisted)
+        val label = when {
+            local.isSaveInProgress -> R.string.choose_server_saving
+            selection == SelectionStatus.SAVED -> R.string.choose_server_saved
+            else -> R.string.serverSetup_save
+        }
         return ButtonState(
-            text =
-                if (isSaveInProgress) {
-                    stringRes(R.string.choose_server_saving)
-                } else {
-                    stringRes(R.string.serverSetup_save)
-                },
-            isEnabled = !isSaveInProgress && hasUnsavedChanges(local, persisted),
-            isLoading = isSaveInProgress,
-            onClick = ::onSaveButtonClicked,
+            text = stringRes(label),
+            isEnabled = !local.isSaveInProgress && selection == SelectionStatus.CHANGED,
+            isLoading = local.isSaveInProgress,
+            onClick = { onSaveButtonClicked(local) },
             hapticFeedbackType = HapticFeedbackType.Confirm
         )
     }
@@ -269,13 +269,18 @@ class ChooseServerVM(
         )
     }
 
-    private fun hasUnsavedChanges(local: InnerState.Local, persisted: InnerState.Persisted): Boolean =
-        if (local.isAutomatic) {
-            !persisted.isAutomatic
+    private enum class SelectionStatus { SAVED, CHANGED, INVALID }
+
+    private fun InnerState.Local.selectionStatus(persisted: InnerState.Persisted): SelectionStatus {
+        if (isAutomatic) return if (persisted.isAutomatic) SelectionStatus.SAVED else SelectionStatus.CHANGED
+        val endpoint = manualEndpoint ?: return SelectionStatus.INVALID
+        if (WalletRelay.isRelay(endpoint) && WalletRelay.available() != endpoint) return SelectionStatus.INVALID
+        return if (!persisted.isAutomatic && endpoint == persisted.endpoint) {
+            SelectionStatus.SAVED
         } else {
-            val endpoint = local.manualEndpoint
-            endpoint != null && (persisted.isAutomatic || endpoint != persisted.endpoint)
+            SelectionStatus.CHANGED
         }
+    }
 
     private fun onBack() {
         if (canUpdateSelection()) {
@@ -429,11 +434,13 @@ class ChooseServerVM(
         return !local.isSaveInProgress
     }
 
-    private fun onSaveButtonClicked() =
+    private fun onSaveButtonClicked(local: InnerState.Local) {
+        val current = innerState.value
+        if (local != current.local || local.isSaveInProgress) return
+        if (local.selectionStatus(current.requirePersisted()) != SelectionStatus.CHANGED) return
+        val saving = current.copy(local = local.copy(isSaveInProgress = true))
+        if (!innerState.compareAndSet(current, saving)) return
         viewModelScope.launch {
-            val local = innerState.value.requireLocal()
-            if (local.isSaveInProgress || !hasUnsavedChanges(local, innerState.value.requirePersisted())) return@launch
-            innerState.update { it.copy(local = it.requireLocal().copy(isSaveInProgress = true)) }
             try {
                 if (local.isAutomatic) {
                     persistServerSelection.persistAutomatic()
@@ -446,6 +453,7 @@ class ChooseServerVM(
                 innerState.update { it.copy(local = it.requireLocal().copy(isSaveInProgress = false)) }
             }
         }
+    }
 
     private fun onConfirmDialogButtonClicked() = innerState.update { it.copy(dialogState = null) }
 

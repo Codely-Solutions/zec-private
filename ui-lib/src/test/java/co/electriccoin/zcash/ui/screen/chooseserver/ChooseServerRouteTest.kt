@@ -1,6 +1,8 @@
 package co.electriccoin.zcash.ui.screen.chooseserver
 
 import cash.z.ecc.sdk.model.WalletRelay
+import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import co.electriccoin.zcash.ui.common.component.EndpointTextFieldInnerState
 import co.electriccoin.zcash.ui.common.model.FastestServersState
@@ -13,7 +15,6 @@ import io.mockk.unmockkObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -48,7 +49,9 @@ class ChooseServerRouteTest {
     @Test
     fun selectingRelayRequiresSaveAndPinsOnlyThatEndpoint() = runTest {
         every { WalletRelay.available() } returns relay
-        val vm = wallet(bundled, automatic = true)
+        val stored = MutableStateFlow(bundled)
+        val automatic = MutableStateFlow(true)
+        val vm = wallet(bundled, automatic = true, stored = stored, mode = automatic)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
         val initial = assertNotNull(vm.state.value)
         assertTrue(initial.connectionMode.automatic.isChecked)
@@ -60,6 +63,15 @@ class ChooseServerRouteTest {
         assertEquals(1, selected.other.servers.filterIsInstance<ServerState.Default>().size)
         coVerify(exactly = 0) { persist.persistManual(any()) }
         assertTrue(selected.saveButton.isEnabled)
+        assertEquals(stringRes(R.string.serverSetup_save), selected.saveButton.text)
+        selected.saveButton.onClick()
+        assertTrue(assertNotNull(vm.state.value).saveButton.isEnabled)
+        automatic.value = false
+        assertTrue(assertNotNull(vm.state.value).saveButton.isEnabled)
+        stored.value = relay
+        val saved = assertNotNull(vm.state.value).saveButton
+        assertFalse(saved.isEnabled)
+        assertEquals(stringRes(R.string.choose_server_saved), saved.text)
         selected.saveButton.onClick()
         coVerify(exactly = 1) { persist.persistManual(relay) }
         coVerify(exactly = 0) { persist.persistAutomatic() }
@@ -74,6 +86,7 @@ class ChooseServerRouteTest {
         val option = assertNotNull(state.connectionMode.relay)
         assertTrue(option.isChecked)
         assertFalse(option.isEnabled)
+        assertEquals(stringRes(R.string.serverSetup_save), state.saveButton.text)
         assertFalse(state.fastest.visible)
         state.connectionMode.manual.onClick()
         val manual = assertNotNull(vm.state.value)
@@ -112,18 +125,29 @@ class ChooseServerRouteTest {
         state().connectionMode.manual.onClick()
         assertTrue(custom().radioButtonState.isChecked)
         assertTrue(state().saveButton.isEnabled)
+        retained.onClick()
+        val firstCustom = state().saveButton
+        val updated = LightWalletEndpoint("updated.example", 443, true)
+        custom().newServerTextFieldState.onValueChange(EndpointTextFieldInnerState.fromEndpoint(updated))
+        firstCustom.onClick()
+        coVerify(exactly = 0) { persist.persistManual(any()) }
         state().saveButton.onClick()
-        coVerify(exactly = 1) { persist.persistManual(customHost) }
+        coVerify(exactly = 1) { persist.persistManual(updated) }
     }
 
-    private fun wallet(endpoint: LightWalletEndpoint, automatic: Boolean) =
+    private fun wallet(
+        endpoint: LightWalletEndpoint,
+        automatic: Boolean,
+        stored: MutableStateFlow<LightWalletEndpoint> = MutableStateFlow(endpoint),
+        mode: MutableStateFlow<Boolean> = MutableStateFlow(automatic),
+    ) =
         ChooseServerVM(
             application = mockk(relaxed = true),
             observeFastestServers = mockk {
                 every { this@mockk() } returns MutableStateFlow(FastestServersState(null, false))
             },
-            getSelectedEndpoint = mockk { every { observe() } returns flowOf(endpoint) },
-            isServerAutomatic = mockk { every { observe() } returns flowOf(automatic) },
+            getSelectedEndpoint = mockk { every { observe() } returns stored },
+            isServerAutomatic = mockk { every { observe() } returns mode },
             lightWalletEndpointProvider = mockk {
                 every { getManualEndpoints() } answers { listOfNotNull(WalletRelay.available(), bundled) }
                 every { getDefaultEndpoint() } returns bundled

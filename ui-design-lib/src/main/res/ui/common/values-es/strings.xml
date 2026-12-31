@@ -215,6 +215,7 @@
     <string name="choose_server_relay_unavailable">No disponible. Elige otro servidor para volver a conectarte.</string>
     <string name="choose_server_relay_detail">Un intermediario independiente oculta tu IP al servidor de la billetera. Sin Tor, los proveedores de intercambio pueden ver tu IP.</string>
     <string name="serverSetup_save">Guardar selección</string>
+    <string name="choose_server_saved">Selección guardada</string>
     <string name="choose_server_saving">Guardando selección</string>
     <string name="choose_server_validation_dialog_error_title">No se pudo guardar la selección del servidor</string>
     <string name="choose_server_validation_dialog_error_text">Revisa tu conexión e inténtalo de nuevo. Si usas un servidor personalizado, comprueba el host y el puerto.</string>
