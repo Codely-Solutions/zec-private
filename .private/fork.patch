@@ -134891,10 +134891,10 @@ index 000000000..69da77fd3
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt
 new file mode 100644
-index 000000000..82cfd56e2
+index 000000000..2507cc4c3
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt
-@@ -0,0 +1,419 @@
+@@ -0,0 +1,427 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.model.AccountUuid
@@ -135250,11 +135250,19 @@ index 000000000..82cfd56e2
 +            val virtualStart = testScheduler.currentTime
 +            assertEquals(short, initial.first?.status)
 +            initial.second.requestReload()
-+            val offline = updates.receive()
++            suspend fun nextResult() = updates.receive().let { update ->
++                if (update.first?.checkingPayout == true) {
++                    assertEquals(short, update.first?.status)
++                    updates.receive()
++                } else {
++                    update
++                }
++            }
++            val offline = nextResult()
 +            assertEquals("offline", offline.first?.error?.message)
 +            assertEquals(short, offline.first?.status)
 +            offline.second.requestReload()
-+            val paid = updates.receive()
++            val paid = nextResult()
 +            kotlin.test.assertTrue(started.elapsedNow().inWholeSeconds < 30)
 +            assertEquals(virtualStart, testScheduler.currentTime)
 +            assertEquals(corrected, paid.first?.status)

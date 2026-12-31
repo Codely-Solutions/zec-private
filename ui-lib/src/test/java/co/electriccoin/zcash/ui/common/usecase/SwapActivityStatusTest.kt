@@ -353,11 +353,19 @@ class SwapActivityStatusTest {
             val virtualStart = testScheduler.currentTime
             assertEquals(short, initial.first?.status)
             initial.second.requestReload()
-            val offline = updates.receive()
+            suspend fun nextResult() = updates.receive().let { update ->
+                if (update.first?.checkingPayout == true) {
+                    assertEquals(short, update.first?.status)
+                    updates.receive()
+                } else {
+                    update
+                }
+            }
+            val offline = nextResult()
             assertEquals("offline", offline.first?.error?.message)
             assertEquals(short, offline.first?.status)
             offline.second.requestReload()
-            val paid = updates.receive()
+            val paid = nextResult()
             kotlin.test.assertTrue(started.elapsedNow().inWholeSeconds < 30)
             assertEquals(virtualStart, testScheduler.currentTime)
             assertEquals(corrected, paid.first?.status)

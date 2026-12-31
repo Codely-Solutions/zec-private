@@ -3025,7 +3025,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitKSProposalUseCaseTest.kt": "b0a29a8e3c53c86e33dc44535fbbcc4c9d79d06d75cb34c31e825d5f830692f8",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCaseTest.kt": "deab773f2b4ba1c30358567645d71af6fff6f562c5e98afce895a3aad5182783",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityPollingTest.kt": "280d7b05dd6c733a654d8572f1c0fc466a5743e9ac2657645033621a6b051edd",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt": "5f12520037eb671dca60dcdb8837eca9234c187f4f7a71a3b276c62570b7c0a0",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt": "f3102b07399b775884e9e49192b156f0a2d1b84db0e145a20b4f44cd1f4e16d7",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapSupportHandoffTest.kt": "585e3a2328dd1c8a03237bcc0e15e0925209d87b94a87cac9cd380b240967f32",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SweepOrphanedGiftCardWalletsUseCaseTest.kt": "6a1f889848d15b3e106346c640ec9cad6fc30e59a6798148e739dd5a5b38511b",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/TransactionMetadataEditUseCaseTest.kt": "afe2b4cae0d29553c6a591781a45be2adb35a8c06c4ffac3475996bb3f78832a",
