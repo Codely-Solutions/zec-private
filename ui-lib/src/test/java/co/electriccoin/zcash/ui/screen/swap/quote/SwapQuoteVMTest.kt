@@ -260,7 +260,8 @@ class SwapQuoteVMTest {
 
     @Test
     fun checkingBlocksContinuationThenPoorQuoteUsesExplicitAction() = runTest {
-        val (vm, decision, submit, funding) = startPriceCheck()
+        val review = startPriceCheck()
+        val (vm, decision, submit) = review
         val checking = vm.state.value as SwapQuoteState.Success
         decision.complete(IndependentPriceCheck.Compared(BigDecimal("-20"), System.currentTimeMillis() + 60_000))
         val poor = vm.state.value as SwapQuoteState.Success
@@ -269,7 +270,7 @@ class SwapQuoteVMTest {
         checking.primaryButton.onClick()
         coVerify(exactly = 0) { submit.submitReviewed(any(), any(), any(), any()) }
         poor.primaryButton.onClick()
-        coVerify(exactly = 1) { submit.submitReviewed(refEq(funding), "review", any(), any()) }
+        coVerify(exactly = 1) { submit.submitReviewed(refEq(review.funding), "review", any(), any()) }
     }
 
     @Test

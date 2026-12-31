@@ -155660,7 +155660,7 @@ index 38427672d..e1d939963 100644
 +                            destinationAddress = co.electriccoin.zcash.ui.common.model.DynamicSwapAddress(recipient),
 +                        ),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt
-index 3027e6cda..ba00068f5 100644
+index 3027e6cda..af6cacc3a 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.swap.quote
@@ -155705,7 +155705,7 @@ index 3027e6cda..ba00068f5 100644
 +import kotlin.test.assertFalse
 @@ -42,0 +73 @@ import kotlin.test.assertNotNull
 +import kotlin.test.assertTrue
-@@ -96,0 +128,373 @@ class SwapQuoteVMTest {
+@@ -96,0 +128,374 @@ class SwapQuoteVMTest {
 +    @Test
 +    fun sheetDismissalCallbacksOnlyCancelOnce() =
 +        runTest {
@@ -155841,7 +155841,8 @@ index 3027e6cda..ba00068f5 100644
 +
 +    @Test
 +    fun checkingBlocksContinuationThenPoorQuoteUsesExplicitAction() = runTest {
-+        val (vm, decision, submit, funding) = startPriceCheck()
++        val review = startPriceCheck()
++        val (vm, decision, submit) = review
 +        val checking = vm.state.value as SwapQuoteState.Success
 +        decision.complete(IndependentPriceCheck.Compared(BigDecimal("-20"), System.currentTimeMillis() + 60_000))
 +        val poor = vm.state.value as SwapQuoteState.Success
@@ -155850,7 +155851,7 @@ index 3027e6cda..ba00068f5 100644
 +        checking.primaryButton.onClick()
 +        coVerify(exactly = 0) { submit.submitReviewed(any(), any(), any(), any()) }
 +        poor.primaryButton.onClick()
-+        coVerify(exactly = 1) { submit.submitReviewed(refEq(funding), "review", any(), any()) }
++        coVerify(exactly = 1) { submit.submitReviewed(refEq(review.funding), "review", any(), any()) }
 +    }
 +
 +    @Test
@@ -156079,7 +156080,7 @@ index 3027e6cda..ba00068f5 100644
 +        assertEquals("2.50% less value", result.getString(RuntimeEnvironment.getApplication(), Locale.US))
 +    }
 +
-@@ -105 +509,15 @@ class SwapQuoteVMTest {
+@@ -105 +510,15 @@ class SwapQuoteVMTest {
 -    private fun vm(account: WalletAccount) =
 +    private fun vm(
 +        account: WalletAccount,
@@ -156096,20 +156097,20 @@ index 3027e6cda..ba00068f5 100644
 +        reviews: ReviewedPaymentStore? = null,
 +        router: NavigationRouter = mockk(relaxed = true),
 +    ) =
-@@ -109 +527 @@ class SwapQuoteVMTest {
+@@ -109 +528 @@ class SwapQuoteVMTest {
 -                    every { observeNullable() } returns flowOf(null)
 +                    every { observeNullable() } returns proposals
-@@ -122,5 +540 @@ class SwapQuoteVMTest {
+@@ -122,5 +541 @@ class SwapQuoteVMTest {
 -                        MutableStateFlow(
 -                            SwapQuoteData.Success(
 -                                quote = FakeSwapQuote(destinationAsset = destinationAsset, mode = SwapMode.EXACT_INPUT)
 -                            )
 -                        )
 +                        (quotes ?: MutableStateFlow(quoteData))
-@@ -128 +542 @@ class SwapQuoteVMTest {
+@@ -128 +543 @@ class SwapQuoteVMTest {
 -            cancelSwapQuote = mockk<CancelSwapQuoteUseCase>(relaxed = true),
 +            cancelSwapQuote = cancelQuote,
-@@ -131,3 +545,18 @@ class SwapQuoteVMTest {
+@@ -131,3 +546,18 @@ class SwapQuoteVMTest {
 -            submitProposal = mockk<SubmitProposalUseCase>(relaxed = true),
 -            navigationRouter = mockk<NavigationRouter>(relaxed = true),
 -        )
