@@ -80,7 +80,7 @@ class BalanceOwnershipTest {
                 amounts.value = pooled.copy(viewOnly = true, locked = Zatoshi(5))
                 assertEquals(Zatoshi(5), sheet.state.value.locked)
                 assertEquals(
-                    stringRes(co.electriccoin.zcash.ui.R.string.balance_breakdown_view_only),
+                    stringRes(co.electriccoin.zcash.ui.R.string.balance_spending_unavailable),
                     sheet.state.value.subtitle
                 )
                 selected.value = account(next)

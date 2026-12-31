@@ -74820,7 +74820,7 @@ index 38f2869f8..99d35f6ba 100644
 +    val locked: Zatoshi? = null,
 +    val pqTransparent: BalanceBreakdownItemState? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownVM.kt
-index d9d2b9f3d..48cb12045 100644
+index d9d2b9f3d..927f05dd0 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.viewModelScope
@@ -74860,7 +74860,7 @@ index d9d2b9f3d..48cb12045 100644
 +            subtitle = if (pools == null) {
 +                stringRes(co.electriccoin.zcash.ui.design.R.string.general_loading)
 +            } else if (pools.viewOnly) {
-+                stringRes(R.string.balance_breakdown_view_only)
++                stringRes(R.string.balance_spending_unavailable)
 +            } else {
 +                stringRes(R.string.balance_breakdown_subtitle)
 +            },
@@ -74955,7 +74955,7 @@ index 6cd19d8e3..03a3b2340 100644
 @@ -26,0 +28 @@ data class SpendableBalanceShieldButtonState(
 +    val isEnabled: Boolean = true,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVM.kt
-index 78177f057..e1743d6d5 100644
+index 78177f057..31b9386aa 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVM.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.balances.spendable
@@ -75014,7 +75014,7 @@ index 78177f057..e1743d6d5 100644
 @@ -63 +51,7 @@ class SpendableBalanceVM(
 -            message = createMessage(balances, transactions, canShield),
 +            message = if (!account.isSpendable) {
-+                stringRes(R.string.balance_breakdown_view_only)
++                stringRes(R.string.balance_spending_unavailable)
 +            } else if (canShield && visit?.syncing == true) {
 +                stringRes(R.string.private_shield_after_sync)
 +            } else {
@@ -83778,7 +83778,7 @@ index fc469c300..bf276aed9 100644
 +                }
 +            ),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/ExactOutputVMMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/ExactOutputVMMapper.kt
-index b6549dd8b..47009e484 100644
+index b6549dd8b..e696fbca1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/ExactOutputVMMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/pay/ExactOutputVMMapper.kt
 @@ -4,0 +5,3 @@ import co.electriccoin.zcash.ui.R
@@ -83847,7 +83847,7 @@ index b6549dd8b..47009e484 100644
 +        if (state.precisionError != null) {
 +            state.precisionError
 +        } else if (state.account is co.electriccoin.zcash.ui.common.model.ViewOnlyAccount) {
-+            stringRes(R.string.balance_breakdown_view_only)
++            stringRes(R.string.balance_spending_unavailable)
 +        } else if (state.isInsufficientFunds) {
 @@ -173 +188 @@ internal class ExactOutputVMMapper {
 -        onTextFieldChange: (amount: NumberTextFieldInnerState, fiat: NumberTextFieldInnerState) -> Unit,
@@ -94043,7 +94043,7 @@ index 402412266..52ee2604b 100644
 -                color = ZashiColors.Text.textLight
 +                color = ZashiColors.HintTooltips.defaultFg
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt
-index 4e17a4f74..71c864a8b 100644
+index 4e17a4f74..9d0a1a647 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/view/SendView.kt
 @@ -31,0 +32,2 @@ import androidx.compose.runtime.remember
@@ -94169,7 +94169,7 @@ index 4e17a4f74..71c864a8b 100644
 +                    !recipientAddressState.paymentType.isPublicRecipient)
 @@ -290,0 +302,3 @@ private fun SendForm(
 +        if (selectedAccount is co.electriccoin.zcash.ui.common.model.ViewOnlyAccount) {
-+            Text(stringResource(R.string.balance_breakdown_view_only), style = ZashiTypography.textSm)
++            Text(stringResource(R.string.balance_spending_unavailable), style = ZashiTypography.textSm)
 +        }
 @@ -294 +308 @@ private fun SendForm(
 -                if (recipientAddressState.type == AddressType.Transparent || !isMemoFieldAvailable) {
@@ -106373,13 +106373,13 @@ ziMdbE@LS&>X8eNs*@qI`ZR3W<a-PAj*RzrK#yr7@^?>(=aSY6k!Ah^6!T%8h^0u-i
 q0Mlq@33!`%72ZRy06?)5&^B1TAWH!Oq@V&36(AtWT%OgJHyZ&>BRz-!
 
 diff --git a/ui-lib/src/main/res/ui/balances/values-es/balance_breakdown_strings.xml b/ui-lib/src/main/res/ui/balances/values-es/balance_breakdown_strings.xml
-index 396455193..952e3a483 100644
+index 396455193..28faf930d 100644
 --- a/ui-lib/src/main/res/ui/balances/values-es/balance_breakdown_strings.xml
 +++ b/ui-lib/src/main/res/ui/balances/values-es/balance_breakdown_strings.xml
 @@ -4 +4,4 @@
 -    <string name="balance_breakdown_subtitle">Tu saldo de ZEC ahora se desglosa por pool de Zcash, para que veas exactamente dónde están tus fondos.</string>
 +    <string name="balance_breakdown_subtitle">El total incluye todos tus ZEC, incluso si hay fondos pendientes o bloqueados.</string>
-+    <string name="balance_breakdown_view_only">Esta cuenta es de solo lectura. Puedes consultar el saldo, pero no enviar ni proteger ZEC.</string>
++    <string name="balance_spending_unavailable">Para enviar o proteger ZEC, usa la cartera que tiene la clave de gasto.</string>
 +    <string name="balance_breakdown_locked">Del total, %1$s están bloqueados. No puedes gastarlos ni protegerlos.</string>
 +    <string name="balance_transparent_locked">Fondos transparentes bloqueados</string>
 @@ -10,0 +14,7 @@
@@ -106391,13 +106391,13 @@ index 396455193..952e3a483 100644
 +    <string name="private_pq_unavailable">Poscuántico no disponible</string>
 +    <string name="private_pq_unavailable_help">Estos fondos públicos están pendientes o esta cuenta no permite gastarlos.</string>
 diff --git a/ui-lib/src/main/res/ui/balances/values/balance_breakdown_strings.xml b/ui-lib/src/main/res/ui/balances/values/balance_breakdown_strings.xml
-index 621960b4e..7b0bbf822 100644
+index 621960b4e..2ee6d8386 100644
 --- a/ui-lib/src/main/res/ui/balances/values/balance_breakdown_strings.xml
 +++ b/ui-lib/src/main/res/ui/balances/values/balance_breakdown_strings.xml
 @@ -4 +4,4 @@
 -    <string name="balance_breakdown_subtitle">Your ZEC balance is now broken down by Zcash pool, so you can see exactly where your funds sit.</string>
 +    <string name="balance_breakdown_subtitle">Your total counts all ZEC, even when some funds are pending or locked.</string>
-+    <string name="balance_breakdown_view_only">This account is view-only. You can check balances here, but you can’t send or shield ZEC.</string>
++    <string name="balance_spending_unavailable">To send or shield ZEC, use the wallet with the spending key for this account.</string>
 +    <string name="balance_breakdown_locked">Of this total, %1$s is locked and unavailable to spend or shield.</string>
 +    <string name="balance_transparent_locked">Locked transparent funds</string>
 @@ -10,0 +14,7 @@
@@ -125591,7 +125591,7 @@ index 000000000..d4a0613f5
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/BalanceOwnershipTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/BalanceOwnershipTest.kt
 new file mode 100644
-index 000000000..1d23608b4
+index 000000000..dbb0d934f
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/BalanceOwnershipTest.kt
 @@ -0,0 +1,123 @@
@@ -125677,7 +125677,7 @@ index 000000000..1d23608b4
 +                amounts.value = pooled.copy(viewOnly = true, locked = Zatoshi(5))
 +                assertEquals(Zatoshi(5), sheet.state.value.locked)
 +                assertEquals(
-+                    stringRes(co.electriccoin.zcash.ui.R.string.balance_breakdown_view_only),
++                    stringRes(co.electriccoin.zcash.ui.R.string.balance_spending_unavailable),
 +                    sheet.state.value.subtitle
 +                )
 +                selected.value = account(next)
@@ -136396,7 +136396,7 @@ index 000000000..45cde259c
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVMTest.kt
-index 32d01648d..5815b68bb 100644
+index 32d01648d..bef13557f 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVMTest.kt
 @@ -4,0 +5 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -136427,7 +136427,7 @@ index 32d01648d..5815b68bb 100644
 +
 @@ -66 +78,2 @@ class SpendableBalanceVMTest {
 -            assertEquals(stringRes(""), state.message)
-+            assertEquals(stringRes(R.string.balance_breakdown_view_only), state.message)
++            assertEquals(stringRes(R.string.balance_spending_unavailable), state.message)
 +            assertEquals(emptyList(), state.rows)
 @@ -70 +83,126 @@ class SpendableBalanceVMTest {
 -    private fun TestScope.stateFor(account: WalletAccount): SpendableBalanceState {

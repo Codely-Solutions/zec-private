@@ -48,7 +48,7 @@ class BalanceBreakdownVM(
             subtitle = if (pools == null) {
                 stringRes(co.electriccoin.zcash.ui.design.R.string.general_loading)
             } else if (pools.viewOnly) {
-                stringRes(R.string.balance_breakdown_view_only)
+                stringRes(R.string.balance_spending_unavailable)
             } else {
                 stringRes(R.string.balance_breakdown_subtitle)
             },

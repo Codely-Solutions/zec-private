@@ -75,7 +75,7 @@ class SpendableBalanceVMTest {
             val state = stateFor(account(isSpendable = false))
 
             assertNull(state.shieldButton)
-            assertEquals(stringRes(R.string.balance_breakdown_view_only), state.message)
+            assertEquals(stringRes(R.string.balance_spending_unavailable), state.message)
             assertEquals(emptyList(), state.rows)
             assertEquals(stringRes(co.electriccoin.zcash.ui.design.R.string.general_ok), state.positive.text)
         }

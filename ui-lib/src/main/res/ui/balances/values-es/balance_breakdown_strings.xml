@@ -2,7 +2,7 @@
 <resources>
     <string name="balance_breakdown_title">Saldo Total En Todos Los Pools</string>
     <string name="balance_breakdown_subtitle">El total incluye todos tus ZEC, incluso si hay fondos pendientes o bloqueados.</string>
-    <string name="balance_breakdown_view_only">Esta cuenta es de solo lectura. Puedes consultar el saldo, pero no enviar ni proteger ZEC.</string>
+    <string name="balance_spending_unavailable">Para enviar o proteger ZEC, usa la cartera que tiene la clave de gasto.</string>
     <string name="balance_breakdown_locked">Del total, %1$s están bloqueados. No puedes gastarlos ni protegerlos.</string>
     <string name="balance_transparent_locked">Fondos transparentes bloqueados</string>
     <string name="balance_breakdown_total">Saldo total</string>

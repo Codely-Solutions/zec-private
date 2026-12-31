@@ -49,7 +49,7 @@ class SpendableBalanceVM(
         return SpendableBalanceState(
             title = stringRes(R.string.balances_spendableBalance_title),
             message = if (!account.isSpendable) {
-                stringRes(R.string.balance_breakdown_view_only)
+                stringRes(R.string.balance_spending_unavailable)
             } else if (canShield && visit?.syncing == true) {
                 stringRes(R.string.private_shield_after_sync)
             } else {

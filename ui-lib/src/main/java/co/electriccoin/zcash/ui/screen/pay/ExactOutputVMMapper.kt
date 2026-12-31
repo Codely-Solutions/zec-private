@@ -176,7 +176,7 @@ internal class ExactOutputVMMapper {
         if (state.precisionError != null) {
             state.precisionError
         } else if (state.account is co.electriccoin.zcash.ui.common.model.ViewOnlyAccount) {
-            stringRes(R.string.balance_breakdown_view_only)
+            stringRes(R.string.balance_spending_unavailable)
         } else if (state.isInsufficientFunds) {
             stringRes(R.string.send_error_insufficientFunds)
         } else {
