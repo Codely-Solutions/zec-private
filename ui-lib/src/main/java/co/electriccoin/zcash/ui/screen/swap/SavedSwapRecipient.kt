@@ -15,7 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.NativeKeyEvent
-import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -70,7 +70,7 @@ internal fun SwapRecipientField(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .onKeyEvent {
+                .onPreviewKeyEvent {
                     if (saved?.chip?.isEnabled == true && it.nativeKeyEvent.keyCode == NativeKeyEvent.KEYCODE_DEL) {
                         if (it.nativeKeyEvent.action == NativeKeyEvent.ACTION_DOWN) {
                             saved.chip.onClick()
