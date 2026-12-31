@@ -21,9 +21,7 @@ internal fun MainActivity.WrapAuthentication() {
         onRetry = {
             if (model.beginRetry(generation)) model.authenticate(this)
         },
-        showAuthLogo = model.authFailed.collectAsStateWithLifecycle().value,
-        welcomeAnimVisibility = model.showWelcomeAnimation.collectAsStateWithLifecycle().value,
-        failure = result as? AuthenticationResult.Error,
+        result = result,
     )
 
     LaunchedEffect(result, generation) {
@@ -39,20 +37,16 @@ internal fun MainActivity.WrapAuthentication() {
                 }
             }
             AuthenticationResult.Canceled -> {
-                model.resetAppAccessResult()
                 Toast.makeText(this@WrapAuthentication, R.string.authentication_toast_canceled, Toast.LENGTH_SHORT)
                     .show()
-                model.setAuthFailed()
             }
-            AuthenticationResult.Failed, is AuthenticationResult.Error -> model.setAuthFailed()
+            AuthenticationResult.Failed, is AuthenticationResult.Error -> Unit
         }
     }
 
     // The lock screen can stay mounted after cancellation and another background timeout.
     LaunchedEffect(generation) {
-        if (model.unlockGeneration.value == generation && model.appAccessResult.value == AuthenticationResult.None &&
-            !model.authFailed.value
-        ) {
+        if (model.unlockGeneration.value == generation && model.appAccessResult.value == AuthenticationResult.None) {
             model.authenticate(this@WrapAuthentication)
         }
     }

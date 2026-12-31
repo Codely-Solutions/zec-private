@@ -225,6 +225,6 @@ private fun WelcomeScreenPreview() {
 @Composable
 private fun WelcomeScreenAuthPreview() {
     ZcashTheme {
-        AppAccessAuthentication({}, true, true)
+        AppAccessAuthentication({}, co.electriccoin.zcash.ui.common.viewmodel.AuthenticationResult.Canceled)
     }
 }

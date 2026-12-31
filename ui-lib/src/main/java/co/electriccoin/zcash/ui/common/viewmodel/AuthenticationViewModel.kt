@@ -91,15 +91,6 @@ class AuthenticationViewModel(
     }
 
     /**
-     * Authentication failed UI state
-     */
-    internal val authFailed: MutableStateFlow<Boolean> = MutableStateFlow(false)
-
-    internal fun setAuthFailed() {
-        authFailed.value = true
-    }
-
-    /**
      * App access authentication logic values
      */
     private val isAppAccessAuthenticationRequired: StateFlow<Boolean?> =
@@ -167,7 +158,6 @@ class AuthenticationViewModel(
         biometricPrompt?.cancelAuthentication()
         biometricPrompt = null
         resetAppAccessResult()
-        authFailed.value = false
         appAccessAuthentication.value = AuthenticationUIState.Initial
         showWelcomeAnimation.value = true
         appAccessSession.lock()
@@ -221,10 +211,8 @@ class AuthenticationViewModel(
     internal fun beginRetry(generation: Long): Boolean {
         val current = generation == unlockGeneration.value &&
             appAccessAuthenticationResultState.value == AuthenticationUIState.Required
-        val retryable = current && appAccessResult.value != AuthenticationResult.Success
-        if (!retryable || !authFailed.compareAndSet(true, false)) return false
-        resetAppAccessResult()
-        return true
+        val result = appAccessResult.value
+        return current && result.canRetry && appAccessResult.compareAndSet(result, AuthenticationResult.None)
     }
 
     internal fun authenticate(activity: FragmentActivity) {
@@ -338,6 +326,8 @@ sealed class AuthenticationUIState {
 }
 
 sealed class AuthenticationResult {
+    internal val canRetry: Boolean get() = this is Error || this == Failed || this == Canceled
+
     data object None : AuthenticationResult()
 
     data object Success : AuthenticationResult()

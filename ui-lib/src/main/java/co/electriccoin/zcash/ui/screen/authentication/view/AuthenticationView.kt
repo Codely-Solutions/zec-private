@@ -18,8 +18,7 @@ private fun PreviewAppAccessAuthentication() {
         BlankSurface {
             AppAccessAuthentication(
                 onRetry = {},
-                showAuthLogo = false,
-                welcomeAnimVisibility = true,
+                result = AuthenticationResult.None,
             )
         }
     }
@@ -28,17 +27,16 @@ private fun PreviewAppAccessAuthentication() {
 @Composable
 fun AppAccessAuthentication(
     onRetry: () -> Unit,
-    showAuthLogo: Boolean,
-    welcomeAnimVisibility: Boolean,
+    result: AuthenticationResult,
     modifier: Modifier = Modifier,
-    failure: AuthenticationResult.Error? = null,
 ) {
     WelcomeScreenView(
-        animationState = welcomeAnimVisibility,
+        // A completed first-run animation must never hide a newly required unlock.
+        animationState = result != AuthenticationResult.Success,
         onRetry = onRetry,
-        showAuthLogo = showAuthLogo,
+        showAuthLogo = result.canRetry,
         modifier = modifier.testTag(WELCOME_ANIM_TEST_TAG),
-        guidance = unlockGuidance(failure?.errorCode),
+        guidance = unlockGuidance((result as? AuthenticationResult.Error)?.errorCode),
     )
 }
 
