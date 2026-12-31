@@ -514,11 +514,8 @@ class AccountDataSourceImpl(
         if (!current()) throw CancellationException("Account changed before address request")
         val result = rotateShieldedAddress(id, engine, requireFresh, ::current)
         if (!current()) throw CancellationException("Account changed during address request")
-        return result ?: if (requireFresh) {
-            throw FreshShieldedAddressUnavailableException()
-        } else {
-            account.unifiedAddress
-        }
+        // Receive can offer the existing address with a warning. A quote must never use that fallback.
+        return result?.takeUnless { it == account.unifiedAddress } ?: throw FreshShieldedAddressUnavailableException()
     }
 
     private suspend fun rotateShieldedAddress(

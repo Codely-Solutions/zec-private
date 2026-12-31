@@ -260,7 +260,7 @@ class AccountDataSourceImplTest : AccountSourceFixture() {
                 assertFalse(source.isCommittedSelection(previous))
                 assertTrue(source.isCommittedSelection(remaining))
                 kotlinx.coroutines.test.runTest {
-                    assertEquals(remaining.unifiedAddress, source.requestNextShieldedAddress())
+                    assertFailsWith<FreshShieldedAddressUnavailableException> { source.requestNextShieldedAddress() }
                 }
                 resume.complete(Unit)
                 source.selectedAccount.filterNotNull().first { it.unifiedAddress == "unified-address-3" }
@@ -561,7 +561,7 @@ class AccountAddressRotationTest : AccountSourceFixture() {
                 assertFailsWith<FreshShieldedAddressUnavailableException> {
                     source.requestNextShieldedAddress(requireFresh = true)
                 }
-                assertEquals("unified-address-1", source.requestNextShieldedAddress())
+                assertFailsWith<FreshShieldedAddressUnavailableException> { source.requestNextShieldedAddress() }
             }
         } finally {
             resume.complete(Unit)

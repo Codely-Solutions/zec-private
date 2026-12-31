@@ -526,11 +526,10 @@
     <string name="receive_clipboard_tag">Dirección de billetera Zcash</string>
     <string name="accounts_keystone_shieldedAddress">Dirección protegida de Zcash</string>
     <string name="accounts_keystone_transparentAddress">Dirección transparente de Zcash</string>
-    <string name="receive_wallet_address_unified_subtitle">Rota cada vez que la usas</string>
     <string name="receive_help_shielded_title">Dirección protegida de Zcash (rotativa)</string>
     <string name="receive_info_shielded_bullet_1">Usa esta dirección para recibir y almacenar tus %1$s de forma privada. Los %2$s transparentes y protegidos enviados a esta dirección se recibirán y almacenarán como %3$s protegidos.</string>
-    <string name="receive_help_shielded_desc2">Se genera una nueva dirección protegida de Zcash cada vez que abres la pantalla de "Recibir".</string>
-    <string name="receive_help_shielded_desc3">Todas las transacciones enviadas a tus diferentes direcciones protegidas rotativas formarán parte de un mismo saldo de billetera vinculado a tu frase semilla.</string>
+    <string name="receive_help_shielded_desc2">Cada vez que abres Recibir, la billetera intenta crear una dirección protegida nueva. Si la reutilizas, los remitentes podrían relacionar tus pagos.</string>
+    <string name="receive_help_shielded_desc3">Los pagos a cualquiera de estas direcciones llegan a la misma cuenta.</string>
     <string name="receive_help_shielded_desc4">Aunque recomendamos usar una nueva dirección cada vez, cada dirección única se puede reutilizar.</string>
     <string name="receive_help_transparent_title">Dirección transparente de Zcash (estática)</string>
     <string name="receive_help_transparent_desc1">Este tipo de dirección funciona como una dirección de Bitcoin y NO OFRECE PRIVACIDAD. Los detalles de las transacciones enviadas a esta dirección serán públicos y visibles en la blockchain.</string>

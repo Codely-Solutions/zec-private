@@ -4,6 +4,9 @@ import androidx.navigation.NavBackStackEntry
 import co.electriccoin.zcash.ui.NavigationOrigin
 import co.electriccoin.zcash.ui.NavigationOrigins
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.datasource.FreshShieldedAddressUnavailableException
+import co.electriccoin.zcash.ui.design.util.StringResource
+import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.screen.receive.ReceiveArgs
 import io.mockk.coEvery
 import io.mockk.every
@@ -55,6 +58,38 @@ class NavigateToRequestZecUseCaseTest {
         receive.requestShielded()
         io.mockk.verify(exactly = 1) { error(any()) }
         assertEquals(null, router.queued)
+    }
+
+    @Test
+    fun failedRotationWarnsBeforeOpeningReceiveOrRequestForTheSameAccount() = runTest {
+        val router = RequestFakeNavigationRouter()
+        val repo = RequestFakeExchangeRateRepository(
+            requestDataState(ExchangeRateError.CMC_SERVER_CONNECTION_ERROR, FiatCurrency("EUR"))
+        )
+        router.origins.bindOrigin { NavigationOrigin("home") { true } }
+        var revision = 0L
+        var switched = false
+        val accounts = mockk<AccountDataSource> {
+            every { selectionRevision } answers { revision }
+            coEvery { requestNextShieldedAddress() } answers {
+                if (switched) revision++
+                throw FreshShieldedAddressUnavailableException()
+            }
+        }
+        val warning = mockk<ShowErrorUseCase>(relaxed = true)
+        val receive = NavigateToReceiveUseCase(router, accounts, NavigateToRequestZecUseCase(router, repo), warning)
+        receive()
+        kotlin.test.assertNotNull(router.queued)
+        router.queued = null
+        receive.requestShielded()
+        kotlin.test.assertNotNull(router.queued)
+        router.queued = null
+        switched = true
+        receive()
+        assertEquals(null, router.queued)
+        io.mockk.verify(exactly = 2) {
+            warning(match { (it as StringResource.ByResource).resource == R.string.receive_address_reuse })
+        }
     }
 
     @Test

@@ -547,11 +547,10 @@
     <string name="receive_clipboard_tag">Zcash Wallet Address</string>
     <string name="accounts_keystone_shieldedAddress">Zcash Shielded Address</string>
     <string name="accounts_keystone_transparentAddress">Zcash Transparent Address</string>
-    <string name="receive_wallet_address_unified_subtitle">Rotates every time you use it</string>
     <string name="receive_help_shielded_title">Zcash Shielded Address (Rotating)</string>
     <string name="receive_info_shielded_bullet_1">Use this address to receive and store your %1$s privately. Transparent and shielded %2$s sent to this address will be received and stored as shielded %3$s.</string>
-    <string name="receive_help_shielded_desc2">A new Zcash Shielded Address is generated each time you open the Receive screen.</string>
-    <string name="receive_help_shielded_desc3">All transactions sent to your different rotating Shielded Addresses will remain part of one wallet balance under the same seed phrase.</string>
+    <string name="receive_help_shielded_desc2">Receive tries to create a new shielded address each time you open it. Reusing an address can let senders link payments.</string>
+    <string name="receive_help_shielded_desc3">Payments to any of these addresses go to the same account.</string>
     <string name="receive_help_shielded_desc4">While we recommend using a new address every time, each unique address can be reused.</string>
     <string name="receive_help_transparent_title">Zcash Transparent Address (Static)</string>
     <string name="receive_help_transparent_desc1">This addresses type works just like Bitcoin addresses and offers NO PRIVACY. The details of transactions sent to this address will be public and visible on the blockchain.</string>

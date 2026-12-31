@@ -4,6 +4,7 @@ import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationOrigin
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.datasource.FreshShieldedAddressUnavailableException
 import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType
 import co.electriccoin.zcash.ui.screen.receive.ReceiveArgs
@@ -39,9 +40,15 @@ class NavigateToReceiveUseCase(
         if (!origin.isCurrent()) return
         val result = runCatchingWhileActive { accountDataSource.requestNextShieldedAddress() }
         val failure = result.exceptionOrNull()
-        if (failure != null && failure !is CancellationException) throw failure
-        if (origin.isCurrent()) {
-            if (result.isSuccess) open(origin) else showError(stringRes(R.string.receive_address_unavailable))
+        if (!origin.isCurrent()) return
+        when (failure) {
+            null -> open(origin)
+            is FreshShieldedAddressUnavailableException -> {
+                showError(stringRes(R.string.receive_address_reuse))
+                open(origin)
+            }
+            is CancellationException -> showError(stringRes(R.string.receive_address_unavailable))
+            else -> throw failure
         }
     }
 }
