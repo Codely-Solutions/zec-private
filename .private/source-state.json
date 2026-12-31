@@ -1859,7 +1859,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/choosehwwallet/ChooseHWWalletView.kt": "50ef5604b3213e16382c674fa15ac5185dfa627eca096def1c0e1571916e4c08",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerScreen.kt": "8fe4e3228799eeb7512d96d14db2aa5acb07a1773531a5e5f5544c26d62d610b",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerState.kt": "43c4ff0610f6dbb7b7ce90bab5ea2365e222b72ac389163e3aa50b4447bb34c9",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVM.kt": "f5b2e341711603fbcbf8de1c19c9d8fed379dff4b4f25dce4a21da1b3641d11f",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVM.kt": "dff373440d1241f57f8cd648b0224162a370d4045d20dc6c990346afad03d0cb",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerView.kt": "f4bb3cb781087a54db9fb88ea68326b2156d92494acdb6ce6745f6e6fd7f3ef7",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/colorpicker/ColorPickerScreen.kt": "a0cf856c9ea47c4dca9b291c42becede0e48ea9c3d45170408295d448fd8da45",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/colorpicker/ColorPickerState.kt": "e686d35a6d572c6072f5f0ab31e24cc5de5bfa0766ef680a990825b269f3db69",

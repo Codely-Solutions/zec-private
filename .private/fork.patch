@@ -74954,7 +74954,7 @@ index 68f4d521d..dfc1cc6a3 100644
 @@ -69 +70,0 @@ sealed interface ServerDialogState {
 -        val reason: StringResource?
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVM.kt
-index 4b4eb7ebf..cfa4214d4 100644
+index 4b4eb7ebf..da252a9dd 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVM.kt
 @@ -7,0 +8 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -75078,13 +75078,13 @@ index 4b4eb7ebf..cfa4214d4 100644
 -                effectiveEndpoint != null && effectiveEndpoint != persisted.endpoint
 -            }
 +    private fun InnerState.Local.selectionStatus(persisted: InnerState.Persisted): SelectionStatus {
-+        if (isAutomatic) return if (persisted.isAutomatic) SelectionStatus.SAVED else SelectionStatus.CHANGED
-+        val endpoint = manualEndpoint ?: return SelectionStatus.INVALID
-+        if (WalletRelay.isRelay(endpoint) && WalletRelay.available() != endpoint) return SelectionStatus.INVALID
-+        return if (!persisted.isAutomatic && endpoint == persisted.endpoint) {
-+            SelectionStatus.SAVED
-+        } else {
-+            SelectionStatus.CHANGED
++        val endpoint = manualEndpoint
++        return when {
++            isAutomatic -> if (persisted.isAutomatic) SelectionStatus.SAVED else SelectionStatus.CHANGED
++            endpoint == null -> SelectionStatus.INVALID
++            WalletRelay.isRelay(endpoint) && WalletRelay.available() != endpoint -> SelectionStatus.INVALID
++            !persisted.isAutomatic && endpoint == persisted.endpoint -> SelectionStatus.SAVED
++            else -> SelectionStatus.CHANGED
 @@ -245,0 +283 @@ class ChooseServerVM(
 +    }
 @@ -263,5 +301 @@ class ChooseServerVM(
@@ -75130,19 +75130,20 @@ index 4b4eb7ebf..cfa4214d4 100644
 @@ -351 +397 @@ class ChooseServerVM(
 -                        selectedEndpoint = if (!pickCustom) persisted.endpoint else null,
 +                        selectedEndpoint = persisted.endpoint.takeUnless { pickCustom || WalletRelay.isRelay(it) },
-@@ -391 +437,6 @@ class ChooseServerVM(
+@@ -391 +437,7 @@ class ChooseServerVM(
 -    private fun onSaveButtonClicked() =
 +    private fun onSaveButtonClicked(local: InnerState.Local) {
 +        val current = innerState.value
-+        if (local != current.local || local.isSaveInProgress) return
-+        if (local.selectionStatus(current.requirePersisted()) != SelectionStatus.CHANGED) return
++        val canSave = local == current.local && !local.isSaveInProgress &&
++            local.selectionStatus(current.requirePersisted()) == SelectionStatus.CHANGED
++        if (!canSave) return
 +        val saving = current.copy(local = local.copy(isSaveInProgress = true))
 +        if (!innerState.compareAndSet(current, saving)) return
-@@ -393,3 +443,0 @@ class ChooseServerVM(
+@@ -393,3 +444,0 @@ class ChooseServerVM(
 -            val local = innerState.value.requireLocal()
 -            if (local.isSaveInProgress) return@launch
 -            innerState.update { it.copy(local = it.requireLocal().copy(isSaveInProgress = true)) }
-@@ -400,6 +448 @@ class ChooseServerVM(
+@@ -400,6 +449 @@ class ChooseServerVM(
 -                    val ep = if (local.isCustomSelected) local.customEndpoint.endpoint else local.selectedEndpoint
 -                    if (ep == null) {
 -                        showValidationErrorDialog()
@@ -75150,19 +75151,19 @@ index 4b4eb7ebf..cfa4214d4 100644
 -                    }
 -                    persistServerSelection.persistManual(ep)
 +                    persistServerSelection.persistManual(checkNotNull(local.manualEndpoint))
-@@ -407,2 +450,2 @@ class ChooseServerVM(
+@@ -407,2 +451,2 @@ class ChooseServerVM(
 -            } catch (e: PersistEndpointException) {
 -                showValidationErrorDialog(e.message)
 +            } catch (_: PersistEndpointException) {
 +                showValidationErrorDialog()
-@@ -412,0 +456 @@ class ChooseServerVM(
+@@ -412,0 +457 @@ class ChooseServerVM(
 +    }
-@@ -416 +460 @@ class ChooseServerVM(
+@@ -416 +461 @@ class ChooseServerVM(
 -    private fun showValidationErrorDialog(reason: String? = null) {
 +    private fun showValidationErrorDialog() {
-@@ -430 +473,0 @@ class ChooseServerVM(
+@@ -430 +474,0 @@ class ChooseServerVM(
 -                        reason = reason?.let { stringRes(it) }
-@@ -436,0 +480,7 @@ class ChooseServerVM(
+@@ -436,0 +481,7 @@ class ChooseServerVM(
 +internal fun activeServerBadge(endpoint: LightWalletEndpoint, selected: LightWalletEndpoint) =
 +    when {
 +        endpoint != selected -> null
@@ -75170,7 +75171,7 @@ index 4b4eb7ebf..cfa4214d4 100644
 +        else -> stringRes(R.string.serverSetup_active)
 +    }
 +
-@@ -453 +503,8 @@ private data class InnerState(
+@@ -453 +504,8 @@ private data class InnerState(
 -    )
 +    ) {
 +        val manualEndpoint: LightWalletEndpoint?
@@ -75180,7 +75181,7 @@ index 4b4eb7ebf..cfa4214d4 100644
 +                selectedEndpoint
 +            }
 +    }
-@@ -459 +516,3 @@ private data class InnerState(
+@@ -459 +517,3 @@ private data class InnerState(
 -    )
 +    ) {
 +        val allowBenchmarks get() = !isCustomEndpoint && !WalletRelay.isRelay(endpoint)

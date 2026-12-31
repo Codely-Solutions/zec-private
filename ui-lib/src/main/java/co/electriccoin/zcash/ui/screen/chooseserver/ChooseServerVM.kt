@@ -272,13 +272,13 @@ class ChooseServerVM(
     private enum class SelectionStatus { SAVED, CHANGED, INVALID }
 
     private fun InnerState.Local.selectionStatus(persisted: InnerState.Persisted): SelectionStatus {
-        if (isAutomatic) return if (persisted.isAutomatic) SelectionStatus.SAVED else SelectionStatus.CHANGED
-        val endpoint = manualEndpoint ?: return SelectionStatus.INVALID
-        if (WalletRelay.isRelay(endpoint) && WalletRelay.available() != endpoint) return SelectionStatus.INVALID
-        return if (!persisted.isAutomatic && endpoint == persisted.endpoint) {
-            SelectionStatus.SAVED
-        } else {
-            SelectionStatus.CHANGED
+        val endpoint = manualEndpoint
+        return when {
+            isAutomatic -> if (persisted.isAutomatic) SelectionStatus.SAVED else SelectionStatus.CHANGED
+            endpoint == null -> SelectionStatus.INVALID
+            WalletRelay.isRelay(endpoint) && WalletRelay.available() != endpoint -> SelectionStatus.INVALID
+            !persisted.isAutomatic && endpoint == persisted.endpoint -> SelectionStatus.SAVED
+            else -> SelectionStatus.CHANGED
         }
     }
 
@@ -436,8 +436,9 @@ class ChooseServerVM(
 
     private fun onSaveButtonClicked(local: InnerState.Local) {
         val current = innerState.value
-        if (local != current.local || local.isSaveInProgress) return
-        if (local.selectionStatus(current.requirePersisted()) != SelectionStatus.CHANGED) return
+        val canSave = local == current.local && !local.isSaveInProgress &&
+            local.selectionStatus(current.requirePersisted()) == SelectionStatus.CHANGED
+        if (!canSave) return
         val saving = current.copy(local = local.copy(isSaveInProgress = true))
         if (!innerState.compareAndSet(current, saving)) return
         viewModelScope.launch {
