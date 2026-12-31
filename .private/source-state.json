@@ -3029,7 +3029,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapSupportHandoffTest.kt": "585e3a2328dd1c8a03237bcc0e15e0925209d87b94a87cac9cd380b240967f32",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SweepOrphanedGiftCardWalletsUseCaseTest.kt": "6a1f889848d15b3e106346c640ec9cad6fc30e59a6798148e739dd5a5b38511b",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/TransactionMetadataEditUseCaseTest.kt": "afe2b4cae0d29553c6a591781a45be2adb35a8c06c4ffac3475996bb3f78832a",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCaseTest.kt": "6b251bea6f614a6706745c24d031bd2f37da3c07e9235ad070324765c8b0898b",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCaseTest.kt": "45fd0ceb973a04004ecfa643ae8b86bbdc453e4fe8b3e63f7396e81ff4bcdbf4",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ViewOnlySpendGuardTest.kt": "e792aa241a8c5e249cd051b77e6042f7196e3d26901d7c5411f7c1eded72d3f8",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/WalletBackupMessageUseCaseImplTest.kt": "312e8cb93209607c0414831c2eb1edac86aa9660e0818e447a87ad6ce8972628",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/Zip321PaymentCountTest.kt": "73cb912b1691bf22528de27f73a9065b4b6ce7b3055eb519607ff920aecc060c",

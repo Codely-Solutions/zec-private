@@ -115,7 +115,8 @@ class ValidateSwapABContactAddressUseCaseTest {
         val update = UpdateABContactUseCase(addressBookRepository, navigation, sdk)
         val uri = "ethereum:0x" + "1".repeat(40)
         for (network in listOf("sui", "near")) {
-            assertEquals(ContactAddressValidationResult.Invalid, validate(uri, SwapAssetTestFixture.blockchain(network)))
+            val chain = SwapAssetTestFixture.blockchain(network)
+            assertEquals(ContactAddressValidationResult.Invalid, validate(uri, chain))
             assertEquals(ABContactSaveResult.InvalidAddress, save("New", uri, network))
             assertEquals(ABContactSaveResult.InvalidAddress, update(existing, "Change", uri, network))
         }

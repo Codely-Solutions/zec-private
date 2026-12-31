@@ -135782,7 +135782,7 @@ index 6bdf30543..36ea91b53 100644
 +            coEvery { metadataRepository.setTxBookmark("tx1", TransactionNoteOwner(owner, 7L), true) } returns true
 +            assertTrue(useCase("tx1", TransactionNoteOwner(owner, 7L), true))
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCaseTest.kt
-index 9e55e6f64..a69c13663 100644
+index 9e55e6f64..c88ca9bc4 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCaseTest.kt
 @@ -2,0 +3,7 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -135816,7 +135816,7 @@ index 9e55e6f64..a69c13663 100644
 @@ -28 +49 @@ class ValidateSwapABContactAddressUseCaseTest {
 -                    address = "bc1qexisting",
 +                    address = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
-@@ -40 +61,164 @@ class ValidateSwapABContactAddressUseCaseTest {
+@@ -40 +61,165 @@ class ValidateSwapABContactAddressUseCaseTest {
 -    private val validate = ValidateSwapABContactAddressUseCase(addressBookRepository = addressBookRepository)
 +    private val synchronizer = mockk<Synchronizer>()
 +    private val sdk = mockk<SynchronizerProvider> {
@@ -135875,7 +135875,8 @@ index 9e55e6f64..a69c13663 100644
 +        val update = UpdateABContactUseCase(addressBookRepository, navigation, sdk)
 +        val uri = "ethereum:0x" + "1".repeat(40)
 +        for (network in listOf("sui", "near")) {
-+            assertEquals(ContactAddressValidationResult.Invalid, validate(uri, SwapAssetTestFixture.blockchain(network)))
++            val chain = SwapAssetTestFixture.blockchain(network)
++            assertEquals(ContactAddressValidationResult.Invalid, validate(uri, chain))
 +            assertEquals(ABContactSaveResult.InvalidAddress, save("New", uri, network))
 +            assertEquals(ABContactSaveResult.InvalidAddress, update(existing, "Change", uri, network))
 +        }
@@ -135982,15 +135983,15 @@ index 9e55e6f64..a69c13663 100644
 +        verify(exactly = 0) { navigation.back() }
 +        coVerify(exactly = 1) { addressBookRepository.saveContact("New", zecAddress, "ZEC", any()) }
 +    }
-@@ -48,0 +233 @@ class ValidateSwapABContactAddressUseCaseTest {
+@@ -48,0 +234 @@ class ValidateSwapABContactAddressUseCaseTest {
 +            verify(exactly = 0) { addressBookRepository.contacts }
-@@ -54,2 +239,3 @@ class ValidateSwapABContactAddressUseCaseTest {
+@@ -54,2 +240,3 @@ class ValidateSwapABContactAddressUseCaseTest {
 -            assertEquals(ContactAddressValidationResult.Valid, validate("bc1qnew", btc))
 -            assertEquals(ContactAddressValidationResult.NotUnique, validate("bc1qexisting", btc))
 +            assertEquals(ContactAddressValidationResult.Valid, validate("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", btc))
 +            assertEquals(ContactAddressValidationResult.NotUnique, validate(existing.address, btc))
 +            assertEquals(ContactAddressValidationResult.Valid, validate(existing.address, btc, exclude = existing))
-@@ -56,0 +243,36 @@ class ValidateSwapABContactAddressUseCaseTest {
+@@ -56,0 +244,36 @@ class ValidateSwapABContactAddressUseCaseTest {
 +
 +    @Test
 +    fun invalidAddressAndMissingNetworkAreRejectedBeforeContactLookup() = runTest {
