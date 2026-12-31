@@ -3190,7 +3190,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/TransactionNoteViewModelTest.kt": "a761304d1ea8d482bd849f3a3007512c22feb92cad26cc6fb82393fabb545acb",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressAccessTest.kt": "b5fe0b0cf45cc4226315f9b4ffd9c5a6dc2264ed83952e1a4fbc6e18d0c94cd8",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressLayoutTest.kt": "26fc8550119ae1c2d0373cb0bf7f45f7bec00b75f519c21ea2b7e2f2e2c49074",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressPendingDescriptionTest.kt": "afc7774d96d4018abfc72797247e5b422be7e36f7c71764a30bcc2a56e03908f",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressPendingDescriptionTest.kt": "d787c4efee95b2dea4103ea5118408db33b538a7eb8cf59921296073375eb028",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateRepositoryTest.kt": "c686c78be1525ef82be72e37176773dc333ddc315b394c64719dc59958aa3d89",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/updates/UpdatePolicyTest.kt": "fae58a18ce8338998c27666d0fa513ba220e1407d3ad38a9a9ff872578035b8c",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/walletbackup/RecoveryCopyGuardTest.kt": "0d0a0cb6afd2a33b0646a9e5b59470b7cc6bc8e060ff24ae24bd3aa502c8ca1c",

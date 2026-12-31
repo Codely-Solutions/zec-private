@@ -153138,7 +153138,7 @@ index 000000000..1614300a5
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressPendingDescriptionTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressPendingDescriptionTest.kt
-index 73d5078f8..56030b769 100644
+index 73d5078f8..98f2d9899 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressPendingDescriptionTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressPendingDescriptionTest.kt
 @@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.screen.transactionprogress
@@ -153150,15 +153150,21 @@ index 73d5078f8..56030b769 100644
 +import co.electriccoin.zcash.ui.common.usecase.SwapReservationRefusedException
 @@ -6,0 +12 @@ import co.electriccoin.zcash.ui.design.util.withStyle
 +import io.mockk.mockk
-@@ -16,0 +23,21 @@ class TransactionProgressPendingDescriptionTest {
+@@ -16,0 +23,27 @@ class TransactionProgressPendingDescriptionTest {
 +    @Test
 +    fun onlyAnExplicitReservationRefusalConfirmsNothingWasSent() {
 +        assertEquals(
 +            R.string.private_swap_reservation_refused,
 +            SubmitResult.Error(SwapReservationRefusedException()).swapFailureMessage()
 +        )
-+        assertEquals(R.string.swapAndPay_failureSwapInfo, SubmitResult.Error(IllegalStateException()).swapFailureMessage())
-+        assertEquals(R.string.swapAndPay_failureSwapInfo, SubmitResult.Failure(listOf("id"), 1, "").swapFailureMessage())
++        assertEquals(
++            R.string.swapAndPay_failureSwapInfo,
++            SubmitResult.Error(IllegalStateException()).swapFailureMessage()
++        )
++        assertEquals(
++            R.string.swapAndPay_failureSwapInfo,
++            SubmitResult.Failure(listOf("id"), 1, "").swapFailureMessage()
++        )
 +    }
 +
 +    @Test
@@ -153172,7 +153178,7 @@ index 73d5078f8..56030b769 100644
 +        assertEquals(emptyList(), result.rejectionsIn(emptyMap()))
 +    }
 +
-@@ -43,0 +71,13 @@ class TransactionProgressPendingDescriptionTest {
+@@ -43,0 +77,13 @@ class TransactionProgressPendingDescriptionTest {
 +
 +    @Test
 +    fun proposalFallbackDistinguishesSwapFromPaymentAndKeepsTypedReason() {

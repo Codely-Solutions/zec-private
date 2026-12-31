@@ -26,8 +26,14 @@ class TransactionProgressPendingDescriptionTest {
             R.string.private_swap_reservation_refused,
             SubmitResult.Error(SwapReservationRefusedException()).swapFailureMessage()
         )
-        assertEquals(R.string.swapAndPay_failureSwapInfo, SubmitResult.Error(IllegalStateException()).swapFailureMessage())
-        assertEquals(R.string.swapAndPay_failureSwapInfo, SubmitResult.Failure(listOf("id"), 1, "").swapFailureMessage())
+        assertEquals(
+            R.string.swapAndPay_failureSwapInfo,
+            SubmitResult.Error(IllegalStateException()).swapFailureMessage()
+        )
+        assertEquals(
+            R.string.swapAndPay_failureSwapInfo,
+            SubmitResult.Failure(listOf("id"), 1, "").swapFailureMessage()
+        )
     }
 
     @Test
