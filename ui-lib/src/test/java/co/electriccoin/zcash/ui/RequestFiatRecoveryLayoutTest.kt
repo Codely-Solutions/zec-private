@@ -97,12 +97,14 @@ class RequestFiatRecoveryLayoutTest {
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     fun longRequestShowsEveryDigitAndWarnsAboutTheSharedMemo() {
         val amount = "20999999.99999999"
-        val address = io.mockk.mockk<WalletAddress.Unified>()
+        val destination = "u1" + "1234567890".repeat(15)
+        val address = io.mockk.mockk<WalletAddress.Unified> { io.mockk.every { this@mockk.address } returns destination }
         var copies = 0
         var shares = 0
         var backs = 0
         var exits = 0
         val state = RequestState.QrCode(
+            accountName = stringRes("Ahorros"),
             receiverNotice = stringRes("View only"),
             icon = R.drawable.ic_zec_qr_shielded,
             request = Request(
@@ -129,6 +131,10 @@ class RequestFiatRecoveryLayoutTest {
         assertFalse(layouts.single().hasVisualOverflow)
         val app = RuntimeEnvironment.getApplication()
         compose.onNodeWithText("View only").assertIsDisplayed()
+        compose.onNodeWithText("Ahorros", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.qr_address_show)).performScrollTo().performClick()
+        compose.onNodeWithText(destination).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.qr_address_shorten)).performScrollTo().performClick()
         compose.onNodeWithText(app.getString(R.string.request_memo_disclosure)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Lunch", substring = true).assertDoesNotExist()
         compose.onNodeWithText(app.getString(R.string.request_share_link_memo))

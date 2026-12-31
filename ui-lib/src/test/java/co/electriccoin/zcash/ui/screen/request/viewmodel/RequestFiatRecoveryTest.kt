@@ -430,12 +430,31 @@ class RequestFiatRecoveryTest {
 
     @Test
     fun viewOnlyRequestIdentifiesTheRecipientBeforeSharing() = runTest {
-        val account = EditAccountFixtures.viewOnly().copy(isSelected = true)
-        fixture(ReceiveAddressType.Unified, MutableStateFlow(listOf(account))) { vm, _, _ ->
+        val account = EditAccountFixtures.viewOnly("Savings").copy(isSelected = true, unifiedAddress = "synthetic")
+        val selected = MutableStateFlow<List<WalletAccount>?>(listOf(account))
+        val copy = mockk<CopyToClipboardUseCase>(relaxed = true)
+        fixture(ReceiveAddressType.Unified, selected, copy = copy) { vm, _, builder ->
             amount(vm).onAmount(OnAmount.Number(1))
             amount(vm).onDone()
             assertIs<RequestState.Memo>(vm.state.value).onDone()
-            kotlin.test.assertTrue(assertIs<RequestState.QrCode>(vm.state.value).receiverNotice != null)
+            val qr = assertIs<RequestState.QrCode>(vm.state.value)
+            kotlin.test.assertTrue(qr.receiverNotice != null)
+            assertEquals(account.name, qr.accountName)
+            assertEquals("synthetic", qr.walletAddress.address)
+            assertEquals("zcash:synthetic?amount=1&memo=YWJj", qr.toQrState().qrData)
+            selected.value = listOf(account.copy(transparentBalance = cash.z.ecc.android.sdk.model.Zatoshi(42)))
+            assertEquals(qr.accountName, assertIs<RequestState.QrCode>(vm.state.value).accountName)
+            selected.value = listOf(account.copy(name = stringRes("Travel")))
+            val renamed = assertIs<RequestState.QrCode>(vm.state.value)
+            assertEquals(stringRes("Travel"), renamed.accountName)
+            renamed.onCopyPaymentLink()
+            selected.value = listOf(EditAccountFixtures.viewOnly("Other").copy(
+                isSelected = true, sdkAccount = EditAccountFixtures.sdkAccount(4), unifiedAddress = "other",
+            ))
+            assertEquals("", amount(vm).request.qrCodeState.requestUri)
+            renamed.onCopyPaymentLink()
+            verify(exactly = 1) { copy(qr.toQrState().qrData) }
+            verify(exactly = 1) { builder.invoke("synthetic", any(), any()) }
         }
     }
 

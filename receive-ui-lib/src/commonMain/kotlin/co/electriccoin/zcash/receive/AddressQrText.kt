@@ -30,17 +30,17 @@ fun AddressQrText(
     address: String,
     abbreviate: Boolean,
     style: TextStyle,
-    onCopy: (String) -> Unit,
+    onCopy: ((String) -> Unit)?,
     showLabel: String,
     hideLabel: String,
-    copyLabel: String,
+    copyLabel: String?,
     modifier: Modifier = Modifier,
 ) {
     val compact = if (abbreviate) compactAddress(address) else address
     val canExpand = compact != address
     var expanded by remember(address) { mutableStateOf(false) }
     val action = if (expanded) hideLabel else showLabel
-    val copy = { onCopy(address) }
+    val copy = onCopy?.let { action -> { action(address) } }
     val reveal = remember { BringIntoViewRequester() }
     LaunchedEffect(expanded) {
         if (expanded) reveal.bringIntoView()
@@ -54,6 +54,8 @@ fun AddressQrText(
             onLongClickLabel = copyLabel,
             onLongClick = copy,
         )
+    } else if (copy == null) {
+        Modifier
     } else {
         Modifier.pointerInput(address, onCopy) { detectTapGestures(onLongPress = { copy() }) }
             .semantics(mergeDescendants = true) {

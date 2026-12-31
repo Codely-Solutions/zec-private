@@ -43,6 +43,7 @@ internal sealed class RequestState {
         val icon: Int,
         val request: Request,
         val walletAddress: WalletAddress,
+        val accountName: StringResource,
         val onQrCodeShare: () -> Unit,
         val onSharePaymentLink: () -> Unit,
         val onCopyPaymentLink: () -> Unit,

@@ -48,6 +48,8 @@ import java.text.DecimalFormatSymbols
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -135,13 +137,17 @@ class RequestVM(
         if (account == null || walletAddress == null || selected == null) {
             return@flatMapLatest flowOf(if (account == null) RequestState.Loading else RequestState.Unavailable)
         }
+        // A rename updates the local label without discarding the invoice or changing its URI.
+        val names = accounts.allAccounts.map { rows ->
+            rows?.singleOrNull { it.isSelected && it.sdkAccount.accountUuid == account.sdkAccount.accountUuid }?.name
+        }.distinctUntilChanged()
         combine(
             request,
             step,
             exchangeRateRepository.state,
             visit,
-            observeAccountIcon.observeAll()
-        ) { request, currentStep, exchangeRateUsd, screen, colors ->
+            observeAccountIcon.observeAll().combine(names) { colors, name -> colors to name }
+        ) { request, currentStep, exchangeRateUsd, screen, (colors, name) ->
             val ownsWallet = {
                 access.permits(selected.grant) && writes.permits(selected.generation) &&
                     receivers.permits(selected.receiver)
@@ -204,6 +210,7 @@ class RequestVM(
 
                 RequestStage.QR_CODE -> {
                     RequestState.QrCode(
+                        accountName = name ?: return@combine RequestState.Loading,
                         receiverNotice = if (account.isSpendable) null else viewOnlyContent.receiveNotice,
                         icon =
                             if (walletAddress is WalletAddress.Transparent) {

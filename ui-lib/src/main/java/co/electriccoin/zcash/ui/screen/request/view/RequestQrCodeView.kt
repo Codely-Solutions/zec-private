@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import cash.z.ecc.android.sdk.model.WalletAddress
+import co.electriccoin.zcash.receive.AddressQrText
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.component.ZashiBadge
 import co.electriccoin.zcash.ui.design.component.ZashiBadgeColors
@@ -94,6 +95,24 @@ internal fun RequestQrCodeView(
 
         Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingSmall))
 
+        Text(
+            text = stringResource(R.string.request_receiving_account, state.accountName.getValue()),
+            style = ZashiTypography.textSm,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            color = ZashiColors.Text.textPrimary,
+        )
+        // Keep Copy payment link as the only copy action so the amount and memo travel together.
+        AddressQrText(
+            address = state.walletAddress.address,
+            abbreviate = true,
+            style = ZashiTypography.textSm.copy(color = ZashiColors.Text.textSecondary),
+            onCopy = null,
+            showLabel = stringResource(R.string.qr_address_show),
+            hideLabel = stringResource(R.string.qr_address_shorten),
+            copyLabel = null,
+        )
+        Spacer(Modifier.height(ZcashTheme.dimens.spacingSmall))
         if (state.request.qrCodeState.memo.isNotBlank()) {
             Text(
                 text = stringResource(R.string.request_memo_disclosure),

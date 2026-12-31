@@ -38473,10 +38473,10 @@ index 000000000..d740dd7a2
 +</resources>
 diff --git a/receive-ui-lib/src/commonMain/kotlin/co/electriccoin/zcash/receive/AddressQrText.kt b/receive-ui-lib/src/commonMain/kotlin/co/electriccoin/zcash/receive/AddressQrText.kt
 new file mode 100644
-index 000000000..761a9e994
+index 000000000..cee61078d
 --- /dev/null
 +++ b/receive-ui-lib/src/commonMain/kotlin/co/electriccoin/zcash/receive/AddressQrText.kt
-@@ -0,0 +1,82 @@
+@@ -0,0 +1,84 @@
 +package co.electriccoin.zcash.receive
 +
 +import androidx.compose.foundation.combinedClickable
@@ -38509,17 +38509,17 @@ index 000000000..761a9e994
 +    address: String,
 +    abbreviate: Boolean,
 +    style: TextStyle,
-+    onCopy: (String) -> Unit,
++    onCopy: ((String) -> Unit)?,
 +    showLabel: String,
 +    hideLabel: String,
-+    copyLabel: String,
++    copyLabel: String?,
 +    modifier: Modifier = Modifier,
 +) {
 +    val compact = if (abbreviate) compactAddress(address) else address
 +    val canExpand = compact != address
 +    var expanded by remember(address) { mutableStateOf(false) }
 +    val action = if (expanded) hideLabel else showLabel
-+    val copy = { onCopy(address) }
++    val copy = onCopy?.let { action -> { action(address) } }
 +    val reveal = remember { BringIntoViewRequester() }
 +    LaunchedEffect(expanded) {
 +        if (expanded) reveal.bringIntoView()
@@ -38533,6 +38533,8 @@ index 000000000..761a9e994
 +            onLongClickLabel = copyLabel,
 +            onLongClick = copy,
 +        )
++    } else if (copy == null) {
++        Modifier
 +    } else {
 +        Modifier.pointerInput(address, onCopy) { detectTapGestures(onLongPress = { copy() }) }
 +            .semantics(mergeDescendants = true) {
@@ -88974,7 +88976,7 @@ index 02df13d1e..63546e87c 100644
 +internal fun BigDecimal.formatRequestZec(context: Context): String =
 +    stringResByNumber(this, minDecimals = 3, maxDecimals = ZEC_DECIMAL_PLACES).getString(context)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/model/RequestState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/model/RequestState.kt
-index 95367ce69..5198afe3f 100644
+index 95367ce69..68b79c7ff 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/model/RequestState.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/model/RequestState.kt
 @@ -9 +8,0 @@ import co.electriccoin.zcash.ui.design.util.ImageResource
@@ -88985,12 +88987,13 @@ index 95367ce69..5198afe3f 100644
 @@ -25,0 +27,2 @@ internal sealed class RequestState {
 +        val canContinue: Boolean = request.amountState.isValid == true,
 +        val onStartZecAmount: (() -> Unit)? = null,
-@@ -43 +46,3 @@ internal sealed class RequestState {
+@@ -43 +46,4 @@ internal sealed class RequestState {
 -        val onQrCodeShare: (colors: QrCodeColors, pixels: Int, uri: String) -> Unit,
++        val accountName: StringResource,
 +        val onQrCodeShare: () -> Unit,
 +        val onSharePaymentLink: () -> Unit,
 +        val onCopyPaymentLink: () -> Unit,
-@@ -46,0 +52 @@ internal sealed class RequestState {
+@@ -46,0 +53 @@ internal sealed class RequestState {
 +        val receiverNotice: StringResource? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestAmountView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestAmountView.kt
 index 3a3ccf0e0..a320116e9 100644
@@ -89209,7 +89212,7 @@ index 2e5db5acd..7b658ec24 100644
 +        )
 +        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingSmall))
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt
-index 1fd4028dd..e566640f7 100644
+index 1fd4028dd..32142cabc 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt
 @@ -10,0 +11,2 @@ import androidx.compose.foundation.verticalScroll
@@ -89219,29 +89222,49 @@ index 1fd4028dd..e566640f7 100644
 +import androidx.compose.ui.platform.LocalConfiguration
 @@ -14,0 +18 @@ import androidx.compose.ui.platform.LocalContext
 +import co.electriccoin.zcash.ui.design.component.ZashiQrDefaults
-@@ -29,0 +34 @@ import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
+@@ -22,0 +27 @@ import cash.z.ecc.android.sdk.model.WalletAddress
++import co.electriccoin.zcash.receive.AddressQrText
+@@ -29,0 +35 @@ import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
 +import co.electriccoin.zcash.ui.design.util.getValue
-@@ -30,0 +36 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -30,0 +37 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.screen.qrcode.ViewOnlyReceiverNotice
-@@ -43 +48,0 @@ internal fun RequestQrCodeView(
+@@ -43 +49,0 @@ internal fun RequestQrCodeView(
 -                .verticalScroll(rememberScrollState())
-@@ -44,0 +50 @@ internal fun RequestQrCodeView(
+@@ -44,0 +51 @@ internal fun RequestQrCodeView(
 +                .verticalScroll(rememberScrollState())
-@@ -47 +53 @@ internal fun RequestQrCodeView(
+@@ -47 +54 @@ internal fun RequestQrCodeView(
 -        Spacer(Modifier.height(ZcashTheme.dimens.spacingDefault))
 +        Spacer(Modifier.height(ZcashTheme.dimens.spacingTiny))
-@@ -48,0 +55 @@ internal fun RequestQrCodeView(
+@@ -48,0 +56 @@ internal fun RequestQrCodeView(
 +        state.receiverNotice?.let { ViewOnlyReceiverNotice(it.getValue()) }
-@@ -65 +72 @@ internal fun RequestQrCodeView(
+@@ -65 +73 @@ internal fun RequestQrCodeView(
 -                    text = stringResource(id = R.string.component_maxPrivacy),
 +                    text = stringResource(id = R.string.request_shielded_payment),
-@@ -81 +88 @@ internal fun RequestQrCodeView(
+@@ -81 +89 @@ internal fun RequestQrCodeView(
 -        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingMid))
 +        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingTiny))
-@@ -88 +95 @@ internal fun RequestQrCodeView(
+@@ -88 +96 @@ internal fun RequestQrCodeView(
 -        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingBig))
 +        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingSmall))
-@@ -89,0 +97,8 @@ internal fun RequestQrCodeView(
+@@ -89,0 +98,26 @@ internal fun RequestQrCodeView(
++        Text(
++            text = stringResource(R.string.request_receiving_account, state.accountName.getValue()),
++            style = ZashiTypography.textSm,
++            fontWeight = FontWeight.SemiBold,
++            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
++            color = ZashiColors.Text.textPrimary,
++        )
++        // Keep Copy payment link as the only copy action so the amount and memo travel together.
++        AddressQrText(
++            address = state.walletAddress.address,
++            abbreviate = true,
++            style = ZashiTypography.textSm.copy(color = ZashiColors.Text.textSecondary),
++            onCopy = null,
++            showLabel = stringResource(R.string.qr_address_show),
++            hideLabel = stringResource(R.string.qr_address_shorten),
++            copyLabel = null,
++        )
++        Spacer(Modifier.height(ZcashTheme.dimens.spacingSmall))
 +        if (state.request.qrCodeState.memo.isNotBlank()) {
 +            Text(
 +                text = stringResource(R.string.request_memo_disclosure),
@@ -89250,7 +89273,7 @@ index 1fd4028dd..e566640f7 100644
 +            )
 +            Spacer(Modifier.height(ZcashTheme.dimens.spacingSmall))
 +        }
-@@ -94,0 +110,8 @@ internal fun RequestQrCodeView(
+@@ -94,0 +129,8 @@ internal fun RequestQrCodeView(
 +        TextButton(onClick = state.onCopyPaymentLink) {
 +            val label = if (state.request.qrCodeState.memo.isNotBlank()) {
 +                R.string.request_copy_payment_link_memo
@@ -89259,10 +89282,10 @@ index 1fd4028dd..e566640f7 100644
 +            }
 +            Text(stringResource(label))
 +        }
-@@ -98,0 +122,2 @@ internal fun RequestQrCodeView(
+@@ -98,0 +141,2 @@ internal fun RequestQrCodeView(
 +private const val HEIGHT_DIVISOR = 3
 +
-@@ -109,0 +135,4 @@ private fun ColumnScope.QrCode(
+@@ -109,0 +154,4 @@ private fun ColumnScope.QrCode(
 +        qrSize = minOf(
 +            ZashiQrDefaults.width,
 +            (LocalConfiguration.current.screenHeightDp.dp / HEIGHT_DIVISOR).coerceAtLeast(208.dp),
@@ -89349,7 +89372,7 @@ index 6b8fdedf6..b0e5d074d 100644
 +            maxFontSize = style.fontSize,
 +        ),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVM.kt
-index d088550af..bf48ea406 100644
+index d088550af..5fdd240ad 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVM.kt
 @@ -3,0 +4,2 @@ import android.app.Application
@@ -89384,33 +89407,35 @@ index d088550af..bf48ea406 100644
 +import java.text.DecimalFormatSymbols
 @@ -37 +49,0 @@ import kotlinx.coroutines.flow.SharingStarted
 -import kotlinx.coroutines.flow.WhileSubscribed
-@@ -38,0 +51,2 @@ import kotlinx.coroutines.flow.combine
+@@ -38,0 +51,4 @@ import kotlinx.coroutines.flow.combine
++import kotlinx.coroutines.flow.distinctUntilChanged
++import kotlinx.coroutines.flow.map
 +import kotlinx.coroutines.flow.flatMapLatest
 +import kotlinx.coroutines.flow.flowOf
-@@ -42,2 +55,0 @@ import kotlinx.coroutines.launch
+@@ -42,2 +57,0 @@ import kotlinx.coroutines.launch
 -import java.math.MathContext
 -import java.text.DecimalFormatSymbols
-@@ -47,0 +60 @@ class RequestVM(
+@@ -47,0 +62 @@ class RequestVM(
 +    private val entryId: String,
-@@ -49 +62 @@ class RequestVM(
+@@ -49 +64 @@ class RequestVM(
 -    exchangeRateRepository: ExchangeRateRepository,
 +    private val exchangeRateRepository: ExchangeRateRepository,
-@@ -52 +65,3 @@ class RequestVM(
+@@ -52 +67,3 @@ class RequestVM(
 -    observeSelectedWalletAccount: ObserveSelectedWalletAccountUseCase,
 +    accounts: AccountDataSource,
 +    access: AppAccessSession,
 +    writes: WalletWriteAccess,
-@@ -54,0 +70 @@ class RequestVM(
+@@ -54,0 +72 @@ class RequestVM(
 +    private val copyToClipboard: CopyToClipboardUseCase,
-@@ -55,0 +72 @@ class RequestVM(
+@@ -55,0 +74 @@ class RequestVM(
 +    private val viewOnlyContent: ViewOnlyContent,
-@@ -58 +74,0 @@ class RequestVM(
+@@ -58 +76,0 @@ class RequestVM(
 -        private const val MAX_ZCASH_SUPPLY = 21_000_000
-@@ -69,3 +84,0 @@ class RequestVM(
+@@ -69,3 +86,0 @@ class RequestVM(
 -    private val grouping: String
 -        get() = Regex.escape(decimalFormatSymbols.groupingSeparator.toString())
 -
-@@ -88 +101,7 @@ class RequestVM(
+@@ -88 +103,7 @@ class RequestVM(
 -    private val stage = MutableStateFlow(RequestStage.AMOUNT)
 +    // Reopening the same step must retire its old callbacks even when the draft is unchanged.
 +    private class Step(val stage: RequestStage)
@@ -89419,7 +89444,7 @@ index d088550af..bf48ea406 100644
 +
 +    internal val visit = MutableStateFlow<ScreenVisit?>(null)
 +    private val emptyRequest = request.value
-@@ -90 +109,29 @@ class RequestVM(
+@@ -90 +111,33 @@ class RequestVM(
 -    internal val state =
 +    private val receivers = ReceivingSelection(accounts, addressTypeOrdinal)
 +
@@ -89450,18 +89475,25 @@ index d088550af..bf48ea406 100644
 +        if (account == null || walletAddress == null || selected == null) {
 +            return@flatMapLatest flowOf(if (account == null) RequestState.Loading else RequestState.Unavailable)
 +        }
-@@ -93 +140 @@ class RequestVM(
++        // A rename updates the local label without discarding the invoice or changing its URI.
++        val names = accounts.allAccounts.map { rows ->
++            rows?.singleOrNull { it.isSelected && it.sdkAccount.accountUuid == account.sdkAccount.accountUuid }?.name
++        }.distinctUntilChanged()
+@@ -93 +146 @@ class RequestVM(
 -            stage,
 +            step,
-@@ -95 +142 @@ class RequestVM(
+@@ -95,8 +148,15 @@ class RequestVM(
 -            observeSelectedWalletAccount.require(),
-+            visit,
-@@ -97,4 +144,11 @@ class RequestVM(
+-            observeAccountIcon.observeAll()
 -        ) { request, currentStage, exchangeRateUsd, account, colors ->
 -            val walletAddress =
 -                account.fromReceiveAddressType(ReceiveAddressType.fromOrdinal(addressTypeOrdinal))
 -                    ?: return@combine RequestState.Loading
-+        ) { request, currentStep, exchangeRateUsd, screen, colors ->
+-
+-            when (currentStage) {
++            visit,
++            observeAccountIcon.observeAll().combine(names) { colors, name -> colors to name }
++        ) { request, currentStep, exchangeRateUsd, screen, (colors, name) ->
 +            val ownsWallet = {
 +                access.permits(selected.grant) && writes.permits(selected.generation) &&
 +                    receivers.permits(selected.receiver)
@@ -89472,16 +89504,15 @@ index d088550af..bf48ea406 100644
 +            }
 +            val allowed = { canEdit() && this.request.value === request }
 +            if (!allowed()) return@combine RequestState.Loading
-@@ -102 +156 @@ class RequestVM(
--            when (currentStage) {
++
 +            when (currentStep.stage) {
-@@ -103,0 +158,2 @@ class RequestVM(
+@@ -103,0 +164,2 @@ class RequestVM(
 +                    val entered = request.amountState
 +                    val conversion = requestRate(exchangeRateUsd, entered)
-@@ -106 +162 @@ class RequestVM(
+@@ -106 +168 @@ class RequestVM(
 -                        exchangeRateState = exchangeRateUsd,
 +                        exchangeRateState = displayRate(exchangeRateUsd, entered, conversion),
-@@ -108,4 +164,20 @@ class RequestVM(
+@@ -108,4 +170,20 @@ class RequestVM(
 -                        onAmount = { onAmount(resolveExchangeRateValue(exchangeRateUsd), it) },
 -                        onSwitch = { onSwitch(resolveExchangeRateValue(exchangeRateUsd), it) },
 -                        onBack = { onBack() },
@@ -89506,7 +89537,7 @@ index d088550af..bf48ea406 100644
 +                            { if (allowed()) action() }
 +                        },
 +                    ) { if (allowed()) onNextClick(walletAddress, zip321BuildUriUseCase, entered, conversion) }
-@@ -124,3 +196,5 @@ class RequestVM(
+@@ -124,3 +202,5 @@ class RequestVM(
 -                        onMemo = { onMemo(it) },
 -                        onDone = { onMemoDone(walletAddress.address, zip321BuildUriUseCase) },
 -                        onBack = ::onBack,
@@ -89515,12 +89546,13 @@ index d088550af..bf48ea406 100644
 +                        },
 +                        onDone = { if (allowed()) onMemoDone(walletAddress.address, zip321BuildUriUseCase) },
 +                        onBack = { if (allowed()) onBack() },
-@@ -132,0 +207 @@ class RequestVM(
+@@ -132,0 +213,2 @@ class RequestVM(
++                        accountName = name ?: return@combine RequestState.Loading,
 +                        receiverNotice = if (account.isSpendable) null else viewOnlyContent.receiveNotice,
-@@ -141 +216 @@ class RequestVM(
+@@ -141 +223 @@ class RequestVM(
 -                        onQrCodeShare = { _, _, uri ->
 +                        onSharePaymentLink = {
-@@ -142,0 +218,14 @@ class RequestVM(
+@@ -142,0 +225,14 @@ class RequestVM(
 +                                val uri = request.qrCodeState.requestUri.asPaymentLink() ?: return@launch
 +                                application.shareWalletText(
 +                                    writes, uri, R.string.request_share_link, R.string.request_link_failed, allowed
@@ -89535,16 +89567,16 @@ index d088550af..bf48ea406 100644
 +                            viewModelScope.launch {
 +                                val uri = request.qrCodeState.requestUri
 +                                if (!allowed() || uri.isBlank()) return@launch
-@@ -145 +234,2 @@ class RequestVM(
+@@ -145 +241,2 @@ class RequestVM(
 -                                    shareText = stringRes(R.string.request_qr_code_share_chooser_text, CURRENCY_TICKER),
 +                                    isAllowed = allowed,
 +                                    shareText = stringRes(R.string.qr_code_share_chooser_text, CURRENCY_TICKER),
-@@ -158,2 +248,2 @@ class RequestVM(
+@@ -158,2 +255,2 @@ class RequestVM(
 -                        onBack = ::onBack,
 -                        onClose = ::onClose,
 +                        onBack = { if (allowed()) onBack() },
 +                        onClose = { if (allowed()) onClose() },
-@@ -164,5 +254,2 @@ class RequestVM(
+@@ -164,5 +261,2 @@ class RequestVM(
 -        }.stateIn(
 -            scope = viewModelScope,
 -            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
@@ -89552,18 +89584,18 @@ index d088550af..bf48ea406 100644
 -        )
 +        }
 +    }.stateIn(viewModelScope, SharingStarted.Eagerly, RequestState.Loading)
-@@ -173 +260,2 @@ class RequestVM(
+@@ -173 +267,2 @@ class RequestVM(
 -        exchangeRateUsd: ExchangeRateState
 +        entered: AmountState,
 +        displayedConversion: FiatCurrencyConversion?,
-@@ -174,0 +263,6 @@ class RequestVM(
+@@ -174,0 +270,6 @@ class RequestVM(
 +        val conversion = requestRate(exchangeRateRepository.state.value, entered)
 +        val matchesRate = entered.currency == RequestCurrency.ZEC || conversion == displayedConversion
 +        val zec = entered.validZecAmount(conversion)?.takeIf { matchesRate && ownsAmount(entered) } ?: return
 +        val formatted = if (entered.currency == RequestCurrency.ZEC) entered.amount else {
 +            zec.formatRequestZec(application)
 +        }
-@@ -176,7 +270,5 @@ class RequestVM(
+@@ -176,7 +277,5 @@ class RequestVM(
 -            is WalletAddress.Transparent -> {
 -                onAmountAndMemoDone(
 -                    walletAddress.address,
@@ -89576,20 +89608,20 @@ index d088550af..bf48ea406 100644
 +            else -> error("Unexpected address type")
 +        }
 +    }
-@@ -184,3 +276,2 @@ class RequestVM(
+@@ -184,3 +283,2 @@ class RequestVM(
 -            is WalletAddress.Unified, is WalletAddress.Sapling -> {
 -                onAmountDone(resolveExchangeRateValue(exchangeRateUsd))
 -            }
 +    private fun ownsAmount(entered: AmountState) =
 +        step.value.stage == RequestStage.AMOUNT && request.value.amountState === entered
-@@ -188,3 +279,3 @@ class RequestVM(
+@@ -188,3 +286,3 @@ class RequestVM(
 -            else -> {
 -                error("Unexpected address type")
 -            }
 +    private fun requestRate(state: ExchangeRateState, entered: AmountState): FiatCurrencyConversion? {
 +        return state.usableConversion()?.takeIf {
 +            entered.currency != RequestCurrency.FIAT || entered.fiatCurrency == it.fiatCurrency
-@@ -194,10 +285,15 @@ class RequestVM(
+@@ -194,10 +292,15 @@ class RequestVM(
 -    private fun resolveExchangeRateValue(exchangeRateUsd: ExchangeRateState): FiatCurrencyConversion? =
 -        when (exchangeRateUsd) {
 -            is ExchangeRateState.Data -> {
@@ -89615,7 +89647,7 @@ index d088550af..bf48ea406 100644
 +            onRefresh = {},
 +        )
 +    }
-@@ -205,4 +301,5 @@ class RequestVM(
+@@ -205,4 +308,5 @@ class RequestVM(
 -            else -> {
 -                // Should not happen as the conversion rate related use cases should not be available
 -                Twig.error { "Unexpected screen state" }
@@ -89625,9 +89657,9 @@ index d088550af..bf48ea406 100644
 +        return {
 +            if (ownsAmount(entered) && requestRate(exchangeRateRepository.state.value, entered) == null) {
 +                request.update { it.copy(amountState = AmountState(defaultAmount, RequestCurrency.ZEC, null)) }
-@@ -210,0 +308 @@ class RequestVM(
+@@ -210,0 +315 @@ class RequestVM(
 +    }
-@@ -212,44 +310,9 @@ class RequestVM(
+@@ -212,44 +317,9 @@ class RequestVM(
 -    private fun onAmount(conversion: FiatCurrencyConversion?, onAmount: OnAmount) {
 -        request.update {
 -            val newState =
@@ -89681,7 +89713,7 @@ index d088550af..bf48ea406 100644
 +            val edited = when (onAmount) {
 +                is OnAmount.Number -> {
 +                    value.takeUnless { it == defaultAmount }.orEmpty() + onAmount.number
-@@ -257,2 +320,9 @@ class RequestVM(
+@@ -257,2 +327,9 @@ class RequestVM(
 -
 -            it.copy(amountState = newState)
 +                is OnAmount.Delete -> value.dropLast(1).ifEmpty { defaultAmount }
@@ -89693,9 +89725,9 @@ index d088550af..bf48ea406 100644
 +                else -> true
 +            }
 +            draft.copy(amountState = current.copy(amount = edited, isValid = valid))
-@@ -262 +331,0 @@ class RequestVM(
+@@ -262 +338,0 @@ class RequestVM(
 -    // Validates only zeros and decimal separator
-@@ -264,56 +333 @@ class RequestVM(
+@@ -264,56 +340 @@ class RequestVM(
 -
 -    // Validates only numbers the properly use grouping and decimal separators
 -    // Note that this regex aligns with the one from ZcashSDK (sdk-incubator-lib/src/main/res/values/strings-regex.xml)
@@ -89753,22 +89785,22 @@ index d088550af..bf48ea406 100644
 -            } ?: newAmount
 -    }
 +    private val allowedNumberFormatValidationRegex = Regex("[0-9]{1,18}(?:$decimal[0-9]{0,8})?")
-@@ -322 +336 @@ class RequestVM(
+@@ -322 +343 @@ class RequestVM(
 -        when (stage.value) {
 +        when (step.value.stage) {
-@@ -324 +338 @@ class RequestVM(
+@@ -324 +345 @@ class RequestVM(
 -                navigationRouter.back()
 +                onClose()
-@@ -328 +342 @@ class RequestVM(
+@@ -328 +349 @@ class RequestVM(
 -                stage.update { RequestStage.AMOUNT }
 +                step.value = Step(RequestStage.AMOUNT)
-@@ -333,2 +347,3 @@ class RequestVM(
+@@ -333,2 +354,3 @@ class RequestVM(
 -                    ReceiveAddressType.Transparent -> stage.update { RequestStage.AMOUNT }
 -                    ReceiveAddressType.Unified, ReceiveAddressType.Sapling -> stage.update { RequestStage.MEMO }
 +                    null -> onClose()
 +                    ReceiveAddressType.Transparent -> step.value = Step(RequestStage.AMOUNT)
 +                    ReceiveAddressType.Unified, ReceiveAddressType.Sapling -> step.value = Step(RequestStage.MEMO)
-@@ -340,22 +355,7 @@ class RequestVM(
+@@ -340,22 +362,7 @@ class RequestVM(
 -    private fun onClose() = navigationRouter.back()
 -
 -    private fun onAmountDone(conversion: FiatCurrencyConversion?) {
@@ -89798,22 +89830,22 @@ index d088550af..bf48ea406 100644
 +            screen.isCurrent() && visit.value === screen && step.value === currentStep
 +        }) { NavigationCommand.Back }
 +    }
-@@ -363,3 +363,3 @@ class RequestVM(
+@@ -363,3 +370,3 @@ class RequestVM(
 -            it.copy(memoState = MemoState.new(DEFAULT_MEMO, memoAmount))
 -        }
 -        stage.update { RequestStage.MEMO }
 +    private fun onAmountDone(zecAmount: String) {
 +        request.update { it.copy(memoState = MemoState.new(it.memoState.text, zecAmount)) }
 +        step.value = Step(RequestStage.MEMO)
-@@ -368,0 +369 @@ class RequestVM(
+@@ -368,0 +376 @@ class RequestVM(
 +        if (!request.value.memoState.isValid()) return
-@@ -385 +386 @@ class RequestVM(
+@@ -385 +393 @@ class RequestVM(
 -        stage.update { RequestStage.QR_CODE }
 +        step.value = Step(RequestStage.QR_CODE)
-@@ -391 +392 @@ class RequestVM(
+@@ -391 +399 @@ class RequestVM(
 -        conversion: FiatCurrencyConversion?
 +        qrCodeAmount: String,
-@@ -394,18 +394,0 @@ class RequestVM(
+@@ -394,18 +401,0 @@ class RequestVM(
 -            val qrCodeAmount =
 -                when (it.amountState.currency) {
 -                    RequestCurrency.FIAT -> {
@@ -89832,38 +89864,38 @@ index d088550af..bf48ea406 100644
 -                        it.amountState.amount
 -                    }
 -                }
-@@ -428 +411 @@ class RequestVM(
+@@ -428 +418 @@ class RequestVM(
 -        stage.update { RequestStage.QR_CODE }
 +        step.value = Step(RequestStage.QR_CODE)
-@@ -434,2 +417,3 @@ class RequestVM(
+@@ -434,2 +424,3 @@ class RequestVM(
 -    ) = viewModelScope.launch {
 -        if (conversion == null) return@launch
 +    ) {
 +        val amount = request.value.amountState
 +        if (conversion == null || amount.currency == onSwitchTo || amount.exceedsLimit(conversion)) return
-@@ -448,4 +432,2 @@ class RequestVM(
+@@ -448,4 +439,2 @@ class RequestVM(
 -                        it.amountState.toZecString(
 -                            conversion,
 -                            application
 -                        )
 +                        it.amountState.validZecAmount(conversion)?.formatRequestZec(application)
 +                            ?: it.amountState.toZecString(conversion, application)
-@@ -454,0 +437,2 @@ class RequestVM(
+@@ -454,0 +444,2 @@ class RequestVM(
 +            // Keep display grouping out of the editable buffer when switching currencies.
 +            val editable = newAmount.replace(decimalFormatSymbols.groupingSeparator.toString(), "")
-@@ -457,2 +441,2 @@ class RequestVM(
+@@ -457,2 +448,2 @@ class RequestVM(
 -                    if (newAmount.contains(defaultAmountValidationRegex)) {
 -                        it.amountState.copy(amount = defaultAmount, currency = onSwitchTo)
 +                    if (editable.contains(defaultAmountValidationRegex)) {
 +                        AmountState(defaultAmount, onSwitchTo, null, conversion.fiatCurrency)
-@@ -460 +444,5 @@ class RequestVM(
+@@ -460 +451,5 @@ class RequestVM(
 -                        it.amountState.copy(amount = newAmount, currency = onSwitchTo)
 +                        it.amountState.copy(
 +                            amount = editable,
 +                            currency = onSwitchTo,
 +                            fiatCurrency = conversion.fiatCurrency,
 +                        )
-@@ -487,0 +476,2 @@ class RequestVM(
+@@ -487,0 +483,2 @@ class RequestVM(
 +
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateScreen.kt
@@ -110895,12 +110927,13 @@ index 000000000..63e70bf4f
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values-es/wallet_reliability_strings.xml b/ui-lib/src/main/res/ui/common/values-es/wallet_reliability_strings.xml
 new file mode 100644
-index 000000000..cf8863c7a
+index 000000000..d66eb457f
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values-es/wallet_reliability_strings.xml
-@@ -0,0 +1,22 @@
+@@ -0,0 +1,23 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
++    <string name="request_receiving_account">Recibir en %1$s</string>
 +    <string name="qr_address_show">Ver dirección completa</string>
 +    <string name="qr_address_shorten">Abreviar dirección</string>
 +    <string name="private_balance_hidden">Los saldos están ocultos. Muéstralos en Inicio para ver los detalles.</string>
@@ -111129,12 +111162,13 @@ index 000000000..0a32db55d
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/wallet_reliability_strings.xml b/ui-lib/src/main/res/ui/common/values/wallet_reliability_strings.xml
 new file mode 100644
-index 000000000..be49c64a7
+index 000000000..58200a7c4
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values/wallet_reliability_strings.xml
-@@ -0,0 +1,22 @@
+@@ -0,0 +1,23 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
++    <string name="request_receiving_account">Receive in %1$s</string>
 +    <string name="qr_address_show">Show full address</string>
 +    <string name="qr_address_shorten">Shorten address</string>
 +    <string name="private_balance_hidden">Balances are hidden. Show balances on Home to see the details.</string>
@@ -114319,10 +114353,10 @@ index 000000000..fd1942759
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/RequestFiatRecoveryLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RequestFiatRecoveryLayoutTest.kt
 new file mode 100644
-index 000000000..894d9a071
+index 000000000..51e90bb53
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RequestFiatRecoveryLayoutTest.kt
-@@ -0,0 +1,205 @@
+@@ -0,0 +1,211 @@
 +package co.electriccoin.zcash.ui
 +
 +import androidx.compose.runtime.CompositionLocalProvider
@@ -114422,12 +114456,14 @@ index 000000000..894d9a071
 +    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 +    fun longRequestShowsEveryDigitAndWarnsAboutTheSharedMemo() {
 +        val amount = "20999999.99999999"
-+        val address = io.mockk.mockk<WalletAddress.Unified>()
++        val destination = "u1" + "1234567890".repeat(15)
++        val address = io.mockk.mockk<WalletAddress.Unified> { io.mockk.every { this@mockk.address } returns destination }
 +        var copies = 0
 +        var shares = 0
 +        var backs = 0
 +        var exits = 0
 +        val state = RequestState.QrCode(
++            accountName = stringRes("Ahorros"),
 +            receiverNotice = stringRes("View only"),
 +            icon = R.drawable.ic_zec_qr_shielded,
 +            request = Request(
@@ -114454,6 +114490,10 @@ index 000000000..894d9a071
 +        assertFalse(layouts.single().hasVisualOverflow)
 +        val app = RuntimeEnvironment.getApplication()
 +        compose.onNodeWithText("View only").assertIsDisplayed()
++        compose.onNodeWithText("Ahorros", substring = true).performScrollTo().assertIsDisplayed()
++        compose.onNodeWithText(app.getString(R.string.qr_address_show)).performScrollTo().performClick()
++        compose.onNodeWithText(destination).performScrollTo().assertIsDisplayed()
++        compose.onNodeWithText(app.getString(R.string.qr_address_shorten)).performScrollTo().performClick()
 +        compose.onNodeWithText(app.getString(R.string.request_memo_disclosure)).performScrollTo().assertIsDisplayed()
 +        compose.onNodeWithText("Lunch", substring = true).assertDoesNotExist()
 +        compose.onNodeWithText(app.getString(R.string.request_share_link_memo))
@@ -148526,10 +148566,10 @@ index fcda335bd..1394a825a 100644
 +            vm.display(GiftScreenOrigin(router.entryId) { true })
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestFiatRecoveryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestFiatRecoveryTest.kt
 new file mode 100644
-index 000000000..613d361cf
+index 000000000..6f033d464
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestFiatRecoveryTest.kt
-@@ -0,0 +1,578 @@
+@@ -0,0 +1,597 @@
 +package co.electriccoin.zcash.ui.screen.request.viewmodel
 +
 +import androidx.lifecycle.ViewModelStore
@@ -148962,12 +149002,31 @@ index 000000000..613d361cf
 +
 +    @Test
 +    fun viewOnlyRequestIdentifiesTheRecipientBeforeSharing() = runTest {
-+        val account = EditAccountFixtures.viewOnly().copy(isSelected = true)
-+        fixture(ReceiveAddressType.Unified, MutableStateFlow(listOf(account))) { vm, _, _ ->
++        val account = EditAccountFixtures.viewOnly("Savings").copy(isSelected = true, unifiedAddress = "synthetic")
++        val selected = MutableStateFlow<List<WalletAccount>?>(listOf(account))
++        val copy = mockk<CopyToClipboardUseCase>(relaxed = true)
++        fixture(ReceiveAddressType.Unified, selected, copy = copy) { vm, _, builder ->
 +            amount(vm).onAmount(OnAmount.Number(1))
 +            amount(vm).onDone()
 +            assertIs<RequestState.Memo>(vm.state.value).onDone()
-+            kotlin.test.assertTrue(assertIs<RequestState.QrCode>(vm.state.value).receiverNotice != null)
++            val qr = assertIs<RequestState.QrCode>(vm.state.value)
++            kotlin.test.assertTrue(qr.receiverNotice != null)
++            assertEquals(account.name, qr.accountName)
++            assertEquals("synthetic", qr.walletAddress.address)
++            assertEquals("zcash:synthetic?amount=1&memo=YWJj", qr.toQrState().qrData)
++            selected.value = listOf(account.copy(transparentBalance = cash.z.ecc.android.sdk.model.Zatoshi(42)))
++            assertEquals(qr.accountName, assertIs<RequestState.QrCode>(vm.state.value).accountName)
++            selected.value = listOf(account.copy(name = stringRes("Travel")))
++            val renamed = assertIs<RequestState.QrCode>(vm.state.value)
++            assertEquals(stringRes("Travel"), renamed.accountName)
++            renamed.onCopyPaymentLink()
++            selected.value = listOf(EditAccountFixtures.viewOnly("Other").copy(
++                isSelected = true, sdkAccount = EditAccountFixtures.sdkAccount(4), unifiedAddress = "other",
++            ))
++            assertEquals("", amount(vm).request.qrCodeState.requestUri)
++            renamed.onCopyPaymentLink()
++            verify(exactly = 1) { copy(qr.toQrState().qrData) }
++            verify(exactly = 1) { builder.invoke("synthetic", any(), any()) }
 +        }
 +    }
 +

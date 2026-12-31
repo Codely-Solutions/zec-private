@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="request_receiving_account">Receive in %1$s</string>
     <string name="qr_address_show">Show full address</string>
     <string name="qr_address_shorten">Shorten address</string>
     <string name="private_balance_hidden">Balances are hidden. Show balances on Home to see the details.</string>
