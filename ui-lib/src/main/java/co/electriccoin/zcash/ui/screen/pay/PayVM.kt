@@ -330,7 +330,7 @@ internal class PayVM(
                 router = navigationRouter,
                 confirm = { navigateToSwapRefundWarning(fiatAmount, SwapMode.EXACT_OUTPUT) }
             ) {
-                if (snapshot.enteredFiat && internalState.value.amount.amount != snapshot.amount.amount) {
+                if (!snapshot.stillMatchesQuote(asset)) {
                     internalState.update { it.copy(quoteChanged = true) }
                     return@afterRefundWarning
                 }
@@ -351,6 +351,16 @@ internal class PayVM(
     }
 
     private fun onInfoClick() = navigationRouter.forward(PayInfoArgs)
+
+    // A pending field edit can arrive while navigation returns from the refund warning.
+    private fun InternalStateImpl.stillMatchesQuote(selected: SwapAsset): Boolean {
+        val current = internalState.value
+        val latest = swapRepository.assets.value.data?.resolveSelection(selected) ?: return false
+        val sameRecipient = current.address == address && current.selectedABContact == selectedABContact
+        val sameAmount = current.amount.amount == amount.amount && current.enteredFiat == enteredFiat &&
+            (!enteredFiat || current.fiatAmount.amount == fiatAmount.amount)
+        return current.asset == latest && current.slippage == slippage && sameRecipient && sameAmount
+    }
 
     private fun onAddressChange(new: String) =
         internalState.update { state ->

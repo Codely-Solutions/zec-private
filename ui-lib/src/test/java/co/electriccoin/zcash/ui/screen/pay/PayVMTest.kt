@@ -115,6 +115,34 @@ class PayVMQuoteOwnershipTest : PayVMFixture() {
     }
 
     @Test
+    fun tokenEditDeliveredDuringRefundWarningRequiresANewQuoteTap() = runTest {
+        val warning = CompletableDeferred<Boolean>()
+        val harness = harness()
+        harness.collectState(this)
+        harness.onAddressChange(BTC_ADDRESS)
+        val one = NumberTextFieldInnerState.fromAmount(BigDecimal.ONE)
+        val two = NumberTextFieldInnerState.fromAmount(BigDecimal("2"))
+        harness.onTextFieldChange(one, NumberTextFieldInnerState())
+        val edit = harness.editAmount
+        coEvery { harness.navigateToSwapRefundWarning(any(), any()) } coAnswers { warning.await() }
+        harness.onRequestSwapQuoteClick(BigDecimal.ONE, null, BTC_ADDRESS)
+        coVerify(exactly = 1) { harness.navigateToSwapRefundWarning(any(), any()) }
+        edit(two, NumberTextFieldInnerState(), false)
+        warning.complete(true)
+
+        assertEquals(two.amount, harness.capturedState.amount.amount)
+        val message = stringRes(co.electriccoin.zcash.ui.R.string.private_quote_changed)
+        assertEquals(message, harness.vm.state.value?.infoFooter)
+        coVerify(exactly = 0) {
+            harness.requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any(), any())
+        }
+        harness.onRequestSwapQuoteClick(BigDecimal("2"), null, BTC_ADDRESS)
+        coVerify(exactly = 1) {
+            harness.requestSwapQuote.requestExactOutput(BigDecimal("2"), BTC_ADDRESS, any(), any(), any(), null)
+        }
+    }
+
+    @Test
     fun repricedFiatRequiresReviewAgainIfTheWarningWasOpen() = runTest {
         val warning = CompletableDeferred<Boolean>()
         val fiat = NumberTextFieldInnerState.fromAmount(BigDecimal("100"))
