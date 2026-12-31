@@ -276,6 +276,7 @@
     <string name="addressBook_newContact_namePlaceholder">Enter contact name…</string>
     <string name="addressBook_newContact_address">Wallet Address</string>
     <string name="addressBook_newContact_addressPlaceholder">Enter Wallet Address…</string>
+    <string name="addressBook_error_nameRequired">Enter a name for this contact.</string>
     <string name="addressBook_error_nameExists">This contact name is already in use. Please choose a different name.</string>
     <string name="addressBook_error_nameLength">This contact name exceeds the 32-character limit. Please shorten the name.</string>
     <string name="contact_address_error_not_unique">This wallet address is already in your Address Book.</string>

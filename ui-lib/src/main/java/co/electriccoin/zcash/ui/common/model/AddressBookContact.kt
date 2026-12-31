@@ -22,3 +22,5 @@ internal val AddressBookContact.navigationIdentity: String
             .joinToString(separator = "") { "${it.length}:$it" }
         return MessageDigest.getInstance("SHA-256").digest(record.encodeToByteArray()).toHexString()
     }
+
+internal const val CONTACT_NAME_MAX_LENGTH = 32

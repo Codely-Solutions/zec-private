@@ -12,7 +12,7 @@ import co.electriccoin.zcash.ui.common.provider.SimpleSwapAssetProvider
 import co.electriccoin.zcash.ui.common.usecase.ContactAddressValidationResult
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectSwapBlockchainUseCase
 import co.electriccoin.zcash.ui.common.usecase.SaveABContactUseCase
-import co.electriccoin.zcash.ui.common.usecase.ValidateContactNameResult
+import co.electriccoin.zcash.ui.screen.contact.contactNameError
 import co.electriccoin.zcash.ui.common.usecase.ValidateGenericABContactNameUseCase
 import co.electriccoin.zcash.ui.common.usecase.ValidateSwapABContactAddressUseCase
 import co.electriccoin.zcash.ui.design.component.ButtonState
@@ -114,25 +114,7 @@ class AddSwapABContactVM(
     @OptIn(ExperimentalCoroutinesApi::class)
     private val contactNameError =
         contactName
-            .mapLatest { name ->
-                if (name.isEmpty()) {
-                    null
-                } else {
-                    when (validateGenericABContactName(name)) {
-                        ValidateContactNameResult.TooLong -> {
-                            stringRes(R.string.addressBook_error_nameLength)
-                        }
-
-                        ValidateContactNameResult.NotUnique -> {
-                            stringRes(R.string.addressBook_error_nameExists)
-                        }
-
-                        ValidateContactNameResult.Valid -> {
-                            null
-                        }
-                    }
-                }
-            }.stateIn(
+            .mapLatest { name -> validateGenericABContactName.contactNameError(name) }.stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
                 initialValue = null
@@ -163,7 +145,7 @@ class AddSwapABContactVM(
                         address.error == null &&
                         name.error == null &&
                         contactAddress.value.isNotEmpty() &&
-                        contactName.value.isNotEmpty(),
+                        contactName.value.isNotBlank(),
                 onClick = { onSaveButtonClick() },
                 isLoading = isSavingContact,
                 hapticFeedbackType = HapticFeedbackType.Confirm
@@ -214,7 +196,7 @@ class AddSwapABContactVM(
     internal fun onSaveButtonClick(origin: ContactSaveOrigin? = null) =
         viewModelScope.launch {
             val ticker = selectedBlockchain.value?.chainTicker ?: return@launch
-            if (isSavingContact.value || origin?.permits() == false) return@launch
+            if (contactName.value.isBlank() || isSavingContact.value || origin?.permits() == false) return@launch
             if (args.network != null && !args.network.equals(ticker, ignoreCase = true)) return@launch
             isSavingContact.update { true }
             try {

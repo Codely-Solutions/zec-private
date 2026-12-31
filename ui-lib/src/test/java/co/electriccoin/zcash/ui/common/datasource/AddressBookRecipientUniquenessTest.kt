@@ -55,6 +55,11 @@ class AddressBookRecipientUniquenessTest {
         assertFailsWith<IllegalStateException> { source.saveContact("Duplicate", full, "sui", key) }
         assertFailsWith<IllegalStateException> { source.updateContact(other, "Changed", full, "sui", key) }
 
+        listOf("   ", " Original ", "x".repeat(33)).forEach { name ->
+            assertFailsWith<IllegalStateException> { source.saveContact(name, "0x3", "sui", key) }
+            assertFailsWith<IllegalStateException> { source.updateContact(other, name, "0x2", "sui", key) }
+        }
+
         var admissionChecks = 0
         assertFailsWith<ContactMutationExpired> {
             source.saveContact("Late addition", "0x3", "sui", key) { admissionChecks++ == 0 }

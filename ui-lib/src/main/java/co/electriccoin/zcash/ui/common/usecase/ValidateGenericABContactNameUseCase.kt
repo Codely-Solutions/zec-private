@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import co.electriccoin.zcash.ui.common.model.CONTACT_NAME_MAX_LENGTH
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import kotlinx.coroutines.flow.filterNotNull
@@ -32,5 +33,3 @@ sealed interface ValidateContactNameResult {
 
     data object NotUnique : ValidateContactNameResult
 }
-
-internal const val CONTACT_NAME_MAX_LENGTH = 32

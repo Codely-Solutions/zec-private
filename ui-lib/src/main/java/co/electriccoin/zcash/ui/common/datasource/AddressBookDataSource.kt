@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.datasource
 
+import co.electriccoin.zcash.ui.common.model.CONTACT_NAME_MAX_LENGTH
 import co.electriccoin.zcash.ui.common.model.AddressBook
 import co.electriccoin.zcash.ui.common.model.AddressBookContact
 import co.electriccoin.zcash.ui.common.model.matchesSuiRecipient
@@ -110,6 +111,7 @@ class AddressBookDataSourceImpl(
         if (contacts.any { it.hasSameDetails(replacement) }) {
             contacts
         } else {
+            contacts.checkNewName(replacement.name)
             check(contacts.none { it.matchesSuiRecipient(replacement.address, replacement.chain) }) {
                 "Contact recipient already exists"
             }
@@ -128,6 +130,7 @@ class AddressBookDataSourceImpl(
         val replacement = newContact(name, address, chain)
         val index = contacts.indexOf(contact)
         if (index >= 0) {
+            if (replacement.name != contact.name) contacts.checkNewName(replacement.name)
             if (!contact.matchesSuiRecipient(replacement.address, replacement.chain)) {
                 check(contacts.none { it.matchesSuiRecipient(replacement.address, replacement.chain) }) {
                     "Contact recipient already exists"
@@ -240,3 +243,7 @@ private fun AddressBookContact.hasSameDetails(other: AddressBookContact) =
 
 private fun getTimestampNow(): Instant =
     Instant.fromEpochMilliseconds(Clock.System.now().toEpochMilliseconds())
+
+private fun List<AddressBookContact>.checkNewName(name: String) {
+    check(name.length in 1..CONTACT_NAME_MAX_LENGTH && none { it.name == name }) { "Invalid or duplicate contact name" }
+}

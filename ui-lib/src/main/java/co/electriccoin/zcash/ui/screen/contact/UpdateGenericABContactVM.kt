@@ -15,7 +15,6 @@ import co.electriccoin.zcash.ui.common.usecase.DeleteABContactUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetABContactByIdUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectSwapBlockchainUseCase
 import co.electriccoin.zcash.ui.common.usecase.UpdateABContactUseCase
-import co.electriccoin.zcash.ui.common.usecase.ValidateContactNameResult
 import co.electriccoin.zcash.ui.common.usecase.ValidateGenericABContactNameUseCase
 import co.electriccoin.zcash.ui.common.usecase.ValidateSwapABContactAddressUseCase
 import co.electriccoin.zcash.ui.common.usecase.ValidateZashiABContactAddressUseCase
@@ -166,23 +165,7 @@ class UpdateGenericABContactVM(
 
     private val nameError =
         combine(contactName, originalContact) { name, contact ->
-            if (name.isEmpty() || contact == null) {
-                null
-            } else {
-                when (validateGenericABContactName(name = name, exclude = contact)) {
-                    ValidateContactNameResult.TooLong -> {
-                        stringRes(R.string.addressBook_error_nameLength)
-                    }
-
-                    ValidateContactNameResult.NotUnique -> {
-                        stringRes(R.string.addressBook_error_nameExists)
-                    }
-
-                    ValidateContactNameResult.Valid -> {
-                        null
-                    }
-                }
-            }
+            contact?.let { validateGenericABContactName.contactNameError(name, it) }
         }
 
     private val nameState =

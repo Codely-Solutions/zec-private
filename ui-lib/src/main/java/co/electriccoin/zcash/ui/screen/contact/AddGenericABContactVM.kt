@@ -11,7 +11,6 @@ import co.electriccoin.zcash.ui.common.provider.BlockchainProvider
 import co.electriccoin.zcash.ui.common.usecase.ContactAddressValidationResult
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectSwapBlockchainUseCase
 import co.electriccoin.zcash.ui.common.usecase.SaveABContactUseCase
-import co.electriccoin.zcash.ui.common.usecase.ValidateContactNameResult
 import co.electriccoin.zcash.ui.common.usecase.ValidateGenericABContactNameUseCase
 import co.electriccoin.zcash.ui.common.usecase.ValidateSwapABContactAddressUseCase
 import co.electriccoin.zcash.ui.common.usecase.ValidateZashiABContactAddressUseCase
@@ -148,25 +147,7 @@ class AddGenericABContactVM(
     @OptIn(ExperimentalCoroutinesApi::class)
     private val nameError =
         contactName
-            .mapLatest { name ->
-                if (name.isEmpty()) {
-                    null
-                } else {
-                    when (validateGenericABContactName(name)) {
-                        ValidateContactNameResult.TooLong -> {
-                            stringRes(R.string.addressBook_error_nameLength)
-                        }
-
-                        ValidateContactNameResult.NotUnique -> {
-                            stringRes(R.string.addressBook_error_nameExists)
-                        }
-
-                        ValidateContactNameResult.Valid -> {
-                            null
-                        }
-                    }
-                }
-            }
+            .mapLatest { name -> validateGenericABContactName.contactNameError(name) }
 
     private val nameState =
         combine(contactName, nameError) { name, contactNameError ->
@@ -192,7 +173,7 @@ class AddGenericABContactVM(
                     blockchain != null && address.error == null &&
                         name.error == null &&
                         contactAddress.value.isNotEmpty() &&
-                        contactName.value.isNotEmpty(),
+                        contactName.value.isNotBlank(),
                 onClick = { onSaveButtonClick() },
                 isLoading = isSavingContact,
                 hapticFeedbackType = HapticFeedbackType.Confirm
@@ -245,7 +226,7 @@ class AddGenericABContactVM(
     internal fun onSaveButtonClick(origin: ContactSaveOrigin? = null) =
         viewModelScope.launch {
             val blockchain = selectedBlockchain.value ?: return@launch
-            if (isSavingContact.value || origin?.permits() == false) return@launch
+            if (contactName.value.isBlank() || isSavingContact.value || origin?.permits() == false) return@launch
             isSavingContact.update { true }
             try {
                 val address = contactAddress.value
