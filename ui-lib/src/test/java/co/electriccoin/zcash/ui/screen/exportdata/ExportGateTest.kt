@@ -55,8 +55,7 @@ class ExportGateTest {
         val router = mockk<NavigationRouter>(relaxed = true)
         var exits = 0
         coEvery { router.sendVisit(any()) } coAnswers {
-            exits++
-            Unit
+            exits += 1
         }
         val context = koinApplication {
             modules(module {

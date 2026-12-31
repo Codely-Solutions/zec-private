@@ -143078,10 +143078,10 @@ index 000000000..ac6e87f51
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportdata/ExportGateTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportdata/ExportGateTest.kt
 new file mode 100644
-index 000000000..eee1327fb
+index 000000000..da9cbc7f7
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportdata/ExportGateTest.kt
-@@ -0,0 +1,111 @@
+@@ -0,0 +1,110 @@
 +package co.electriccoin.zcash.ui.screen.exportdata
 +
 +import androidx.compose.material3.Text
@@ -143139,8 +143139,7 @@ index 000000000..eee1327fb
 +        val router = mockk<NavigationRouter>(relaxed = true)
 +        var exits = 0
 +        coEvery { router.sendVisit(any()) } coAnswers {
-+            exits++
-+            Unit
++            exits += 1
 +        }
 +        val context = koinApplication {
 +            modules(module {
