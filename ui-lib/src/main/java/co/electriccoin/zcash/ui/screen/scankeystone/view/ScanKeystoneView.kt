@@ -4,7 +4,6 @@ import android.Manifest
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,8 +44,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.R
-import co.electriccoin.zcash.ui.design.component.SmallTopAppBar
-import co.electriccoin.zcash.ui.design.component.TopAppBarBackNavigation
+import co.electriccoin.zcash.ui.screen.scan.ScanTopAppBar
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import co.electriccoin.zcash.ui.design.component.ZashiButton
 import co.electriccoin.zcash.ui.design.component.ZashiLinearProgressIndicator
 import co.electriccoin.zcash.ui.design.component.ZashiLinearProgressIndicatorDefaults
@@ -118,7 +118,8 @@ fun ScanKeystoneView(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { _ ->
-        Box {
+        Column(Modifier.background(ZcashTheme.colors.cameraDisabledBackgroundColor)) {
+            if (scanState != ScanScreenState.Scanning) ScanTopAppBar(onBack)
             ScanMainContent(
                 state = state,
                 validationResult = validationResult,
@@ -140,11 +141,6 @@ fun ScanKeystoneView(
                             }
                         )
                 // Intentionally omitting paddingValues to have edge to edge design
-            )
-
-            ScanTopAppBar(
-                onBack = onBack,
-                showBack = scanState != ScanScreenState.Scanning,
             )
         }
     }
@@ -242,25 +238,6 @@ fun ScanBottomItems(
     }
 }
 
-@Composable
-private fun ScanTopAppBar(
-    onBack: () -> Unit,
-    showBack: Boolean
-) {
-    SmallTopAppBar(
-        navigationAction = {
-            if (showBack) {
-                TopAppBarBackNavigation(
-                    backText = stringResource(id = R.string.general_back).uppercase(),
-                    backContentDescriptionText = stringResource(R.string.general_back),
-                    onBack = onBack
-                )
-            }
-        },
-        colors = ZcashTheme.colors.transparentTopAppBarColors,
-    )
-}
-
 @OptIn(ExperimentalPermissionsApi::class)
 @Suppress(
     "LongMethod",
@@ -336,26 +313,26 @@ private fun ScanMainContent(
                     Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 horizontalArrangement = Arrangement.Center
             ) {
-                if (state.progress != null) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = "${state.progress}%",
-                            style = ZashiTypography.textMd,
-                            fontWeight = FontWeight.SemiBold,
-                            color = ZashiColors.Text.textPrimary
-                        )
+                // Reserve progress space so the target stays fixed as a multipart scan starts.
+                Column(
+                    modifier = if (state.progress == null) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "${state.progress ?: 0}%",
+                        style = ZashiTypography.textMd,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ZashiColors.Text.textPrimary
+                    )
 
-                        Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(8.dp))
 
-                        ZashiLinearProgressIndicator(
-                            modifier = Modifier.padding(horizontal = 100.dp),
-                            progress = state.progress / 100f,
-                            size = ZashiLinearProgressIndicatorDefaults.keystoneSize(),
-                            colors = ZashiLinearProgressIndicatorDefaults.keystoneColors()
-                        )
-                    }
+                    ZashiLinearProgressIndicator(
+                        modifier = Modifier.padding(horizontal = 100.dp),
+                        progress = (state.progress ?: 0) / 100f,
+                        size = ZashiLinearProgressIndicatorDefaults.keystoneSize(),
+                        colors = ZashiLinearProgressIndicatorDefaults.keystoneColors()
+                    )
                 }
             }
 

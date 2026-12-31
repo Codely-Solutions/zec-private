@@ -5,6 +5,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
 import co.electriccoin.zcash.ui.screen.scan.ScanTag
@@ -35,7 +36,13 @@ class ScanWarningTest {
 
     @Test
     @Config(qualifiers = "es-w320dp-h640dp")
-    fun cameraFreeImportShowsImageFeedbackAndPaymentPasteWithoutSettings() {
+    fun cameraFreeImportShowsImageFeedbackAndPaymentPasteWithoutSettings() = verifyFallback()
+
+    @Test
+    @Config(qualifiers = "w640dp-h320dp-land")
+    fun fallbackWarningClearsTheBackButtonInShortWindows() = verifyFallback()
+
+    private fun verifyFallback() {
         val events = mutableListOf<String>()
         val feedback = androidx.compose.runtime.mutableStateOf(ScanValidationState.INVALID_IMAGE)
         val host = SnackbarHostState()
@@ -59,13 +66,17 @@ class ScanWarningTest {
             }
         }
         val app = RuntimeEnvironment.getApplication()
-        compose.onNodeWithText(app.getString(R.string.scan_invalidImage)).assertIsDisplayed()
+        val back = compose.onNodeWithContentDescription(app.getString(R.string.general_back))
+            .fetchSemanticsNode().boundsInRoot
+        val warning = compose.onNodeWithText(app.getString(R.string.scan_invalidImage))
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        kotlin.test.assertTrue(warning.top >= back.bottom)
         compose.runOnIdle { feedback.value = ScanValidationState.UNAVAILABLE }
         compose.onNodeWithText(app.getString(R.string.scan_check_unavailable)).assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.scan_invalidImage)).assertDoesNotExist()
         compose.onNodeWithText(app.getString(R.string.scan_openSettings)).assertDoesNotExist()
-        compose.onNodeWithText(app.getString(R.string.scan_open_qr_image)).assertIsDisplayed().performClick()
-        compose.onNodeWithText(app.getString(R.string.scan_pasteLink)).assertIsDisplayed().performClick()
+        compose.onNodeWithText(app.getString(R.string.scan_open_qr_image)).performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText(app.getString(R.string.scan_pasteLink)).performScrollTo().assertIsDisplayed().performClick()
         assertEquals(listOf("image", "paste"), events)
     }
 
@@ -101,7 +112,13 @@ class ScanWarningTest {
 
     @Test
     @Config(qualifiers = "w740dp-h360dp-land")
-    fun shortWindowShowsKeystoneProgressAndTorch() {
+    fun shortWindowShowsKeystoneProgressAndTorch() = verifyStableTarget()
+
+    @Test
+    fun portraitKeepsKeystoneTargetDuringProgress() = verifyStableTarget()
+
+    private fun verifyStableTarget() {
+        val percent = androidx.compose.runtime.mutableStateOf<Int?>(null)
         val host = SnackbarHostState()
         compose.setContent {
             CompositionLocalProvider(LocalInspectionMode provides true) {
@@ -112,12 +129,16 @@ class ScanWarningTest {
                     onOpenSettings = {},
                     onScanStateChange = {},
                     validationResult = ScanValidationState.NONE,
-                    state = ScanKeystoneState(message = stringRes("Scan signature"), progress = 50),
+                    state = ScanKeystoneState(message = stringRes("Scan signature"), progress = percent.value),
                 )
             }
         }
+        compose.onNodeWithText("0%").assertDoesNotExist()
+        val initial = compose.onNodeWithTag(ScanTag.QR_FRAME).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        compose.runOnIdle { percent.value = 50 }
         val frame = compose.onNodeWithTag(ScanTag.QR_FRAME).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val progress = compose.onNodeWithText("50%").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertEquals(initial, frame)
         kotlin.test.assertTrue(frame.bottom <= progress.top)
         val app = RuntimeEnvironment.getApplication()
         compose.onNodeWithContentDescription(app.getString(R.string.scan_keystone_torch_content_description))

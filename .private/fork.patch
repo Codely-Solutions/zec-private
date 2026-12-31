@@ -90200,7 +90200,7 @@ index 6ae7d5c62..b6ea852a7 100644
 @@ -5,0 +6 @@ enum class ScanValidationState {
 +    UNAVAILABLE,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt
-index b9bf8e78f..28300ab94 100644
+index b9bf8e78f..3dc778421 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt
 @@ -4 +3,0 @@ import android.Manifest
@@ -90215,6 +90215,9 @@ index b9bf8e78f..28300ab94 100644
 -import androidx.compose.foundation.Image
 @@ -15 +6,0 @@ import androidx.compose.foundation.background
 -import androidx.compose.foundation.clickable
+@@ -17 +8 @@ import androidx.compose.foundation.layout.Arrangement
+-import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
 @@ -20 +10,0 @@ import androidx.compose.foundation.layout.Spacer
 -import androidx.compose.foundation.layout.fillMaxHeight
 @@ -23,2 +12,0 @@ import androidx.compose.foundation.layout.fillMaxWidth
@@ -90278,23 +90281,52 @@ index b9bf8e78f..28300ab94 100644
 +    val (cameraState, setScanState) =
 @@ -142,0 +104 @@ fun ScanView(
 +    val scanState = if (cameraAvailable) cameraState else ScanScreenState.Failed
-@@ -150,0 +113,2 @@ fun ScanView(
+@@ -146 +108,2 @@ fun ScanView(
+-        Box {
++        Column(Modifier.background(ZcashTheme.colors.cameraDisabledBackgroundColor)) {
++            if (scanState != ScanScreenState.Scanning) ScanTopAppBar(onBack)
+@@ -150,0 +114,2 @@ fun ScanView(
 +                onPickImage = onPickImage,
 +                onRestoreImageHandler = onRestoreImageHandler,
-@@ -157,0 +122 @@ fun ScanView(
+@@ -157,0 +123 @@ fun ScanView(
 +                cameraAvailable = cameraAvailable,
-@@ -159,0 +125 @@ fun ScanView(
+@@ -159,0 +126 @@ fun ScanView(
 +                cameraVisitKey = cameraVisitKey,
-@@ -219,0 +186 @@ private fun ScanMainContent(
+@@ -172,5 +138,0 @@ fun ScanView(
+-
+-            ScanTopAppBar(
+-                onBack = onBack,
+-                showBack = scanState != ScanScreenState.Scanning,
+-            )
+@@ -182,4 +144 @@ fun ScanView(
+-private fun ScanTopAppBar(
+-    onBack: () -> Unit,
+-    showBack: Boolean
+-) {
++internal fun ScanTopAppBar(onBack: () -> Unit) {
+@@ -188,7 +147,5 @@ private fun ScanTopAppBar(
+-            if (showBack) {
+-                TopAppBarBackNavigation(
+-                    backText = stringResource(id = R.string.general_back).uppercase(),
+-                    backContentDescriptionText = stringResource(R.string.general_back),
+-                    onBack = onBack
+-                )
+-            }
++            TopAppBarBackNavigation(
++                backText = stringResource(id = R.string.general_back).uppercase(),
++                backContentDescriptionText = stringResource(R.string.general_back),
++                onBack = onBack
++            )
+@@ -219,0 +177 @@ private fun ScanMainContent(
 +    cameraAvailable: Boolean,
-@@ -221,0 +189 @@ private fun ScanMainContent(
+@@ -221,0 +180 @@ private fun ScanMainContent(
 +    cameraVisitKey: Any?,
-@@ -222,0 +191,2 @@ private fun ScanMainContent(
+@@ -222,0 +182,2 @@ private fun ScanMainContent(
 +    onPickImage: (() -> ((ImageToQrCodeResult?) -> Unit)?)?,
 +    onRestoreImageHandler: () -> ((ImageToQrCodeResult?) -> Unit)?,
-@@ -224,0 +195 @@ private fun ScanMainContent(
+@@ -224,0 +186 @@ private fun ScanMainContent(
 +        !cameraAvailable -> Unit
-@@ -247,8 +217,0 @@ private fun ScanMainContent(
+@@ -247,8 +208,0 @@ private fun ScanMainContent(
 -    val density = LocalDensity.current
 -
 -    val decreaseCutoutSizeByPx = with(density) { 3.dp.toPx() }
@@ -90303,12 +90335,12 @@ index b9bf8e78f..28300ab94 100644
 -    var scanFrameLayoutSize by remember { mutableStateOf<IntSize?>(null) }
 -    var scanFrameLayoutSizeWindow by remember { mutableStateOf<IntSize?>(null) }
 -
-@@ -257 +220 @@ private fun ScanMainContent(
+@@ -257 +211 @@ private fun ScanMainContent(
 -    val convertImageUriToQrCode by remember { mutableStateOf(ImageUriToQrCodeConverter()) }
 +    val convertImageUriToQrCode = remember { ImageUriToQrCodeConverter() }
-@@ -262,0 +226 @@ private fun ScanMainContent(
+@@ -262,0 +217 @@ private fun ScanMainContent(
 +    val imageHandler = remember { mutableStateOf<((ImageToQrCodeResult?) -> Unit)?>(null) }
-@@ -267,4 +231,9 @@ private fun ScanMainContent(
+@@ -267,4 +222,5 @@ private fun ScanMainContent(
 -                uri?.let {
 -                    scope.launch {
 -                        val result = convertImageUriToQrCode(context = context, uri = uri)
@@ -90318,13 +90350,13 @@ index b9bf8e78f..28300ab94 100644
 +                when {
 +                    handler != null && uri != null -> scope.launch(start = CoroutineStart.UNDISPATCHED) {
 +                        deliverDecodedImage(handler) { convertImageUriToQrCode(context = context, uri = uri) }
-+                    }
+@@ -271,0 +228,5 @@ private fun ScanMainContent(
 +                    handler != null -> handler(null)
 +                    uri != null -> scope.launch {
 +                        onImageScan(convertImageUriToQrCode(context = context, uri = uri))
-@@ -271,0 +241 @@ private fun ScanMainContent(
++                    }
 +                    else -> Unit
-@@ -276,24 +246,9 @@ private fun ScanMainContent(
+@@ -276,17 +237,9 @@ private fun ScanMainContent(
 -    ConstraintLayout(modifier = modifier) {
 -        val cutoutWidth by remember {
 -            derivedStateOf {
@@ -90342,13 +90374,6 @@ index b9bf8e78f..28300ab94 100644
 -                val windowWidth = scanFrameLayoutSizeWindow?.width ?: 0
 -
 -                windowWidth / 2 - cutoutWidth / 2
--            }
--        }
--        val layoutY by remember {
--            derivedStateOf {
--                val windowHeight = scanFrameLayoutSizeWindow?.height ?: 0
--
--                windowHeight / 2 - cutoutHeight / 2
 +    val openGallery: () -> Unit = {
 +        val handler = onPickImage?.invoke()
 +        if (onPickImage == null || handler != null) {
@@ -90358,9 +90383,15 @@ index b9bf8e78f..28300ab94 100644
 +                    R.string.gallery_unavailable,
 +                    android.widget.Toast.LENGTH_SHORT
 +                ).show()
-@@ -301,0 +257 @@ private fun ScanMainContent(
-+    }
-@@ -303,20 +259,9 @@ private fun ScanMainContent(
+@@ -295,26 +248 @@ private fun ScanMainContent(
+-        val layoutY by remember {
+-            derivedStateOf {
+-                val windowHeight = scanFrameLayoutSizeWindow?.height ?: 0
+-
+-                windowHeight / 2 - cutoutHeight / 2
+-            }
+-        }
+-
 -        val framePosition =
 -            FramePosition(
 -                left = layoutX,
@@ -90379,7 +90410,8 @@ index b9bf8e78f..28300ab94 100644
 -
 -            ScanScreenState.Scanning -> {
 -                onScanStateChange(ScanScreenState.Scanning)
--
++    }
+@@ -322 +250,9 @@ private fun ScanMainContent(
 -                if (!LocalInspectionMode.current) {
 +    onScanStateChange(scanState)
 +    val scanning = scanState == ScanScreenState.Scanning
@@ -90390,9 +90422,9 @@ index b9bf8e78f..28300ab94 100644
 +        camera = { framePosition ->
 +            if (!LocalInspectionMode.current && cameraVisitKey != null) {
 +                key(cameraVisitKey) {
-@@ -327,0 +273 @@ private fun ScanMainContent(
+@@ -327,0 +264 @@ private fun ScanMainContent(
 +                        deliveries = ::distinctScanFrames,
-@@ -331,62 +276,0 @@ private fun ScanMainContent(
+@@ -331,58 +267,0 @@ private fun ScanMainContent(
 -
 -                Canvas(modifier = Modifier.fillMaxSize()) {
 -                    clipPath(
@@ -90451,11 +90483,11 @@ index b9bf8e78f..28300ab94 100644
 -                        }
 -                    )
 -                }
--            }
+@@ -390,94 +269 @@ private fun ScanMainContent(
 -
 -            ScanScreenState.Failed -> {
 -                onScanStateChange(ScanScreenState.Failed)
-@@ -394,90 +278 @@ private fun ScanMainContent(
+-            }
 -        }
 -
 -        Box(
@@ -90547,7 +90579,7 @@ index b9bf8e78f..28300ab94 100644
 -    Box(
 -        modifier = modifier.testTag(ScanTag.QR_FRAME)
 +        },
-@@ -485,51 +280,11 @@ fun ScanFrame(modifier: Modifier = Modifier) {
+@@ -485,51 +271,11 @@ fun ScanFrame(modifier: Modifier = Modifier) {
 -        Icon(
 -            imageVector = ImageVector.vectorResource(R.drawable.ic_scan_corner),
 -            tint = Color.White,
@@ -90610,7 +90642,7 @@ index b9bf8e78f..28300ab94 100644
 +                    contentDescription = stringResource(id = R.string.gallery_content_description),
 +                    onClick = openGallery,
 +                )
-@@ -537,6 +292,14 @@ fun ScanCameraView(
+@@ -537,6 +283,14 @@ fun ScanCameraView(
 -    // We check the permission first, as the ProcessCameraProvider's emit won't be called again after
 -    // recomposition with the permission granted
 -    val cameraProviderFlow =
@@ -90631,10 +90663,10 @@ index b9bf8e78f..28300ab94 100644
 +                        setIsTorchOn(!isTorchOn)
 +                    }
 +                )
-@@ -544,2 +306,0 @@ fun ScanCameraView(
+@@ -544,2 +297,0 @@ fun ScanCameraView(
 -        } else {
 -            null
-@@ -547,57 +308,10 @@ fun ScanCameraView(
+@@ -547,57 +299,10 @@ fun ScanCameraView(
 -
 -    val collectedCameraProvider = cameraProviderFlow?.collectAsState(initial = null)?.value
 -
@@ -90702,14 +90734,14 @@ index b9bf8e78f..28300ab94 100644
 +            cameraAvailable = cameraAvailable,
 +            invalidQrText = invalidQrText,
 +            infoText = infoText,
-@@ -606,2 +320,4 @@ fun ScanCameraView(
+@@ -606,2 +311,4 @@ fun ScanCameraView(
 -                    .fillMaxSize()
 -                    .testTag(ScanTag.CAMERA_VIEW)
 +                    .fillMaxWidth()
 +                    .padding(
 +                        horizontal = 24.dp
 +                    )
-@@ -609,42 +324,0 @@ fun ScanCameraView(
+@@ -609,42 +315,0 @@ fun ScanCameraView(
 -
 -        imageAnalysis
 -            .qrCodeFlow(
@@ -91536,7 +91568,7 @@ index 000000000..df0a10020
 +
 +private val REPEAT_DELAY = 500.milliseconds
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/view/ScanKeystoneView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/view/ScanKeystoneView.kt
-index 0c8321986..f32c6e7f0 100644
+index 0c8321986..c52d44076 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/view/ScanKeystoneView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/view/ScanKeystoneView.kt
 @@ -4,7 +3,0 @@ import android.Manifest
@@ -91549,46 +91581,54 @@ index 0c8321986..f32c6e7f0 100644
 -import androidx.compose.foundation.Canvas
 @@ -13 +5,0 @@ import androidx.compose.foundation.background
 -import androidx.compose.foundation.clickable
-@@ -20 +11,0 @@ import androidx.compose.foundation.layout.WindowInsets
+@@ -15 +6,0 @@ import androidx.compose.foundation.layout.Arrangement
+-import androidx.compose.foundation.layout.Box
+@@ -20 +10,0 @@ import androidx.compose.foundation.layout.WindowInsets
 -import androidx.compose.foundation.layout.fillMaxHeight
-@@ -24 +14,0 @@ import androidx.compose.foundation.layout.height
+@@ -24 +13,0 @@ import androidx.compose.foundation.layout.height
 -import androidx.compose.foundation.layout.offset
-@@ -29,2 +18,0 @@ import androidx.compose.foundation.layout.windowInsetsBottomHeight
+@@ -29,2 +17,0 @@ import androidx.compose.foundation.layout.windowInsetsBottomHeight
 -import androidx.compose.foundation.shape.RoundedCornerShape
 -import androidx.compose.material3.Icon
-@@ -38,2 +26,4 @@ import androidx.compose.runtime.LaunchedEffect
+@@ -38,2 +25,4 @@ import androidx.compose.runtime.LaunchedEffect
 -import androidx.compose.runtime.collectAsState
 -import androidx.compose.runtime.derivedStateOf
 +import kotlinx.coroutines.flow.filterNotNull
 +import co.electriccoin.zcash.ui.screen.scan.ScanViewport
 +import co.electriccoin.zcash.ui.screen.scan.ScanCameraView
 +import co.electriccoin.zcash.ui.screen.scan.ScanImageButton
-@@ -47,5 +36,0 @@ import androidx.compose.ui.Modifier
+@@ -47,5 +35,0 @@ import androidx.compose.ui.Modifier
 -import androidx.compose.ui.draw.clip
 -import androidx.compose.ui.draw.rotate
 -import androidx.compose.ui.geometry.CornerRadius
 -import androidx.compose.ui.geometry.RoundRect
 -import androidx.compose.ui.graphics.ClipOp
-@@ -53 +37,0 @@ import androidx.compose.ui.graphics.Color
+@@ -53 +36,0 @@ import androidx.compose.ui.graphics.Color
 -import androidx.compose.ui.graphics.Path
-@@ -55,4 +38,0 @@ import androidx.compose.ui.graphics.RectangleShape
+@@ -55,4 +37,0 @@ import androidx.compose.ui.graphics.RectangleShape
 -import androidx.compose.ui.graphics.drawscope.clipPath
 -import androidx.compose.ui.graphics.painter.Painter
 -import androidx.compose.ui.graphics.vector.ImageVector
 -import androidx.compose.ui.layout.onSizeChanged
-@@ -60 +39,0 @@ import androidx.compose.ui.platform.LocalContext
+@@ -60 +38,0 @@ import androidx.compose.ui.platform.LocalContext
 -import androidx.compose.ui.platform.LocalDensity
-@@ -65 +43,0 @@ import androidx.compose.ui.res.stringResource
+@@ -65 +42,0 @@ import androidx.compose.ui.res.stringResource
 -import androidx.compose.ui.res.vectorResource
-@@ -68 +45,0 @@ import androidx.compose.ui.text.style.TextAlign
+@@ -68 +44,0 @@ import androidx.compose.ui.text.style.TextAlign
 -import androidx.compose.ui.unit.IntSize
-@@ -70,6 +46,0 @@ import androidx.compose.ui.unit.dp
+@@ -70,6 +45,0 @@ import androidx.compose.ui.unit.dp
 -import androidx.compose.ui.viewinterop.AndroidView
 -import androidx.constraintlayout.compose.ConstraintLayout
 -import androidx.constraintlayout.compose.Dimension
 -import androidx.core.content.ContextCompat
 -import androidx.lifecycle.compose.LocalLifecycleOwner
 -import co.electriccoin.zcash.spackle.Twig
+@@ -77,2 +47,3 @@ import co.electriccoin.zcash.ui.R
+-import co.electriccoin.zcash.ui.design.component.SmallTopAppBar
+-import co.electriccoin.zcash.ui.design.component.TopAppBarBackNavigation
++import co.electriccoin.zcash.ui.screen.scan.ScanTopAppBar
++import androidx.compose.ui.draw.alpha
++import androidx.compose.ui.semantics.clearAndSetSemantics
 @@ -92 +62,0 @@ import co.electriccoin.zcash.ui.screen.scan.ScanValidationState
 -import co.electriccoin.zcash.ui.screen.scan.util.QrCodeAnalyzerImpl
 @@ -101,5 +70,0 @@ import com.google.accompanist.permissions.shouldShowRationale
@@ -91597,7 +91637,36 @@ index 0c8321986..f32c6e7f0 100644
 -import kotlinx.coroutines.flow.callbackFlow
 -import kotlinx.coroutines.flow.flow
 -import kotlinx.coroutines.guava.await
-@@ -299,12 +263,0 @@ private fun ScanTopAppBar(
+@@ -156 +121,2 @@ fun ScanKeystoneView(
+-        Box {
++        Column(Modifier.background(ZcashTheme.colors.cameraDisabledBackgroundColor)) {
++            if (scanState != ScanScreenState.Scanning) ScanTopAppBar(onBack)
+@@ -179,5 +144,0 @@ fun ScanKeystoneView(
+-
+-            ScanTopAppBar(
+-                onBack = onBack,
+-                showBack = scanState != ScanScreenState.Scanning,
+-            )
+@@ -280,31 +240,0 @@ fun ScanBottomItems(
+-@Composable
+-private fun ScanTopAppBar(
+-    onBack: () -> Unit,
+-    showBack: Boolean
+-) {
+-    SmallTopAppBar(
+-        navigationAction = {
+-            if (showBack) {
+-                TopAppBarBackNavigation(
+-                    backText = stringResource(id = R.string.general_back).uppercase(),
+-                    backContentDescriptionText = stringResource(R.string.general_back),
+-                    onBack = onBack
+-                )
+-            }
+-        },
+-        colors = ZcashTheme.colors.transparentTopAppBarColors,
+-    )
+-}
+-
 -const val CAMERA_TRANSLUCENT_BORDER = 0.5f
 -
 -data class FramePosition(
@@ -91610,7 +91679,7 @@ index 0c8321986..f32c6e7f0 100644
 -    val height: Float = bottom - top
 -}
 -
-@@ -355,8 +307,0 @@ private fun ScanMainContent(
+@@ -355,8 +284,0 @@ private fun ScanMainContent(
 -    val density = LocalDensity.current
 -
 -    val decreaseCutoutSizeByPx = with(density) { 3.dp.toPx() }
@@ -91619,7 +91688,7 @@ index 0c8321986..f32c6e7f0 100644
 -    var scanFrameLayoutSize by remember { mutableStateOf<IntSize?>(null) }
 -    var scanFrameLayoutSizeWindow by remember { mutableStateOf<IntSize?>(null) }
 -
-@@ -365,138 +310,18 @@ private fun ScanMainContent(
+@@ -365,82 +287,19 @@ private fun ScanMainContent(
 -    ConstraintLayout(modifier = modifier) {
 -        val cutoutWidth by remember {
 -            derivedStateOf {
@@ -91702,7 +91771,26 @@ index 0c8321986..f32c6e7f0 100644
 -                    ) {
 -                        drawRect(Color.Black.copy(alpha = CAMERA_TRANSLUCENT_BORDER))
 -                    }
--                }
++    onScanStateChange(scanState)
++    val scanning = scanState == ScanScreenState.Scanning
++    ScanViewport(
++        modifier = modifier,
++        inset = 66.dp,
++        scanning = scanning,
++        camera = { framePosition ->
++            if (!LocalInspectionMode.current) {
++                if (E2eKeystoneQrFrameSource.isEnabled(LocalContext.current)) {
++                    E2eKeystoneQrFrameSource.Compose(onScan = onScan)
++                } else {
++                    ScanCameraView(
++                        framePosition = framePosition,
++                        isTorchOn = isTorchOn,
++                        onScan = onScan,
++                        permissionState = permissionState,
++                        deliveries = { frames -> frames.filterNotNull().withVisibleFrameRetries() },
++                        setScanState = setScanState,
++                    )
+@@ -448,10 +307,13 @@ private fun ScanMainContent(
 -
 -                Row(
 -                    modifier =
@@ -91713,7 +91801,20 @@ index 0c8321986..f32c6e7f0 100644
 -                                y = with(density) { framePosition.top.toDp() - 84.dp }
 -                            ),
 -                    horizontalArrangement = Arrangement.Center
--                ) {
++            }
++        },
++    ) {
++        if (scanning) {
++            Row(
++                modifier =
++                    Modifier.fillMaxWidth().padding(bottom = 8.dp),
++                horizontalArrangement = Arrangement.Center
++            ) {
++                // Reserve progress space so the target stays fixed as a multipart scan starts.
++                Column(
++                    modifier = if (state.progress == null) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier,
++                    horizontalAlignment = Alignment.CenterHorizontally
+@@ -459,12 +321,6 @@ private fun ScanMainContent(
 -                    if (state.progress != null) {
 -                        Column(
 -                            horizontalAlignment = Alignment.CenterHorizontally
@@ -91726,7 +91827,13 @@ index 0c8321986..f32c6e7f0 100644
 -                            )
 -
 -                            Spacer(Modifier.height(8.dp))
--
++                    Text(
++                        text = "${state.progress ?: 0}%",
++                        style = ZashiTypography.textMd,
++                        fontWeight = FontWeight.SemiBold,
++                        color = ZashiColors.Text.textPrimary
++                    )
+@@ -472,9 +328 @@ private fun ScanMainContent(
 -                            ZashiLinearProgressIndicator(
 -                                modifier = Modifier.padding(horizontal = 100.dp),
 -                                progress = state.progress / 100f,
@@ -91736,7 +91843,8 @@ index 0c8321986..f32c6e7f0 100644
 -                        }
 -                    }
 -                }
--
++                    Spacer(Modifier.height(8.dp))
+@@ -482,21 +330,5 @@ private fun ScanMainContent(
 -                Row(
 -                    modifier =
 -                        Modifier
@@ -91758,26 +91866,12 @@ index 0c8321986..f32c6e7f0 100644
 -                        onClick = {
 -                            setIsTorchOn(!isTorchOn)
 -                        }
-+    onScanStateChange(scanState)
-+    val scanning = scanState == ScanScreenState.Scanning
-+    ScanViewport(
-+        modifier = modifier,
-+        inset = 66.dp,
-+        scanning = scanning,
-+        camera = { framePosition ->
-+            if (!LocalInspectionMode.current) {
-+                if (E2eKeystoneQrFrameSource.isEnabled(LocalContext.current)) {
-+                    E2eKeystoneQrFrameSource.Compose(onScan = onScan)
-+                } else {
-+                    ScanCameraView(
-+                        framePosition = framePosition,
-+                        isTorchOn = isTorchOn,
-+                        onScan = onScan,
-+                        permissionState = permissionState,
-+                        deliveries = { frames -> frames.filterNotNull().withVisibleFrameRetries() },
-+                        setScanState = setScanState,
-@@ -506,59 +331,4 @@ private fun ScanMainContent(
--
++                    ZashiLinearProgressIndicator(
++                        modifier = Modifier.padding(horizontal = 100.dp),
++                        progress = (state.progress ?: 0) / 100f,
++                        size = ZashiLinearProgressIndicatorDefaults.keystoneSize(),
++                        colors = ZashiLinearProgressIndicatorDefaults.keystoneColors()
+@@ -507,58 +339 @@ private fun ScanMainContent(
 -            ScanScreenState.Failed -> {
 -                onScanStateChange(ScanScreenState.Failed)
 -            }
@@ -91836,28 +91930,13 @@ index 0c8321986..f32c6e7f0 100644
 -                onBack = onBack,
 -                onOpenSettings = onOpenSettings,
 -                scanState = scanState,
-+        },
-+    ) {
-+        if (scanning) {
 +            Row(
-@@ -566,4 +336,12 @@ private fun ScanMainContent(
+@@ -566,91 +341,15 @@ private fun ScanMainContent(
 -                    Modifier
 -                        .fillMaxWidth()
 -                        .padding(
 -                            horizontal = 24.dp
-+                    Modifier.fillMaxWidth().padding(bottom = 8.dp),
-+                horizontalArrangement = Arrangement.Center
-+            ) {
-+                if (state.progress != null) {
-+                    Column(
-+                        horizontalAlignment = Alignment.CenterHorizontally
-+                    ) {
-+                        Text(
-+                            text = "${state.progress}%",
-+                            style = ZashiTypography.textMd,
-+                            fontWeight = FontWeight.SemiBold,
-+                            color = ZashiColors.Text.textPrimary
-@@ -571,66 +348,0 @@ private fun ScanMainContent(
+-                        )
 -            )
 -        }
 -    }
@@ -91924,7 +92003,7 @@ index 0c8321986..f32c6e7f0 100644
 -        )
 -    }
 -}
-@@ -638,39 +350 @@ fun ScanFrame(modifier: Modifier = Modifier) {
+-
 -@OptIn(ExperimentalPermissionsApi::class)
 -@Suppress("LongMethod")
 -@Composable
@@ -91944,10 +92023,25 @@ index 0c8321986..f32c6e7f0 100644
 -        if (permissionState.status.isGranted) {
 -            remember {
 -                flow<ProcessCameraProvider> { emit(ProcessCameraProvider.getInstance(context).await()) }
--            }
++                    Modifier.fillMaxWidth().padding(bottom = 8.dp),
++                horizontalArrangement = Arrangement.Center
++            ) {
++                ScanImageButton(
++                    painter =
++                        if (isTorchOn) {
++                            painterResource(R.drawable.ic_scan_torch_off)
++                        } else {
++                            painterResource(R.drawable.ic_scan_torch)
++                        },
++                    contentDescription = stringResource(id = R.string.scan_keystone_torch_content_description),
++                    onClick = {
++                        setIsTorchOn(!isTorchOn)
++                    }
++                )
+@@ -658,2 +356,0 @@ fun ScanCameraView(
 -        } else {
 -            null
--        }
+@@ -661,57 +358,6 @@ fun ScanCameraView(
 -
 -    val collectedCameraProvider = cameraProviderFlow?.collectAsState(initial = null)?.value
 -
@@ -91964,8 +92058,7 @@ index 0c8321986..f32c6e7f0 100644
 -                .Builder()
 -                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
 -                .build()
-+                        Spacer(Modifier.height(8.dp))
-@@ -678,20 +352,6 @@ fun ScanCameraView(
+-
 -        AndroidView(
 -            factory = { factoryContext ->
 -                val previewView =
@@ -91986,13 +92079,7 @@ index 0c8321986..f32c6e7f0 100644
 -                val preview =
 -                    androidx.camera.core.Preview.Builder().build().apply {
 -                        setSurfaceProvider(previewView.surfaceProvider)
-+                        ZashiLinearProgressIndicator(
-+                            modifier = Modifier.padding(horizontal = 100.dp),
-+                            progress = state.progress / 100f,
-+                            size = ZashiLinearProgressIndicatorDefaults.keystoneSize(),
-+                            colors = ZashiLinearProgressIndicatorDefaults.keystoneColors()
-+                        )
-@@ -699,15 +358,0 @@ fun ScanCameraView(
+-                    }
 -
 -                runCatching {
 -                    // We must unbind the use-cases before rebinding them
@@ -92008,15 +92095,24 @@ index 0c8321986..f32c6e7f0 100644
 -                }.onFailure {
 -                    Twig.error { "Scan QR failed in bind phase with: ${it.message}" }
 -                    setScanState(ScanScreenState.Failed)
-@@ -715,16 +359,0 @@ fun ScanCameraView(
+-                }
 -
 -                previewView
 -            },
--            modifier =
--                Modifier
++        ScanBottomItems(
++            state = state,
++            validationResult = validationResult,
++            onBack = onBack,
++            onOpenSettings = onOpenSettings,
++            scanState = scanState,
+@@ -720,2 +366,4 @@ fun ScanCameraView(
 -                    .fillMaxSize()
 -                    .testTag(ScanTag.CAMERA_VIEW)
--        )
++                    .fillMaxWidth()
++                    .padding(
++                        horizontal = 24.dp
++                    )
+@@ -723,38 +370,0 @@ fun ScanCameraView(
 -
 -        imageAnalysis
 -            .qrCodeFlow(
@@ -92025,7 +92121,7 @@ index 0c8321986..f32c6e7f0 100644
 -            .value
 -            ?.let {
 -                onScan(it)
-@@ -732,8 +360,0 @@ fun ScanCameraView(
+-            }
 -    }
 -}
 -
@@ -92034,7 +92130,7 @@ index 0c8321986..f32c6e7f0 100644
 -@Composable
 -fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
 -    val context = LocalContext.current
-@@ -741,12 +362,15 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
+-
 -    return remember {
 -        callbackFlow {
 -            setAnalyzer(
@@ -92047,40 +92143,14 @@ index 0c8321986..f32c6e7f0 100644
 -                        // after the view goes away.  Collection needs to occur within the Compose lifecycle
 -                        // to make this not be a problem.
 -                        trySend(result)
-+            Row(
-+                modifier =
-+                    Modifier.fillMaxWidth().padding(bottom = 8.dp),
-+                horizontalArrangement = Arrangement.Center
-+            ) {
-+                ScanImageButton(
-+                    painter =
-+                        if (isTorchOn) {
-+                            painterResource(R.drawable.ic_scan_torch_off)
-+                        } else {
-+                            painterResource(R.drawable.ic_scan_torch)
-+                        },
-+                    contentDescription = stringResource(id = R.string.scan_keystone_torch_content_description),
-+                    onClick = {
-+                        setIsTorchOn(!isTorchOn)
-@@ -755,4 +378,0 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
+-                    }
+-                )
 -            )
 -
 -            awaitClose {
 -                // Nothing to close
-@@ -760,0 +381,13 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
-+        ScanBottomItems(
-+            state = state,
-+            validationResult = validationResult,
-+            onBack = onBack,
-+            onOpenSettings = onOpenSettings,
-+            scanState = scanState,
-+            modifier =
-+                Modifier
-+                    .fillMaxWidth()
-+                    .padding(
-+                        horizontal = 24.dp
-+                    )
-+        )
+-            }
+-        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystonePCZTViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystonePCZTViewModel.kt
 index 02557c26e..8f503dd5c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystonePCZTViewModel.kt
@@ -111145,10 +111215,10 @@ index 000000000..d8ce18e2b
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/ScanWarningTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/ScanWarningTest.kt
 new file mode 100644
-index 000000000..09893b521
+index 000000000..1e73a335e
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/ScanWarningTest.kt
-@@ -0,0 +1,144 @@
+@@ -0,0 +1,165 @@
 +package co.electriccoin.zcash.ui
 +
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -111156,6 +111226,7 @@ index 000000000..09893b521
 +import androidx.compose.ui.test.onNodeWithText
 +import androidx.compose.ui.test.performClick
 +import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.performScrollTo
 +import androidx.compose.ui.test.click
 +import androidx.compose.ui.test.onNodeWithTag
 +import co.electriccoin.zcash.ui.screen.scan.ScanTag
@@ -111186,7 +111257,13 @@ index 000000000..09893b521
 +
 +    @Test
 +    @Config(qualifiers = "es-w320dp-h640dp")
-+    fun cameraFreeImportShowsImageFeedbackAndPaymentPasteWithoutSettings() {
++    fun cameraFreeImportShowsImageFeedbackAndPaymentPasteWithoutSettings() = verifyFallback()
++
++    @Test
++    @Config(qualifiers = "w640dp-h320dp-land")
++    fun fallbackWarningClearsTheBackButtonInShortWindows() = verifyFallback()
++
++    private fun verifyFallback() {
 +        val events = mutableListOf<String>()
 +        val feedback = androidx.compose.runtime.mutableStateOf(ScanValidationState.INVALID_IMAGE)
 +        val host = SnackbarHostState()
@@ -111210,13 +111287,17 @@ index 000000000..09893b521
 +            }
 +        }
 +        val app = RuntimeEnvironment.getApplication()
-+        compose.onNodeWithText(app.getString(R.string.scan_invalidImage)).assertIsDisplayed()
++        val back = compose.onNodeWithContentDescription(app.getString(R.string.general_back))
++            .fetchSemanticsNode().boundsInRoot
++        val warning = compose.onNodeWithText(app.getString(R.string.scan_invalidImage))
++            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
++        kotlin.test.assertTrue(warning.top >= back.bottom)
 +        compose.runOnIdle { feedback.value = ScanValidationState.UNAVAILABLE }
 +        compose.onNodeWithText(app.getString(R.string.scan_check_unavailable)).assertIsDisplayed()
 +        compose.onNodeWithText(app.getString(R.string.scan_invalidImage)).assertDoesNotExist()
 +        compose.onNodeWithText(app.getString(R.string.scan_openSettings)).assertDoesNotExist()
-+        compose.onNodeWithText(app.getString(R.string.scan_open_qr_image)).assertIsDisplayed().performClick()
-+        compose.onNodeWithText(app.getString(R.string.scan_pasteLink)).assertIsDisplayed().performClick()
++        compose.onNodeWithText(app.getString(R.string.scan_open_qr_image)).performScrollTo().assertIsDisplayed().performClick()
++        compose.onNodeWithText(app.getString(R.string.scan_pasteLink)).performScrollTo().assertIsDisplayed().performClick()
 +        assertEquals(listOf("image", "paste"), events)
 +    }
 +
@@ -111252,7 +111333,13 @@ index 000000000..09893b521
 +
 +    @Test
 +    @Config(qualifiers = "w740dp-h360dp-land")
-+    fun shortWindowShowsKeystoneProgressAndTorch() {
++    fun shortWindowShowsKeystoneProgressAndTorch() = verifyStableTarget()
++
++    @Test
++    fun portraitKeepsKeystoneTargetDuringProgress() = verifyStableTarget()
++
++    private fun verifyStableTarget() {
++        val percent = androidx.compose.runtime.mutableStateOf<Int?>(null)
 +        val host = SnackbarHostState()
 +        compose.setContent {
 +            CompositionLocalProvider(LocalInspectionMode provides true) {
@@ -111263,12 +111350,16 @@ index 000000000..09893b521
 +                    onOpenSettings = {},
 +                    onScanStateChange = {},
 +                    validationResult = ScanValidationState.NONE,
-+                    state = ScanKeystoneState(message = stringRes("Scan signature"), progress = 50),
++                    state = ScanKeystoneState(message = stringRes("Scan signature"), progress = percent.value),
 +                )
 +            }
 +        }
++        compose.onNodeWithText("0%").assertDoesNotExist()
++        val initial = compose.onNodeWithTag(ScanTag.QR_FRAME).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
++        compose.runOnIdle { percent.value = 50 }
 +        val frame = compose.onNodeWithTag(ScanTag.QR_FRAME).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
 +        val progress = compose.onNodeWithText("50%").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
++        assertEquals(initial, frame)
 +        kotlin.test.assertTrue(frame.bottom <= progress.top)
 +        val app = RuntimeEnvironment.getApplication()
 +        compose.onNodeWithContentDescription(app.getString(R.string.scan_keystone_torch_content_description))

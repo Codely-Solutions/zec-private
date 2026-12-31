@@ -5,7 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -105,7 +105,8 @@ fun ScanView(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { _ ->
-        Box {
+        Column(Modifier.background(ZcashTheme.colors.cameraDisabledBackgroundColor)) {
+            if (scanState != ScanScreenState.Scanning) ScanTopAppBar(onBack)
             ScanMainContent(
                 validationResult = validationResult,
                 onScan = onScan,
@@ -135,29 +136,19 @@ fun ScanView(
                         )
                 // Intentionally omitting paddingValues to have edge to edge design
             )
-
-            ScanTopAppBar(
-                onBack = onBack,
-                showBack = scanState != ScanScreenState.Scanning,
-            )
         }
     }
 }
 
 @Composable
-private fun ScanTopAppBar(
-    onBack: () -> Unit,
-    showBack: Boolean
-) {
+internal fun ScanTopAppBar(onBack: () -> Unit) {
     SmallTopAppBar(
         navigationAction = {
-            if (showBack) {
-                TopAppBarBackNavigation(
-                    backText = stringResource(id = R.string.general_back).uppercase(),
-                    backContentDescriptionText = stringResource(R.string.general_back),
-                    onBack = onBack
-                )
-            }
+            TopAppBarBackNavigation(
+                backText = stringResource(id = R.string.general_back).uppercase(),
+                backContentDescriptionText = stringResource(R.string.general_back),
+                onBack = onBack
+            )
         },
         colors = ZcashTheme.colors.transparentTopAppBarColors,
     )
