@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -197,7 +198,7 @@ internal val SwapStatus?.quoteInDetails
     get() = this == SwapStatus.REFUNDED || this == SwapStatus.INCOMPLETE_DEPOSIT
 
 @Composable
-internal fun SwapSummary(status: SwapStatus?, quote: SwapQuoteHeaderState?, message: ZashiMessageState?) {
+internal fun ColumnScope.SwapSummary(status: SwapStatus?, quote: SwapQuoteHeaderState?, message: ZashiMessageState?) {
     if (status == SwapStatus.INCOMPLETE_DEPOSIT) {
         message?.let {
             ZashiMessage(it)

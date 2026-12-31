@@ -2341,7 +2341,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/ReceiveShielded.kt": "aba85c2772ff5a9ac03746cd2c5be2346cf14b744327d05f25cd8edbaebcefa9",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/ReceiveTransparent.kt": "6e92aba5885cb4b8faf45f095d242ba6e7ebef68aa49064daf6be7dc9707ec1f",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendShielded.kt": "211287af59655f89f36676818f82432847b17704cccf91528fd5f68974c999d3",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt": "06b3fe814474b1332dc5125be61e9c3cd042b63f5c3e93754672e6ea61aa8ab0",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt": "daea3364bcf0dcaba9fe88493a29355760ef59db97220ea7fe57342e872ad6dc",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendTransparent.kt": "37905d7bfdfabc25e04524b1461647321f739082df9e5ff655e889c00ad80d41",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/Shielding.kt": "228eef273be3ea192461b50d547ed4aa75b34075dc98a4e6bc20e10412652ecd",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/TransactionDetailInfoState.kt": "f3da8efb90ee74244ae740e66c3587d147e7198d41c9371eee15abb0e8a3900d",
