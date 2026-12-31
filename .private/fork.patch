@@ -146815,7 +146815,7 @@ index 73415ae6a..ac2669e4e 100644
 +        scope.backgroundScope.launch(UnconfinedTestDispatcher(scope.testScheduler)) { vm.state.collect {} }
 +        scope.backgroundScope.launch(UnconfinedTestDispatcher(scope.testScheduler)) { vm.cancelState.collect {} }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeVMTest.kt
-index 84ae9d368..f2a25f997 100644
+index 84ae9d368..2272e962f 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeVMTest.kt
 @@ -9,0 +10,3 @@ import co.electriccoin.zcash.ui.R
@@ -146865,22 +146865,23 @@ index 84ae9d368..f2a25f997 100644
 -                    account = viewOnlyAccount(),
 +                    selection = selection,
 +                    account = original,
-@@ -161,0 +172,5 @@ class QrCodeVMTest {
+@@ -161,0 +172,6 @@ class QrCodeVMTest {
 +            fun notice(name: String) = stringRes(R.string.receive_named_notice, stringRes(name), stringRes("View only"))
 +            assertEquals(notice("Savings"), assertIs<QrCodeState.Prepared>(shielded.state.value).receiverNotice)
 +            assertEquals(notice("Savings"), assertIs<QrCodeState.Prepared>(transparent.state.value).receiverNotice)
 +            selection.value = listOf(original.copy(name = stringRes("Travel"), customName = "Travel"))
++            advanceUntilIdle()
 +            assertEquals(notice("Travel"), assertIs<QrCodeState.Prepared>(shielded.state.value).receiverNotice)
-@@ -167 +182 @@ class QrCodeVMTest {
+@@ -167 +183 @@ class QrCodeVMTest {
 -    fun missingSaplingAddressStaysLoading() =
 +    fun missingSaplingAddressDoesNotSubstituteAnotherReceiver() =
-@@ -171 +186 @@ class QrCodeVMTest {
+@@ -171 +187 @@ class QrCodeVMTest {
 -            assertIs<QrCodeState.Loading>(vm.state.value)
 +            assertIs<QrCodeState.Unavailable>(vm.state.value)
-@@ -175 +190 @@ class QrCodeVMTest {
+@@ -175 +191 @@ class QrCodeVMTest {
 -    fun backNavigatesBack() =
 +    fun backWhileUnavailableIsLimitedToTheDisplayedVisit() =
-@@ -178,5 +193,18 @@ class QrCodeVMTest {
+@@ -178,5 +194,18 @@ class QrCodeVMTest {
 -            val vm = startedVm(router = router)
 -
 -            assertIs<QrCodeState.Prepared>(vm.state.value).onBack()
@@ -146904,7 +146905,7 @@ index 84ae9d368..f2a25f997 100644
 +            vm.onBack(entry.id, visit)
 +            assertNull(router.pending)
 +            assertEquals(0, router.backCount)
-@@ -184,0 +213,39 @@ class QrCodeVMTest {
+@@ -184,0 +214,39 @@ class QrCodeVMTest {
 +    @Test
 +    fun retainedQrCannotCopyOrShareAfterAccountOrVisitChanges() = runTest(dispatcher) {
 +        val selection = MutableStateFlow<List<WalletAccount>?>(listOf(zashiAccount()))
@@ -146944,9 +146945,9 @@ index 84ae9d368..f2a25f997 100644
 +        coVerify(exactly = 1) { share(any(), any(), any(), any(), any(), any()) }
 +    }
 +
-@@ -230,0 +298 @@ class QrCodeVMTest {
+@@ -230,0 +299 @@ class QrCodeVMTest {
 +        selection: MutableStateFlow<List<WalletAccount>?> = MutableStateFlow(listOf(account)),
-@@ -232,4 +300,4 @@ class QrCodeVMTest {
+@@ -232,4 +301,4 @@ class QrCodeVMTest {
 -        val observeSelectedWalletAccount =
 -            mockk<ObserveSelectedWalletAccountUseCase> {
 -                every { require() } returns flowOf(account)
@@ -146955,16 +146956,16 @@ index 84ae9d368..f2a25f997 100644
 +            every { allAccounts } returns selection
 +            every { selectionRevision } returns 0L
 +        }
-@@ -238 +306,3 @@ class QrCodeVMTest {
+@@ -238 +307,3 @@ class QrCodeVMTest {
 -                observeSelectedWalletAccount = observeSelectedWalletAccount,
 +                accounts = accounts,
 +                access = AppAccessSession().apply { unlock() },
 +                wallet = WalletWriteAccess(),
-@@ -244,0 +315 @@ class QrCodeVMTest {
+@@ -244,0 +316 @@ class QrCodeVMTest {
 +        vm.visit.value = ScreenVisit()
-@@ -265,0 +337 @@ private class FakeNavigationRouter : NavigationRouter {
+@@ -265,0 +338 @@ private class FakeNavigationRouter : NavigationRouter {
 +    var pending: ((NavBackStackEntry?) -> NavigationCommand?)? = null
-@@ -287 +359,3 @@ private class FakeNavigationRouter : NavigationRouter {
+@@ -287 +360,3 @@ private class FakeNavigationRouter : NavigationRouter {
 -    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
 +    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
 +        pending = block

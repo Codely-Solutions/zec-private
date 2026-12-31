@@ -173,6 +173,7 @@ class QrCodeVMTest {
             assertEquals(notice("Savings"), assertIs<QrCodeState.Prepared>(shielded.state.value).receiverNotice)
             assertEquals(notice("Savings"), assertIs<QrCodeState.Prepared>(transparent.state.value).receiverNotice)
             selection.value = listOf(original.copy(name = stringRes("Travel"), customName = "Travel"))
+            advanceUntilIdle()
             assertEquals(notice("Travel"), assertIs<QrCodeState.Prepared>(shielded.state.value).receiverNotice)
             assertEquals(VIEW_ONLY_SHIELDED, assertIs<QrCodeState.Prepared>(shielded.state.value).title)
             assertEquals(VIEW_ONLY_TRANSPARENT, assertIs<QrCodeState.Prepared>(transparent.state.value).title)
