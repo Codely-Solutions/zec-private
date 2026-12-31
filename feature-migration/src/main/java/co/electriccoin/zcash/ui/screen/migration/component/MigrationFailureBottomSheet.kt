@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
+import androidx.compose.runtime.rememberUpdatedState
+import co.electriccoin.zcash.ui.design.component.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -34,7 +37,19 @@ fun MigrationFailureBottomSheet(state: MigrationTransferFailureState?, keystoneS
         DesignR.string.migrationFailureSheet_title
     }
     val dismiss = if (keystoneSigning) DesignR.string.general_back else DesignR.string.migration_common_dismiss
-    ZashiModalBottomSheet(onDismissRequest = state.onDismiss) {
+    // A swipe must not remove the only controls before navigation confirms the exit.
+    val dismissAction = rememberUpdatedState(state.onDismiss)
+    val sheet = rememberModalBottomSheetState(
+        confirmValueChange = { value ->
+            if (keystoneSigning && value == SheetValue.Hidden) {
+                dismissAction.value()
+                false
+            } else {
+                true
+            }
+        }
+    )
+    ZashiModalBottomSheet(onDismissRequest = state.onDismiss, sheetState = sheet) {
         Column(modifier = Modifier.padding(24.dp)) {
             Text(
                 text = stringRes(title).getValue(),

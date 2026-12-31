@@ -4,6 +4,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import cash.z.ecc.android.sdk.TransferResult
 import co.electriccoin.zcash.ui.common.model.migration.MigrationTransferFailureState
 import co.electriccoin.zcash.ui.common.model.migration.migrationFailureMessage
@@ -34,7 +36,15 @@ class MigrationFailureSheetTest {
         compose.onNodeWithText("Keystone signing stopped").assertIsDisplayed()
         compose.onNodeWithText("The plan or account changed", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Retry", ignoreCase = true).assertDoesNotExist()
-        compose.onNodeWithText("Back", ignoreCase = true).performClick()
+        compose.onNodeWithText("Keystone signing stopped").performTouchInput {
+            swipeDown(startY = centerY, endY = centerY + 600f)
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertTrue(closed)
+            closed = false
+        }
+        compose.onNodeWithText("Back", ignoreCase = true).assertIsDisplayed().performClick()
         compose.runOnIdle { assertTrue(closed) }
     }
 

@@ -25,7 +25,7 @@ fun MigrationKeystoneSignScreen(args: MigrationKeystoneSignArgs, entryId: String
         onPauseOrDispose { vm.setVisit(null) }
     }
     val state by vm.state.collectAsStateWithLifecycle()
-    val failureSheet by vm.failureSheet.collectAsStateWithLifecycle()
+    val failureSheet by vm.visibleFailure.collectAsStateWithLifecycle(initialValue = null)
     if (failureSheet == null) {
         BackHandler(state != null) { state?.onBack?.invoke() }
         state?.let { SignKeystoneTransactionView(it) }

@@ -84,7 +84,15 @@ class MigrationKeystoneSignVM(
     // the first buildBatch() succeeds. totalRounds is always >= 1 once non-null.
     private val roundInfo = MutableStateFlow<Pair<Int, Int>?>(null)
 
-    val failureSheet = MutableStateFlow<MigrationTransferFailureState?>(null)
+    internal val failureSheet = MutableStateFlow<MigrationTransferFailureState?>(null)
+    internal val visibleFailure = combine(visits, failureSheet) { visit, sheet ->
+        if (visit == null || sheet == null) return@combine null
+        fun allowed() = visits.value === visit && failureSheet.value === sheet && !visit.navigating
+        sheet.copy(
+            onRetry = sheet.onRetry?.let { retry -> { if (allowed()) retry() } },
+            onDismiss = { if (allowed()) sheet.onDismiss() },
+        )
+    }
 
     init {
         buildBatch()
@@ -243,11 +251,17 @@ class MigrationKeystoneSignVM(
         )
 
     private fun reject(displayed: SigningRound?): NavigationCommand? {
-        if (dismissed || (displayed != null && !canUse(displayed))) return null
+        if (dismissed) return null
+        val current = displayed?.let { shown ->
+            // QR preparation can finish between pressing Back and delivery.
+            val latest = activeRound?.takeIf { it.attempt === shown.attempt } ?: return null
+            if (!canUse(latest)) return null
+            latest
+        }
         dismissed = true
         build?.cancel()
-        if (displayed != null && pendingSchedule.clearIfCurrent(displayed.owner.accountKey, displayed.schedule)) {
-            displayed.pczts?.let { pendingKeystonePczts.clearIfCurrent(displayed.owner.accountKey, it) }
+        if (current != null && pendingSchedule.clearIfCurrent(current.owner.accountKey, current.schedule)) {
+            current.pczts?.let { pendingKeystonePczts.clearIfCurrent(current.owner.accountKey, it) }
         }
         return NavigationCommand.Back
     }
@@ -268,6 +282,7 @@ class MigrationKeystoneSignVM(
         val owner: MigrationWriteOwner,
         val schedule: MigrationSchedule,
         val pczts: PendingKeystoneMigrationPczts?,
+        val attempt: Any = Any(),
     ) {
         fun scan(mode: co.electriccoin.zcash.ui.common.model.migration.MigrationMode): NavigationCommand {
             val route = MigrationKeystoneScanArgs(mode, pczts?.scanId, owner.walletGeneration, owner.selectionRevision)
@@ -389,7 +404,7 @@ class MigrationKeystoneSignVM(
             accumulatedTransferSigned = accumulatedTransferSigned,
         )
         pendingKeystonePczts.set(accountKeyId, pczts)
-        activeRound = SigningRound(owner, sched, pczts)
+        activeRound = round.copy(pczts = pczts)
         val totalRounds =
             keystoneBatchTotalRounds(
                 hasSplit = splitUnsignedPczt != null,

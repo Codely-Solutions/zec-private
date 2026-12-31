@@ -44,6 +44,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -160,10 +162,12 @@ abstract class MigrationSigningFixture {
 
         override fun backTo(route: KClass<*>) = Unit
 
+        var gate: CompletableDeferred<Unit>? = null
         var skipDelivery = false
         var beforeDelivery: () -> Unit = {}
 
         override suspend fun sendVisit(block: (NavBackStackEntry?) -> NavigationCommand?) {
+            gate?.await()
             if (skipDelivery) return
             val entry = mockk<NavBackStackEntry> { every { id } returns "sign" }
             val command = block(entry) as? NavigationCommand.FromEntry ?: return
@@ -532,6 +536,55 @@ class MigrationKeystoneSignNavigationTest : MigrationSigningFixture() {
     // -------------------------------------------------------------------------
     // onReject / back / cancel behavior
     // -------------------------------------------------------------------------
+
+    @Test
+    fun oldDismissalCannotCloseANewVisitAndTimeoutKeepsTheFailureVisible() = runTest {
+        val router = FakeNavigationRouter()
+        val vm = vm(
+            fakeSdk(), PendingMigrationScheduleRepositoryImpl(), PendingKeystoneMigrationPcztsRepositoryImpl(), router
+        )
+        val collect = launch { vm.state.collect {} }
+        advanceUntilIdle()
+        val old = assertNotNull(vm.visibleFailure.first())
+        vm.setVisit(null)
+        vm.setVisit("sign")
+        old.onDismiss()
+        assertEquals(0, router.backCount)
+        router.skipDelivery = true
+        assertNotNull(vm.visibleFailure.first()).onDismiss()
+        advanceUntilIdle()
+        router.skipDelivery = false
+        assertNotNull(vm.visibleFailure.first()).onDismiss()
+        assertEquals(1, router.backCount)
+        collect.cancel()
+    }
+
+    @Test
+    fun backDuringPreparationAlsoRejectsTheCompletedQrOfTheSameRound() = runTest {
+        val build = CompletableDeferred<Unit>()
+        val delivery = CompletableDeferred<Unit>()
+        val sdk = fakeSdk()
+        coEvery { sdk.buildKeystoneSignBatchQrParts(any(), any(), any(), any()) } coAnswers {
+            build.await()
+            listOf("frame")
+        }
+        val plans = plan()
+        val rounds = PendingKeystoneMigrationPcztsRepositoryImpl()
+        val router = FakeNavigationRouter().apply { gate = delivery }
+        val vm = vm(sdk, plans, rounds, router)
+        val collect = launch { vm.state.collect {} }
+        runCurrent()
+        assertNotNull(vm.state.value).onBack()
+        build.complete(Unit)
+        runCurrent()
+        assertNotNull(rounds.get(testAccountKeyId))
+        delivery.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(1, router.backCount)
+        assertNull(plans.peek(testAccountKeyId))
+        assertNull(rounds.get(testAccountKeyId))
+        collect.cancel()
+    }
 
     @Test
     fun interruptedRejectionLeavesTheRoundAvailableForAnotherAttempt() = runTest {
