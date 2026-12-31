@@ -316,6 +316,39 @@ class MetadataDataSourceFileTest {
     }
 
     @Test
+    fun refundCorrectionsFollowProviderTimeAcrossReopen() = runTest {
+        val source = dataSource()
+        markSwap(source, "near", SwapMode.EXACT_INPUT)
+        val initial = storedSwaps().swapIds.single().lastUpdated
+        val first = initial.plusSeconds(5)
+        val later = first.plusNanos(1)
+        val delivered = mutableListOf<BigDecimal?>()
+        suspend fun report(at: Instant?, amount: BigDecimal?) = dataSource().updateSwap(
+            depositAddress = "deposit",
+            amountOutFormatted = BigDecimal.ONE,
+            status = SwapStatus.REFUNDED,
+            mode = SwapMode.EXACT_INPUT,
+            origin = swapAsset("zec", "zec"),
+            destination = swapAsset("usdc", "near"),
+            key = key,
+            refund = amount,
+            statusUpdatedAt = at,
+            onSaved = { delivered.add(it) },
+        )
+        assertTrue(report(later, BigDecimal.TEN))
+        assertFalse(report(first, BigDecimal.ZERO))
+        assertEquals(BigDecimal.TEN, storedSwaps().swapIds.single().refund)
+        assertTrue(report(null, null))
+        assertFalse(report(first, BigDecimal.ZERO))
+        assertTrue(report(later, BigDecimal.ONE))
+        assertTrue(report(later.plusSeconds(1), BigDecimal.ZERO))
+        val saved = storedSwaps().swapIds.single()
+        assertEquals(initial, saved.lastUpdated)
+        assertEquals(BigDecimal.ZERO, saved.refund)
+        assertEquals(listOf(BigDecimal.TEN, BigDecimal.TEN, BigDecimal.ONE, BigDecimal.ZERO), delivered)
+    }
+
+    @Test
     fun partialRefundCorrectsLegacySuccessButCannotReopenVerifiedSuccess() = runTest {
         val source = dataSource()
         markSwap(source, "near", SwapMode.EXACT_OUTPUT)

@@ -347,6 +347,7 @@ class MetadataRepositoryImpl(
                     key = key,
                     refund = result.refundedFormatted,
                     payoutUnconfirmed = result is UnconfirmedPayout,
+                    statusUpdatedAt = result.statusUpdatedAt,
                 ) { refund ->
                     if (result.status.isSettlement || result is UnconfirmedPayout) {
                         tracked.settlements.publish(tracked, result, refund)
@@ -354,9 +355,8 @@ class MetadataRepositoryImpl(
                 }
             }
         }
-        if (result.status != SwapStatus.REFUNDED) {
-            check(saved || !tracked.current()) { "Could not confirm the latest settlement" }
-        }
+        // Returning normally also lets the poller display the response. A refused refund must not bypass ordering.
+        check(saved || !tracked.current()) { "Could not confirm the latest settlement" }
     }
 
     override fun observeTransactionMetadata(transaction: Transaction): Flow<TransactionMetadata> {

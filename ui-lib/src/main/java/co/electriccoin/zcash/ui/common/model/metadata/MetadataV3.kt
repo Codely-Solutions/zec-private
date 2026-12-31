@@ -170,9 +170,20 @@ data class SwapMetadataV3(
     val approvedRefundHash: String? = null,
     val approvedOrigin: ApprovedSwapAsset? = null,
     val approvedDestination: ApprovedSwapAsset? = null,
+    // Keep provider precision. lastUpdated belongs to the original quote and metadata merge.
+    val providerUpdate: String? = null,
 ) {
     @Transient
     val totalFeesUsd: BigDecimal = checkNotNull(totalFeesUsdInternal ?: totalUSDFeesInternal)
+
+    internal fun newerThan(incoming: Instant?): Boolean {
+        if (incoming == null || providerUpdate == null) return false
+        return try {
+            Instant.parse(providerUpdate) > incoming
+        } catch (_: java.time.format.DateTimeParseException) {
+            false
+        }
+    }
 
     // Fresh exact-output reports can correct older clients' unverified Paid label.
     internal fun blocksStaleReport(next: SwapStatus, mode: SwapMode, unconfirmed: Boolean): Boolean {

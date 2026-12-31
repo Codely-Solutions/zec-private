@@ -194,14 +194,17 @@ class MetadataRepositoryUpdateTest {
         val saved = mockk<TransactionSwapMetadata> { every { depositAddress } returns "deposit" }
         val tracked = TrackedSwap(saved, owner, access.token()) { true }
         val remote = mockk<SwapQuoteStatus>(relaxed = true) {
+            every { statusUpdatedAt } returns null
             every { status } returns SwapStatus.EXPIRED
             every { mode } returns SwapMode.EXACT_INPUT
             every { amountOutFormatted } returns BigDecimal.ZERO
             every { refundedFormatted } returns null
         }
         coEvery {
-            metadataDataSource.updateSwap("deposit", any(), any(), any(), any(), any(), key, null, false, any())
+            metadataDataSource.updateSwap("deposit", any(), any(), any(), any(), any(), key, null, false, null, any())
         } returns false
+        assertFailsWith<IllegalStateException> { repository.updateSwap(tracked, remote) }
+        every { remote.status } returns SwapStatus.REFUNDED
         assertFailsWith<IllegalStateException> { repository.updateSwap(tracked, remote) }
     }
 
@@ -210,6 +213,7 @@ class MetadataRepositoryUpdateTest {
         val saved = mockk<TransactionSwapMetadata> { every { depositAddress } returns "deposit" }
         val tracked = TrackedSwap(saved, owner, access.token()) { true }
         val remote = mockk<SwapQuoteStatus>(relaxed = true) {
+            every { statusUpdatedAt } returns null
             every { status } returns SwapStatus.REFUNDED
             every { mode } returns SwapMode.FLEX_INPUT
             every { amountOutFormatted } returns BigDecimal.ZERO
@@ -233,7 +237,7 @@ class MetadataRepositoryUpdateTest {
         val onSaved = io.mockk.slot<(BigDecimal?) -> Unit>()
         coEvery {
             metadataDataSource.updateSwap(
-                "deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN, false, capture(onSaved)
+                "deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN, false, null, capture(onSaved)
             )
         } coAnswers {
             stored.complete(Unit)
@@ -255,7 +259,7 @@ class MetadataRepositoryUpdateTest {
         repository.updateSwap(tracked, remote)
         coVerify(exactly = 1) {
             metadataDataSource.updateSwap(
-                "deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN, false, any()
+                "deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN, false, null, any()
             )
         }
     }

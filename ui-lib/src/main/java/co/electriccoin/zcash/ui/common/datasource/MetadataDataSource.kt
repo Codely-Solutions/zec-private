@@ -79,6 +79,7 @@ interface MetadataDataSource {
         key: MetadataKey,
         refund: BigDecimal? = null,
         payoutUnconfirmed: Boolean = false,
+        statusUpdatedAt: Instant? = null,
         onSaved: (BigDecimal?) -> Unit = {},
     ): Boolean
 
@@ -246,6 +247,7 @@ class MetadataDataSourceImpl(
         key: MetadataKey,
         refund: BigDecimal?,
         payoutUnconfirmed: Boolean,
+        statusUpdatedAt: Instant?,
         onSaved: (BigDecimal?) -> Unit,
     ): Boolean =
         mutex.withLock {
@@ -258,7 +260,9 @@ class MetadataDataSourceImpl(
                     val lostTarget = origin is ZecSimpleSwapAsset && current?.exactInput == false && mode == EXACT_INPUT
                     if (current == null || (status == SwapStatus.SUCCESS && lostTarget)) return@updateMetadata null
                     // A late poll can report expiry or failure even after a payment or refund settled.
-                    if (current.blocksStaleReport(status, mode, payoutUnconfirmed)) return@updateMetadata null
+                    if (current.newerThan(statusUpdatedAt) ||
+                        current.blocksStaleReport(status, mode, payoutUnconfirmed)
+                    ) return@updateMetadata null
                     effectiveRefund = refund ?: current.refund
                     metadata.copy(
                         swaps =
@@ -272,6 +276,7 @@ class MetadataDataSourceImpl(
                                                 outputVerified = status == SwapStatus.SUCCESS &&
                                                     mode == SwapMode.EXACT_OUTPUT,
                                                 refund = effectiveRefund,
+                                                providerUpdate = statusUpdatedAt?.toString() ?: it.providerUpdate,
                                                 amountOutFormatted = amountOutFormatted,
                                                 exactInput = if (
                                                     it.fundingReservation == null && it.exactInput != false

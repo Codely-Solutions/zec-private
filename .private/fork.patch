@@ -52711,7 +52711,7 @@ index 6127bbaef..5a9200ee1 100644
 -    val canShowShieldMessage: Boolean,
 +    val shieldingAccounts: Set<AccountUuid>,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
-index abf14322d..d49bf86d1 100644
+index abf14322d..b6dce08e8 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -52759,7 +52759,7 @@ index abf14322d..d49bf86d1 100644
 +    suspend fun reserveSwap(swap: SwapMetadataV3, key: MetadataKey): Boolean
 +
 +    suspend fun markSwapFundingNotSubmitted(depositAddress: String, reservation: String, key: MetadataKey): Boolean
-@@ -86,9 +79,4 @@ interface MetadataDataSource {
+@@ -86,9 +79,5 @@ interface MetadataDataSource {
 -        key: MetadataKey
 -    ): Boolean
 -
@@ -52772,23 +52772,24 @@ index abf14322d..d49bf86d1 100644
 +        key: MetadataKey,
 +        refund: BigDecimal? = null,
 +        payoutUnconfirmed: Boolean = false,
++        statusUpdatedAt: Instant? = null,
 +        onSaved: (BigDecimal?) -> Unit = {},
-@@ -100 +88 @@ interface MetadataDataSource {
+@@ -100 +89 @@ interface MetadataDataSource {
 -    suspend fun delete(key: MetadataKey)
 +    suspend fun delete()
-@@ -114 +101,0 @@ class MetadataDataSourceImpl(
+@@ -114 +102,0 @@ class MetadataDataSourceImpl(
 -    private val simpleSwapAssetProvider: SimpleSwapAssetProvider,
-@@ -115,0 +103 @@ class MetadataDataSourceImpl(
+@@ -115,0 +104 @@ class MetadataDataSourceImpl(
 +    private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
-@@ -119 +107 @@ class MetadataDataSourceImpl(
+@@ -119 +108 @@ class MetadataDataSourceImpl(
 -    private val metadataUpdatePipeline = MutableSharedFlow<Pair<MetadataKey, MetadataV3?>>()
 +    private val metadataUpdatePipeline = MutableSharedFlow<Pair<MetadataKey?, MetadataV3?>>()
-@@ -146 +134,3 @@ class MetadataDataSourceImpl(
+@@ -146 +135,3 @@ class MetadataDataSourceImpl(
 -    override fun observe(key: MetadataKey): Flow<MetadataV3?> =
 +    override fun observe(key: MetadataKey): Flow<MetadataV3?> = observe(key, walletWriteAccess.token())
 +
 +    override fun observe(key: MetadataKey, version: Long): Flow<MetadataV3?> =
-@@ -151,3 +141,8 @@ class MetadataDataSourceImpl(
+@@ -151,3 +142,8 @@ class MetadataDataSourceImpl(
 -                mutex.withLock {
 -                    launch(start = CoroutineStart.UNDISPATCHED) {
 -                        metadataUpdatePipeline.collect { (k, m) -> if (k.isSameAs(key)) updates.send(m) }
@@ -52800,25 +52801,25 @@ index abf14322d..d49bf86d1 100644
 +                            }
 +                        }
 +                        readMetadata(key)
-@@ -155,2 +150 @@ class MetadataDataSourceImpl(
+@@ -155,2 +151 @@ class MetadataDataSourceImpl(
 -                    getMetadataInternal(key)
 -                }
 +                } ?: return@channelFlow
-@@ -158 +152,3 @@ class MetadataDataSourceImpl(
+@@ -158 +153,3 @@ class MetadataDataSourceImpl(
 -            for (update in updates) send(update)
 +            for (update in updates) {
 +                if (update == null || walletWriteAccess.permits(version)) send(update)
 +            }
-@@ -161 +157 @@ class MetadataDataSourceImpl(
+@@ -161 +158 @@ class MetadataDataSourceImpl(
 -    override suspend fun flipTxAsBookmarked(txId: String, key: MetadataKey) =
 +    override suspend fun setTxBookmarked(txId: String, key: MetadataKey, bookmarked: Boolean) =
-@@ -165 +161 @@ class MetadataDataSourceImpl(
+@@ -165 +162 @@ class MetadataDataSourceImpl(
 -                    isBookmarked = !it.isBookmarked,
 +                    isBookmarked = bookmarked,
-@@ -171 +167 @@ class MetadataDataSourceImpl(
+@@ -171 +168 @@ class MetadataDataSourceImpl(
 -    override suspend fun createOrUpdateTxNote(txId: String, note: String, key: MetadataKey) =
 +    override suspend fun readTxNote(txId: String, key: MetadataKey): String? =
-@@ -173,9 +169,3 @@ class MetadataDataSourceImpl(
+@@ -173,9 +170,3 @@ class MetadataDataSourceImpl(
 -            updateMetadataAnnotation(
 -                txId = txId,
 -                key = key
@@ -52831,10 +52832,10 @@ index abf14322d..d49bf86d1 100644
 +            val content = readMetadata(key)
 +            if (!content.isWritable) throw IOException("Transaction metadata is unavailable")
 +            content.accountMetadata.annotations.find { it.txId == txId }?.content
-@@ -184 +174 @@ class MetadataDataSourceImpl(
+@@ -184 +175 @@ class MetadataDataSourceImpl(
 -    override suspend fun deleteTxNote(txId: String, key: MetadataKey) =
 +    override suspend fun replaceTxNote(txId: String, key: MetadataKey, expected: String?, note: String?) =
-@@ -186,7 +176,10 @@ class MetadataDataSourceImpl(
+@@ -186,7 +177,10 @@ class MetadataDataSourceImpl(
 -            updateMetadataAnnotation(
 -                txId = txId,
 -                key = key
@@ -52852,7 +52853,7 @@ index abf14322d..d49bf86d1 100644
 +                            (it ?: defaultAnnotationMetadata(txId)).copy(content = note, lastUpdated = Instant.now())
 +                        }
 +                    )
-@@ -209,43 +202,16 @@ class MetadataDataSourceImpl(
+@@ -209,43 +203,16 @@ class MetadataDataSourceImpl(
 -    override suspend fun markTxAsSwap(
 -        depositAddress: String,
 -        provider: String,
@@ -52912,7 +52913,7 @@ index abf14322d..d49bf86d1 100644
 +                swaps = saved.copy(
 +                    lastUsedAssetHistory = history,
 +                    swapIds = saved.swapIds + swap,
-@@ -252,0 +219,13 @@ class MetadataDataSourceImpl(
+@@ -252,0 +220,13 @@ class MetadataDataSourceImpl(
 +            )
 +        }
 +    }
@@ -52926,34 +52927,38 @@ index abf14322d..d49bf86d1 100644
 +            val swap = metadata.swaps.swapIds.firstOrNull { it.depositAddress == depositAddress }
 +            if (swap?.fundingReservation != reservation || swap.status != SwapStatus.PENDING) {
 +                return@updateMetadata null
-@@ -254 +233,4 @@ class MetadataDataSourceImpl(
+@@ -254 +234,4 @@ class MetadataDataSourceImpl(
 -        )
 +            metadata.copy(swaps = metadata.swaps.copy(swapIds = metadata.swaps.swapIds.map {
 +                if (it === swap) it.copy(fundingNotSubmitted = true) else it
 +            }))
 +        }
-@@ -264,0 +247,3 @@ class MetadataDataSourceImpl(
+@@ -264,0 +248,4 @@ class MetadataDataSourceImpl(
 +        refund: BigDecimal?,
 +        payoutUnconfirmed: Boolean,
++        statusUpdatedAt: Instant?,
 +        onSaved: (BigDecimal?) -> Unit,
-@@ -267 +252,2 @@ class MetadataDataSourceImpl(
+@@ -267 +254,2 @@ class MetadataDataSourceImpl(
 -            updateMetadata(
 +            var effectiveRefund = refund
 +            val written = updateMetadata(
-@@ -269,0 +256,7 @@ class MetadataDataSourceImpl(
+@@ -269,0 +258,9 @@ class MetadataDataSourceImpl(
 +                    // A different poll may have learned the payment mode since this observer started.
 +                    val current = metadata.swaps.swapIds.singleOrNull { it.depositAddress == depositAddress }
 +                    val lostTarget = origin is ZecSimpleSwapAsset && current?.exactInput == false && mode == EXACT_INPUT
 +                    if (current == null || (status == SwapStatus.SUCCESS && lostTarget)) return@updateMetadata null
 +                    // A late poll can report expiry or failure even after a payment or refund settled.
-+                    if (current.blocksStaleReport(status, mode, payoutUnconfirmed)) return@updateMetadata null
++                    if (current.newerThan(statusUpdatedAt) ||
++                        current.blocksStaleReport(status, mode, payoutUnconfirmed)
++                    ) return@updateMetadata null
 +                    effectiveRefund = refund ?: current.refund
-@@ -277,0 +271,4 @@ class MetadataDataSourceImpl(
+@@ -277,0 +275,5 @@ class MetadataDataSourceImpl(
 +                                                payoutUnconfirmed = payoutUnconfirmed,
 +                                                outputVerified = status == SwapStatus.SUCCESS &&
 +                                                    mode == SwapMode.EXACT_OUTPUT,
 +                                                refund = effectiveRefund,
-@@ -279 +276,7 @@ class MetadataDataSourceImpl(
++                                                providerUpdate = statusUpdatedAt?.toString() ?: it.providerUpdate,
+@@ -279 +281,7 @@ class MetadataDataSourceImpl(
 -                                                exactInput = mode == EXACT_INPUT,
 +                                                exactInput = if (
 +                                                    it.fundingReservation == null && it.exactInput != false
@@ -52962,10 +52967,10 @@ index abf14322d..d49bf86d1 100644
 +                                                } else {
 +                                                    it.exactInput
 +                                                },
-@@ -295,0 +299,2 @@ class MetadataDataSourceImpl(
+@@ -295,0 +304,2 @@ class MetadataDataSourceImpl(
 +            if (written) onSaved(effectiveRefund)
 +            written
-@@ -298,31 +302,0 @@ class MetadataDataSourceImpl(
+@@ -298,31 +307,0 @@ class MetadataDataSourceImpl(
 -    // override suspend fun deleteSwap(depositAddress: String, key: MetadataKey) {
 -    //     updateMetadata(
 -    //         key = key,
@@ -52997,47 +53002,47 @@ index abf14322d..d49bf86d1 100644
 -        )
 -    }
 -
-@@ -336 +310 @@ class MetadataDataSourceImpl(
+@@ -336 +315 @@ class MetadataDataSourceImpl(
 -    override suspend fun delete(key: MetadataKey) =
 +    override suspend fun delete() =
-@@ -339,2 +313,4 @@ class MetadataDataSourceImpl(
+@@ -339,2 +318,4 @@ class MetadataDataSourceImpl(
 -                metadataStorageProvider.deleteStorageFiles(key)
 -                metadataUpdatePipeline.emit(key to null)
 +                metadataStorageProvider.deleteStorageFiles()
 +                undecodableFiles.clear()
 +                mergedFiles.clear()
 +                metadataUpdatePipeline.emit(null to null)
-@@ -344,2 +319,0 @@ class MetadataDataSourceImpl(
+@@ -344,2 +324,0 @@ class MetadataDataSourceImpl(
 -    private suspend fun getMetadataInternal(key: MetadataKey): MetadataV3 = readMetadata(key).metadata
 -
-@@ -370 +344 @@ class MetadataDataSourceImpl(
+@@ -370 +349 @@ class MetadataDataSourceImpl(
 -    private suspend fun readMetadata(key: MetadataKey): MetadataRead =
 +    private suspend fun readMetadata(key: MetadataKey): MetadataV3 =
-@@ -386 +360 @@ class MetadataDataSourceImpl(
+@@ -386 +365 @@ class MetadataDataSourceImpl(
 -            if (canonicalRead == FileRead.Unreadable || canonicalRead == FileRead.Undecodable) {
 +            if (canonicalRead.incomplete) {
-@@ -396,4 +370,2 @@ class MetadataDataSourceImpl(
+@@ -396,4 +375,2 @@ class MetadataDataSourceImpl(
 -                return@withContext MetadataRead(
 -                    metadata = decodedOthers.map { it.second.metadata }.mergeOrDefault(),
 -                    isWritable = false
 -                )
 +                return@withContext decodedOthers.map { it.second.metadata }.mergeOrDefault()
 +                    .copy(access = MetadataAccess.READ_ONLY)
-@@ -403,0 +376 @@ class MetadataDataSourceImpl(
+@@ -403,0 +381 @@ class MetadataDataSourceImpl(
 +            val access = canonicalRead.accessWith(otherReads)
-@@ -406,4 +379 @@ class MetadataDataSourceImpl(
+@@ -406,4 +384 @@ class MetadataDataSourceImpl(
 -                return@withContext MetadataRead(
 -                    metadata = canonicalMetadata ?: defaultMetadata(),
 -                    isWritable = true
 -                )
 +                return@withContext (canonicalMetadata ?: defaultMetadata()).copy(access = access)
-@@ -417 +387 @@ class MetadataDataSourceImpl(
+@@ -417 +392 @@ class MetadataDataSourceImpl(
 -            MetadataRead(metadata = merged, isWritable = true)
 +            merged.copy(access = access)
-@@ -443 +413 @@ class MetadataDataSourceImpl(
+@@ -443 +418 @@ class MetadataDataSourceImpl(
 -    private suspend fun readOnly(files: List<File>, key: MetadataKey): MetadataRead {
 +    private suspend fun readOnly(files: List<File>, key: MetadataKey): MetadataV3 {
-@@ -447,9 +417,4 @@ class MetadataDataSourceImpl(
+@@ -447,9 +422,4 @@ class MetadataDataSourceImpl(
 -        return MetadataRead(
 -            metadata =
 -                files
@@ -53051,15 +53056,15 @@ index abf14322d..d49bf86d1 100644
 +            val fingerprint = keyFingerprint.takeIf { file.name != canonicalName }
 +            readWithRetry(file, key, fingerprint).decoded()
 +        }.mergeOrDefault().copy(access = MetadataAccess.READ_ONLY)
-@@ -541 +506 @@ class MetadataDataSourceImpl(
+@@ -541 +511 @@ class MetadataDataSourceImpl(
 -        if (read == FileRead.Unreadable || read == FileRead.Undecodable) {
 +        if (read?.incomplete == true) {
-@@ -580 +545,3 @@ class MetadataDataSourceImpl(
+@@ -580 +550,3 @@ class MetadataDataSourceImpl(
 -                metadataProvider.writeMetadataToFile(file, metadata, key)
 +                val edit = currentCoroutineContext()[AccountEdit]
 +                edit?.requireCurrent()
 +                metadataProvider.writeMetadataToFile(file, metadata, key, edit?.let { { it.requireCurrent() } })
-@@ -585,21 +551,0 @@ class MetadataDataSourceImpl(
+@@ -585,21 +556,0 @@ class MetadataDataSourceImpl(
 -    private suspend fun updateMetadataAnnotation(
 -        txId: String,
 -        key: MetadataKey,
@@ -53081,7 +53086,7 @@ index abf14322d..d49bf86d1 100644
 -        }
 -    )
 -
-@@ -627,25 +572,0 @@ class MetadataDataSourceImpl(
+@@ -627,25 +577,0 @@ class MetadataDataSourceImpl(
 -    private suspend fun prependSwapAssetToHistory(
 -        tokenTicker: String,
 -        chainTicker: String,
@@ -53107,37 +53112,37 @@ index abf14322d..d49bf86d1 100644
 -        )
 -    }
 -
-@@ -654 +575,2 @@ class MetadataDataSourceImpl(
+@@ -654 +580,2 @@ class MetadataDataSourceImpl(
 -        transform: (AccountMetadataV3) -> AccountMetadataV3
 +        rejectTransientReadFailure: Boolean = false,
 +        transform: (AccountMetadataV3) -> AccountMetadataV3?
-@@ -657,2 +579,2 @@ class MetadataDataSourceImpl(
+@@ -657,2 +584,2 @@ class MetadataDataSourceImpl(
 -            val read = readMetadata(key)
 -            if (!read.isWritable) {
 +            val metadata = readMetadata(key)
 +            if (!metadata.isWritable) {
-@@ -662 +583,0 @@ class MetadataDataSourceImpl(
+@@ -662 +588,0 @@ class MetadataDataSourceImpl(
 -            val metadata = read.metadata
-@@ -663,0 +585,5 @@ class MetadataDataSourceImpl(
+@@ -663,0 +590,5 @@ class MetadataDataSourceImpl(
 +            // An unreadable sibling can hide a newer note or a deposit that is already reserved.
 +            if (rejectTransientReadFailure && metadata.access == MetadataAccess.RETRYABLE) {
 +                metadataUpdatePipeline.emit(key to metadata)
 +                return@withContext false
 +            }
-@@ -669 +595,4 @@ class MetadataDataSourceImpl(
+@@ -669 +600,4 @@ class MetadataDataSourceImpl(
 -                    accountMetadata = transform(accountMetadata)
 +                    accountMetadata = transform(accountMetadata) ?: run {
 +                        if (rejectTransientReadFailure) metadataUpdatePipeline.emit(key to metadata)
 +                        return@withContext false
 +                    }
-@@ -694,6 +622,0 @@ class MetadataDataSourceImpl(
+@@ -694,6 +627,0 @@ class MetadataDataSourceImpl(
 -    private fun Set<String>.toSimpleAssetSet() =
 -        this
 -            .map {
 -                val data = it.split(":")
 -                simpleSwapAssetProvider.get(data[0], data[1])
 -            }.toSet()
-@@ -713,10 +635,0 @@ private data class FileSignature(
+@@ -713,10 +640,0 @@ private data class FileSignature(
 -/**
 - * The metadata a read produced and whether it may be written back, which it may not when the
 - * files could not be listed, the canonical file could not be created, the canonical file does not
@@ -53148,10 +53153,10 @@ index abf14322d..d49bf86d1 100644
 -    val isWritable: Boolean
 -)
 -
-@@ -726,0 +640,2 @@ private sealed interface FileRead {
+@@ -726,0 +645,2 @@ private sealed interface FileRead {
 +    fun decoded(): MetadataV3? = (this as? Decoded)?.metadata
 +
-@@ -751 +666,8 @@ private sealed interface FileRead {
+@@ -751 +671,8 @@ private sealed interface FileRead {
 -private fun FileRead.decoded(): MetadataV3? = (this as? FileRead.Decoded)?.metadata
 +private fun FileRead.accessWith(others: List<Pair<File, FileRead>>) = when {
 +    others.any { it.second == FileRead.Unreadable } -> MetadataAccess.RETRYABLE
@@ -53161,7 +53166,7 @@ index abf14322d..d49bf86d1 100644
 +
 +private val FileRead.incomplete: Boolean
 +    get() = this == FileRead.Unreadable || this == FileRead.Undecodable
-@@ -835 +757 @@ private fun AccountMetadataV3.merge(other: AccountMetadataV3, otherIsNewer: Bool
+@@ -835 +762 @@ private fun AccountMetadataV3.merge(other: AccountMetadataV3, otherIsNewer: Bool
 - * [MetadataDataSourceImpl.markTxAsSwap], which [MetadataDataSourceImpl.updateSwap] keeps because it
 + * [MetadataDataSourceImpl.reserveSwap], which [MetadataDataSourceImpl.updateSwap] keeps because it
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MultiEndpointTransactionSubmitter.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MultiEndpointTransactionSubmitter.kt
@@ -56340,7 +56345,7 @@ index 000000000..3f33ebd02
 +    private fun SwapAsset.foundationId() = AssetId("mainnet:${blockchain.chainTicker}", assetId)
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/metadata/MetadataV3.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/metadata/MetadataV3.kt
-index 6e2aa5e3f..53a46e4c3 100644
+index 6e2aa5e3f..5ee0ccf84 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/metadata/MetadataV3.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/metadata/MetadataV3.kt
 @@ -6,0 +7,3 @@ import cash.z.ecc.android.sdk.model.Zatoshi
@@ -56373,7 +56378,7 @@ index 6e2aa5e3f..53a46e4c3 100644
 +            decimals == asset.decimals && contract == asset.contractAddress
 +}
 +
-@@ -132,0 +156,17 @@ data class SwapMetadataV3(
+@@ -132,0 +156,19 @@ data class SwapMetadataV3(
 +    @Serializable(BigDecimalSerializer::class)
 +    val refund: BigDecimal? = null,
 +    val fundingReservation: String? = null,
@@ -56391,7 +56396,18 @@ index 6e2aa5e3f..53a46e4c3 100644
 +    val approvedRefundHash: String? = null,
 +    val approvedOrigin: ApprovedSwapAsset? = null,
 +    val approvedDestination: ApprovedSwapAsset? = null,
-@@ -135,0 +176,13 @@ data class SwapMetadataV3(
++    // Keep provider precision. lastUpdated belongs to the original quote and metadata merge.
++    val providerUpdate: String? = null,
+@@ -135,0 +178,22 @@ data class SwapMetadataV3(
++
++    internal fun newerThan(incoming: Instant?): Boolean {
++        if (incoming == null || providerUpdate == null) return false
++        return try {
++            Instant.parse(providerUpdate) > incoming
++        } catch (_: java.time.format.DateTimeParseException) {
++            false
++        }
++    }
 +
 +    // Fresh exact-output reports can correct older clients' unverified Paid label.
 +    internal fun blocksStaleReport(next: SwapStatus, mode: SwapMode, unconfirmed: Boolean): Boolean {
@@ -61133,7 +61149,7 @@ index f9a562c53..003b0b875 100644
 -    val error: Exception? = null
 -)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
-index a4216cc0a..ee76847db 100644
+index a4216cc0a..6ef65972e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
 @@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.common.repository
@@ -61475,7 +61491,7 @@ index a4216cc0a..ee76847db 100644
 +                )
 +            }
 +    }
-@@ -250,3 +329,27 @@ class MetadataRepositoryImpl(
+@@ -250,3 +329,28 @@ class MetadataRepositoryImpl(
 -    override fun addSwapAssetToHistory(tokenTicker: String, chainTicker: String) =
 -        updateMetadata {
 -            metadataDataSource.addSwapAssetToHistory(tokenTicker = tokenTicker, chainTicker = chainTicker, key = it)
@@ -61500,16 +61516,16 @@ index a4216cc0a..ee76847db 100644
 +                    key = key,
 +                    refund = result.refundedFormatted,
 +                    payoutUnconfirmed = result is UnconfirmedPayout,
++                    statusUpdatedAt = result.statusUpdatedAt,
 +                ) { refund ->
 +                    if (result.status.isSettlement || result is UnconfirmedPayout) {
 +                        tracked.settlements.publish(tracked, result, refund)
 +                    }
 +                }
 +            }
-@@ -253,0 +357,4 @@ class MetadataRepositoryImpl(
-+        if (result.status != SwapStatus.REFUNDED) {
-+            check(saved || !tracked.current()) { "Could not confirm the latest settlement" }
-+        }
+@@ -253,0 +358,3 @@ class MetadataRepositoryImpl(
++        // Returning normally also lets the poller display the response. A refused refund must not bypass ordering.
++        check(saved || !tracked.current()) { "Could not confirm the latest settlement" }
 +    }
 @@ -259,36 +366,14 @@ class MetadataRepositoryImpl(
 -        return selectedMetadata
@@ -118336,7 +118352,7 @@ index 000000000..9275c830d
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt
-index aa5a81f8c..8b3545999 100644
+index aa5a81f8c..97fcc3209 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt
 @@ -5,0 +6 @@ import co.electriccoin.zcash.ui.common.model.SimpleSwapAsset
@@ -118411,7 +118427,7 @@ index aa5a81f8c..8b3545999 100644
 +            ))
 @@ -263 +273,0 @@ class MetadataDataSourceFileTest {
 -            simpleSwapAssetProvider = simpleSwapAssetProvider,
-@@ -280,2 +290,42 @@ class MetadataDataSourceFileTest {
+@@ -280,2 +290,75 @@ class MetadataDataSourceFileTest {
 -    private suspend fun markSwap(dataSource: MetadataDataSourceImpl, provider: String, mode: SwapMode) =
 -        dataSource.markTxAsSwap(
 +    @Test
@@ -118443,6 +118459,39 @@ index aa5a81f8c..8b3545999 100644
 +    }
 +
 +    @Test
++    fun refundCorrectionsFollowProviderTimeAcrossReopen() = runTest {
++        val source = dataSource()
++        markSwap(source, "near", SwapMode.EXACT_INPUT)
++        val initial = storedSwaps().swapIds.single().lastUpdated
++        val first = initial.plusSeconds(5)
++        val later = first.plusNanos(1)
++        val delivered = mutableListOf<BigDecimal?>()
++        suspend fun report(at: Instant?, amount: BigDecimal?) = dataSource().updateSwap(
++            depositAddress = "deposit",
++            amountOutFormatted = BigDecimal.ONE,
++            status = SwapStatus.REFUNDED,
++            mode = SwapMode.EXACT_INPUT,
++            origin = swapAsset("zec", "zec"),
++            destination = swapAsset("usdc", "near"),
++            key = key,
++            refund = amount,
++            statusUpdatedAt = at,
++            onSaved = { delivered.add(it) },
++        )
++        assertTrue(report(later, BigDecimal.TEN))
++        assertFalse(report(first, BigDecimal.ZERO))
++        assertEquals(BigDecimal.TEN, storedSwaps().swapIds.single().refund)
++        assertTrue(report(null, null))
++        assertFalse(report(first, BigDecimal.ZERO))
++        assertTrue(report(later, BigDecimal.ONE))
++        assertTrue(report(later.plusSeconds(1), BigDecimal.ZERO))
++        val saved = storedSwaps().swapIds.single()
++        assertEquals(initial, saved.lastUpdated)
++        assertEquals(BigDecimal.ZERO, saved.refund)
++        assertEquals(listOf(BigDecimal.TEN, BigDecimal.TEN, BigDecimal.ONE, BigDecimal.ZERO), delivered)
++    }
++
++    @Test
 +    fun partialRefundCorrectsLegacySuccessButCannotReopenVerifiedSuccess() = runTest {
 +        val source = dataSource()
 +        markSwap(source, "near", SwapMode.EXACT_OUTPUT)
@@ -118456,12 +118505,12 @@ index aa5a81f8c..8b3545999 100644
 +        val refund = BigDecimal("0.1")
 +        val delivered = mutableListOf<BigDecimal?>()
 +        suspend fun report(status: SwapStatus, amount: String, returned: BigDecimal?) = source.updateSwap(
-@@ -283 +333,3 @@ class MetadataDataSourceFileTest {
+@@ -283 +366,3 @@ class MetadataDataSourceFileTest {
 -            provider = provider,
 +            amountOutFormatted = BigDecimal(amount),
 +            status = status,
 +            mode = SwapMode.EXACT_OUTPUT,
-@@ -286,3 +338,27 @@ class MetadataDataSourceFileTest {
+@@ -286,3 +371,27 @@ class MetadataDataSourceFileTest {
 -            totalFees = Zatoshi(1),
 -            totalFeesUsd = BigDecimal.ONE,
 -            mode = mode,
@@ -118492,7 +118541,7 @@ index aa5a81f8c..8b3545999 100644
 +        markSwap(source, "near", SwapMode.EXACT_OUTPUT)
 +        source.updateSwap(
 +            depositAddress = "deposit",
-@@ -290 +366,20 @@ class MetadataDataSourceFileTest {
+@@ -290 +399,20 @@ class MetadataDataSourceFileTest {
 -            status = SwapStatus.PENDING,
 +            status = SwapStatus.PROCESSING,
 +            mode = SwapMode.EXACT_INPUT,
@@ -118514,7 +118563,7 @@ index aa5a81f8c..8b3545999 100644
 +            mode = SwapMode.EXACT_INPUT,
 +            origin = swapAsset("zec", "zec"),
 +            destination = swapAsset("usdc", "near"),
-@@ -292,0 +388,99 @@ class MetadataDataSourceFileTest {
+@@ -292,0 +421,99 @@ class MetadataDataSourceFileTest {
 +        val restored = storedSwaps().swapIds.single()
 +        assertFalse(restored.payoutUnconfirmed)
 +        assertEquals("recipient-hash", restored.approvedRecipientHash)
@@ -125954,7 +126003,7 @@ index 37317f918..eb7ea0377 100644
 -    private fun asset(id: String): SimpleSwapAsset = assets.getOrPut(id) { mockk(name = id) }
 +    private fun asset(id: String): SimpleSwapAsset = assets.getValue(id)
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt
-index 918c80169..3489259ee 100644
+index 918c80169..596d32f2d 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt
 @@ -3 +3,3 @@ package co.electriccoin.zcash.ui.common.repository
@@ -126077,7 +126126,7 @@ index 918c80169..3489259ee 100644
 @@ -81 +122 @@ class MetadataRepositoryUpdateTest {
 -            assertFalse(repository.createOrUpdateTxNote("tx1", "note"))
 +            assertFalse(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, access.token(), null))
-@@ -84,12 +125,137 @@ class MetadataRepositoryUpdateTest {
+@@ -84,12 +125,141 @@ class MetadataRepositoryUpdateTest {
 -    private suspend fun markSwap() =
 -        repository.markTxAsSwap(
 -            depositAddress = "deposit",
@@ -126162,14 +126211,17 @@ index 918c80169..3489259ee 100644
 +        val saved = mockk<TransactionSwapMetadata> { every { depositAddress } returns "deposit" }
 +        val tracked = TrackedSwap(saved, owner, access.token()) { true }
 +        val remote = mockk<SwapQuoteStatus>(relaxed = true) {
++            every { statusUpdatedAt } returns null
 +            every { status } returns SwapStatus.EXPIRED
 +            every { mode } returns SwapMode.EXACT_INPUT
 +            every { amountOutFormatted } returns BigDecimal.ZERO
 +            every { refundedFormatted } returns null
 +        }
 +        coEvery {
-+            metadataDataSource.updateSwap("deposit", any(), any(), any(), any(), any(), key, null, false, any())
++            metadataDataSource.updateSwap("deposit", any(), any(), any(), any(), any(), key, null, false, null, any())
 +        } returns false
++        assertFailsWith<IllegalStateException> { repository.updateSwap(tracked, remote) }
++        every { remote.status } returns SwapStatus.REFUNDED
 +        assertFailsWith<IllegalStateException> { repository.updateSwap(tracked, remote) }
 +    }
 +
@@ -126178,6 +126230,7 @@ index 918c80169..3489259ee 100644
 +        val saved = mockk<TransactionSwapMetadata> { every { depositAddress } returns "deposit" }
 +        val tracked = TrackedSwap(saved, owner, access.token()) { true }
 +        val remote = mockk<SwapQuoteStatus>(relaxed = true) {
++            every { statusUpdatedAt } returns null
 +            every { status } returns SwapStatus.REFUNDED
 +            every { mode } returns SwapMode.FLEX_INPUT
 +            every { amountOutFormatted } returns BigDecimal.ZERO
@@ -126201,7 +126254,7 @@ index 918c80169..3489259ee 100644
 +        val onSaved = io.mockk.slot<(BigDecimal?) -> Unit>()
 +        coEvery {
 +            metadataDataSource.updateSwap(
-+                "deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN, false, capture(onSaved)
++                "deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN, false, null, capture(onSaved)
 +            )
 +        } coAnswers {
 +            stored.complete(Unit)
@@ -126223,7 +126276,7 @@ index 918c80169..3489259ee 100644
 +        repository.updateSwap(tracked, remote)
 +        coVerify(exactly = 1) {
 +            metadataDataSource.updateSwap(
-+                "deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN, false, any()
++                "deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN, false, null, any()
 +            )
 +        }
 +    }
