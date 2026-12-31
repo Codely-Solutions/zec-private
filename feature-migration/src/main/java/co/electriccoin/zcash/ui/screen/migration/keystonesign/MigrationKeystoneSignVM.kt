@@ -60,17 +60,13 @@ class MigrationKeystoneSignVM(
 
     private val visits = MutableStateFlow<Visit?>(null)
 
-    internal fun beginVisit(entryId: String) {
-        visits.value = Visit(entryId)
-    }
-
-    internal fun endVisit() {
-        visits.value = null
+    internal fun setVisit(entryId: String?) {
+        visits.value = entryId?.let(::Visit)
     }
 
     // A missed delivery leaves the round intact and the same action available for retry.
     private fun navigate(from: Visit?, command: () -> NavigationCommand?) {
-        if (from == null || visits.value !== from || from.navigating || dismissed) return
+        if (from == null || visits.value !== from || from.navigating) return
         from.navigating = true
         var accepted = false
         val delivery = navigationRouter.queueFromVisit(viewModelScope, from.entryId, { visits.value === from }) {
@@ -222,7 +218,9 @@ class MigrationKeystoneSignVM(
                         isEnabled = !parts.isNullOrEmpty() && displayed != null,
                         onClick = {
                             if (!parts.isNullOrEmpty() && displayed != null) {
-                                navigate(visit) { scan(displayed) }
+                                navigate(visit) {
+                                    if (canUse(displayed)) displayed.scan(args.mode) else null
+                                }
                             }
                         }
                     ),
@@ -243,15 +241,6 @@ class MigrationKeystoneSignVM(
             ),
             initialValue = null,
         )
-
-    private fun scan(round: SigningRound): NavigationCommand? {
-        if (!canUse(round)) return null
-        val owner = round.owner
-        val route = MigrationKeystoneScanArgs(
-            args.mode, round.pczts?.scanId, owner.walletGeneration, owner.selectionRevision,
-        )
-        return NavigationCommand.Forward(listOf(route))
-    }
 
     private fun reject(displayed: SigningRound?): NavigationCommand? {
         if (dismissed || (displayed != null && !canUse(displayed))) return null
@@ -279,7 +268,12 @@ class MigrationKeystoneSignVM(
         val owner: MigrationWriteOwner,
         val schedule: MigrationSchedule,
         val pczts: PendingKeystoneMigrationPczts?,
-    )
+    ) {
+        fun scan(mode: co.electriccoin.zcash.ui.common.model.migration.MigrationMode): NavigationCommand {
+            val route = MigrationKeystoneScanArgs(mode, pczts?.scanId, owner.walletGeneration, owner.selectionRevision)
+            return NavigationCommand.Forward(listOf(route))
+        }
+    }
 
     private fun expireRound() {
         if (dismissed || !expired.compareAndSet(false, true)) return

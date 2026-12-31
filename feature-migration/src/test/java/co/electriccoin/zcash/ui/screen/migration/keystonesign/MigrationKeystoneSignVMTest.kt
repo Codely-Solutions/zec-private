@@ -53,26 +53,19 @@ import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import co.electriccoin.zcash.ui.design.R as DesignR
 
-/**
- * Unit tests for [MigrationKeystoneSignVM].
- *
- * The VM's sole active work is [buildBatch], which runs in [init]. Everything else is either
- * reactive state derived from flows or simple navigation callbacks. The tests therefore rely on
- * [advanceUntilIdle] to let the init coroutine complete before asserting.
- */
 @OptIn(ExperimentalCoroutinesApi::class)
-class MigrationKeystoneSignVMTest {
+abstract class MigrationSigningFixture {
     // Fixed account shared across all tests — same UUID → same storage key → repo guards pass.
     private val testSdkAccount =
         AccountFixture.new(
             accountUuid = UUID.fromString("00000000-0000-0000-0000-000000000002")
         )
-    private val testAccountKeyId = testSdkAccount.accountUuid.toStorageKeyId()
+    protected val testAccountKeyId = testSdkAccount.accountUuid.toStorageKeyId()
     private val testWalletAccount: WalletAccount =
         mockk(relaxed = true) {
             every { sdkAccount } returns testSdkAccount
         }
-    private val testGetSelectedWalletAccount: GetSelectedWalletAccountUseCase =
+    protected val testGetSelectedWalletAccount: GetSelectedWalletAccountUseCase =
         mockk {
             coEvery { this@mockk() } returns testWalletAccount
             every { observe() } returns flowOf(testWalletAccount)
@@ -88,6 +81,111 @@ class MigrationKeystoneSignVMTest {
         Dispatchers.resetMain()
     }
 
+    protected fun fakeSdk(qrParts: List<String> = listOf("frame0")): OrchardMigrationSdk =
+        mockk(relaxed = true) {
+            coEvery { isNoteSplitNeeded() } returns false
+            coEvery { createUnsignedTransferPczts(any()) } returns listOf(1L to Pczt(byteArrayOf(0x01)))
+            coEvery { buildKeystoneSignBatchQrParts(any(), any(), any(), any()) } returns qrParts
+            // The engine's real signing-round constants (signing_rounds.rs).
+            coEvery { keystoneSigningRoundBudget() } returns
+                cash.z.ecc.android.sdk
+                    .KeystoneSigningRoundBudget(maxActions = 96, preparationActions = 16, transferActions = 3)
+        }
+
+    protected fun plan() = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
+
+    protected fun schedule(): MigrationSchedule =
+        MigrationSchedule(
+            transfers =
+                listOf(
+                    TransferProposal(
+                        id = 11L,
+                        amountZatoshi = 100_000L,
+                        anchorHeight = 100L,
+                        nextExecutableAfterHeight = 200L,
+                        expiryHeight = 300L,
+                    )
+                ),
+            estimatedDurationHours = 1,
+            proposalHandle = 0L,
+        )
+
+    protected fun vm(
+        sdk: OrchardMigrationSdk,
+        pendingSchedule: PendingMigrationScheduleRepositoryImpl,
+        pendingPczts: PendingKeystoneMigrationPcztsRepositoryImpl,
+        router: FakeNavigationRouter,
+        mode: MigrationMode = MigrationMode.AUTOMATIC,
+    ) = MigrationKeystoneSignVM(
+        args = MigrationKeystoneSignArgs(mode = mode),
+        getSelectedWalletAccount = testGetSelectedWalletAccount,
+        migrationWrites = migrationWrites { sdk },
+        pendingSchedule = pendingSchedule,
+        pendingKeystonePczts = pendingPczts,
+        navigationRouter = router,
+    ).apply { setVisit("sign") }
+
+    protected val ownerCurrent = kotlinx.coroutines.flow.MutableStateFlow(true)
+
+    protected fun migrationWrites(loadSdk: () -> OrchardMigrationSdk): MigrationWalletWrites = mockk {
+        val owner = MigrationWriteOwner(testAccountKeyId, 0, 0)
+        every { captureSelected() } returns owner
+        every { observeCurrent(owner) } returns ownerCurrent
+        every { currentAccount(owner) } returns mockk(relaxed = true)
+        coEvery { mutate<Triple<List<String>, Int, Int>>(owner, any()) } coAnswers {
+            withContext(NonCancellable) {
+                secondArg<suspend (OrchardMigrationSdk) -> Triple<List<String>, Int, Int>>().invoke(loadSdk())
+            }
+        }
+    }
+
+    protected class FakeNavigationRouter : NavigationRouter {
+        val forwardedRoutes = mutableListOf<Any>()
+        var backCount = 0
+            private set
+
+        override fun forward(vararg routes: Any) {
+            forwardedRoutes.addAll(routes.toList())
+        }
+
+        override fun replace(vararg routes: Any) = Unit
+
+        override fun replaceAll(vararg routes: Any) = Unit
+
+        override fun replaceFrom(route: KClass<*>, vararg routes: Any) = Unit
+
+        override fun back() {
+            backCount++
+        }
+
+        override fun backTo(route: KClass<*>) = Unit
+
+        var skipDelivery = false
+        var beforeDelivery: () -> Unit = {}
+
+        override suspend fun sendVisit(block: (NavBackStackEntry?) -> NavigationCommand?) {
+            if (skipDelivery) return
+            val entry = mockk<NavBackStackEntry> { every { id } returns "sign" }
+            val command = block(entry) as? NavigationCommand.FromEntry ?: return
+            beforeDelivery()
+            when (val resolved = command.resolve(entry)) {
+                NavigationCommand.Back -> back()
+                is NavigationCommand.Forward -> forwardedRoutes.addAll(resolved.routes)
+                else -> Unit
+            }
+        }
+
+        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
+
+        override fun backToRoot() = Unit
+
+        override fun observePipeline(): Flow<BaseNavigationCommand> = emptyFlow()
+    }
+
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MigrationKeystoneSignVMTest : MigrationSigningFixture() {
     // -------------------------------------------------------------------------
     // Happy path: simple single-round batch (no note-split, single transfer)
     // -------------------------------------------------------------------------
@@ -422,6 +520,15 @@ class MigrationKeystoneSignVMTest {
         }
     }
 
+    // The title is DesignR.string.migrationKeystoneSign_scanWithKeystone with the round suffix as
+    // its single %1$s arg — this pulls that nested StringResource back out for structural assertions
+    // (a resource-backed StringResource carries no resolvable text without an Android Context).
+    private fun StringResource.roundSuffixArg(): StringResource? =
+        (this as? StringResource.ByResource)?.args?.singleOrNull() as? StringResource
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MigrationKeystoneSignNavigationTest : MigrationSigningFixture() {
     // -------------------------------------------------------------------------
     // onReject / back / cancel behavior
     // -------------------------------------------------------------------------
@@ -460,9 +567,9 @@ class MigrationKeystoneSignVMTest {
         val collect = launch { vm.state.collect {} }
         advanceUntilIdle()
         val old = assertNotNull(vm.state.value)
-        router.beforeDelivery = { vm.endVisit() }
+        router.beforeDelivery = { vm.setVisit(null) }
         old.onBack()
-        vm.beginVisit("sign")
+        vm.setVisit("sign")
         advanceUntilIdle()
         router.beforeDelivery = {}
         old.onBack()
@@ -765,117 +872,6 @@ class MigrationKeystoneSignVMTest {
 
             assertNotNull(vm.failureSheet.value)
         }
-
-    // -------------------------------------------------------------------------
-    // Helpers
-    // -------------------------------------------------------------------------
-
-    private fun fakeSdk(qrParts: List<String> = listOf("frame0")): OrchardMigrationSdk =
-        mockk(relaxed = true) {
-            coEvery { isNoteSplitNeeded() } returns false
-            coEvery { createUnsignedTransferPczts(any()) } returns listOf(1L to Pczt(byteArrayOf(0x01)))
-            coEvery { buildKeystoneSignBatchQrParts(any(), any(), any(), any()) } returns qrParts
-            // The engine's real signing-round constants (signing_rounds.rs).
-            coEvery { keystoneSigningRoundBudget() } returns
-                cash.z.ecc.android.sdk
-                    .KeystoneSigningRoundBudget(maxActions = 96, preparationActions = 16, transferActions = 3)
-        }
-
-    private fun plan() = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
-
-    private fun schedule(): MigrationSchedule =
-        MigrationSchedule(
-            transfers =
-                listOf(
-                    TransferProposal(
-                        id = 11L,
-                        amountZatoshi = 100_000L,
-                        anchorHeight = 100L,
-                        nextExecutableAfterHeight = 200L,
-                        expiryHeight = 300L,
-                    )
-                ),
-            estimatedDurationHours = 1,
-            proposalHandle = 0L,
-        )
-
-    private fun vm(
-        sdk: OrchardMigrationSdk,
-        pendingSchedule: PendingMigrationScheduleRepositoryImpl,
-        pendingPczts: PendingKeystoneMigrationPcztsRepositoryImpl,
-        router: FakeNavigationRouter,
-        mode: MigrationMode = MigrationMode.AUTOMATIC,
-    ) = MigrationKeystoneSignVM(
-        args = MigrationKeystoneSignArgs(mode = mode),
-        getSelectedWalletAccount = testGetSelectedWalletAccount,
-        migrationWrites = migrationWrites { sdk },
-        pendingSchedule = pendingSchedule,
-        pendingKeystonePczts = pendingPczts,
-        navigationRouter = router,
-    ).apply { beginVisit("sign") }
-
-    private val ownerCurrent = kotlinx.coroutines.flow.MutableStateFlow(true)
-
-    private fun migrationWrites(loadSdk: () -> OrchardMigrationSdk): MigrationWalletWrites = mockk {
-        val owner = MigrationWriteOwner(testAccountKeyId, 0, 0)
-        every { captureSelected() } returns owner
-        every { observeCurrent(owner) } returns ownerCurrent
-        every { currentAccount(owner) } returns mockk(relaxed = true)
-        coEvery { mutate<Triple<List<String>, Int, Int>>(owner, any()) } coAnswers {
-            withContext(NonCancellable) {
-                secondArg<suspend (OrchardMigrationSdk) -> Triple<List<String>, Int, Int>>().invoke(loadSdk())
-            }
-        }
-    }
-
-    private class FakeNavigationRouter : NavigationRouter {
-        val forwardedRoutes = mutableListOf<Any>()
-        var backCount = 0
-            private set
-
-        override fun forward(vararg routes: Any) {
-            forwardedRoutes.addAll(routes.toList())
-        }
-
-        override fun replace(vararg routes: Any) = Unit
-
-        override fun replaceAll(vararg routes: Any) = Unit
-
-        override fun replaceFrom(route: KClass<*>, vararg routes: Any) = Unit
-
-        override fun back() {
-            backCount++
-        }
-
-        override fun backTo(route: KClass<*>) = Unit
-
-        var skipDelivery = false
-        var beforeDelivery: () -> Unit = {}
-
-        override suspend fun sendVisit(block: (NavBackStackEntry?) -> NavigationCommand?) {
-            if (skipDelivery) return
-            val entry = mockk<NavBackStackEntry> { every { id } returns "sign" }
-            val command = block(entry) as? NavigationCommand.FromEntry ?: return
-            beforeDelivery()
-            when (val resolved = command.resolve(entry)) {
-                NavigationCommand.Back -> back()
-                is NavigationCommand.Forward -> forwardedRoutes.addAll(resolved.routes)
-                else -> Unit
-            }
-        }
-
-        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
-
-        override fun backToRoot() = Unit
-
-        override fun observePipeline(): Flow<BaseNavigationCommand> = emptyFlow()
-    }
-
-    // The title is DesignR.string.migrationKeystoneSign_scanWithKeystone with the round suffix as
-    // its single %1$s arg — this pulls that nested StringResource back out for structural assertions
-    // (a resource-backed StringResource carries no resolvable text without an Android Context).
-    private fun StringResource.roundSuffixArg(): StringResource? =
-        (this as? StringResource.ByResource)?.args?.singleOrNull() as? StringResource
 }
 
 // 96 actions / 3 actions-per-transfer with no split in the round (engine signing_rounds constants).

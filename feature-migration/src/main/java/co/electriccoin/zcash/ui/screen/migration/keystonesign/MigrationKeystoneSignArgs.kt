@@ -21,8 +21,8 @@ data class MigrationKeystoneSignArgs(
 fun MigrationKeystoneSignScreen(args: MigrationKeystoneSignArgs, entryId: String) {
     val vm = koinViewModel<MigrationKeystoneSignVM> { parametersOf(args) }
     LifecycleResumeEffect(vm, entryId) {
-        vm.beginVisit(entryId)
-        onPauseOrDispose { vm.endVisit() }
+        vm.setVisit(entryId)
+        onPauseOrDispose { vm.setVisit(null) }
     }
     val state by vm.state.collectAsStateWithLifecycle()
     val failureSheet by vm.failureSheet.collectAsStateWithLifecycle()
