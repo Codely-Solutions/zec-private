@@ -153,6 +153,14 @@ def pending_recovery(prefix, evidence_dir=RELEASE_EVIDENCE, resolve=None):
 
 
 def open_proposals(prefix):
+    proposals = proposal_pages(prefix)
+    # Closing a PR on an earlier page can move an unseen update behind the cursor.
+    if len(proposals) >= 100 and list(proposals) != list(proposal_pages(prefix)):
+        raise RuntimeError('Maintenance proposal list changed during discovery')
+    return proposals.values()
+
+
+def proposal_pages(prefix):
     proposals = {}
     for page in range(1, 11):
         batch = api(f'{prefix}/pulls?state=open&base=main&sort=created&direction=asc&per_page=100&page={page}')
@@ -164,7 +172,7 @@ def open_proposals(prefix):
                 raise RuntimeError('Invalid or repeated maintenance proposal')
             proposals[number] = pr
         if len(batch) < 100:
-            return proposals.values()
+            return proposals
     raise RuntimeError('Maintenance proposal listing exceeded the discovery limit')
 
 

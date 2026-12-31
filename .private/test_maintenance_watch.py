@@ -154,6 +154,13 @@ class MaintenanceWatchTest(unittest.TestCase):
             with patch('maintenance_watch.api', side_effect=pages), self.assertRaises(RuntimeError):
                 open_proposals('repos/test')
 
+    def test_closing_an_earlier_proposal_cannot_hide_the_first_update_on_the_next_page(self):
+        first = [{'number': n} for n in range(1, 101)]
+        shifted = first[1:] + [{'number': 101}]
+        with patch('maintenance_watch.api', side_effect=[first, [], shifted, []]):
+            with self.assertRaisesRegex(RuntimeError, 'list changed'):
+                open_proposals('repos/test')
+
     def test_delayed_schedule_still_selects_verified_wrapper_inside_window(self):
         base, head = 'a'*40, 'b'*40
         pr = {'state': 'open', 'draft': False, 'changed_files': 1,
@@ -165,7 +172,7 @@ class MaintenanceWatchTest(unittest.TestCase):
         pr.update(number=42, created_at=date)
         repo = {'id': 7, 'has_pull_requests': True, 'pull_request_creation_policy': 'collaborators_only'}
         drafts = [dict(pr, draft=True, number=i) for i in range(100, 200)]
-        responses = [repo, {'state': 'active'}, {'workflow_runs': []}, drafts, [pr], pr, files, pr,
+        responses = [repo, {'state': 'active'}, {'workflow_runs': []}, drafts, [pr], drafts, [pr], pr, files, pr,
                      {'sha': base}, {'commit': {'committer': {'date': date}}}]
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
