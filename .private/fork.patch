@@ -48705,10 +48705,10 @@ index dadb429fd..f62bd80e1 100644
 +        else -> BiometricResult.Failure(requestCode, this)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/EnrollmentReturn.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/EnrollmentReturn.kt
 new file mode 100644
-index 000000000..909ddbbf1
+index 000000000..6f8cee792
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/EnrollmentReturn.kt
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,33 @@
 +package co.electriccoin.zcash.ui
 +
 +import kotlinx.coroutines.currentCoroutineContext
@@ -48731,11 +48731,13 @@ index 000000000..909ddbbf1
 +        }
 +        val owner = entryId ?: return
 +        val caller = currentCoroutineContext()
-+        val command = if (replace) NavigationCommand.ReplaceAll(listOf(route)) else NavigationCommand.Forward(listOf(route))
++        val routes = listOf(route)
++        val command = if (replace) NavigationCommand.ReplaceAll(routes) else NavigationCommand.Forward(routes)
 +        var previous: NavigationOrigin? = null
 +        while (caller.isActive && owns()) {
 +            val visit = visits.first { it != null && it !== previous && it.entryId == owner && it.isCurrent() }
-+            if (router.deliverFromVisit(owner, { caller.isActive && owns() && isCurrent() }) { command }) return
++            val active = { caller.isActive && owns() && visits.value === visit && isCurrent() }
++            if (router.deliverFromVisit(owner, active) { command }) return
 +            previous = visit
 +        }
 +    }
@@ -123941,7 +123943,7 @@ index 000000000..69474c58c
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/SwapRepositoryAssetRefreshTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/SwapRepositoryAssetRefreshTest.kt
-index fb0bd4b18..840de3627 100644
+index fb0bd4b18..648e8ac63 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/SwapRepositoryAssetRefreshTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/SwapRepositoryAssetRefreshTest.kt
 @@ -5,0 +6,2 @@ import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
@@ -123957,7 +123959,7 @@ index fb0bd4b18..840de3627 100644
 +import kotlin.test.assertIs
 @@ -21,0 +30 @@ import kotlin.test.assertFalse
 +import kotlin.test.assertFailsWith
-@@ -28,0 +38,158 @@ class SwapRepositoryAssetRefreshTest {
+@@ -28,0 +38,159 @@ class SwapRepositoryAssetRefreshTest {
 +    private fun incomingDeposit() = mockk<TransactionSwapMetadata> {
 +        every { provider } returns "near"
 +        every { approvedOutput } returns null
@@ -124090,7 +124092,8 @@ index fb0bd4b18..840de3627 100644
 +        every { metadata.origin } returns SwapAssetTestFixture.zecSimpleAsset()
 +        every { metadata.destination } returns SwapAssetTestFixture.simpleAsset()
 +        every { metadata.approvedDestination } returns null
-+        every { metadata.approvedOrigin } returns ApprovedSwapAsset(alias.assetId, alias.decimals, alias.contractAddress)
++        val other = ApprovedSwapAsset(alias.assetId, alias.decimals, alias.contractAddress)
++        every { metadata.approvedOrigin } returns other
 +        assertEquals(tokens, catalog.statusAssets(metadata))
 +    }
 +

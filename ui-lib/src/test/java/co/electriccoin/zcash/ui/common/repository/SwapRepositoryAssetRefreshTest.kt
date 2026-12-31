@@ -167,7 +167,8 @@ class SwapRepositoryAssetRefreshTest {
         every { metadata.origin } returns SwapAssetTestFixture.zecSimpleAsset()
         every { metadata.destination } returns SwapAssetTestFixture.simpleAsset()
         every { metadata.approvedDestination } returns null
-        every { metadata.approvedOrigin } returns ApprovedSwapAsset(alias.assetId, alias.decimals, alias.contractAddress)
+        val other = ApprovedSwapAsset(alias.assetId, alias.decimals, alias.contractAddress)
+        every { metadata.approvedOrigin } returns other
         assertEquals(tokens, catalog.statusAssets(metadata))
     }
 

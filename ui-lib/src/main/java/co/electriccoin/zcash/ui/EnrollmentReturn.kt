@@ -20,11 +20,13 @@ class EnrollmentReturn(private val router: NavigationRouter) {
         }
         val owner = entryId ?: return
         val caller = currentCoroutineContext()
-        val command = if (replace) NavigationCommand.ReplaceAll(listOf(route)) else NavigationCommand.Forward(listOf(route))
+        val routes = listOf(route)
+        val command = if (replace) NavigationCommand.ReplaceAll(routes) else NavigationCommand.Forward(routes)
         var previous: NavigationOrigin? = null
         while (caller.isActive && owns()) {
             val visit = visits.first { it != null && it !== previous && it.entryId == owner && it.isCurrent() }
-            if (router.deliverFromVisit(owner, { caller.isActive && owns() && isCurrent() }) { command }) return
+            val active = { caller.isActive && owns() && visits.value === visit && isCurrent() }
+            if (router.deliverFromVisit(owner, active) { command }) return
             previous = visit
         }
     }
