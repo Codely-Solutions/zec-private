@@ -340,14 +340,15 @@ private fun SwapData.minimumRow(incoming: TransactionSwapMetadata?): Transaction
         )
     }
     // Older records have only the provider's current report.
-    val live = status?.takeIf { error == null && it.destinationAsset.isZCashAsset } ?: return null
-    val amount = live.minimumAmountIn ?: return null
-    return TransactionDetailInfoRowState(
-        title = stringRes(R.string.private_minimum_deposit),
-        message = stringResByCurrencyNumber(
-            amount, live.originAsset.tokenTicker, minDecimals = 0, maxDecimals = live.originAsset.decimals,
-        ).withStyle()
-    )
+    val live = status?.takeIf { error == null && it.destinationAsset.isZCashAsset }
+    return live?.minimumAmountIn?.let { amount ->
+        TransactionDetailInfoRowState(
+            title = stringRes(R.string.private_minimum_deposit),
+            message = stringResByCurrencyNumber(
+                amount, live.originAsset.tokenTicker, minDecimals = 0, maxDecimals = live.originAsset.decimals,
+            ).withStyle()
+        )
+    }
 }
 
 private fun SwapData.updateTimeRow(): TransactionDetailInfoRowState {

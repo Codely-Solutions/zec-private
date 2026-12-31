@@ -52,19 +52,7 @@ class SwapSupportMapper {
                 )
             }
 
-            SwapStatus.INCOMPLETE_DEPOSIT -> {
-                when {
-                    refreshFailed -> unverifiedDeposit()
-                    originalMinimum != null && quoteStatus.minimumAmountIn?.compareTo(originalMinimum) != 0 ->
-                        ZashiMessageState(
-                            title = stringRes(R.string.swapAndPay_status_incompleteDeposit),
-                            text = styledStringResource(R.string.private_deposit_minimum_conflict),
-                            type = ZashiMessageState.Type.WARNING,
-                        )
-                    else -> createIncompleteDepositMessage(quoteStatus)
-                }
-            }
-
+            SwapStatus.INCOMPLETE_DEPOSIT -> depositMessage(quoteStatus, refreshFailed, originalMinimum)
             SwapStatus.PROCESSING -> processingMessage(quoteStatus, refreshFailed)
             SwapStatus.PENDING,
             SwapStatus.SUCCESS -> null
@@ -125,6 +113,21 @@ class SwapSupportMapper {
             text = styledStringResource(R.string.private_deposit_unverified),
             type = ZashiMessageState.Type.WARNING,
         )
+
+    private fun depositMessage(
+        report: SwapQuoteStatus,
+        refreshFailed: Boolean,
+        originalMinimum: BigDecimal?,
+    ) = when {
+        refreshFailed -> unverifiedDeposit()
+        originalMinimum != null && report.minimumAmountIn?.compareTo(originalMinimum) != 0 ->
+            ZashiMessageState(
+                title = stringRes(R.string.swapAndPay_status_incompleteDeposit),
+                text = styledStringResource(R.string.private_deposit_minimum_conflict),
+                type = ZashiMessageState.Type.WARNING,
+            )
+        else -> createIncompleteDepositMessage(report)
+    }
 
     private fun createIncompleteDepositMessage(quoteStatus: SwapQuoteStatus): ZashiMessageState {
         val deposited = quoteStatus.depositedAmountFormatted?.takeIf {
