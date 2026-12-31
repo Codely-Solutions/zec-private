@@ -30,6 +30,7 @@ import co.electriccoin.zcash.ui.design.util.StringResource.Companion.NUMBER_FORM
 import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.navigateFromVisit
+import co.electriccoin.zcash.ui.screen.qrcode.ext.ReceivingSelection
 import co.electriccoin.zcash.ui.screen.qrcode.ext.fromReceiveAddressType
 import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType
 import co.electriccoin.zcash.ui.screen.request.ext.toBigDecimalLocalized
@@ -105,10 +106,10 @@ class RequestVM(
     internal val visit = MutableStateFlow<ScreenVisit?>(null)
     private val emptyRequest = request.value
 
+    private val receivers = ReceivingSelection(accounts, addressTypeOrdinal)
+
     private data class Owner(
-        val id: cash.z.ecc.android.sdk.model.AccountUuid,
-        val address: String,
-        val revision: Long,
+        val receiver: ReceivingSelection.Receiver,
         val generation: Long,
         val grant: AppAccessSession.Grant,
     )
@@ -116,12 +117,12 @@ class RequestVM(
     private var owner: Owner? = null
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    internal val state = combine(accounts.allAccounts, access.grant, writes.version) { all, grant, generation ->
-        val account = all?.singleOrNull { it.isSelected }
+    internal val state = combine(receivers.changes, access.grant, writes.version) { receiver, grant, generation ->
+        val account = receiver?.account
         val address = account?.takeIf { access.permits(grant) && writes.permits(generation) }
             ?.fromReceiveAddressType(addressTypeOrdinal)
         val selected = if (account == null || address == null || grant == null) null else {
-            Owner(account.sdkAccount.accountUuid, address.address, accounts.selectionRevision, generation, grant)
+            Owner(receiver, generation, grant)
         }
         val current = account?.takeIf { access.permits(grant) && writes.permits(generation) }
         Triple(current, address, selected)
@@ -143,8 +144,7 @@ class RequestVM(
         ) { request, currentStep, exchangeRateUsd, screen, colors ->
             val ownsWallet = {
                 access.permits(selected.grant) && writes.permits(selected.generation) &&
-                    accounts.selectionRevision == selected.revision &&
-                    accounts.allAccounts.value?.singleOrNull { it.isSelected } === account
+                    receivers.permits(selected.receiver)
             }
             val canEdit = {
                 screen?.isCurrent() == true && visit.value === screen && ownsWallet() &&

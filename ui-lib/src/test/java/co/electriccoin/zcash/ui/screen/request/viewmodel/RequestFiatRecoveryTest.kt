@@ -440,6 +440,23 @@ class RequestFiatRecoveryTest {
     }
 
     @Test
+    fun balanceRefreshKeepsKeypadInputButReturningToTheSameAddressRetiresOldTaps() = runTest {
+        val account = EditAccountFixtures.zodl()
+        val selected = MutableStateFlow<List<WalletAccount>?>(listOf(account))
+        fixture(ReceiveAddressType.Unified, selected) { vm, _, _ ->
+            val keypad = amount(vm).onAmount
+            keypad(OnAmount.Number(1))
+            selected.value = listOf(account.copy(transparentBalance = cash.z.ecc.android.sdk.model.Zatoshi(42)))
+            keypad(OnAmount.Number(2))
+            assertEquals("12", amount(vm).request.amountState.amount)
+            selected.value = null
+            selected.value = listOf(account)
+            keypad(OnAmount.Number(3))
+            assertFalse(amount(vm).canContinue)
+        }
+    }
+
+    @Test
     fun changingRecipientClearsInvoiceAndRetiredMemoActions() = runTest {
         val account = EditAccountFixtures.zodl()
         val selected = MutableStateFlow<List<WalletAccount>?>(listOf(account))

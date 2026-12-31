@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.receive
 
+import co.electriccoin.zcash.ui.screen.qrcode.ext.receivingAddress
 import androidx.lifecycle.ViewModel
 import cash.z.ecc.android.sdk.model.AccountUuid
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -200,12 +201,9 @@ class ReceiveVM(
 
     private fun isCurrentAddress(account: WalletAccount, address: String, type: ReceiveAddressType): Boolean {
         val current = accounts.allAccounts.value?.singleOrNull { it.isSelected } ?: return false
-        val currentAddress = when (type) {
-            Unified -> current.unifiedAddress
-            Transparent -> current.transparentAddress
-            Sapling -> current.saplingAddress
-        }
-        return current.sdkAccount.accountUuid == account.sdkAccount.accountUuid && currentAddress == address
+        return current.javaClass == account.javaClass &&
+            current.sdkAccount.accountUuid == account.sdkAccount.accountUuid &&
+            current.receivingAddress(type) == address
     }
 
     private fun onAddressInfoClick(entryId: String, type: ReceiveAddressType, permits: () -> Boolean) =

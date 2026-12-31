@@ -21,6 +21,7 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.navigateFromVisit
+import co.electriccoin.zcash.ui.screen.qrcode.ext.ReceivingSelection
 import co.electriccoin.zcash.ui.screen.qrcode.ext.fromReceiveAddressType
 import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 import kotlinx.coroutines.flow.SharingStarted
@@ -40,14 +41,13 @@ class QrCodeVM(
     private val viewOnlyContent: ViewOnlyContent,
 ) : ViewModel() {
     internal val visit = MutableStateFlow<ScreenVisit?>(null)
+    private val receivers = ReceivingSelection(accounts, addressTypeOrdinal)
     internal val state =
-        combine(accounts.allAccounts, visit, access.grant, wallet.version) { all, owner, grant, generation ->
-            val account = all?.singleOrNull { it.isSelected } ?: return@combine QrCodeState.Loading
-            val revision = accounts.selectionRevision
+        combine(receivers.changes, visit, access.grant, wallet.version) { receiver, owner, grant, generation ->
+            val account = receiver?.account ?: return@combine QrCodeState.Loading
             val allowed = {
                 owner?.isCurrent() == true && owner === visit.value &&
-                    access.permits(grant) && wallet.permits(generation) && accounts.selectionRevision == revision &&
-                    accounts.allAccounts.value?.singleOrNull { it.isSelected } === account
+                    access.permits(grant) && wallet.permits(generation) && receivers.permits(receiver)
             }
             if (!allowed()) return@combine QrCodeState.Loading
             val walletAddress = account.fromReceiveAddressType(addressTypeOrdinal)

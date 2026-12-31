@@ -217,11 +217,23 @@ class QrCodeVMTest {
         val guard = io.mockk.slot<() -> Boolean>()
         coVerify(exactly = 1) { share(UNIFIED, any(), any(), any(), any(), capture(guard)) }
         kotlin.test.assertTrue(guard.captured())
+        val original = requireNotNull(selection.value).single() as ZodlAccount
+        selection.value = listOf(original.copy(transparentBalance = cash.z.ecc.android.sdk.model.Zatoshi(42)))
+        kotlin.test.assertTrue(guard.captured())
+        advanceUntilIdle()
+        kotlin.test.assertTrue(guard.captured())
         vm.visit.value?.end()
         kotlin.test.assertFalse(guard.captured())
         vm.visit.value = ScreenVisit()
         advanceUntilIdle()
         val renewed = assertIs<QrCodeState.Prepared>(vm.state.value)
+        selection.value = listOf(original.copy(unifiedAddress = "rotated"))
+        renewed.onAddressCopy(UNIFIED)
+        advanceUntilIdle()
+        selection.value = listOf(original)
+        advanceUntilIdle()
+        renewed.onQrCodeShare(UNIFIED)
+        advanceUntilIdle()
         selection.value = null
         renewed.onAddressCopy(UNIFIED)
         renewed.onQrCodeShare(UNIFIED)

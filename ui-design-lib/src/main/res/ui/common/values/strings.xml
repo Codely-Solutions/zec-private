@@ -532,7 +532,7 @@
     <string name="qr_share_failed">Couldn’t share the QR code. Try again.</string>
     <string name="swap_deposit_chooser_title">Swap deposit address</string>
     <string name="qr_code_share_chooser_title">My ZEC Private %s Address</string>
-    <string name="qr_code_share_chooser_text">Scan this QR code to send me %s.</string>
+    <string name="qr_code_share_chooser_text">Scan this QR code to send %s to this address.</string>
     <string name="qr_code_wallet_address_shielded_keystone">Keystone Shielded Address</string>
     <string name="qr_code_wallet_address_sapling_keystone">Keystone Sapling Address</string>
     <string name="qr_code_wallet_address_transparent_keystone">Keystone Transparent Address</string>

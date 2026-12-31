@@ -509,7 +509,7 @@
     <string name="qr_share_failed">No se pudo compartir el código QR. Inténtalo de nuevo.</string>
     <string name="swap_deposit_chooser_title">Dirección de depósito del intercambio</string>
     <string name="qr_code_share_chooser_title">Mi Dirección %s en ZEC Private</string>
-    <string name="qr_code_share_chooser_text">Escanea este código QR para enviarme %s.</string>
+    <string name="qr_code_share_chooser_text">Escanea este código QR para enviar %s a esta dirección.</string>
     <string name="qr_code_wallet_address_shielded_keystone">Dirección Protegida de Keystone</string>
     <string name="qr_code_wallet_address_sapling_keystone">Dirección Sapling de Keystone</string>
     <string name="qr_code_wallet_address_transparent_keystone">Dirección Transparente de Keystone</string>
