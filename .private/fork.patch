@@ -77383,7 +77383,7 @@ index 000000000..647673e2b
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectVM.kt
-index a8e2524a5..6273bb434 100644
+index a8e2524a5..26ad64fc3 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectVM.kt
 @@ -15,0 +16,2 @@ import co.electriccoin.zcash.ui.common.model.withLce
@@ -77412,29 +77412,35 @@ index a8e2524a5..6273bb434 100644
 +
 +    private fun HWWalletAccount.matches(row: WalletAccount?): Boolean =
 +        row is HWWalletAccount && row::class == this::class && row.sdkAccount.accountUuid == sdkAccount.accountUuid
-@@ -162,5 +178,3 @@ class DisconnectVM(
--        confirmationDialogFlow.value = createConfirmationState(hwAccount)
--    }
+@@ -159,4 +175,3 @@ class DisconnectVM(
+-    private fun onBack() = navigationRouter.back()
 -
+-    private fun onDisconnectClick(hwAccount: HWWalletAccount) {
+-        confirmationDialogFlow.value = createConfirmationState(hwAccount)
++    private fun onBack() {
++        // Once admitted, deletion continues even if this screen closes. Let the result navigate.
++        if (!disconnectLce.state.value.loading) navigationRouter.back()
+@@ -165,2 +180,4 @@ class DisconnectVM(
 -    private fun createConfirmationState(hwAccount: HWWalletAccount): ZashiConfirmationState =
 -        ZashiConfirmationState.destructive(
++    private fun onDisconnectClick(hwAccount: HWWalletAccount) {
 +        if (!hwAccount.matches(current) || disconnectLce.state.value.loading) return
 +        lateinit var sheet: ZashiConfirmationState
 +        sheet = ZashiConfirmationState.destructive(
-@@ -171,2 +185,4 @@ class DisconnectVM(
+@@ -171,2 +188,4 @@ class DisconnectVM(
 -            onPrimary = { onConfirmDisconnect(hwAccount) },
 -            onBack = ::onCancelConfirmation,
 +            onPrimary = {
 +                if (confirmationDialogFlow.compareAndSet(sheet, null)) onConfirmDisconnect(hwAccount)
 +            },
 +            onBack = { confirmationDialogFlow.compareAndSet(sheet, null) },
-@@ -176,0 +193,3 @@ class DisconnectVM(
+@@ -176,0 +196,3 @@ class DisconnectVM(
 +        confirmationDialogFlow.value = sheet
 +    }
 +
-@@ -178 +196,0 @@ class DisconnectVM(
+@@ -178 +199,0 @@ class DisconnectVM(
 -        confirmationDialogFlow.value = null
-@@ -180 +198,10 @@ class DisconnectVM(
+@@ -180 +201,10 @@ class DisconnectVM(
 -            disconnect(hwAccount)
 +            // Retry also passes through here. Revalidate before opening a system prompt.
 +            if (!hwAccount.matches(target.first())) return@execute
@@ -77446,7 +77452,7 @@ index a8e2524a5..6273bb434 100644
 +                // The approval prompt already explains the failure. No deletion was attempted.
 +                return@execute
 +            }
-@@ -188,4 +214,0 @@ class DisconnectVM(
+@@ -188,4 +217,0 @@ class DisconnectVM(
 -
 -    private fun onCancelConfirmation() {
 -        confirmationDialogFlow.value = null
@@ -136100,7 +136106,7 @@ index 000000000..dfe7d1e8d
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectVMTest.kt
-index dcd6df2ab..31577109d 100644
+index dcd6df2ab..cf256d14b 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectVMTest.kt
 @@ -8,0 +9 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -136108,7 +136114,7 @@ index dcd6df2ab..31577109d 100644
 @@ -14,0 +16,2 @@ import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 +import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
 +import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
-@@ -128,0 +132,28 @@ class DisconnectVMTest {
+@@ -128,0 +132,27 @@ class DisconnectVMTest {
 +    @Test
 +    fun anUnapprovedDisconnectStaysOnScreenWithoutOfferingSupportAndAllowsRetry() = runTest {
 +        val account = ledger(isSelected = true)
@@ -136131,14 +136137,13 @@ index dcd6df2ab..31577109d 100644
 +            assertNull(vm.state.value.content?.confirmationDialog)
 +            verify(exactly = 0) { router.backToRoot() }
 +        }
-+        coEvery { disconnect(account) } returns Unit
-+        confirm()
-+        coVerify(exactly = 3) { disconnect(account) }
-+        verify(exactly = 1) { router.backToRoot() }
++        coVerify(exactly = 2) { disconnect(account) }
++        assertNotNull(vm.state.value.content).onBack()
++        verify(exactly = 1) { router.back() }
 +    }
 +
-@@ -186,0 +218,32 @@ class DisconnectVMTest {
-+    @Test
+@@ -188 +218,33 @@ class DisconnectVMTest {
+-    fun confirmingDisconnectDeletesTheLedgerAccountAndUnwinds() =
 +    fun aDismissedOrReplacedConfirmationCannotStartOrRestartDisconnect() = runTest {
 +        val first = keystone(isSelected = true)
 +        val second = ledger(isSelected = true).copy(sdkAccount = Account.new(otherUuid))
@@ -136170,10 +136175,34 @@ index dcd6df2ab..31577109d 100644
 +        coVerify(exactly = 1) { disconnect.invoke(second) }
 +    }
 +
-@@ -283 +346 @@ class DisconnectVMTest {
++    @Test
++    fun backCannotLeaveMidDisconnectAndSuccessUnwindsOnce() =
+@@ -191 +253,3 @@ class DisconnectVMTest {
+-            val disconnect = mockk<DisconnectUseCase>(relaxed = true)
++            val done = kotlinx.coroutines.CompletableDeferred<Unit>()
++            val disconnect = mockk<DisconnectUseCase>()
++            coEvery { disconnect(account) } coAnswers { done.await() }
+@@ -196 +260,2 @@ class DisconnectVMTest {
+-            assertNotNull(vm.state.value.content).disconnectButton.onClick()
++            val initial = assertNotNull(vm.state.value.content)
++            initial.disconnectButton.onClick()
+@@ -198,3 +263 @@ class DisconnectVMTest {
+-            assertNotNull(
+-                assertNotNull(vm.state.value.content).confirmationDialog
+-            ).primaryAction.onClick()
++            assertNotNull(assertNotNull(vm.state.value.content).confirmationDialog).primaryAction.onClick()
+@@ -201,0 +265,4 @@ class DisconnectVMTest {
++            initial.onBack()
++            assertNotNull(vm.state.value.content).onBack()
++            verify(exactly = 0) { navigationRouter.back() }
++            verify(exactly = 0) { navigationRouter.backToRoot() }
+@@ -202,0 +270,2 @@ class DisconnectVMTest {
++            done.complete(Unit)
++            runCurrent()
+@@ -283 +352 @@ class DisconnectVMTest {
 -    fun theDisconnectUseCaseDeletesTheSelectedAccountAndSelectsTheSoftwareWallet() =
 +    fun disconnectLeavesSelectionToTheDataSourceEvenForASelectedSnapshot() =
-@@ -286,23 +349 @@ class DisconnectVMTest {
+@@ -286,23 +355 @@ class DisconnectVMTest {
 -            val zodl = zodl()
 -            val accountDataSource =
 -                mockk<AccountDataSource>(relaxed = true) {
@@ -136198,7 +136227,7 @@ index dcd6df2ab..31577109d 100644
 -                    coEvery { getZashiAccount() } returns zodl
 -                }
 +            val accountDataSource = mockk<AccountDataSource>(relaxed = true)
-@@ -317,16 +357,0 @@ class DisconnectVMTest {
+@@ -317,16 +363,0 @@ class DisconnectVMTest {
 -    @Test
 -    fun theSelectionIsReadAgainRatherThanTakenFromTheStaleAccount() =
 -        runTest {
@@ -136215,12 +136244,12 @@ index dcd6df2ab..31577109d 100644
 -            coVerify(exactly = 1) { accountDataSource.selectAccount(zodl) }
 -        }
 -
-@@ -337 +362,3 @@ class DisconnectVMTest {
+@@ -337 +368,3 @@ class DisconnectVMTest {
 -            migrationAppHooks = mockk(relaxed = true),
 +            migrationAppHooks = mockk<MigrationAppHooks> {
 +                coEvery { removeAccount(any(), any()) } coAnswers { secondArg<suspend () -> Unit>().invoke() }
 +            },
-@@ -356,0 +384 @@ class DisconnectVMTest {
+@@ -356,0 +390 @@ class DisconnectVMTest {
 +                every { resolvedRows(any()) } returns accounts.filterNotNull()
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/donation/DonationPolicyTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/donation/DonationPolicyTest.kt
 new file mode 100644

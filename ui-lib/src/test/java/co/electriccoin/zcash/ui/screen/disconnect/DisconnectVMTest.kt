@@ -151,10 +151,9 @@ class DisconnectVMTest {
             assertNull(vm.state.value.content?.confirmationDialog)
             verify(exactly = 0) { router.backToRoot() }
         }
-        coEvery { disconnect(account) } returns Unit
-        confirm()
-        coVerify(exactly = 3) { disconnect(account) }
-        verify(exactly = 1) { router.backToRoot() }
+        coVerify(exactly = 2) { disconnect(account) }
+        assertNotNull(vm.state.value.content).onBack()
+        verify(exactly = 1) { router.back() }
     }
 
     @Test
@@ -248,21 +247,28 @@ class DisconnectVMTest {
     }
 
     @Test
-    fun confirmingDisconnectDeletesTheLedgerAccountAndUnwinds() =
+    fun backCannotLeaveMidDisconnectAndSuccessUnwindsOnce() =
         runTest {
             val account = ledger(isSelected = true)
-            val disconnect = mockk<DisconnectUseCase>(relaxed = true)
+            val done = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val disconnect = mockk<DisconnectUseCase>()
+            coEvery { disconnect(account) } coAnswers { done.await() }
             val navigationRouter = mockk<NavigationRouter>(relaxed = true)
             val vm = vm(MutableStateFlow(account), disconnect, navigationRouter)
             collect(vm)
 
-            assertNotNull(vm.state.value.content).disconnectButton.onClick()
+            val initial = assertNotNull(vm.state.value.content)
+            initial.disconnectButton.onClick()
             runCurrent()
-            assertNotNull(
-                assertNotNull(vm.state.value.content).confirmationDialog
-            ).primaryAction.onClick()
+            assertNotNull(assertNotNull(vm.state.value.content).confirmationDialog).primaryAction.onClick()
             runCurrent()
+            initial.onBack()
+            assertNotNull(vm.state.value.content).onBack()
+            verify(exactly = 0) { navigationRouter.back() }
+            verify(exactly = 0) { navigationRouter.backToRoot() }
 
+            done.complete(Unit)
+            runCurrent()
             coVerify(exactly = 1) { disconnect.invoke(account) }
             verify(exactly = 1) { navigationRouter.backToRoot() }
         }

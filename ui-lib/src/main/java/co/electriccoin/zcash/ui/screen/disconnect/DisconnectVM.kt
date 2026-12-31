@@ -172,7 +172,10 @@ class DisconnectVM(
     private fun List<WalletAccount>.findByKeyId(keyId: String): WalletAccount? =
         firstOrNull { it.sdkAccount.accountUuid.toStorageKeyId() == keyId }
 
-    private fun onBack() = navigationRouter.back()
+    private fun onBack() {
+        // Once admitted, deletion continues even if this screen closes. Let the result navigate.
+        if (!disconnectLce.state.value.loading) navigationRouter.back()
+    }
 
     private fun onDisconnectClick(hwAccount: HWWalletAccount) {
         if (!hwAccount.matches(current) || disconnectLce.state.value.loading) return
