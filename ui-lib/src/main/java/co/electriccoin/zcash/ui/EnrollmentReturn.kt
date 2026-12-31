@@ -1,6 +1,10 @@
 package co.electriccoin.zcash.ui
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 
@@ -16,9 +20,18 @@ class EnrollmentReturn(private val router: NavigationRouter) {
         if (!owns()) return
         if (visits == null) {
             if (replace) router.replaceAll(route) else router.forward(route)
-            return
+        } else if (entryId != null) {
+            deliver(entryId, visits, route, replace, owns)
         }
-        val owner = entryId ?: return
+    }
+
+    private suspend fun deliver(
+        owner: String,
+        visits: StateFlow<NavigationOrigin?>,
+        route: Any,
+        replace: Boolean,
+        owns: () -> Boolean,
+    ) {
         val caller = currentCoroutineContext()
         val routes = listOf(route)
         val command = if (replace) NavigationCommand.ReplaceAll(routes) else NavigationCommand.Forward(routes)
@@ -29,5 +42,21 @@ class EnrollmentReturn(private val router: NavigationRouter) {
             if (router.deliverFromVisit(owner, active) { command }) return
             previous = visit
         }
+    }
+}
+
+@Composable
+internal fun BindEnrollmentVisit(
+    router: NavigationRouter,
+    entryId: String,
+    visit: ScreenVisit?,
+    isCurrent: () -> Boolean,
+) {
+    val allowed = rememberUpdatedState(isCurrent)
+    DisposableEffect(router, entryId, visit) {
+        val visits = router.origins?.enrollmentVisits
+        val owner = visit?.let { NavigationOrigin(entryId) { it.isCurrent() && allowed.value() } }
+        visits?.value = owner
+        onDispose { visits?.compareAndSet(owner, null) }
     }
 }

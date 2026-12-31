@@ -178,9 +178,8 @@ data class SwapAssetsData(
     internal fun statusAssets(metadata: TransactionSwapMetadata): List<SwapAsset>? {
         if (data == null) return null
         val available = data + statusOnly + listOfNotNull(zecAsset)
-        if (available.none { it.hasNativeZecUnits }) return null
         return available.takeIf {
-            available.any {
+            available.any { it.hasNativeZecUnits } && available.any {
                 metadata.origin.isSame(it.tokenTicker, it.chainTicker) && metadata.approvedOrigin?.matches(it) != false
             } && available.any {
                 metadata.destination.isSame(it.tokenTicker, it.chainTicker) &&
