@@ -26,12 +26,12 @@ class ControlsTest(unittest.TestCase):
         def simulate(echo_changes, quote_changes):
             def reply(path, request):
                 self.assertEqual('/v0/quote', path)
-                fields = ('depositAddress amountIn amountInFormatted amountInUsd minAmountIn '
-                          'amountOut amountOutFormatted amountOutUsd minAmountOut deadline')
-                details = dict.fromkeys(fields.split(), 'synthetic')
-                details.update(amountIn=request['amount'], amountInFormatted='1.00000000', deadline=request['deadline'],
-                               amountOut='100001', amountOutFormatted='0.00100001', minAmountOut='99000')
-                return 200, {'quoteRequest': request | echo_changes, 'quote': details | quote_changes}
+                details = dict(depositAddress='synthetic', amountIn=request['amount'], amountInFormatted='1.00000000',
+                               amountInUsd='50', amountOutUsd='49.5', minAmountIn=request['amount'],
+                               amountOut='100001', amountOutFormatted='0.00100001', minAmountOut='99000',
+                               deadline=request['deadline'])
+                return 200, {'timestamp': '2026-01-01T00:00:00Z',
+                             'quoteRequest': request | echo_changes, 'quote': details | quote_changes}
             with patch.object(live_near, 'request', reply):
                 live_near.quote('EXACT_INPUT', False, dry=False)
 
@@ -47,6 +47,7 @@ class ControlsTest(unittest.TestCase):
             ({'amount': '2'}, {}), ({}, {'amountIn': '2'}), ({}, {'amountInFormatted': '1.00000001'}),
             ({}, {'amountIn': 'private-tag'}), ({}, {'deadline': '2000-01-01T00:00:00Z'}),
             ({'deadline': '2000-01-01T00:00:00Z'}, {}), ({}, {'deadline': 'private-tag'}),
+            ({}, {'amountInUsd': 'synthetic'}), ({}, {'amountOutUsd': 49.5}), ({}, {'minAmountIn': None}),
             ({'depositMode': 'MEMO'}, {}), ({}, {'depositMemo': 'private-tag'}),
             ({'appFees': [{'recipient': 'synthetic', 'fee': 5}]}, {}), ({'dry': True}, {}),
             ({'depositType': 'INTENTS'}, {}), ({'refundType': 'OTHER'}, {}), ({'recipientType': 'INTENTS'}, {}),
@@ -57,14 +58,16 @@ class ControlsTest(unittest.TestCase):
 
     def test_quote_status_belongs_to_same_deposit_and_exact_output_checks_the_received_side(self):
         import live_near
-        echo = dict(swapType='EXACT_OUTPUT', amount='100000', originAsset='zec', destinationAsset='btc',
+        past = '2025-01-01T00:00:00Z'
+        echo = dict(deadline=past, swapType='EXACT_OUTPUT', amount='100000', originAsset='zec', destinationAsset='btc',
                     recipient='receiver', refundTo='sender', slippageTolerance=100, dry=False, appFees=[])
-        details = dict(amountOut='100000', amountOutFormatted='0.001', depositAddress='synthetic',
+        details = dict(deadline=past, amountInUsd='1', amountOutUsd='0.99', minAmountOut='100000',
+                       amountOut='100000', amountOutFormatted='0.001', depositAddress='synthetic',
                        amountIn='100001', amountInFormatted='0.00100001', minAmountIn='99000')
-        original = dict(quoteRequest=echo, quote=details)
-        def check(**changes):
-            status = dict(quoteRequest=echo, quote=details | changes)
-            live_near.require_pending_status(original, dict(status='PENDING_DEPOSIT', quoteResponse=status))
+        original = dict(timestamp=past, quoteRequest=echo, quote=details)
+        def check(timestamp=past, updated=past, request=echo, **changes):
+            status = dict(timestamp=timestamp, quoteRequest=request, quote=details | changes)
+            live_near.require_pending_status(original, dict(status='PENDING_DEPOSIT', updatedAt=updated, quoteResponse=status))
         check()
         flex = echo | dict(swapType='FLEX_INPUT', amount='100001')
         flexible = details | dict(minAmountOut='99000', minAmountIn='100001')
@@ -72,7 +75,9 @@ class ControlsTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             live_near.require_quote_terms(flex, flex, flexible | dict(minAmountIn='100002'))
         for change in (dict(depositAddress='other'), dict(amountOut='100001'), dict(amountOutFormatted='0.01'),
-                       dict(minAmountIn='98999'), dict(minAmountIn='100002')):
+                       dict(minAmountIn='98999'), dict(minAmountIn='100002'), dict(minAmountOut=None),
+                       dict(amountInUsd=None), dict(amountOutUsd='invalid'), dict(timestamp=None), dict(updated=0),
+                       dict(deadline='2025-01-01'), dict(request=echo | dict(deadline=None))):
             with self.subTest(field=list(change)), self.assertRaises(RuntimeError):
                 check(**change)
 

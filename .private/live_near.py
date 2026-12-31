@@ -62,6 +62,7 @@ def quote(mode,incoming,dry=True):
     details=result['quote']
     require_quote_terms(body, echo, details)
     if not dry:
+        require_wallet_response(result)
         require_funding_terms(body, echo, details)
     return result
 
@@ -108,10 +109,37 @@ def atomic(data, key):
     return int(value)
 
 
+def instant(value):
+    if isinstance(value,str) and re.fullmatch(
+        r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:[.][0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})', value
+    ):
+        try:
+            return datetime.datetime.fromisoformat(value.replace('Z','+00:00'))
+        except ValueError:
+            pass
+    raise RuntimeError('Invalid NEAR timestamp')
+
+
+def require_wallet_response(response):
+    # Historical receipts must still decode after their funding window closes.
+    echo, details=response['quoteRequest'], response['quote']
+    instant(response.get('timestamp'))
+    instant(echo.get('deadline'))
+    instant(details.get('deadline'))
+    address=details.get('depositAddress')
+    if not isinstance(address,str) or not address.strip():
+        raise RuntimeError('Missing NEAR deposit address')
+    for field in ('amountInUsd','amountOutUsd','minAmountIn','minAmountOut'):
+        decimal_field(details,field)
+
+
 def require_pending_status(result, poll):
     if poll.get('status')!='PENDING_DEPOSIT':
         raise RuntimeError('Unauthenticated unused-quote status contract changed')
+    if not isinstance(poll.get('updatedAt'),str):
+        raise RuntimeError('Missing NEAR status update time')
     response=poll['quoteResponse']
+    require_wallet_response(response)
     if response['quote'].get('depositAddress') != result['quote']['depositAddress']:
         raise RuntimeError('NEAR status changed the deposit address')
     require_quote_terms(result['quoteRequest'], response['quoteRequest'], response['quote'])
@@ -121,17 +149,9 @@ def require_funding_terms(requested, echo, details):
     for key in ('depositType', 'refundType', 'recipientType'):
         if echo.get(key) not in (None, requested[key]):
             raise RuntimeError('Unexpected swap route in production quote')
-    required=('depositAddress','amountIn','amountInFormatted','amountInUsd','minAmountIn',
-              'amountOut','amountOutFormatted','amountOutUsd','minAmountOut','deadline')
-    if any(details.get(field) is None for field in required):
-        raise RuntimeError('NEAR production quote response is incomplete')
-    try:
-        ends=[datetime.datetime.fromisoformat(value.replace('Z','+00:00'))
-              for value in (requested['deadline'], echo['deadline'], details['deadline'])]
-        if min(ends) <= datetime.datetime.now(datetime.timezone.utc):
-            raise RuntimeError('NEAR funding window already closed')
-    except (TypeError, ValueError, KeyError, AttributeError):
-        raise RuntimeError('Invalid NEAR funding deadline') from None
+    ends=[instant(value) for value in (requested['deadline'], echo['deadline'], details['deadline'])]
+    if min(ends) <= datetime.datetime.now(datetime.timezone.utc):
+        raise RuntimeError('NEAR funding window already closed')
     if echo.get('depositMode') not in (None, 'SIMPLE') or details.get('depositMemo') is not None:
         raise RuntimeError('Unsupported swap deposit instructions')
 
