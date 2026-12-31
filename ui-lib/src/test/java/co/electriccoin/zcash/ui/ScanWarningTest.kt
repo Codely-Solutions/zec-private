@@ -75,8 +75,10 @@ class ScanWarningTest {
         compose.onNodeWithText(app.getString(R.string.scan_check_unavailable)).assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.scan_invalidImage)).assertDoesNotExist()
         compose.onNodeWithText(app.getString(R.string.scan_openSettings)).assertDoesNotExist()
-        compose.onNodeWithText(app.getString(R.string.scan_open_qr_image)).performScrollTo().assertIsDisplayed().performClick()
-        compose.onNodeWithText(app.getString(R.string.scan_pasteLink)).performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText(app.getString(R.string.scan_open_qr_image))
+            .performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText(app.getString(R.string.scan_pasteLink))
+            .performScrollTo().assertIsDisplayed().performClick()
         assertEquals(listOf("image", "paste"), events)
     }
 

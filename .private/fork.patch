@@ -111215,10 +111215,10 @@ index 000000000..d8ce18e2b
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/ScanWarningTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/ScanWarningTest.kt
 new file mode 100644
-index 000000000..1e73a335e
+index 000000000..baa2da316
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/ScanWarningTest.kt
-@@ -0,0 +1,165 @@
+@@ -0,0 +1,167 @@
 +package co.electriccoin.zcash.ui
 +
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -111296,8 +111296,10 @@ index 000000000..1e73a335e
 +        compose.onNodeWithText(app.getString(R.string.scan_check_unavailable)).assertIsDisplayed()
 +        compose.onNodeWithText(app.getString(R.string.scan_invalidImage)).assertDoesNotExist()
 +        compose.onNodeWithText(app.getString(R.string.scan_openSettings)).assertDoesNotExist()
-+        compose.onNodeWithText(app.getString(R.string.scan_open_qr_image)).performScrollTo().assertIsDisplayed().performClick()
-+        compose.onNodeWithText(app.getString(R.string.scan_pasteLink)).performScrollTo().assertIsDisplayed().performClick()
++        compose.onNodeWithText(app.getString(R.string.scan_open_qr_image))
++            .performScrollTo().assertIsDisplayed().performClick()
++        compose.onNodeWithText(app.getString(R.string.scan_pasteLink))
++            .performScrollTo().assertIsDisplayed().performClick()
 +        assertEquals(listOf("image", "paste"), events)
 +    }
 +
