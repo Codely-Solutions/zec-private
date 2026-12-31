@@ -1395,7 +1395,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt": "1c43fa8a2b9a66dcff36a28afe4f0eee6a53e3600adab36a1571203035a0e6f9",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt": "9e2d0d922009dc528a9e41e8785ba28e589c111fb0f27500535be58da8ef27c1",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/OnboardingNavGraph.kt": "0757b0f8949631196de383fe710460f64f524853308d6b99a3b5224331ec4bdb",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt": "97575bf9bbb85838fda88ee095a2283c0f102ca139b69f5ada9b953e11398c08",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt": "2d2917420c6f2ab1d47bff2ee12a104e9ec826034434f4d53db6a6715eb6240d",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/ScreenVisit.kt": "132bd15af725cad9451e639b71e3928d7350ee9f07d69be106c4e8492cfc3d95",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletActionOrigin.kt": "5af7191fe632098a9c98122f99853123252e4bf1093d6bcacfa4fc514d81a334",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt": "2859eca2a82b2c38cd85bb9a1e1e1e591e9d5913963002ec4b3391df0ea147ea",

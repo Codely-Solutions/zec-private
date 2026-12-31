@@ -49449,7 +49449,7 @@ index 36840dcc5..28d5a612a 100644
 +
 +        SecretState.LOADING, SecretState.UNAVAILABLE, SecretState.READY -> Unit
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
-index a93926c57..ef8eb1be5 100644
+index a93926c57..0fd2809e8 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
 @@ -4,0 +5,3 @@ import androidx.compose.runtime.Composable
@@ -49529,7 +49529,49 @@ index a93926c57..ef8eb1be5 100644
 -                isOledEnabledStorageProvider = isOledEnabledStorageProvider
 +                isOledEnabledStorageProvider = isOledEnabledStorageProvider,
 +                origins = navigationRouter.origins,
-@@ -75,0 +114,26 @@ fun RootNavGraph(
+@@ -75,0 +114,2 @@ fun RootNavGraph(
++    ObserveNavigationOrigins(navigationRouter, hasAppAccess)
++
+@@ -77,0 +118 @@ fun RootNavGraph(
++            if (!currentAccess.value()) return@collect
+@@ -97 +138,2 @@ fun RootNavGraph(
+-            walletViewModel = walletViewModel
++            walletViewModel = walletViewModel,
++            hasAppAccess = { currentAccess.value() },
+@@ -103 +145,2 @@ fun RootNavGraph(
+-            navigationRouter = navigationRouter
++            navigationRouter = navigationRouter,
++            navController = navController,
+@@ -108,7 +151,42 @@ fun RootNavGraph(
+-        if (secretState == SecretState.READY &&
+-            navController.currentDestination?.parent?.route != MainAppGraph::class.qualifiedName
+-        ) {
+-            keyboardManager.close()
+-            navController.navigate(MainAppGraph) {
+-                popUpTo(OnboardingGraph) {
+-                    inclusive = true
++        if (!currentAccess.value()) return@LaunchedEffect
++        navController.showWalletRoot(secretState) { keyboardManager.close() }
++    }
++
++    ObserveForegroundMigration(secretState, migrationAppHooks, navigator, currentAccess.value)
++    ObserveExternalPaymentScan(secretState, navigator, currentAccess.value)
++
++    LaunchedEffect(secretState, navController) {
++        if (secretState != SecretState.READY) return@LaunchedEffect
++        navController.currentBackStackEntryFlow.first {
++            it.destination.parent?.route == MainAppGraph::class.qualifiedName
++        }
++        giftCardLinkStore.isInAppScanRequested.filter { it }.collect {
++            if (currentAccess.value()) navigateToRedeemGiftCard.openRequestedInAppScan()
++        }
++    }
++}
++
++@Composable
++private fun ObserveNavigationOrigins(navigationRouter: NavigationRouter, hasAppAccess: () -> Boolean) {
++    val navController = LocalNavController.current
++    val currentAccess = rememberUpdatedState(hasAppAccess)
 +    val access = koinInject<AppAccessSession>()
 +    DisposableEffect(navController, navigationRouter) {
 +        val stop = navigationRouter.origins?.observe(navController)
@@ -49550,32 +49592,7 @@ index a93926c57..ef8eb1be5 100644
 +                    null
 +                } else {
 +                    NavigationOrigin(entry.id) { resumed.isCurrent() && permits() }
-+                }
-+            }
-+            onDispose { detach?.invoke() }
-+        }
-+    }
-+
-@@ -77,0 +142 @@ fun RootNavGraph(
-+            if (!currentAccess.value()) return@collect
-@@ -97 +162,2 @@ fun RootNavGraph(
--            walletViewModel = walletViewModel
-+            walletViewModel = walletViewModel,
-+            hasAppAccess = { currentAccess.value() },
-@@ -103 +169,2 @@ fun RootNavGraph(
--            navigationRouter = navigationRouter
-+            navigationRouter = navigationRouter,
-+            navController = navController,
-@@ -108,25 +175,2 @@ fun RootNavGraph(
--        if (secretState == SecretState.READY &&
--            navController.currentDestination?.parent?.route != MainAppGraph::class.qualifiedName
--        ) {
--            keyboardManager.close()
--            navController.navigate(MainAppGraph) {
--                popUpTo(OnboardingGraph) {
--                    inclusive = true
--                }
--            }
+@@ -117,13 +195,27 @@ fun RootNavGraph(
 -            // Same pattern as MainActivity.handleMigrationIntent — Home always lands on the
 -            // back stack first, then we redirect on top of it if a migration transfer needs
 -            // attention. isSyncBlocked() (fed into the synchronizer directly) already stopped
@@ -49589,18 +49606,7 @@ index a93926c57..ef8eb1be5 100644
 -            navController.navigate(OnboardingGraph) {
 -                popUpTo(MainAppGraph) {
 -                    inclusive = true
--                }
--            }
--        }
-+        if (!currentAccess.value()) return@LaunchedEffect
-+        navController.showWalletRoot(secretState) { keyboardManager.close() }
-@@ -134,0 +179,3 @@ fun RootNavGraph(
-+    ObserveForegroundMigration(secretState, migrationAppHooks, navigator, currentAccess.value)
-+    ObserveExternalPaymentScan(secretState, navigator, currentAccess.value)
-+
-@@ -141 +188,70 @@ fun RootNavGraph(
--            navigateToRedeemGiftCard.openRequestedInAppScan()
-+            if (currentAccess.value()) navigateToRedeemGiftCard.openRequestedInAppScan()
++            onDispose { detach?.invoke() }
 +        }
 +    }
 +}
@@ -49627,12 +49633,10 @@ index a93926c57..ef8eb1be5 100644
 +                requests.present(canPresent) { command, allowed ->
 +                    navController.currentDestination?.hasRoute<ThirdPartyScan>() == true ||
 +                        navigator.executeWhen(command, allowed)
-+                }
-+            }
-+        }
-+    }
+@@ -133,0 +226 @@ fun RootNavGraph(
 +}
-+
+@@ -135 +228,11 @@ fun RootNavGraph(
+-    LaunchedEffect(secretState, navController) {
 +@Composable
 +private fun ObserveForegroundMigration(
 +    secretState: SecretState,
@@ -49644,7 +49648,9 @@ index a93926c57..ef8eb1be5 100644
 +    val lifecycle = LocalLifecycleOwner.current.lifecycle
 +    val currentAccess = rememberUpdatedState(hasAppAccess)
 +    LaunchedEffect(secretState, navController, lifecycle, navigator, hooks) {
-+        if (secretState != SecretState.READY) return@LaunchedEffect
+@@ -137,2 +240,12 @@ fun RootNavGraph(
+-        navController.currentBackStackEntryFlow.first {
+-            it.destination.parent?.route == MainAppGraph::class.qualifiedName
 +        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
 +            val home = navController.currentBackStackEntryFlow.first {
 +                it.destination.hasRoute<HomeArgs>()
@@ -49657,7 +49663,9 @@ index a93926c57..ef8eb1be5 100644
 +                },
 +                navigate = navigator::executeWhen,
 +            )
-+        }
+@@ -140,2 +253,12 @@ fun RootNavGraph(
+-        giftCardLinkStore.isInAppScanRequested.filter { it }.collect {
+-            navigateToRedeemGiftCard.openRequestedInAppScan()
 +    }
 +    LaunchedEffect(secretState, navController, lifecycle, navigator, hooks) {
 +        if (secretState != SecretState.READY) return@LaunchedEffect

@@ -111,31 +111,7 @@ private fun WalletNavHost(
             )
         }
 
-    val access = koinInject<AppAccessSession>()
-    DisposableEffect(navController, navigationRouter) {
-        val stop = navigationRouter.origins?.observe(navController)
-        onDispose { stop?.invoke() }
-    }
-    navController.currentBackStackEntryAsState().value?.let { entry ->
-        val visit = rememberScreenVisitState(entry)
-        BindEnrollmentVisit(navigationRouter, entry.id, visit.value) {
-            currentAccess.value() && navController.currentBackStackEntry === entry
-        }
-        DisposableEffect(navigationRouter, entry) {
-            val detach = navigationRouter.origins?.bindOrigin { target ->
-                val resumed = visit.value ?: return@bindOrigin null
-                val permits = access.capture() ?: return@bindOrigin null
-                if (navController.currentBackStackEntry !== entry ||
-                    (target != null && entry.destination.hasRoute(target))
-                ) {
-                    null
-                } else {
-                    NavigationOrigin(entry.id) { resumed.isCurrent() && permits() }
-                }
-            }
-            onDispose { detach?.invoke() }
-        }
-    }
+    ObserveNavigationOrigins(navigationRouter, hasAppAccess)
 
     LaunchedEffect(navigationRouter) {
         navigationRouter.observePipeline().collect {
@@ -186,6 +162,37 @@ private fun WalletNavHost(
         }
         giftCardLinkStore.isInAppScanRequested.filter { it }.collect {
             if (currentAccess.value()) navigateToRedeemGiftCard.openRequestedInAppScan()
+        }
+    }
+}
+
+@Composable
+private fun ObserveNavigationOrigins(navigationRouter: NavigationRouter, hasAppAccess: () -> Boolean) {
+    val navController = LocalNavController.current
+    val currentAccess = rememberUpdatedState(hasAppAccess)
+    val access = koinInject<AppAccessSession>()
+    DisposableEffect(navController, navigationRouter) {
+        val stop = navigationRouter.origins?.observe(navController)
+        onDispose { stop?.invoke() }
+    }
+    navController.currentBackStackEntryAsState().value?.let { entry ->
+        val visit = rememberScreenVisitState(entry)
+        BindEnrollmentVisit(navigationRouter, entry.id, visit.value) {
+            currentAccess.value() && navController.currentBackStackEntry === entry
+        }
+        DisposableEffect(navigationRouter, entry) {
+            val detach = navigationRouter.origins?.bindOrigin { target ->
+                val resumed = visit.value ?: return@bindOrigin null
+                val permits = access.capture() ?: return@bindOrigin null
+                if (navController.currentBackStackEntry !== entry ||
+                    (target != null && entry.destination.hasRoute(target))
+                ) {
+                    null
+                } else {
+                    NavigationOrigin(entry.id) { resumed.isCurrent() && permits() }
+                }
+            }
+            onDispose { detach?.invoke() }
         }
     }
 }
