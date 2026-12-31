@@ -26,6 +26,7 @@ import co.electriccoin.zcash.ui.common.model.zcash.getTotalFeesUsd
 import co.electriccoin.zcash.ui.common.model.zcash.getTotalFeesZatoshi
 import co.electriccoin.zcash.ui.common.model.zcash.getTotalUsd
 import co.electriccoin.zcash.ui.common.provider.IndependentPriceProvider
+import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
 import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
 import co.electriccoin.zcash.ui.common.repository.SwapQuoteData
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
@@ -143,8 +144,10 @@ internal class SwapQuoteVM(
                         // Cancel it without making the review wait for its cleanup.
                         val request = viewModelScope.async { independentPrices.check(quote, fee) }
                         val checked = try {
-                            withTimeoutOrNull(PRICE_REVIEW_BUDGET_MILLIS) { request.await() }
-                                ?: IndependentPriceCheck.Unavailable
+                            // A cancelled client request must not strand the quote in Checking.
+                            runCatchingWhileActive {
+                                withTimeoutOrNull(PRICE_REVIEW_BUDGET_MILLIS) { request.await() }
+                            }.getOrNull() ?: IndependentPriceCheck.Unavailable
                         } finally {
                             request.cancel()
                         }

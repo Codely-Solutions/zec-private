@@ -111,6 +111,7 @@ internal class ImportVKVM(
         val origin = navigationRouter.origins?.captureVisit(entryId) ?: return
         val version = ++revision
         navigationRouter.queueFromVisit(viewModelScope, entryId, { revision == version && origin.isCurrent() }) {
+            clearPasted()
             NavigationCommand.Forward(listOf(ScanVKArgs))
         }
     }

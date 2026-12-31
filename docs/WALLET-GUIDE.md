@@ -93,9 +93,11 @@ Your words alone can’t restore contacts, notes or swap details. Read the reset
 
 ### Watch an account on a second phone
 
+On a fresh second phone, choose **Create New Wallet** and back up that separate wallet. If the phone already has a different wallet, skip this step. Keep the first wallet’s recovery words off the second phone. Restoring those words would let it spend your funds.
+
 On the first phone, select the account and open **Advanced Settings → Export Viewing Key**. Choose **Full Viewing Key**, review the warnings and reveal the code in private. Anyone who copies it can keep tracking payments to and from that account. The key cannot spend your ZEC.
 
-On the second phone, open the account list. Choose **Add Account → Import full viewing key**, then tap **Scan QR code**. Use a key for the same network that includes Orchard. An incoming viewing key won’t work. Start scanning at or before the first payment to include older activity.
+Tap the account name on the second phone. Choose **Add Account → Import full viewing key**, then tap **Scan QR code**. Use a key for the same network that includes Orchard. An incoming viewing key won’t work. Start scanning at or before the first payment to include older activity.
 
 ### Ironwood migration
 

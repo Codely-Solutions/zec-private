@@ -57,7 +57,7 @@ import kotlinx.coroutines.test.setMain
  * The paste screen enables Continue for any text, submits it once, and routes by the outcome: an
  * importable key to the birthday date, a key the wallet holds to the "already imported" sheet, anything else
  * to the invalid-key sheet. A key the SDK fails to read opens the general error screen instead, and
- * Continue can be tried again. A pasted key is wiped from the clipboard on Continue and on back, and
+ * Continue can be tried again. A pasted key is cleared on Continue, Scan or Back, and
  * the key never shows up in the state's text.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -306,10 +306,15 @@ class ImportVKVMTest {
         advanceTimeBy(1_600)
         assertEquals(listOf<NavigationCommand>(NavigationCommand.Back), delivered)
         delivered.clear()
+        val owner = mockk<PasteOwner> { every { matchesText(TYPED) } returns true }
+        vm.fieldPaste.onRead(owner)
+        type(vm, TYPED)
         vm.state.value.scanButton.onClick()
         runCurrent()
+        verify(exactly = 0) { clearClipboard(owner) }
         vm.state.value.scanButton.onClick()
         advanceTimeBy(1_100)
+        verify(exactly = 1) { clearClipboard(owner) }
         assertEquals(listOf(ScanVKArgs), assertIs<NavigationCommand.Forward>(delivered.single()).routes)
 
         coEvery { submit.invoke(any(), any(), any()) } throws ViewOnlyKeyCheckException()

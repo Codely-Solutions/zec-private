@@ -219,8 +219,14 @@ class SwapQuoteVMTest {
         }
     }
 
-    @Test
-    fun checkingBlocksContinuationThenPoorQuoteUsesExplicitAction() = runTest {
+    private data class PriceReview(
+        val vm: SwapQuoteVM,
+        val decision: CompletableDeferred<IndependentPriceCheck>,
+        val submit: SubmitProposalUseCase,
+        val funding: ReviewedPayment
+    )
+
+    private fun TestScope.startPriceCheck(): PriceReview {
         val decision = CompletableDeferred<IndependentPriceCheck>()
         val prices = mockk<IndependentPriceProvider> { coEvery { check(any(), any()) } coAnswers { decision.await() } }
         val submit = mockk<SubmitProposalUseCase>(relaxed = true)
@@ -237,6 +243,25 @@ class SwapQuoteVMTest {
         collect(vm)
         val checking = vm.state.value as SwapQuoteState.Success
         assertTrue(!checking.primaryButton.isEnabled)
+        return PriceReview(vm, decision, submit, funding)
+    }
+
+    @Test
+    fun interruptedPriceRequestEndsCheckingWithoutAuthorizingTheOldButton() = runTest {
+        val (vm, decision, submit) = startPriceCheck()
+        val checking = vm.state.value as SwapQuoteState.Success
+        decision.cancel()
+        val unavailable = vm.state.value as SwapQuoteState.Success
+        assertEquals(mapPriceCheck(IndependentPriceCheck.Unavailable), unavailable.priceCheck)
+        assertTrue(unavailable.primaryButton.isEnabled)
+        checking.primaryButton.onClick()
+        coVerify(exactly = 0) { submit.submitReviewed(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun checkingBlocksContinuationThenPoorQuoteUsesExplicitAction() = runTest {
+        val (vm, decision, submit, funding) = startPriceCheck()
+        val checking = vm.state.value as SwapQuoteState.Success
         decision.complete(IndependentPriceCheck.Compared(BigDecimal("-20"), System.currentTimeMillis() + 60_000))
         val poor = vm.state.value as SwapQuoteState.Success
         assertTrue(poor.priceCheck?.isWarning == true)
