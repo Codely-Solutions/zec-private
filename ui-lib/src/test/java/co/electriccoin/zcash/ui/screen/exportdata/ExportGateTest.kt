@@ -5,7 +5,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
+import co.electriccoin.zcash.ui.NavigationCommand
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -40,6 +42,63 @@ class ExportGateTest {
 
     @get:Rule(order = 1)
     val compose = createComposeRule()
+
+    @Test
+    fun returningFromTheDatabasePickerOnlyRetriesExit() {
+        val approval = mockk<ExportApproval>()
+        coEvery { approval.request(ExportKind.PRIVATE_DATA, any()) } returns { true }
+        coEvery { approval.awaitRevocation(any()) } coAnswers { kotlinx.coroutines.awaitCancellation() }
+        val router = mockk<NavigationRouter>()
+        lateinit var controller: NavHostController
+        lateinit var shared: () -> Unit
+        var accept = false
+        coEvery { router.sendVisit(any()) } coAnswers {
+            val entry = checkNotNull(controller.currentBackStackEntry)
+            val command = firstArg<(NavBackStackEntry?) -> NavigationCommand?>()(entry)
+            if (accept && command is NavigationCommand.FromEntry && command.resolve(entry) == NavigationCommand.Back) {
+                controller.popBackStack()
+            }
+        }
+        val context = koinApplication {
+            modules(module {
+                single { approval }
+                single { router }
+            })
+        }.also { dependencies = it }
+        compose.setContent {
+            KoinIsolatedContext(context) {
+                ZcashTheme {
+                    val nav = rememberNavController()
+                    controller = nav
+                    NavHost(nav, startDestination = "settings") {
+                        composable("settings") { Text("Settings") }
+                        composable("export") { entry ->
+                            PrivateDataGate(entry) { _, handedOff ->
+                                shared = handedOff
+                                Text("Consent")
+                            }
+                        }
+                        composable("picker") { Text("Picker") }
+                    }
+                }
+            }
+        }
+        compose.runOnIdle { controller.navigate("export") }
+        compose.onNodeWithText("Consent").assertIsDisplayed()
+        compose.runOnIdle {
+            shared()
+            controller.navigate("picker")
+        }
+        compose.onNodeWithText("Picker").assertIsDisplayed()
+        compose.runOnIdle { controller.popBackStack() }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(3_000)
+        compose.onNodeWithText("Consent").assertDoesNotExist()
+        compose.runOnIdle { accept = true }
+        compose.onNodeWithText("Back").performClick()
+        compose.onNodeWithText("Settings").assertIsDisplayed()
+        io.mockk.coVerify(exactly = 1) { approval.request(ExportKind.PRIVATE_DATA, any()) }
+    }
 
     @Test
     fun directDestinationCannotRevealContentUntilApprovedAndReentryPromptsAgain() {

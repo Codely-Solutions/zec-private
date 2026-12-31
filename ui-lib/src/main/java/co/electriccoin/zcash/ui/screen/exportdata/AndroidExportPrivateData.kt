@@ -9,6 +9,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.Synchronizer
@@ -35,11 +38,25 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 @Composable
 internal fun WrapExportPrivateData(entry: NavBackStackEntry) {
-    ExportGate(entry, ExportKind.PRIVATE_DATA) { valid -> ApprovedDataExport(entry, valid) }
+    PrivateDataGate(entry) { valid, shared -> ApprovedDataExport(entry, valid, shared) }
+}
+
+// The picker pauses the visit. Remember only that the destination must close, never approval.
+@Composable
+internal fun PrivateDataGate(
+    entry: NavBackStackEntry,
+    content: @Composable (valid: () -> Boolean, shared: () -> Unit) -> Unit,
+) {
+    var finished by rememberSaveable(entry.id) { mutableStateOf(false) }
+    if (finished) {
+        ExitExport(entry)
+    } else {
+        ExportGate(entry, ExportKind.PRIVATE_DATA) { valid -> content(valid) { finished = true } }
+    }
 }
 
 @Composable
-private fun ApprovedDataExport(entry: NavBackStackEntry, valid: () -> Boolean) {
+private fun ApprovedDataExport(entry: NavBackStackEntry, valid: () -> Boolean, shared: () -> Unit) {
     val engines = koinInject<SynchronizerProvider>()
     val engine by engines.synchronizer.collectAsStateWithLifecycle()
     val accounts = koinInject<AccountDataSource>()
@@ -58,7 +75,7 @@ private fun ApprovedDataExport(entry: NavBackStackEntry, valid: () -> Boolean) {
         ExitExport(entry)
     } else {
         key(visit, valid, sync, owner.sdkAccount.accountUuid) {
-            ExportConsent(sync, back) {
+            ExportConsent(sync, back, shared) {
                 val selection = accounts.confirmSelection(owner)
                 val valid = { current() && engines.isCurrentSynchronizer(sync) && selection?.canOperate() == true }
                 valid
@@ -71,6 +88,7 @@ private fun ApprovedDataExport(entry: NavBackStackEntry, valid: () -> Boolean) {
 private fun ExportConsent(
     engine: Synchronizer,
     back: () -> Unit,
+    shared: () -> Unit,
     confirm: suspend () -> (() -> Boolean),
 ) {
     val context = LocalActivity.current.applicationContext
@@ -95,11 +113,9 @@ private fun ExportConsent(
                 scope.launch {
                     val sent = runCatchingWhileActive {
                         val valid = confirm()
-                        shareData(context, engine, wallet, token) { consent.get() === agreed && valid() }
+                        shareData(context, engine, wallet, token, shared) { consent.get() === agreed && valid() }
                     }.getOrDefault(false)
-                    if (sent) {
-                        back()
-                    } else {
+                    if (!sent) {
                         busy.set(false)
                         if (consent.get() === agreed) {
                             snackbar.showSnackbar(context.getString(R.string.export_data_unable_to_share))
@@ -116,6 +132,7 @@ private suspend fun shareData(
     synchronizer: Synchronizer,
     wallet: WalletWriteAccess,
     token: Long,
+    shared: () -> Unit,
     current: () -> Boolean,
 ): Boolean {
     val export = PrivateDataExport(wallet, File(context.cacheDir, DeleteDiagnosticExportWorker.DIRECTORY)) {
@@ -130,7 +147,10 @@ private suspend fun shareData(
             sharePickerText = context.getString(R.string.export_data_export_data_chooser_title),
             versionInfo = VersionInfo.new(context)
         )
-        val launch = { context.startActivity(intent) }
+        val launch = {
+            context.startActivity(intent)
+            shared()
+        }
         launch
     }
 }
