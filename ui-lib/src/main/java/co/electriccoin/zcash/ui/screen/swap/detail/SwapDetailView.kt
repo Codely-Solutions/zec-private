@@ -192,27 +192,7 @@ fun SwapDetailView(
                             enter = expandVertically(expandFrom = Alignment.Top),
                             exit = shrinkVertically(shrinkTowards = Alignment.Top)
                         ) {
-                            Column {
-                                if (state.showQuoteInDetails) {
-                                    ZashiSwapQuoteHeader(state.quoteHeader)
-                                }
-                                SwapTransactionIds(state.explorerLinks)
-                                SwapAddresses(state)
-                                state.refundedAmount?.let {
-                                    ZashiHorizontalDivider()
-                                    TransactionDetailInfoRow(it, stacked = true, selectableValue = true)
-                                }
-                                if (state.showLiveDetails || state.outputDetail.message != null) {
-                                    ZashiHorizontalDivider()
-                                    TransactionDetailInfoRow(state.outputDetail, stacked = true, selectableValue = true)
-                                }
-                                if (state.showLiveDetails) {
-                                    ZashiHorizontalDivider()
-                                    CompositionLocalProvider(LocalBalancesAvailable provides true) {
-                                        TransactionDetailInfoRow(state.maxSlippage)
-                                    }
-                                }
-                            }
+                            ExpandedSwapDetails(state)
                         }
                         ZashiHorizontalDivider()
                         TransactionDetailInfoRow(state.timestamp, stacked = true, selectableValue = true)
@@ -232,6 +212,31 @@ fun SwapDetailView(
                         TransactionExplorerLinks(state.explorerLinks)
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpandedSwapDetails(state: SwapDetailState) {
+    Column {
+        if (state.showQuoteInDetails) {
+            ZashiSwapQuoteHeader(state.quoteHeader)
+        }
+        SwapTransactionIds(state.explorerLinks)
+        SwapAddresses(state)
+        state.refundedAmount?.let {
+            ZashiHorizontalDivider()
+            TransactionDetailInfoRow(it, stacked = true, selectableValue = true)
+        }
+        if (state.showLiveDetails || state.outputDetail.message != null) {
+            ZashiHorizontalDivider()
+            TransactionDetailInfoRow(state.outputDetail, stacked = true, selectableValue = true)
+        }
+        if (state.showLiveDetails) {
+            ZashiHorizontalDivider()
+            CompositionLocalProvider(LocalBalancesAvailable provides true) {
+                TransactionDetailInfoRow(state.maxSlippage)
             }
         }
     }

@@ -95202,7 +95202,7 @@ index a874453ef..0d4d81e4c 100644
 +        message = stringResByCurrencyNumber(amount = amount, ticker = ticker).withStyle(),
 +    )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt
-index 48d3039d5..3dcb144eb 100644
+index 48d3039d5..c177ffc53 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt
 @@ -71,0 +72,2 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionErrorFooter
@@ -95250,7 +95250,8 @@ index 48d3039d5..3dcb144eb 100644
 +                            ZashiHorizontalDivider()
 +                            TransactionDetailInfoRow(it, stacked = true)
 +                        }
-@@ -162,9 +196,18 @@ fun SwapDetailView(
+@@ -161,12 +195 @@ fun SwapDetailView(
+-                            Column {
 -                                ZashiHorizontalDivider()
 -                                TransactionDetailInfoRow(state.depositTo)
 -                                ZashiHorizontalDivider()
@@ -95260,31 +95261,16 @@ index 48d3039d5..3dcb144eb 100644
 -                                ZashiHorizontalDivider()
 -                                CompositionLocalProvider(LocalBalancesAvailable provides true) {
 -                                    TransactionDetailInfoRow(state.maxSlippage)
-+                                if (state.showQuoteInDetails) {
-+                                    ZashiSwapQuoteHeader(state.quoteHeader)
-+                                }
-+                                SwapTransactionIds(state.explorerLinks)
-+                                SwapAddresses(state)
-+                                state.refundedAmount?.let {
-+                                    ZashiHorizontalDivider()
-+                                    TransactionDetailInfoRow(it, stacked = true, selectableValue = true)
-+                                }
-+                                if (state.showLiveDetails || state.outputDetail.message != null) {
-+                                    ZashiHorizontalDivider()
-+                                    TransactionDetailInfoRow(state.outputDetail, stacked = true, selectableValue = true)
-+                                }
-+                                if (state.showLiveDetails) {
-+                                    ZashiHorizontalDivider()
-+                                    CompositionLocalProvider(LocalBalancesAvailable provides true) {
-+                                        TransactionDetailInfoRow(state.maxSlippage)
-+                                    }
-@@ -175 +218 @@ fun SwapDetailView(
+-                                }
+-                            }
++                            ExpandedSwapDetails(state)
+@@ -175 +198 @@ fun SwapDetailView(
 -                        TransactionDetailInfoRow(state = state.timestamp)
 +                        TransactionDetailInfoRow(state.timestamp, stacked = true, selectableValue = true)
-@@ -177 +220 @@ fun SwapDetailView(
+@@ -177 +200 @@ fun SwapDetailView(
 -                    state.message?.let {
 +                    state.message?.takeUnless { state.incomplete }?.let {
-@@ -180,0 +224,10 @@ fun SwapDetailView(
+@@ -180,0 +204,10 @@ fun SwapDetailView(
 +                    if (isExpanded) {
 +                        (state.offlineSupport ?: state.primaryButton?.takeIf { state.refresh != null })?.let {
 +                            Spacer(8.dp)
@@ -95295,18 +95281,44 @@ index 48d3039d5..3dcb144eb 100644
 +                        Spacer(8.dp)
 +                        TransactionExplorerLinks(state.explorerLinks)
 +                    }
-@@ -211 +264 @@ private fun BottomBar(
+@@ -186,0 +220,25 @@ fun SwapDetailView(
++@Composable
++private fun ExpandedSwapDetails(state: SwapDetailState) {
++    Column {
++        if (state.showQuoteInDetails) {
++            ZashiSwapQuoteHeader(state.quoteHeader)
++        }
++        SwapTransactionIds(state.explorerLinks)
++        SwapAddresses(state)
++        state.refundedAmount?.let {
++            ZashiHorizontalDivider()
++            TransactionDetailInfoRow(it, stacked = true, selectableValue = true)
++        }
++        if (state.showLiveDetails || state.outputDetail.message != null) {
++            ZashiHorizontalDivider()
++            TransactionDetailInfoRow(state.outputDetail, stacked = true, selectableValue = true)
++        }
++        if (state.showLiveDetails) {
++            ZashiHorizontalDivider()
++            CompositionLocalProvider(LocalBalancesAvailable provides true) {
++                TransactionDetailInfoRow(state.maxSlippage)
++            }
++        }
++    }
++}
++
+@@ -211 +269 @@ private fun BottomBar(
 -        state.primaryButton?.let {
 +        (state.refresh ?: state.primaryButton)?.let {
-@@ -299 +352 @@ private fun Preview() =
+@@ -299 +357 @@ private fun Preview() =
 -                            title = stringRes("Deposit to"),
 +                            title = stringRes(R.string.private_past_deposit),
-@@ -301 +353,0 @@ private fun Preview() =
+@@ -301 +358,0 @@ private fun Preview() =
 -                            trailingIcon = R.drawable.ic_transaction_detail_info_copy,
-@@ -309 +361 @@ private fun Preview() =
+@@ -309 +366 @@ private fun Preview() =
 -                    totalFees =
 +                    outputDetail =
-@@ -312 +364 @@ private fun Preview() =
+@@ -312 +369 @@ private fun Preview() =
 -                            message = stringRes("totalFees").withStyle(),
 +                            message = stringRes("outputDetail").withStyle(),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/support/SwapSupportScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/support/SwapSupportScreen.kt
