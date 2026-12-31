@@ -19,6 +19,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import java.math.BigDecimal
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 @org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
@@ -41,18 +42,28 @@ class ProcessSwapTransactionUseCaseTest {
             simpleSwapAssetProvider = mockk(relaxed = true),
             walletWriteAccess = access,
         )
-        coEvery {
-            source.markTxAsSwap(
-                "deposit-address", "near", any(), any(), Zatoshi(1000), BigDecimal("0.5"),
-                SwapMode.EXACT_INPUT, BigDecimal("1.23"), SwapStatus.PENDING, key, "approval",
-                paymentRecipientHash("destination"), BigDecimal("1.20"),
-            )
-        } returns true
-        val reservation = SwapFundingReservation(swapProposal(), owner, access.token(), "approval")
-        assertTrue(metadata.reserveSwapFunding(reservation))
+        val slot = io.mockk.slot<co.electriccoin.zcash.ui.common.model.metadata.SwapMetadataV3>()
+        coEvery { source.reserveSwap(capture(slot), key) } returns true
+        for (mode in listOf(SwapMode.EXACT_INPUT, SwapMode.EXACT_OUTPUT)) {
+            val reservation = SwapFundingReservation(swapProposal(mode), owner, access.token(), "approval")
+            assertTrue(metadata.reserveSwapFunding(reservation))
+            val record = slot.captured
+            assertEquals("deposit-address", record.depositAddress)
+            assertEquals("near", record.provider)
+            assertEquals("approval", record.fundingReservation)
+            assertEquals(Zatoshi(1000), record.totalFees)
+            assertEquals(BigDecimal("0.5"), record.totalFeesUsd)
+            assertEquals(BigDecimal("1.23"), record.amountOutFormatted)
+            assertEquals(SwapStatus.PENDING, record.status)
+            assertEquals(mode == SwapMode.EXACT_INPUT, record.exactInput)
+            assertEquals(paymentRecipientHash("destination"), record.approvedRecipientHash)
+            assertEquals(BigDecimal(if (mode == SwapMode.EXACT_INPUT) "1.20" else "1.23"), record.approvedOutput)
+            assertEquals(null, record.originalDepositDeadlineMillis)
+            assertEquals(null, record.approvedRefundHash)
+        }
     }
 
-    private suspend fun swapProposal(): SwapTransactionProposal {
+    private suspend fun swapProposal(selectedMode: SwapMode): SwapTransactionProposal {
         val walletAddress = WalletAddress.Unified.new("deposit-address")
         val quote =
             mockk<SwapQuote>(relaxed = true) {
@@ -62,7 +73,7 @@ class ProcessSwapTransactionUseCaseTest {
                 every { originAsset } returns origin
                 every { destinationAsset } returns this@ProcessSwapTransactionUseCaseTest.destinationAsset
                 every { amountOutFormatted } returns BigDecimal("1.23")
-                every { mode } returns SwapMode.EXACT_INPUT
+                every { mode } returns selectedMode
             }
         return mockk {
             every { this@mockk.quote } returns quote

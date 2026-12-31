@@ -3,7 +3,6 @@ package co.electriccoin.zcash.ui.common.datasource
 import co.electriccoin.zcash.ui.common.model.AccountEdit
 import kotlinx.coroutines.currentCoroutineContext
 import androidx.compose.ui.graphics.Color
-import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.common.model.SimpleSwapAsset
 import co.electriccoin.zcash.ui.common.model.ZecSimpleSwapAsset
@@ -66,24 +65,7 @@ interface MetadataDataSource {
 
     suspend fun markTxMemoAsRead(txId: String, key: MetadataKey): Boolean
 
-    suspend fun markTxAsSwap(
-        depositAddress: String,
-        provider: String,
-        origin: SimpleSwapAsset,
-        destination: SimpleSwapAsset,
-        totalFees: Zatoshi,
-        totalFeesUsd: BigDecimal,
-        mode: SwapMode,
-        amountOutFormatted: BigDecimal,
-        status: SwapStatus,
-        key: MetadataKey,
-        fundingReservation: String? = null,
-        approvedRecipientHash: String? = null,
-        minimumOutput: BigDecimal? = null,
-        originalDepositDeadlineMillis: Long? = null,
-        originalMinimumDeposit: BigDecimal? = null,
-        approvedRefundHash: String? = null,
-    ): Boolean
+    suspend fun reserveSwap(swap: SwapMetadataV3, key: MetadataKey): Boolean
 
     suspend fun markSwapFundingNotSubmitted(depositAddress: String, reservation: String, key: MetadataKey): Boolean
 
@@ -217,80 +199,25 @@ class MetadataDataSourceImpl(
             )
         }
 
-    override suspend fun markTxAsSwap(
-        depositAddress: String,
-        provider: String,
-        origin: SimpleSwapAsset,
-        destination: SimpleSwapAsset,
-        totalFees: Zatoshi,
-        totalFeesUsd: BigDecimal,
-        mode: SwapMode,
-        amountOutFormatted: BigDecimal,
-        status: SwapStatus,
-        key: MetadataKey,
-        fundingReservation: String?,
-        approvedRecipientHash: String?,
-        minimumOutput: BigDecimal?,
-        originalDepositDeadlineMillis: Long?,
-        originalMinimumDeposit: BigDecimal?,
-        approvedRefundHash: String?,
-    ) = mutex.withLock {
-        updateMetadata(
-            key = key,
-            transform = { metadata ->
-                val reserve = fundingReservation != null || mode == SwapMode.FLEX_INPUT
-                if (reserve && metadata.swaps.swapIds.any { it.depositAddress == depositAddress }) {
-                    return@updateMetadata null
-                }
-                metadata.copy(
-                    swaps =
-                        metadata.swaps.copy(
-                            lastUsedAssetHistory = if (fundingReservation == null) {
-                                metadata.swaps.lastUsedAssetHistory
-                            } else {
-                                val ticker = "${destination.tokenTicker}:${destination.chainTicker}"
-                                (setOf(ticker) + metadata.swaps.lastUsedAssetHistory)
-                                    .take(MAX_SWAP_ASSETS_IN_HISTORY)
-                                    .toSet()
-                            },
-                            swapIds =
-                                metadata.swaps.swapIds
-                                    .replaceOrAdd(predicate = { it.depositAddress == depositAddress }) {
-                                        SwapMetadataV3(
-                                            depositAddress = depositAddress,
-                                            lastUpdated = Instant.now(),
-                                            totalFees = totalFees,
-                                            totalUSDFeesInternal = totalFeesUsd,
-                                            provider = provider,
-                                            fromAsset =
-                                                MetadataSimpleSwapAssetV3(
-                                                    token = origin.tokenTicker,
-                                                    chain = origin.chainTicker
-                                                ),
-                                            toAsset =
-                                                MetadataSimpleSwapAssetV3(
-                                                    token = destination.tokenTicker,
-                                                    chain = destination.chainTicker
-                                                ),
-                                            exactInput = mode == EXACT_INPUT,
-                                            status = status,
-                                            fundingReservation = fundingReservation,
-                                            originalDepositDeadlineMillis = originalDepositDeadlineMillis,
-                                            originalMinimumDeposit = originalMinimumDeposit,
-                                            approvedRefundHash = approvedRefundHash,
-                                            approvedRecipientHash = approvedRecipientHash,
-                                            approvedOutput = if (mode == SwapMode.EXACT_OUTPUT) {
-                                                amountOutFormatted.takeIf { fundingReservation != null }
-                                            } else {
-                                                minimumOutput
-                                            },
-                                            amountOutFormatted = amountOutFormatted,
-                                        )
-                                    }
-                        ),
-                )
+    override suspend fun reserveSwap(swap: SwapMetadataV3, key: MetadataKey) = mutex.withLock {
+        updateMetadata(key) { metadata ->
+            val saved = metadata.swaps
+            if (swap.status != SwapStatus.PENDING || saved.swapIds.any { it.depositAddress == swap.depositAddress }) {
+                return@updateMetadata null
             }
-        )
+            val history = if (swap.fundingReservation == null) {
+                saved.lastUsedAssetHistory
+            } else {
+                val ticker = "${swap.toAsset.token}:${swap.toAsset.chain}"
+                (setOf(ticker) + saved.lastUsedAssetHistory).take(MAX_SWAP_ASSETS_IN_HISTORY).toSet()
+            }
+            metadata.copy(
+                swaps = saved.copy(
+                    lastUsedAssetHistory = history,
+                    swapIds = saved.swapIds + swap,
+                )
+            )
+        }
     }
 
     override suspend fun markSwapFundingNotSubmitted(
@@ -827,7 +754,7 @@ private fun AccountMetadataV3.merge(other: AccountMetadataV3, otherIsNewer: Bool
 
 /**
  * Swaps compare [SwapMetadataV3.lastUpdated], the time the swap was last marked with
- * [MetadataDataSourceImpl.markTxAsSwap], which [MetadataDataSourceImpl.updateSwap] keeps because it
+ * [MetadataDataSourceImpl.reserveSwap], which [MetadataDataSourceImpl.updateSwap] keeps because it
  * is the activity-list time. [SwapsMetadataV3.lastUsedAssetHistory] is an ordered
  * recency list, not a union: it comes whole from the side whose top-level timestamp is newer.
  */

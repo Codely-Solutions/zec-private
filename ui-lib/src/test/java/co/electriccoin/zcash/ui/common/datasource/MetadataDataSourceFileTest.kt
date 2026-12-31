@@ -9,7 +9,9 @@ import co.electriccoin.zcash.ui.common.model.SwapStatus
 import co.electriccoin.zcash.ui.common.model.metadata.AccountMetadataV3
 import co.electriccoin.zcash.ui.common.model.metadata.AnnotationMetadataV3
 import co.electriccoin.zcash.ui.common.model.metadata.BookmarkMetadataV3
+import co.electriccoin.zcash.ui.common.model.metadata.MetadataSimpleSwapAssetV3
 import co.electriccoin.zcash.ui.common.model.metadata.MetadataV3
+import co.electriccoin.zcash.ui.common.model.metadata.SwapMetadataV3
 import co.electriccoin.zcash.ui.common.model.metadata.SwapsMetadataV3
 import co.electriccoin.zcash.ui.common.provider.MetadataProviderImpl
 import co.electriccoin.zcash.ui.common.provider.MetadataStorageProviderImpl
@@ -175,7 +177,7 @@ class MetadataDataSourceFileTest {
         }
 
     @Test
-    fun aSwapIsAddedReplacedAndUpdatedByDepositAddress() =
+    fun aDuplicateCannotReplaceTheOriginalSwapAndStatusUpdatesStillWork() =
         runTest {
             val dataSource = dataSource()
 
@@ -184,7 +186,7 @@ class MetadataDataSourceFileTest {
                 listOf(false),
                 storedSwaps().swapIds.map { it.exactInput }
             )
-            markSwap(dataSource, provider = "second", mode = SwapMode.EXACT_INPUT)
+            assertFalse(markSwap(dataSource, provider = "second", mode = SwapMode.EXACT_INPUT))
             val markedAt = storedSwaps().swapIds.single().lastUpdated
             assertEquals(null, storedSwaps().swapIds.single().refund)
             dataSource.updateSwap(
@@ -211,7 +213,7 @@ class MetadataDataSourceFileTest {
             assertEquals(markedAt, swap.lastUpdated)
             assertEquals(BigDecimal("0.00012345"), swap.refund)
             assertEquals("deposit", swap.depositAddress)
-            assertEquals("second", swap.provider)
+            assertEquals("first", swap.provider)
             assertEquals(SwapStatus.SUCCESS, swap.status)
             assertEquals(BigDecimal.TEN, swap.amountOutFormatted)
             assertEquals(false, swap.exactInput)
@@ -421,12 +423,14 @@ class MetadataDataSourceFileTest {
         val input = swapAsset("btc", "btc")
         val output = swapAsset("zec", "zec")
         val deadline = 1800000123456L
-        suspend fun save(time: Long) = source.markTxAsSwap(
-            "deposit", "near", input, output, Zatoshi(0), BigDecimal.ZERO,
-            SwapMode.FLEX_INPUT, BigDecimal.ONE, SwapStatus.PENDING, key,
-            originalDepositDeadlineMillis = time,
-            originalMinimumDeposit = BigDecimal("0.12345678"),
-            approvedRefundHash = "synthetic-hash",
+        suspend fun save(time: Long) = source.reserveSwap(
+            pending("near", SwapMode.FLEX_INPUT, output).copy(
+                fromAsset = MetadataSimpleSwapAssetV3("btc", "btc"),
+                originalDepositDeadlineMillis = time,
+                originalMinimumDeposit = BigDecimal("0.12345678"),
+                approvedRefundHash = "synthetic-hash",
+            ),
+            key,
         )
         assertTrue(save(deadline))
         assertFalse(save(deadline + 1000))
@@ -454,21 +458,29 @@ class MetadataDataSourceFileTest {
         minimum: BigDecimal? = null,
         destination: SimpleSwapAsset = swapAsset("usdc", "near"),
     ) =
-        dataSource.markTxAsSwap(
-            depositAddress = deposit,
-            provider = provider,
-            origin = swapAsset("zec", "zec"),
-            destination = destination,
-            totalFees = Zatoshi(1),
-            totalFeesUsd = BigDecimal.ONE,
-            mode = mode,
-            amountOutFormatted = if (reservation == null) BigDecimal.ONE else BigDecimal("2"),
-            status = SwapStatus.PENDING,
-            fundingReservation = reservation,
-            approvedRecipientHash = reservation?.let { "recipient-hash" },
-            minimumOutput = minimum,
-            key = key
+        dataSource.reserveSwap(
+            pending(provider, mode, destination).copy(
+                depositAddress = deposit,
+                amountOutFormatted = if (reservation == null) BigDecimal.ONE else BigDecimal("2"),
+                fundingReservation = reservation,
+                approvedRecipientHash = reservation?.let { "recipient-hash" },
+                approvedOutput = if (reservation != null && mode == SwapMode.EXACT_OUTPUT) BigDecimal("2") else minimum,
+            ),
+            key,
         )
+
+    private fun pending(provider: String, mode: SwapMode, destination: SimpleSwapAsset) = SwapMetadataV3(
+        depositAddress = "deposit",
+        provider = provider,
+        lastUpdated = Instant.now(),
+        fromAsset = MetadataSimpleSwapAssetV3("zec", "zec"),
+        toAsset = MetadataSimpleSwapAssetV3(destination.tokenTicker, destination.chainTicker),
+        totalFees = Zatoshi(1),
+        totalUSDFeesInternal = BigDecimal.ONE,
+        exactInput = mode == SwapMode.EXACT_INPUT,
+        amountOutFormatted = BigDecimal.ONE,
+        status = SwapStatus.PENDING,
+    )
 
     private fun storedSwaps() = read(canonicalName).accountMetadata.swaps
 

@@ -1,5 +1,8 @@
 package co.electriccoin.zcash.ui.common.repository
 
+import co.electriccoin.zcash.ui.common.model.SwapQuote
+import co.electriccoin.zcash.ui.common.model.SwapAsset
+import co.electriccoin.zcash.ui.common.model.metadata.MetadataSimpleSwapAssetV3
 import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
 import androidx.compose.ui.graphics.Color
 import cash.z.ecc.android.sdk.model.AccountUuid
@@ -244,50 +247,43 @@ class MetadataRepositoryImpl(
         val version = walletWriteAccess.token()
         val quote = result.quote
         return owner.permits() && quote.mode == SwapMode.FLEX_INPUT && updateMetadataLocked(version, owner.account) {
-            owner.permits() && metadataDataSource.markTxAsSwap(
-                depositAddress = quote.depositAddress.address,
-                provider = quote.provider,
-                totalFees = Zatoshi(0),
-                totalFeesUsd = BigDecimal.ZERO,
-                amountOutFormatted = quote.amountOutFormatted,
-                key = it,
-                origin = simpleSwapAssetProvider.get(quote.originAsset.tokenTicker, quote.originAsset.chainTicker),
-                destination = simpleSwapAssetProvider.get(
-                    quote.destinationAsset.tokenTicker, quote.destinationAsset.chainTicker
-                ),
-                mode = quote.mode,
-                approvedRecipientHash = paymentRecipientHash(quote.destinationAddress.address),
-                minimumOutput = checkNotNull(quote.minimumAmountOut),
-                originalDepositDeadlineMillis = quote.deadline.toEpochMilliseconds(),
-                originalMinimumDeposit = quote.minimumAmountIn,
-                approvedRefundHash = paymentRecipientHash(quote.refundAddress.address),
-                status = SwapStatus.PENDING,
-            )
+            owner.permits() && metadataDataSource.reserveSwap(quote.pendingSwap(), it)
         }
     }
 
     override suspend fun reserveSwapFunding(approval: SwapFundingReservation): Boolean =
         updateMetadataLocked(approval.version, approval.account) { key ->
-            val proposal = approval.proposal
-            val quote = proposal.quote
-            metadataDataSource.markTxAsSwap(
-                depositAddress = proposal.destination.address,
-                provider = quote.provider,
-                origin = simpleSwapAssetProvider.get(quote.originAsset.tokenTicker, quote.originAsset.chainTicker),
-                destination = simpleSwapAssetProvider.get(
-                    quote.destinationAsset.tokenTicker, quote.destinationAsset.chainTicker
-                ),
-                totalFees = proposal.totalFees,
-                totalFeesUsd = proposal.totalFeesUsd,
-                mode = quote.mode,
-                amountOutFormatted = quote.amountOutFormatted,
-                status = SwapStatus.PENDING,
-                key = key,
-                fundingReservation = approval.id,
-                approvedRecipientHash = paymentRecipientHash(quote.destinationAddress.address),
-                minimumOutput = if (quote.mode == SwapMode.EXACT_INPUT) checkNotNull(quote.minimumAmountOut) else null,
-            )
+            val quote = approval.proposal.quote
+            quote.mode != SwapMode.FLEX_INPUT && metadataDataSource.reserveSwap(quote.pendingSwap(approval), key)
         }
+
+    private fun SwapQuote.pendingSwap(approval: SwapFundingReservation? = null): SwapMetadataV3 {
+        val proposal = approval?.proposal
+        val incoming = takeIf { mode == SwapMode.FLEX_INPUT }
+        return SwapMetadataV3(
+            depositAddress = if (proposal == null) depositAddress.address else proposal.destination.address,
+            provider = provider,
+            lastUpdated = Instant.now(),
+            fromAsset = originAsset.metadataAsset(),
+            toAsset = destinationAsset.metadataAsset(),
+            totalFees = proposal?.totalFees ?: Zatoshi(0),
+            totalUSDFeesInternal = proposal?.totalFeesUsd ?: BigDecimal.ZERO,
+            exactInput = mode == SwapMode.EXACT_INPUT,
+            amountOutFormatted = amountOutFormatted,
+            status = SwapStatus.PENDING,
+            fundingReservation = approval?.id,
+            approvedRecipientHash = paymentRecipientHash(destinationAddress.address),
+            approvedOutput = if (mode == SwapMode.EXACT_OUTPUT) amountOutFormatted else checkNotNull(minimumAmountOut),
+            originalDepositDeadlineMillis = incoming?.deadline?.toEpochMilliseconds(),
+            originalMinimumDeposit = incoming?.minimumAmountIn,
+            approvedRefundHash = incoming?.let { paymentRecipientHash(it.refundAddress.address) },
+        )
+    }
+
+    private fun SwapAsset.metadataAsset(): MetadataSimpleSwapAssetV3 {
+        val asset = simpleSwapAssetProvider.get(tokenTicker, chainTicker)
+        return MetadataSimpleSwapAssetV3(asset.tokenTicker, asset.chainTicker)
+    }
 
     override suspend fun markSwapFundingNotSubmitted(approval: SwapFundingReservation): Boolean =
         updateMetadataLocked(approval.version, approval.account) { key ->

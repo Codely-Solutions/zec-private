@@ -169,26 +169,19 @@ class MetadataRepositoryUpdateTest {
         var current = true
         val expected = SwapQuoteData.Success(quote, IncomingOwner(owner) { current })
         selected.value = otherOwner
-        coEvery {
-            metadataDataSource.markTxAsSwap(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), key,
-                approvedRecipientHash = paymentRecipientHash("receiver"), minimumOutput = BigDecimal("0.97"),
-                originalDepositDeadlineMillis = 123456789L,
-                originalMinimumDeposit = BigDecimal("0.91"),
-                approvedRefundHash = paymentRecipientHash("refund-address"),
-            )
-        } returns true
+        coEvery { metadataDataSource.reserveSwap(any(), key) } returns true
         assertTrue(repository.trackIncoming(expected))
         current = false
         assertFalse(repository.trackIncoming(expected))
         coVerify(exactly = 1) {
-            metadataDataSource.markTxAsSwap(
-                any(), any(), any(), any(), any(), any(), any(), any(), any(), key,
-                approvedRecipientHash = paymentRecipientHash("receiver"), minimumOutput = BigDecimal("0.97"),
-                originalDepositDeadlineMillis = 123456789L,
-                originalMinimumDeposit = BigDecimal("0.91"),
-                approvedRefundHash = paymentRecipientHash("refund-address"),
-            )
+            metadataDataSource.reserveSwap(withArg { record ->
+                assertEquals(paymentRecipientHash("receiver"), record.approvedRecipientHash)
+                assertEquals(BigDecimal("0.97"), record.approvedOutput)
+                assertEquals(123456789L, record.originalDepositDeadlineMillis)
+                assertEquals(BigDecimal("0.91"), record.originalMinimumDeposit)
+                assertEquals(paymentRecipientHash("refund-address"), record.approvedRefundHash)
+                assertEquals(null, record.fundingReservation)
+            }, key)
         }
     }
 
