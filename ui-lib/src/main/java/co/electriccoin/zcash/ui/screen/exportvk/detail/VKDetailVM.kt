@@ -56,7 +56,7 @@ internal class VKDetailVM(
 
     val state =
         combine(key, reveal, tab) { key, grant, tab ->
-            key?.let { createState(it.material, grant?.takeIf { it === reveal.value && it.valid() }, tab) }
+            key?.let { createState(it, grant?.takeIf { it === reveal.value && it.valid() }, tab) }
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.Eagerly,
@@ -81,7 +81,7 @@ internal class VKDetailVM(
     }
 
     private fun createState(
-        key: String?,
+        selection: Selection,
         grant: Approval?,
         page: Page
     ): VKDetailState =
@@ -96,10 +96,10 @@ internal class VKDetailVM(
                         onClick = { onTabClick(item) }
                     )
                 },
-            content = createContent(key.orEmpty(), grant != null, page.tab),
+            content = createContent(selection.material.orEmpty(), grant != null, page.tab),
             disclaimer = stringRes(disclaimerRes(page.tab)),
             secondaryButton = createShareButton(grant, page),
-            primaryButton = createRevealButton(grant != null, key != null),
+            primaryButton = createRevealButton(grant, selection),
             onBack = ::onBack
         )
 
@@ -136,8 +136,9 @@ internal class VKDetailVM(
             onClick = { if (grant != null) onShareClick(grant, page) }
         )
 
-    private fun createRevealButton(isRevealed: Boolean, available: Boolean) =
-        ButtonState(
+    private fun createRevealButton(grant: Approval?, selection: Selection): ButtonState {
+        val isRevealed = grant != null
+        return ButtonState(
             text =
                 if (isRevealed) {
                     stringRes(R.string.exportViewingKey_hide)
@@ -146,9 +147,16 @@ internal class VKDetailVM(
                 },
             icon = if (isRevealed) R.drawable.ic_seed_hide else R.drawable.ic_seed_show,
             hapticFeedbackType = if (isRevealed) HapticFeedbackType.Confirm else null,
-            isEnabled = available,
-            onClick = ::onRevealClick
+            isEnabled = selection.material != null,
+            onClick = {
+                if (grant != null) {
+                    if (reveal.value === grant) hide()
+                } else {
+                    onRevealClick(selection)
+                }
+            }
         )
+    }
 
     private fun disclaimerRes(tab: Tab) =
         when (tab) {
@@ -178,38 +186,34 @@ internal class VKDetailVM(
         }
     }
 
-    private fun onRevealClick() =
+    private fun onRevealClick(selection: Selection) =
         viewModelScope.launch {
-            if (reveal.value == null) {
-                if (prompt != null) return@launch
-                val request = Any()
-                prompt = request
-                try {
-                    val approval = confirmOwner() ?: return@launch
-                    if (prompt !== request || !approval.valid()) return@launch
-                    authenticating = true
-                    biometricRepository.requestBiometrics(
-                        BiometricRequest(
-                            message =
-                                stringRes(
-                                    R.string.authentication_system_ui_subtitle,
-                                    stringRes(R.string.exportViewingKey_auth_use_case)
-                                )
-                        )
+            if (key.value !== selection || reveal.value != null || prompt != null) return@launch
+            val request = Any()
+            prompt = request
+            try {
+                val approval = confirmOwner() ?: return@launch
+                if (prompt !== request || !approval.valid()) return@launch
+                authenticating = true
+                biometricRepository.requestBiometrics(
+                    BiometricRequest(
+                        message =
+                            stringRes(
+                                R.string.authentication_system_ui_subtitle,
+                                stringRes(R.string.exportViewingKey_auth_use_case)
+                            )
                     )
-                    if (prompt === request && approval.valid()) reveal.value = approval
-                } catch (_: BiometricsFailureException) {
-                    if (prompt === request) hide()
-                } catch (_: BiometricsCancelledException) {
-                    if (prompt === request) hide()
-                } finally {
-                    if (prompt === request) {
-                        authenticating = false
-                        prompt = null
-                    }
+                )
+                if (prompt === request && approval.valid()) reveal.value = approval
+            } catch (_: BiometricsFailureException) {
+                if (prompt === request) hide()
+            } catch (_: BiometricsCancelledException) {
+                if (prompt === request) hide()
+            } finally {
+                if (prompt === request) {
+                    authenticating = false
+                    prompt = null
                 }
-            } else {
-                hide()
             }
         }
 

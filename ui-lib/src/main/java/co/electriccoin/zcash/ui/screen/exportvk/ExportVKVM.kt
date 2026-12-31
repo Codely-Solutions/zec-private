@@ -74,18 +74,21 @@ internal class ExportVKVM(
             ButtonState(
                 text = stringRes(R.string.exportViewingKey_continue),
                 isEnabled = selected != null && availability[selected] == true,
-                onClick = ::onContinueClick
+                onClick = {
+                    if (selected != null && availability[selected] == true && this.selected.value == selected) {
+                        onContinueClick(selected)
+                    }
+                }
             ),
         onBack = ::onBack
     )
 
     private fun onOptionClick(type: VKType) = selected.update { type }
 
-    private fun onContinueClick() {
-        when (selected.value) {
+    private fun onContinueClick(type: VKType) {
+        when (type) {
             VKType.INCOMING -> navigationRouter.replace(VKDetailArgs(VKType.INCOMING))
             VKType.FULL -> navigationRouter.forward(ExportVKConfirmArgs)
-            null -> Unit
         }
     }
 

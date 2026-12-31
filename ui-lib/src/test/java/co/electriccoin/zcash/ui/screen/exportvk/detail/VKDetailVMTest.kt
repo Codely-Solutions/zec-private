@@ -143,6 +143,27 @@ class VKDetailVMTest {
         }
 
     @Test
+    fun repeatedHideAndOldRevealNeverOpenAnotherKey() =
+        runTest(dispatcher) {
+            val biometrics = biometrics(succeeds = true)
+            val keys = MutableStateFlow<String?>(KEY)
+            val vm = startedVm(keys = keys, biometricRepository = biometrics)
+            val oldReveal = requireNotNull(vm.state.value).primaryButton
+            reveal(vm)
+            val hide = requireNotNull(vm.state.value).primaryButton
+            hide.onClick()
+            hide.onClick()
+            advanceUntilIdle()
+            assertFalse(requireNotNull(vm.state.value).content.isRevealed)
+            keys.value = "replacement"
+            advanceUntilIdle()
+            oldReveal.onClick()
+            advanceUntilIdle()
+            coVerify(exactly = 1) { biometrics.requestBiometrics(any()) }
+            assertFalse(requireNotNull(vm.state.value).content.isRevealed)
+        }
+
+    @Test
     fun revealAfterHidePromptsBiometricsAgain() =
         runTest(dispatcher) {
             val biometrics = biometrics(succeeds = true)

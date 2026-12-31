@@ -87,12 +87,17 @@ class ExportVKConfirmVMTest {
     @Test
     fun uncheckingDisablesExportAgain() =
         runTest(dispatcher) {
-            val vm = startedVm()
+            val router = FakeNavigationRouter()
+            val vm = startedVm(router)
+            val disabled = requireNotNull(vm.state.value).exportButton
             check(vm, 0)
             check(vm, 1)
             check(vm, 2)
-
+            disabled.onClick()
+            val ready = requireNotNull(vm.state.value).exportButton
             check(vm, 1)
+            ready.onClick()
+            assertTrue(router.replacedFrom.isEmpty())
 
             val state = requireNotNull(vm.state.value)
             assertEquals(listOf(true, false, true), state.checkboxes.map { it.isChecked })

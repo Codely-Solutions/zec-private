@@ -19,11 +19,7 @@ internal data class ExportVKConfirmState(
         private fun preview(checkedCount: Int) =
             ExportVKConfirmState(
                 checkboxes =
-                    listOf(
-                        "I understand this reveals all my transactions, past and future",
-                        "I trust the party I'm sharing this with",
-                        "I understand this cannot be undone",
-                    ).mapIndexed { index, title ->
+                    CONSENT_TITLES.mapIndexed { index, title ->
                         CheckboxState(
                             title = stringRes(title),
                             isChecked = index < checkedCount,

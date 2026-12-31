@@ -105,6 +105,21 @@ class ExportVKVMTest {
         }
 
     @Test
+    fun previousContinueCannotSwitchFromFullConsentToIncomingExport() =
+        runTest(dispatcher) {
+            val router = FakeNavigationRouter()
+            val vm = startedVm(router = router)
+            optionFor(vm, VKType.FULL).onClick()
+            advanceUntilIdle()
+            val old = requireNotNull(vm.state.value).continueButton
+            optionFor(vm, VKType.INCOMING).onClick()
+            old.onClick()
+            advanceUntilIdle()
+            assertTrue(router.replacedRoutes.isEmpty())
+            assertTrue(router.forwardedRoutes.isEmpty())
+        }
+
+    @Test
     fun continueWithIncomingReplacesTheChooserWithTheExportScreen() =
         runTest(dispatcher) {
             val router = FakeNavigationRouter()

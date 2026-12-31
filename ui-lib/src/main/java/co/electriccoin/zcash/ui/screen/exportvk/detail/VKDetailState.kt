@@ -68,14 +68,17 @@ internal data class VKDetailState(
             selectedTab: Int = 0,
         ) = VKDetailState(
             title = stringRes("Your Full Viewing Key"),
-            subtitle = stringRes("Full visibility. Handle with care."),
+            subtitle = stringRes(R.string.exportViewingKey_detail_subtitle_full),
             tabs =
                 listOf(
                     SegmentedControlItem(text = stringRes("QR Code"), isSelected = selectedTab == 0, onClick = {}),
                     SegmentedControlItem(text = stringRes("Key String"), isSelected = selectedTab == 1, onClick = {}),
                 ),
             content = content,
-            disclaimer = stringRes("Only scan in a trusted, private environment"),
+            disclaimer = stringRes(
+                if (selectedTab == 0) R.string.exportViewingKey_disclaimer_qr_full
+                else R.string.exportViewingKey_disclaimer_key_full
+            ),
             secondaryButton =
                 ButtonState(
                     text = stringRes("Share"),

@@ -51,7 +51,7 @@ internal class ExportVKConfirmVM(
                 ButtonState(
                     text = stringRes(R.string.exportViewingKey_confirm_export),
                     isEnabled = checked.size == CONSENT_TITLES.size,
-                    onClick = ::onExportClick
+                    onClick = { if (checked.size == CONSENT_TITLES.size) onExportClick() }
                 ),
             onBack = ::onBack
         )
@@ -59,12 +59,16 @@ internal class ExportVKConfirmVM(
     private fun onCheckboxClick(index: Int) =
         checked.update { current -> if (index in current) current - index else current + index }
 
-    private fun onExportClick() = navigationRouter.replaceFrom(ExportVKArgs::class, VKDetailArgs(VKType.FULL))
+    private fun onExportClick() {
+        if (checked.value.size == CONSENT_TITLES.size) {
+            navigationRouter.replaceFrom(ExportVKArgs::class, VKDetailArgs(VKType.FULL))
+        }
+    }
 
     private fun onBack() = navigationRouter.back()
 }
 
-private val CONSENT_TITLES =
+internal val CONSENT_TITLES =
     listOf(
         R.string.exportViewingKey_confirm_check_reveals,
         R.string.exportViewingKey_confirm_check_trust,

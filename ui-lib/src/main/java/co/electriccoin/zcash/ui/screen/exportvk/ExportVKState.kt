@@ -40,23 +40,15 @@ internal data class ExportVKState(
                 listOf(
                     VKOptionState(
                         type = VKType.INCOMING,
-                        title = stringRes("Incoming Viewing Key"),
-                        subtitle =
-                            stringRes(
-                                "Lets others see incoming transactions only. " +
-                                    "Safe for accountants and payment verification."
-                            ),
+                        title = stringRes(R.string.exportViewingKey_option_incoming),
+                        subtitle = stringRes(R.string.exportViewingKey_option_incoming_desc),
                         isChecked = selected == VKType.INCOMING,
                         onClick = {}
                     ),
                     VKOptionState(
                         type = VKType.FULL,
-                        title = stringRes("Full Viewing Key"),
-                        subtitle =
-                            stringRes(
-                                "Full visibility into all wallet activity. " +
-                                    "Use for watch-only wallets, auditing, or legal compliance."
-                            ),
+                        title = stringRes(R.string.exportViewingKey_option_full),
+                        subtitle = stringRes(R.string.exportViewingKey_option_full_desc),
                         isChecked = selected == VKType.FULL,
                         onClick = {}
                     ),
