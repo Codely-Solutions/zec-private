@@ -193,7 +193,7 @@ fun SwapDetailView(
                             exit = shrinkVertically(shrinkTowards = Alignment.Top)
                         ) {
                             Column {
-                                if (state.showLiveDetails && !state.showExchangePreview && state.quoteHeader.from != null) {
+                                if (state.showQuoteInDetails) {
                                     ZashiSwapQuoteHeader(state.quoteHeader)
                                 }
                                 SwapTransactionIds(state.explorerLinks)

@@ -36,5 +36,6 @@ data class SwapDetailState(
 ) {
     // A quote is not a payout. Keep it in More when a deposit falls short or is refunded.
     val incomplete get() = status.status == SwapStatus.INCOMPLETE_DEPOSIT
+    val showQuoteInDetails get() = showLiveDetails && !showExchangePreview && quoteHeader.from != null
     val showExchangePreview get() = showLiveDetails && !incomplete && status.status != SwapStatus.REFUNDED
 }

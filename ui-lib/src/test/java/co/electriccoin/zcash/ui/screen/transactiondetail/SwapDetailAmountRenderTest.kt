@@ -140,7 +140,10 @@ class SwapDetailAmountRenderTest {
             status = TransactionDetailSwapStatusRowState(stringRes("Saved status"), SwapStatus.INCOMPLETE_DEPOSIT),
             depositTo = null,
             recipient = row,
-            outputDetail = TransactionDetailInfoRowState(stringRes("Saved output"), stringRes("12.345 ZEC").withStyle()),
+            outputDetail = TransactionDetailInfoRowState(
+                title = stringRes("Saved output"),
+                message = stringRes("12.345 ZEC").withStyle(),
+            ),
             maxSlippage = row,
             timestamp = row,
             message = warning,

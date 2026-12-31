@@ -134,6 +134,7 @@ class SwapDetailVMTest {
         runCurrent()
         val conflict = harness.state()
         assertFalse(conflict.showExchangePreview)
+        assertTrue(conflict.showQuoteInDetails)
         assertEquals(stringRes(R.string.private_quoted_output), conflict.outputDetail.title)
         assertEquals(original.message, conflict.minimumDeposit?.message)
         assertEquals(styledStringResource(R.string.private_deposit_minimum_conflict), conflict.message?.text)

@@ -199,7 +199,9 @@ class SwapDetailVM(
         val amount = live?.quotedAmountOut ?: saved?.amountOutFormatted
         val ticker = live?.destinationAsset?.tokenTicker ?: saved?.destination?.tokenTicker
         return TransactionDetailInfoRowState(
-            title = stringRes(if (saved == null) R.string.private_quoted_output else R.string.private_swap_saved_output),
+            title = stringRes(
+                if (saved == null) R.string.private_quoted_output else R.string.private_swap_saved_output
+            ),
             message = if (amount != null && ticker != null) {
                 stringResByCurrencyNumber(amount, ticker).withStyle()
             } else {
