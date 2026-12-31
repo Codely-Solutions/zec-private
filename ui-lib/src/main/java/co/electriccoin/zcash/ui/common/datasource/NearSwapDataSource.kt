@@ -53,23 +53,26 @@ class NearSwapDataSource(
 
     override suspend fun getSupportedTokens(): List<SwapAsset> =
         withContext(Dispatchers.Default) {
-            nearApiProvider.getSupportedTokens()
+            val tokens = nearApiProvider.getSupportedTokens()
+            // Check every row before filtering so an unpriced conflict cannot hide.
+            val conflicts = tokens.groupBy { it.assetId }.filterValues { hasConflict(it) }.keys
+            tokens.filterNot { it.assetId in conflicts }
+                // Resolve each label in provider order before merging aliases of one ID.
+                .groupBy { Triple(it.symbol, it.blockchain, it.decimals) }
+                .values.map { rows -> preferredRow(rows.filter { it.assetId == rows.first().assetId }) }
                 .groupBy { it.assetId }
-                .values
-                .mapNotNull { resolveToken(it) }
-                .distinctBy { Triple(it.symbol, it.blockchain, it.decimals) }
-                .map { buildSwapAsset(it) }
+                .values.map { buildSwapAsset(preferredRow(it)) }
         }
 
-    private fun resolveToken(rows: List<NearTokenDto>): NearTokenDto? {
-        // Check unpriced rows too. A conflicting ID cannot safely identify a payment.
+    private fun preferredRow(rows: List<NearTokenDto>): NearTokenDto =
+        rows.firstOrNull { it.price?.signum() == 1 } ?: rows.first()
+
+    private fun hasConflict(rows: List<NearTokenDto>): Boolean {
         val first = rows.first()
-        val conflict = rows.any {
+        return rows.any {
             !it.symbol.equals(first.symbol, true) || !it.blockchain.equals(first.blockchain, true) ||
                 it.decimals != first.decimals || it.contractAddress != first.contractAddress
         }
-        if (conflict) return null
-        return rows.firstOrNull { it.price?.signum() == 1 } ?: first
     }
 
     private fun buildSwapAsset(dto: NearTokenDto): SwapAsset =

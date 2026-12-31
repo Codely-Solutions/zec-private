@@ -51890,7 +51890,7 @@ index c38424cc6..e90704f4a 100644
 +                            )
 +                        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt
-index a5bcffdcd..e4d25d29c 100644
+index a5bcffdcd..209f2b1e5 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -51907,41 +51907,48 @@ index a5bcffdcd..e4d25d29c 100644
 +import kotlin.time.Duration.Companion.minutes
 @@ -50 +52,0 @@ class NearSwapDataSource(
 -    private val log = loggableNot("NearSwapDataSourceImpl")
-@@ -54,2 +56,4 @@ class NearSwapDataSource(
+@@ -54,4 +56,9 @@ class NearSwapDataSource(
 -            nearApiProvider
 -                .getSupportedTokens()
-+            nearApiProvider.getSupportedTokens()
+-                .distinctBy { Triple(it.symbol, it.blockchain, it.decimals) }
+-                .map { buildSwapAsset(it) }
++            val tokens = nearApiProvider.getSupportedTokens()
++            // Check every row before filtering so an unpriced conflict cannot hide.
++            val conflicts = tokens.groupBy { it.assetId }.filterValues { hasConflict(it) }.keys
++            tokens.filterNot { it.assetId in conflicts }
++                // Resolve each label in provider order before merging aliases of one ID.
++                .groupBy { Triple(it.symbol, it.blockchain, it.decimals) }
++                .values.map { rows -> preferredRow(rows.filter { it.assetId == rows.first().assetId }) }
 +                .groupBy { it.assetId }
-+                .values
-+                .mapNotNull { resolveToken(it) }
-@@ -59,0 +64,11 @@ class NearSwapDataSource(
-+    private fun resolveToken(rows: List<NearTokenDto>): NearTokenDto? {
-+        // Check unpriced rows too. A conflicting ID cannot safely identify a payment.
++                .values.map { buildSwapAsset(preferredRow(it)) }
+@@ -59,0 +67,11 @@ class NearSwapDataSource(
++    private fun preferredRow(rows: List<NearTokenDto>): NearTokenDto =
++        rows.firstOrNull { it.price?.signum() == 1 } ?: rows.first()
++
++    private fun hasConflict(rows: List<NearTokenDto>): Boolean {
 +        val first = rows.first()
-+        val conflict = rows.any {
++        return rows.any {
 +            !it.symbol.equals(first.symbol, true) || !it.blockchain.equals(first.blockchain, true) ||
 +                it.decimals != first.decimals || it.contractAddress != first.contractAddress
 +        }
-+        if (conflict) return null
-+        return rows.firstOrNull { it.price?.signum() == 1 } ?: first
 +    }
 +
-@@ -65 +80 @@ class NearSwapDataSource(
+@@ -65 +83 @@ class NearSwapDataSource(
 -            usdPrice = dto.price,
 +            usdPrice = dto.price?.takeIf { it.signum() > 0 },
-@@ -67,0 +83 @@ class NearSwapDataSource(
+@@ -67,0 +86 @@ class NearSwapDataSource(
 +            contractAddress = dto.contractAddress,
-@@ -79,2 +95 @@ class NearSwapDataSource(
+@@ -79,2 +98 @@ class NearSwapDataSource(
 -        slippage: BigDecimal,
 -        affiliateAddress: String
 +        slippage: BigDecimal
-@@ -81,0 +97,3 @@ class NearSwapDataSource(
+@@ -81,0 +100,3 @@ class NearSwapDataSource(
 +        val slippageToleranceBps = requireNotNull(slippage.toSwapSlippageBpsOrNull()) {
 +            "Slippage must be between 0 and 30 percent in whole basis points"
 +        }
-@@ -96 +113,0 @@ class NearSwapDataSource(
+@@ -96 +116,0 @@ class NearSwapDataSource(
 -        val slippageToleranceBps = slippage.multiply(BigDecimal(100), MathContext.DECIMAL128).toInt()
-@@ -118,8 +135 @@ class NearSwapDataSource(
+@@ -118,8 +138 @@ class NearSwapDataSource(
 -                appFees =
 -                    listOf(
 -                        AppFee(
@@ -51951,7 +51958,7 @@ index a5bcffdcd..e4d25d29c 100644
 -                    ),
 -                referral = "zodl"
 +                appFees = emptyList()
-@@ -132,30 +142,6 @@ class NearSwapDataSource(
+@@ -132,30 +145,6 @@ class NearSwapDataSource(
 -                when {
 -                    e.error.message.contains("Amount is too low for bridge, try at least", true) -> {
 -                        val errorAmount =
@@ -51988,50 +51995,50 @@ index a5bcffdcd..e4d25d29c 100644
 +                    when (swapMode) {
 +                        SwapMode.FLEX_INPUT, SwapMode.EXACT_INPUT -> originAsset
 +                        SwapMode.EXACT_OUTPUT -> destinationAsset
-@@ -163 +149,5 @@ class NearSwapDataSource(
+@@ -163 +152,5 @@ class NearSwapDataSource(
 -                }
 +                throw QuoteLowAmountException(
 +                    asset = errorAsset,
 +                    amount = errorAmount,
 +                    amountFormatted = errorAmount.movePointLeft(errorAsset.decimals)
 +                )
-@@ -174,0 +165,2 @@ class NearSwapDataSource(
+@@ -174,0 +168,2 @@ class NearSwapDataSource(
 +            response.requireFundingTerms(request)
 +            val addresses = resolveAddresses(response, originAsset, newFunding = true)
-@@ -179,3 +171,3 @@ class NearSwapDataSource(
+@@ -179,3 +174,3 @@ class NearSwapDataSource(
 -                depositAddress = getDepositAddress(response, originAsset),
 -                destinationAddress = getDestinationAddress(response, originAsset),
 -                refundAddress = getRefundAddress(response, originAsset),
 +                depositAddress = addresses.deposit,
 +                destinationAddress = addresses.destination,
 +                refundAddress = addresses.refund,
-@@ -183 +175,2 @@ class NearSwapDataSource(
+@@ -183 +178,2 @@ class NearSwapDataSource(
 -            )
 +                requestedDeadline = request.deadline,
 +            ).also { it.requireFundableAmounts() }
-@@ -202,0 +196 @@ class NearSwapDataSource(
+@@ -202,0 +199 @@ class NearSwapDataSource(
 +        require(response.quoteResponse.quote.depositAddress == depositAddress) { "Swap status reference mismatch" }
-@@ -209 +203 @@ class NearSwapDataSource(
+@@ -209 +206 @@ class NearSwapDataSource(
 -        log("checkSwapStatus $depositAddress")
 +        val addresses = resolveAddresses(response.quoteResponse, originAsset, newFunding = false)
-@@ -214,3 +208,3 @@ class NearSwapDataSource(
+@@ -214,3 +211,3 @@ class NearSwapDataSource(
 -            depositAddress = getDepositAddress(response.quoteResponse, originAsset),
 -            destinationAddress = getDestinationAddress(response.quoteResponse, originAsset),
 -            refundAddress = getRefundAddress(response.quoteResponse, originAsset),
 +            depositAddress = addresses.deposit,
 +            destinationAddress = addresses.destination,
 +            refundAddress = addresses.refund,
-@@ -220,3 +213,0 @@ class NearSwapDataSource(
+@@ -220,3 +216,0 @@ class NearSwapDataSource(
 -    // The 1Click API normalises asset IDs for routing (e.g. "nep141:btc.omft.near" →
 -    // "1cs_v1:btc:native:coin"). Try an exact match first; fall back to extracting the ticker
 -    // from the normalised "1cs_v1:<ticker>:..." format and matching by tokenTicker.
-@@ -224,4 +215 @@ class NearSwapDataSource(
+@@ -224,4 +218 @@ class NearSwapDataSource(
 -        supportedTokens.find { it.assetId == echoedId }
 -            ?: echoedId.split(":").getOrNull(1)?.let { ticker ->
 -                supportedTokens.find { it.tokenTicker.equals(ticker, ignoreCase = true) }
 -            }
 +        co.electriccoin.zcash.ui.common.model.near.resolveNearAsset(supportedTokens, echoedId)
-@@ -229,9 +217 @@ class NearSwapDataSource(
+@@ -229,9 +220 @@ class NearSwapDataSource(
 -    private suspend fun getDepositAddress(response: QuoteResponseDto, originAsset: SwapAsset): SwapAddress {
 -        val address = response.quote.depositAddress
 -        return if (originAsset.isZCashAsset) getZcashSwapAddress(address) else DynamicSwapAddress(address)
@@ -52042,7 +52049,7 @@ index a5bcffdcd..e4d25d29c 100644
 -        return if (originAsset.isZCashAsset) DynamicSwapAddress(address) else getZcashSwapAddress(address)
 -    }
 +    private data class Addresses(val deposit: SwapAddress, val destination: SwapAddress, val refund: SwapAddress)
-@@ -239,3 +219,28 @@ class NearSwapDataSource(
+@@ -239,3 +222,28 @@ class NearSwapDataSource(
 -    private suspend fun getRefundAddress(response: QuoteResponseDto, originAsset: SwapAsset): SwapAddress {
 -        val address = response.quoteRequest.refundTo
 -        return if (originAsset.isZCashAsset) getZcashSwapAddress(address) else DynamicSwapAddress(address)
@@ -52074,7 +52081,7 @@ index a5bcffdcd..e4d25d29c 100644
 +                DynamicSwapAddress(request.refundTo),
 +            )
 +        }
-@@ -244,3 +249,10 @@ class NearSwapDataSource(
+@@ -244,3 +252,10 @@ class NearSwapDataSource(
 -    private suspend fun getZcashSwapAddress(address: String): ZcashSwapAddress =
 -        when (synchronizerProvider.getSynchronizer().validateAddress(address)) {
 -            AddressType.Unified,
@@ -52088,7 +52095,7 @@ index a5bcffdcd..e4d25d29c 100644
 +            } else {
 +                ZcashShieldedSwapAddress(address)
 +            }
-@@ -256,2 +268,17 @@ class NearSwapDataSource(
+@@ -256,2 +271,17 @@ class NearSwapDataSource(
 -const val AFFILIATE_FEE_BPS = 67
 -const val AFFILIATE_ADDRESS = "d78abd5477432c9d9c5e32c4a1a0056cd7b8be6580d3c49e1f97185b786592db"
 +// Only new funding is gated. Existing deposits must remain visible even when terms change.
@@ -52108,9 +52115,9 @@ index a5bcffdcd..e4d25d29c 100644
 +        )
 +    }
 +}
-@@ -261,0 +289 @@ internal const val NEAR_SWAP_PROVIDER = "near"
+@@ -261,0 +292 @@ internal const val NEAR_SWAP_PROVIDER = "near"
 +private val WALLET_WAIT = 2.minutes
-@@ -262,0 +291,4 @@ private const val QUOTE_WAITING_TIME = 3000
+@@ -262,0 +294,4 @@ private const val QUOTE_WAITING_TIME = 3000
 +
 +// Extract only a positive integer in atomic units. Never render free-form service text.
 +private val bridgeMinimum =
@@ -115710,10 +115717,10 @@ index 6cb0997ff..a3357ffbe 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapCatalogTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapCatalogTest.kt
 new file mode 100644
-index 000000000..21c1d2d48
+index 000000000..94ea62437
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapCatalogTest.kt
-@@ -0,0 +1,433 @@
+@@ -0,0 +1,447 @@
 +package co.electriccoin.zcash.ui.common.datasource
 +
 +import cash.z.ecc.android.sdk.Synchronizer
@@ -115800,6 +115807,20 @@ index 000000000..21c1d2d48
 +            assertEquals(BigDecimal.ONE, selected.usdPrice)
 +            assertEquals(selected, assets.resolveSelection(selected))
 +        }
++    }
++
++    @Test
++    fun laterPricedAliasCannotDisplaceAnotherDepositIdentity() = runBlocking {
++        val btc = NearTokenDto(bitcoin.assetId, 8, "btc", "BTC", BigDecimal.ONE)
++        val other = btc.copy(assetId = "test:other", symbol = "btc", price = null, contractAddress = "other")
++        val alias = other.copy(symbol = "BTC", price = BigDecimal.ONE)
++        coEvery { nearApiProvider.getSupportedTokens() } returns listOf(other, btc, alias)
++        val assets = dataSource.getSupportedTokens()
++        assertEquals(listOf(other.assetId, btc.assetId), assets.map { it.assetId })
++        val selected = assets.single { it.usdPrice != null }
++        assertEquals(btc.assetId, assets.resolveSelection(selected)?.assetId)
++        val supported = assets.map { assertIs<NearSwapAsset>(it) } + zec
++        assertSuccessfulStatus(Route(supported[1], zec, SwapType.FLEX_INPUT), listOf(supported))
 +    }
 +
 +    @Test
