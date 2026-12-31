@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.screen.migration.review
 
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.MigrationPlanStaleException
 import cash.z.ecc.android.sdk.MigrationSchedule
 import cash.z.ecc.android.sdk.NoteSplitProposal
@@ -16,6 +17,7 @@ import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.navigateFromVisit
+import co.electriccoin.zcash.ui.queueFromVisit
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.ZashiSpendingKeyDataSource
@@ -73,6 +75,7 @@ import co.electriccoin.zcash.ui.screen.migration.scheduled.MigrationScheduledArg
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 import co.electriccoin.zcash.ui.design.R as DesignR
 
 // Protocol target block interval in seconds, used as the fallback until a measured rate is
@@ -143,7 +146,10 @@ class MigrationReviewVM(
     private val confirmLce = mutableLce<Unit>()
     @Volatile private var visit: Any? = null
 
+    private var closing: Any? = null
+
     fun beginVisit() {
+        closing = null
         visit = Any()
         val owner = ownerOfAutomaticReview ?: return
         val schedule = (proposeLce.state.value.success as? ReviewProposal.Automatic)?.schedule ?: return
@@ -157,7 +163,10 @@ class MigrationReviewVM(
         }
     }
 
-    fun endVisit() { visit = null }
+    fun endVisit() {
+        visit = null
+        closing = null
+    }
 
     private fun whileApproved(block: suspend (current: () -> Boolean) -> Unit) {
         val active = visit ?: return
@@ -616,15 +625,20 @@ class MigrationReviewVM(
 
     private fun onBack() = proposeLce.guardLoading { navigateBack() }
 
-    // Public, always-reachable fallback for the screen's hoisted BackHandler — unlike onBack()
-    // above, this is NOT gated behind proposeLce.guardLoading. onBack() is only reachable via
-    // state.content (the LCE success case); when propose fails permanently (e.g. NothingToMigrate
-    // once migration is already complete — see the 2026-08-02 stale-banner/dead-end bug) content
-    // stays null forever and there is no in-flight propose operation left to guard, so this must
-    // navigate back unconditionally.
+    // System Back also needs to work when proposal creation failed and there is no content.
     fun navigateBack() {
-        endVisit()
-        navigationRouter.back()
+        val active = visit ?: return
+        visit = null
+        closing = active
+        val exit = navigationRouter.queueFromVisit(viewModelScope, entryId, { closing === active }) {
+            closing = null
+            NavigationCommand.Back
+        }
+        viewModelScope.launch {
+            exit.join()
+            // Never revive an approval started before Back, even if the navigator was busy.
+            if (closing === active) beginVisit()
+        }
     }
 
     // A retained plan may be several blocks older than the review the signer just opened.

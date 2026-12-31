@@ -55,7 +55,6 @@ import io.mockk.coVerify
 import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.verify
 import kotlin.reflect.KClass
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -104,7 +103,7 @@ class MigrationReviewVMTest {
     }
 
     private suspend fun TestScope.verifyMissingRoute(mode: MigrationMode) {
-        val router = mockk<NavigationRouter>(relaxed = true)
+        val router = FakeNavigationRouter()
         val rates = MutableStateFlow<ExchangeRateState>(ExchangeRateState.OptedOut)
         val lookup = mockk<GetOrchardMigrationSdkUseCase>(relaxed = true)
         val vm = vm(
@@ -125,7 +124,7 @@ class MigrationReviewVMTest {
         kotlin.test.assertSame(sheet, assertIs<LceError.BottomSheet>(vm.state.value.error).state)
         sheet.primaryAction.onClick()
         advanceUntilIdle()
-        verify(exactly = 1) { router.back() }
+        assertEquals(1, router.backCount)
         coVerify(exactly = 0) { lookup() }
         collection.cancel()
     }
@@ -525,6 +524,40 @@ class MigrationReviewVMTest {
     }
 
     @Test
+    fun missedExitAllowsFreshBackWithoutRevivingAnApproval() = runTest {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val tor = mockk<IsMigrationTorEnabledStorageProvider> {
+            coEvery { store("reviewed-account", true) } coAnswers { gate.await() }
+            coEvery { this@mockk.get("reviewed-account") } returns true
+        }
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
+        val router = FakeNavigationRouter().apply { busy = true }
+        val vm = vm(
+            router = router,
+            getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+            mode = MigrationMode.AUTOMATIC,
+            useTor = true,
+            tor = tor,
+        )
+        advanceUntilIdle()
+        invokeOnConfirmAutomatic(vm, mockk(relaxed = true))
+        advanceUntilIdle()
+        coVerify(exactly = 1) { tor.store("reviewed-account", true) }
+        vm.navigateBack()
+        advanceUntilIdle()
+        assertEquals(null, checkNotNull(router.delayed).invoke())
+        gate.complete(Unit)
+        advanceUntilIdle()
+        coVerify(exactly = 0) { sdk.signAndStoreMigrationSchedule(any(), any()) }
+        assertTrue(router.forwardedRoutes.isEmpty())
+        router.busy = false
+        vm.navigateBack()
+        vm.navigateBack()
+        advanceUntilIdle()
+        assertEquals(1, router.backCount)
+    }
+
+    @Test
     fun leavingOrLockingDuringRouteStoragePreventsFreshSigning() = runTest {
         for (back in listOf(true, false)) {
             var unlocked = true
@@ -850,6 +883,9 @@ private fun vm(
 ).also { it.beginVisit() }
 
 private class FakeNavigationRouter : NavigationRouter {
+    var backCount = 0
+    var busy = false
+    var delayed: (() -> NavigationCommand?)? = null
     val forwardedRoutes = mutableListOf<Any>()
 
     override fun forward(vararg routes: Any) {
@@ -869,8 +905,15 @@ private class FakeNavigationRouter : NavigationRouter {
     override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
         val entry = mockk<NavBackStackEntry> { every { id } returns "migration-review" }
         val command = block(entry) as? NavigationCommand.FromEntry ?: return
-        val forward = command.resolve(entry) as? NavigationCommand.Forward ?: return
-        forwardedRoutes.addAll(forward.routes)
+        if (busy) {
+            delayed = { command.resolve(entry) }
+            return
+        }
+        when (val action = command.resolve(entry)) {
+            NavigationCommand.Back -> backCount++
+            is NavigationCommand.Forward -> forwardedRoutes.addAll(action.routes)
+            else -> error("Unexpected navigation")
+        }
     }
 
     override fun backToRoot() = Unit
@@ -908,7 +951,7 @@ class MigrationReviewSupportTest {
     fun accountChangeCancelsTheDiagnosticHandoff() = verifyHandoff(switch = true)
 
     private fun verifyHandoff(switch: Boolean) {
-        val router = mockk<NavigationRouter>(relaxed = true)
+        val router = FakeNavigationRouter()
         val reports = mockk<SendEmailUseCase>()
         val rates = MutableStateFlow<ExchangeRateState>(ExchangeRateState.OptedOut)
         val pending = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -955,7 +998,7 @@ class MigrationReviewSupportTest {
             compose.runOnIdle {
                 val expected = if (switch) 0 else 1
                 assertEquals(expected, launches)
-                verify(exactly = expected) { router.back() }
+                assertEquals(expected, router.backCount)
             }
         } finally {
             store.clear()
