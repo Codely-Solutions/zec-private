@@ -508,7 +508,7 @@
   "feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/model/LedgerIssueMapperTest.kt": "5cbfd65ba40dfcdaf4b417b2b025b3f6deac7dfc32345ad8064561ea7fa72db4",
   "feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepositoryConnectTest.kt": "1aa7baf59056c5e30c967510cf009619beae1aaadccec6417af57e0c1d01c0c2",
   "feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepositoryScanTest.kt": "0b48b4d4d96964a20b9de1d3470b8eb9964195ab07bdcd6cc0e9b4fda5280ea7",
-  "feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepositoryTest.kt": "b7058a5171b8251245b5b998b8d01f271432bfcf75864daa89c87f6c789f156b",
+  "feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepositoryTest.kt": "77e8af5b97df51304f978d6351fc4a27ebad3381092ff2fa53769515c799073e",
   "feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepositoryTestBase.kt": "d3e2233cbb50c3fec6557fa91de4ebb480439c7f458d60657572e7545117d880",
   "feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/repository/LedgerRepairTargetRepositoryTest.kt": "ec2a351e058578287fbee583167d867e84a35196f0cee1f36a8d181d04e51860",
   "feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/repository/LedgerSelectedDeviceRepositoryTest.kt": "cf2bf9504073a42877d2d641c80524e90a79694772bffafecb2b8d07a069e290",

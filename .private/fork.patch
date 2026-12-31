@@ -4067,7 +4067,7 @@ index b50298078..ac4eda973 100644
 -            repository.startSigning()
 +            repository.startApprovedSigning(reviewed)
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepositoryTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepositoryTest.kt
-index 4ae26a42d..a0d3455e3 100644
+index 4ae26a42d..8a8a9a1db 100644
 --- a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepositoryTest.kt
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/repository/LedgerProposalRepositoryTest.kt
 @@ -6,0 +7,5 @@ import cash.z.ecc.android.sdk.model.Pczt
@@ -4091,7 +4091,7 @@ index 4ae26a42d..a0d3455e3 100644
 +import kotlin.time.Instant
 +import java.math.BigDecimal
 @@ -42,0 +57,71 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
-+    private fun swapDraft(expires: () -> Instant): ExactInputSwapTransactionProposal {
++    private suspend fun swapDraft(expires: () -> Instant): ExactInputSwapTransactionProposal {
 +        val origin = mockk<SwapAsset>(relaxed = true) {
 +            every { tokenTicker } returns "zec"
 +            every { chainTicker } returns "zec"

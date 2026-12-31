@@ -54,7 +54,7 @@ import java.math.BigDecimal
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
-    private fun swapDraft(expires: () -> Instant): ExactInputSwapTransactionProposal {
+    private suspend fun swapDraft(expires: () -> Instant): ExactInputSwapTransactionProposal {
         val origin = mockk<SwapAsset>(relaxed = true) {
             every { tokenTicker } returns "zec"
             every { chainTicker } returns "zec"
