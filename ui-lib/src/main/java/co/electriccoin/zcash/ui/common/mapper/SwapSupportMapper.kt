@@ -2,6 +2,9 @@ package co.electriccoin.zcash.ui.common.mapper
 
 import co.electriccoin.zcash.ui.design.util.TickerLocation.AFTER
 import java.math.BigDecimal
+import co.electriccoin.zcash.ui.common.usecase.SwapQuoteStatusData
+import co.electriccoin.zcash.ui.design.util.stringResByDateTime
+import java.time.ZoneId
 import androidx.compose.ui.text.font.FontWeight
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
@@ -20,6 +23,14 @@ import co.electriccoin.zcash.ui.common.model.ProcessingNotice
 import co.electriccoin.zcash.ui.common.model.processingNotice
 
 class SwapSupportMapper {
+    internal fun payoutFeedback(receipt: SwapQuoteStatusData) = when {
+        receipt.checkingPayout -> stringRes(R.string.private_swap_refreshing)
+        receipt.error != null -> null
+        else -> receipt.payoutCheckedAt?.let {
+            stringRes(R.string.private_payout_checked, stringResByDateTime(it.atZone(ZoneId.systemDefault()), true))
+        }
+    }
+
     fun getMessage(
         quoteStatus: SwapQuoteStatus?,
         refreshFailed: Boolean = false,

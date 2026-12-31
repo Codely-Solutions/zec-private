@@ -1535,6 +1535,7 @@
     <string name="private_swap_saved_update">Last saved update</string>
     <string name="private_swap_saved_output">Saved output</string>
     <string name="private_swap_refresh_unavailable">Status refresh unavailable.</string>
+    <string name="private_payout_checked">Wallet checked %1$s. Full payment still unconfirmed.</string>
     <string name="private_swap_refreshing">Refreshing status…</string>
     <string name="rejected_expired">Transaction rejected: expired</string>
     <string name="rejected_too_large">Transaction rejected: too large</string>

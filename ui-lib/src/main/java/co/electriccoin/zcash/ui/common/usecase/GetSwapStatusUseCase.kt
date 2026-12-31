@@ -68,7 +68,8 @@ class GetSwapStatusUseCase(
             val wake = Channel<Unit>(Channel.CONFLATED)
             val retry = object : ReloadHandle {
                 override fun requestReload() {
-                    if (data.value.status is UnconfirmedPayout) wake.trySend(Unit)
+                    val current = data.value
+                    if (current.status is UnconfirmedPayout && !current.checkingPayout) wake.trySend(Unit)
                 }
             }
             val observation = launch {
@@ -124,21 +125,24 @@ class GetSwapStatusUseCase(
         data: MutableStateFlow<SwapQuoteStatusData>,
         wake: Channel<Unit>,
     ) {
+        var manual = false
         while (tracked.current()) {
+            if (manual) data.update { it.beginPayoutCheck() }
             try {
                 pollOnce(tracked, data)
+                if (manual) data.update { it.finishPayoutCheck() }
             } catch (e: Exception) {
                 // A cancelled client call must not retire a still-visible receipt or its ownership checks.
                 currentCoroutineContext().ensureActive()
                 if (!tracked.current()) break
-                data.update { if (it.settled) it else it.copy(isLoading = false, error = e) }
+                data.update { if (it.settled) it else it.copy(isLoading = false, error = e, checkingPayout = false) }
             }
             if (!tracked.current()) break
             // An overlapping observer can replace a failure or expiry with a payout warning.
             if (data.value.status?.status?.isTerminal == true) {
                 data.first { it.status is UnconfirmedPayout }
             }
-            withTimeoutOrNull(30.seconds) { wake.receive() }
+            manual = withTimeoutOrNull(30.seconds) { wake.receive() } != null
         }
         if (!tracked.current()) {
             data.value = unavailable()
@@ -155,7 +159,15 @@ data class SwapQuoteStatusData(
     // Equal provider replies should emit once when the one-hour notice changes.
     private val noticeAtPoll: ProcessingNotice? = null,
     internal val payoutRetry: ReloadHandle? = null,
+    internal val checkingPayout: Boolean = false,
+    internal val payoutCheckedAt: java.time.Instant? = null,
 ) {
+    internal fun beginPayoutCheck() =
+        if (status is UnconfirmedPayout) copy(checkingPayout = true, error = null) else this
+
+    internal fun finishPayoutCheck() =
+        if (checkingPayout) copy(checkingPayout = false, payoutCheckedAt = java.time.Instant.now()) else this
+
     val recipientAddress: String?
         get() {
             val address = status?.destinationAddress?.address ?: return null
@@ -180,6 +192,8 @@ data class SwapQuoteStatusData(
             savedMetadata.depositAddress == address && !address.isNullOrBlank()
 
     internal fun withReport(result: SwapQuoteStatus, now: java.time.Instant = java.time.Instant.now()) = copy(
+        checkingPayout = checkingPayout && result is UnconfirmedPayout,
+        payoutCheckedAt = payoutCheckedAt.takeIf { result is UnconfirmedPayout },
         noticeAtPoll = result.processingNotice(now),
         status = result,
         isLoading = false,

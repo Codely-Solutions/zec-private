@@ -766,6 +766,21 @@ class SwapTransactionDetailVMTest : TransactionDetailFixture() {
     }
 
     @Test
+    fun linkedPayoutShowsCheckProgressWithoutHidingTheWarning() = runTest(dispatcher) {
+        val report = status(SwapStatus.SUCCESS, SwapAssetTestFixture.zecAsset(), SwapAssetTestFixture.asset())
+        val warning = co.electriccoin.zcash.ui.common.model.UnconfirmedPayout(report, BigDecimal.ONE)
+        val checking = SwapQuoteStatusData(warning, false).beginPayoutCheck()
+        val initial = data(sent, swapMetadata(SwapStatus.PROCESSING), checking)
+        val pending = state(initial)
+        assertEquals(stringRes(R.string.private_swap_refreshing), pending.infoFooter)
+        assertFalse(assertNotNull(pending.primaryButton).isEnabled)
+        val done = state(initial.copy(swap = checking.finishPayoutCheck()))
+        assertNotNull(done.infoFooter)
+        assertNotNull(assertIs<SendSwapState>(done.info).message)
+        assertTrue(assertNotNull(done.primaryButton).isEnabled)
+    }
+
+    @Test
     fun providerFailureKeepsDiagnosticsAndRefreshesWithoutSendingAgain() = runTest(dispatcher) {
         val remote = status(SwapStatus.FAILED, SwapAssetTestFixture.zecAsset(), SwapAssetTestFixture.asset())
         val initial = data(sent, swapMetadata(SwapStatus.FAILED), SwapQuoteStatusData(remote, false))

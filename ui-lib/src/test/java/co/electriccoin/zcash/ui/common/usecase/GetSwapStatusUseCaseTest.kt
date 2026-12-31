@@ -32,6 +32,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 /**
  * [GetSwapStatusUseCase.invoke] emits the first non-loading [SwapQuoteStatusData]: it looks up the
@@ -308,6 +309,53 @@ class GetSwapStatusUseCaseTest {
     }
 
     private fun tracked(saved: TransactionSwapMetadata) = TrackedSwap(saved, mockk(), 0L) { true }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun identicalPayoutReplyCompletesManualCheckWithoutDroppingWarning() = runTest {
+        val saved = mockk<TransactionSwapMetadata>()
+        val tracked = tracked(saved)
+        val metadata = mockk<MetadataRepository>(relaxed = true) {
+            coEvery { trackedSwap("deposit") } returns tracked
+        }
+        val warning = UnconfirmedPayout(swapStatusResult(), BigDecimal.TEN)
+        val blocked = CompletableDeferred<Unit>()
+        var attempts = 0
+        val remote = mockk<SwapRepository> {
+            coEvery { checkSwapStatus(saved) } coAnswers {
+                when (++attempts) {
+                    2 -> blocked.await()
+                    3 -> error("offline")
+                }
+                warning
+            }
+        }
+        val states = mutableListOf<SwapQuoteStatusData>()
+        backgroundScope.launch {
+            GetSwapStatusUseCase(metadata, remote).observe("deposit").collect { states.add(it) }
+        }
+        runCurrent()
+        val retry = checkNotNull(states.last().payoutRetry)
+        retry.requestReload()
+        runCurrent()
+        assertTrue(states.last().checkingPayout)
+        assertSame(warning, states.last().status)
+        retry.requestReload()
+        blocked.complete(Unit)
+        runCurrent()
+        assertFalse(states.last().checkingPayout)
+        checkNotNull(states.last().payoutCheckedAt)
+        assertEquals(2, attempts)
+        retry.requestReload()
+        runCurrent()
+        checkNotNull(states.last().error)
+        assertFalse(states.last().checkingPayout)
+        retry.requestReload()
+        runCurrent()
+        assertNull(states.last().error)
+        assertSame(warning, states.last().status)
+        assertEquals(4, attempts)
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test

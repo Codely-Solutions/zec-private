@@ -118,6 +118,7 @@ class SwapDetailVM(
                     ) {
                         ButtonState(
                             text = stringRes(R.string.private_refresh_swap),
+                            isEnabled = !swapData.data.checkingPayout,
                             style = ButtonStyle.SECONDARY,
                             onClick = { swapData.handle.requestReload() },
                         )
@@ -135,7 +136,7 @@ class SwapDetailVM(
                             ?.takeIf { it.depositAddress == args.depositAddress }?.status,
                     ),
                     errorFooter = mapper.createTransactionDetailErrorFooter(swapData.error).takeUnless { hasDetails },
-                    infoFooter = when {
+                    infoFooter = getSwapMessage.payoutFeedback(swapData.data) ?: when {
                         hasDetails && swapData.error != null -> stringRes(R.string.private_swap_refresh_unavailable)
                         hasDetails && swapData.isLoading -> stringRes(R.string.private_swap_refreshing)
                         swapData.savedMetadata?.hasFundingReservation == true -> null

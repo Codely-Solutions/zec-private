@@ -152,6 +152,8 @@ class TransactionDetailVM(
             errorFooter = createErrorFooter(transaction),
             infoFooter = when {
                 info !is SendSwapState -> null
+                transaction.swap?.status is co.electriccoin.zcash.ui.common.model.UnconfirmedPayout ->
+                    getSwapMessage.payoutFeedback(transaction.swap)
                 transaction.swap?.isLoading == true -> stringRes(R.string.private_swap_refreshing)
                 transaction.swap?.status?.status == PENDING && info.status == PENDING &&
                     transaction.metadata.swapMetadata?.fundingNotSubmitted != true ->
@@ -427,6 +429,7 @@ class TransactionDetailVM(
         if (data.canRefreshSwap()) {
             return ButtonState(
                 text = stringRes(R.string.private_refresh_swap),
+                isEnabled = data.swap?.checkingPayout != true,
                 onClick = { data.reloadHandle.requestReload() },
             )
         }

@@ -362,6 +362,22 @@ class SwapDetailVMTest {
     }
 
     @Test
+    fun manualPayoutCheckKeepsTheWarningAndShowsCompletion() = runTest {
+        val report = status(SwapStatus.SUCCESS)
+        val warning = co.electriccoin.zcash.ui.common.model.UnconfirmedPayout(report, BigDecimal.TEN)
+        val checking = SwapQuoteStatusData(warning, false).beginPayoutCheck()
+        val details = harness(checking)
+        assertEquals(stringRes(R.string.private_swap_refreshing), details.state().infoFooter)
+        assertNotNull(details.state().message)
+        assertEquals(false, details.state().refresh?.isEnabled)
+        details.emit(checking.finishPayoutCheck())
+        runCurrent()
+        assertNotNull(details.state().message)
+        assertNotNull(details.state().infoFooter)
+        assertEquals(true, details.state().refresh?.isEnabled)
+    }
+
+    @Test
     fun reopenedUnconfirmedPayoutHidesTheQuoteAndKeepsRefreshAndDiagnostics() = runTest {
         val saved = saved(SwapStatus.PROCESSING).copy(payoutUnconfirmed = true)
         val offline = SwapQuoteStatusData(savedMetadata = saved, error = unavailable(), isLoading = false)
