@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="swap_review_refund_address">Solo para reembolsos. Verás la dirección de depósito al confirmar.</string>
     <string name="swap_clear_refund_address">Quitar dirección de reembolso</string>
     <string name="swap_clear_recipient">Quitar destinatario</string>
     <string name="swap_enter_usd">Introducir el importe en USD</string>

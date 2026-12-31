@@ -100551,7 +100551,7 @@ index 9f37c1d93..7f21d9091 100644
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapper.kt
-index 717411935..0f0a85203 100644
+index 717411935..61087a604 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapper.kt
 @@ -5,0 +6,4 @@ import co.electriccoin.zcash.ui.R
@@ -100649,7 +100649,17 @@ index 717411935..0f0a85203 100644
 +                title = stringResByAddress(quote.destinationAddress.address, Ellipsize.NONE),
 +                subtitle = null,
 +                layout = SwapQuoteInfoLayout.STACKED
-@@ -96,7 +141,2 @@ internal class SwapQuoteVMMapper {
+@@ -94,0 +140,9 @@ internal class SwapQuoteVMMapper {
++            if (quote.mode == FLEX_INPUT && quote.destinationAsset.isZCashAsset) {
++                SwapQuoteInfoItem(
++                    description = stringRes(R.string.swap_review_refund_address),
++                    title = stringResByAddress(quote.refundAddress.address, Ellipsize.NONE),
++                    layout = SwapQuoteInfoLayout.STACKED
++                )
++            } else {
++                null
++            },
+@@ -96,7 +150,2 @@ internal class SwapQuoteVMMapper {
 -                description = stringRes(R.string.swapAndPay_totalFees),
 -                title =
 -                    if (quote.destinationAsset.isZCashAsset) {
@@ -100659,33 +100669,33 @@ index 717411935..0f0a85203 100644
 -                    }.withStyle(),
 +                description = stringRes(R.string.private_wallet_transaction_fee),
 +                title = stringRes(totalFeesZatoshi).withStyle(),
-@@ -107,0 +148,6 @@ internal class SwapQuoteVMMapper {
+@@ -107,0 +157,6 @@ internal class SwapQuoteVMMapper {
 +            ).takeIf { !quote.destinationAsset.isZCashAsset && totalFeesZatoshi.value > 0 },
 +            SwapQuoteInfoItem(
 +                description = stringRes(R.string.private_provider_costs),
 +                title = stringRes(R.string.private_provider_costs_included).withStyle(),
 +                subtitle = null,
 +                layout = SwapQuoteInfoLayout.STACKED
-@@ -111 +157,4 @@ internal class SwapQuoteVMMapper {
+@@ -111 +166,4 @@ internal class SwapQuoteVMMapper {
 -                val slippageUsd = quote.amountOutUsd.multiply(slippage)
 +                val allowance = quote.inputAllowance ?: quote.amountInFormatted.multiply(slippage)
 +                val slippageUsd = quote.amountInUsd
 +                    .divide(quote.amountInFormatted, MathContext.DECIMAL128)
 +                    .multiply(allowance)
-@@ -113,5 +162 @@ internal class SwapQuoteVMMapper {
+@@ -113,5 +171 @@ internal class SwapQuoteVMMapper {
 -                    quote.amountInFormatted
 -                        .multiply(
 -                            slippage,
 -                            MathContext.DECIMAL128
 -                        ).convertZecToZatoshi()
 +                    allowance.convertZecToZatoshi()
-@@ -122 +167 @@ internal class SwapQuoteVMMapper {
+@@ -122 +176 @@ internal class SwapQuoteVMMapper {
 -                            R.string.swapAndPay_maxSlippage,
 +                            R.string.private_included_input_allowance,
-@@ -127 +172 @@ internal class SwapQuoteVMMapper {
+@@ -127 +181 @@ internal class SwapQuoteVMMapper {
 -                        stringResByDynamicCurrencyNumber(slippageUsd, FiatCurrency.USD.symbol).withStyle()
 +                        quoteFiatAmount(slippageUsd, quote.amountInUsd.signum() > 0).withStyle()
-@@ -136,3 +181,8 @@ internal class SwapQuoteVMMapper {
+@@ -136,3 +190,8 @@ internal class SwapQuoteVMMapper {
 -            description = stringRes(R.string.swapAndPay_totalAmount),
 -            title = stringResByDynamicCurrencyNumber(total, quote.originAsset.tokenTicker).withStyle(),
 -            subtitle = stringResByDynamicCurrencyNumber(totalUsd, FiatCurrency.USD.symbol).withStyle()
@@ -100697,28 +100707,28 @@ index 717411935..0f0a85203 100644
 +                },
 +            title = stringResByCurrencyNumber(total, quote.originAsset.tokenTicker, minDecimals = 0).withStyle(),
 +            subtitle = quoteFiatAmount(totalUsd, quote.amountInUsd.signum() > 0).withStyle()
-@@ -141 +191 @@ internal class SwapQuoteVMMapper {
+@@ -141 +200 @@ internal class SwapQuoteVMMapper {
 -    private fun SwapQuoteInternalState.createFromState(): SwapTokenAmountState =
 +    private fun SwapQuoteInternalState.createFromState(deposit: SwapAddress): SwapTokenAmountState =
-@@ -144,3 +194,3 @@ internal class SwapQuoteVMMapper {
+@@ -144,3 +203,3 @@ internal class SwapQuoteVMMapper {
 -            smallIcon = quote.originAsset.swapQuoteChainIcon(isShielded = true),
 -            amount = stringResByDynamicNumber(quote.amountInFormatted),
 -            fiatAmount = stringResByDynamicCurrencyNumber(quote.amountInUsd, FiatCurrency.USD.symbol),
 +            smallIcon = quote.originAsset.swapQuoteChainIcon(deposit),
 +            amount = stringResByNumber(quote.amountInFormatted, minDecimals = 0),
 +            fiatAmount = quoteFiatAmount(quote.amountInUsd),
-@@ -154 +204 @@ internal class SwapQuoteVMMapper {
+@@ -154 +213 @@ internal class SwapQuoteVMMapper {
 -            smallIcon = quote.destinationAsset.swapQuoteChainIcon(isShielded = true),
 +            smallIcon = quote.destinationAsset.swapQuoteChainIcon(quote.destinationAddress),
-@@ -156 +206 @@ internal class SwapQuoteVMMapper {
+@@ -156 +215 @@ internal class SwapQuoteVMMapper {
 -                stringResByDynamicNumber(
 +                stringResByNumber(
-@@ -157,0 +208 @@ internal class SwapQuoteVMMapper {
+@@ -157,0 +217 @@ internal class SwapQuoteVMMapper {
 +                    minDecimals = 0,
-@@ -159 +210 @@ internal class SwapQuoteVMMapper {
+@@ -159 +219 @@ internal class SwapQuoteVMMapper {
 -            fiatAmount = stringResByDynamicCurrencyNumber(quote.amountOutUsd, FiatCurrency.USD.symbol),
 +            fiatAmount = quoteFiatAmount(quote.amountOutUsd),
-@@ -161 +212,24 @@ internal class SwapQuoteVMMapper {
+@@ -161 +221,24 @@ internal class SwapQuoteVMMapper {
 -            chain = quote.destinationAsset.chainName
 +            chain = quote.destinationAsset.chainName,
 +            valueDifference = createValueDifference(),
@@ -100744,7 +100754,7 @@ index 717411935..0f0a85203 100644
 +            explanation = stringRes(scope),
 +            isNegative = rounded.signum() < 0,
 +            validUntilMillis = minOf(quote.timestamp + 3.minutes, quote.deadline).toEpochMilliseconds(),
-@@ -162,0 +237,54 @@ internal class SwapQuoteVMMapper {
+@@ -162,0 +246,54 @@ internal class SwapQuoteVMMapper {
 +    }
 +
 +    private fun quoteFiatAmount(usd: BigDecimal, available: Boolean = usd.signum() > 0): StringResource =
@@ -110108,12 +110118,13 @@ index 000000000..f760b1099
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values-es/swap_action_strings.xml b/ui-lib/src/main/res/ui/common/values-es/swap_action_strings.xml
 new file mode 100644
-index 000000000..7ca4f158c
+index 000000000..e7ee14eeb
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values-es/swap_action_strings.xml
-@@ -0,0 +1,11 @@
+@@ -0,0 +1,12 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
++    <string name="swap_review_refund_address">Solo para reembolsos. Verás la dirección de depósito al confirmar.</string>
 +    <string name="swap_clear_refund_address">Quitar dirección de reembolso</string>
 +    <string name="swap_clear_recipient">Quitar destinatario</string>
 +    <string name="swap_enter_usd">Introducir el importe en USD</string>
@@ -110328,12 +110339,13 @@ index 000000000..eda14af18
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/swap_action_strings.xml b/ui-lib/src/main/res/ui/common/values/swap_action_strings.xml
 new file mode 100644
-index 000000000..035edbb8b
+index 000000000..be5a829a4
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values/swap_action_strings.xml
-@@ -0,0 +1,11 @@
+@@ -0,0 +1,12 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
++    <string name="swap_review_refund_address">Refund address only. You’ll get the deposit address after confirming.</string>
 +    <string name="swap_clear_refund_address">Clear refund address</string>
 +    <string name="swap_clear_recipient">Clear recipient</string>
 +    <string name="swap_enter_usd">Enter amount in USD</string>
@@ -155349,7 +155361,7 @@ index 881e28b09..74f1857a7 100644
 @@ -79,0 +80 @@ class SwapQuoteVMGiftCardLinkTest {
 +            independentPrices = mockk(relaxed = true),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapperTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapperTest.kt
-index 38427672d..e1d939963 100644
+index 38427672d..bda6e526a 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapperTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapperTest.kt
 @@ -2,0 +3,21 @@ package co.electriccoin.zcash.ui.screen.swap.quote
@@ -155620,7 +155632,7 @@ index 38427672d..e1d939963 100644
 +    @get:Rule
 +    val composeTestRule = createComposeRule()
 +
-@@ -68,0 +326,153 @@ class SwapQuoteVMMapperTest {
+@@ -68,0 +326,161 @@ class SwapQuoteVMMapperTest {
 +    @Test
 +    fun incomingQuoteDoesNotInventAWalletTransactionFee() {
 +        val items = createItems(zashi(), SwapAssetTestFixture.zecAsset())
@@ -155738,10 +155750,17 @@ index 38427672d..e1d939963 100644
 +        assertTrue(titleBounds.top >= labelBounds.bottom, "Explanation must be below the label")
 +        assertTrue(titleBounds.bottom - labelBounds.top < rowBounds.width * .7f, "Provider block is excessively tall")
 +        val target = composeTestRule.onNodeWithText(recipient)
++        val refundRow = composeTestRule.onNodeWithText(refund)
++        composeTestRule.onNodeWithText("deposit-address").assertDoesNotExist()
 +        val nodes = if (mode == SwapMode.FLEX_INPUT) {
 +            target.assertDoesNotExist()
-+            listOf(label, included)
++            val heading = composeTestRule.onNodeWithText(
++                if (spanish) "Solo para reembolsos" else "Refund address only",
++                substring = true
++            )
++            listOf(label, included, heading, refundRow)
 +        } else {
++            refundRow.assertDoesNotExist()
 +            listOf(label, included, target)
 +        }
 +        for (node in nodes) {
@@ -155772,14 +155791,16 @@ index 38427672d..e1d939963 100644
 +        bitmap.recycle()
 +    }
 +
++    private val refund = "bc1" + "ab".repeat(28) + "end"
 +    private val recipient = "0x" + "ab".repeat(18) + "1234"
 +
-@@ -79 +489,5 @@ class SwapQuoteVMMapperTest {
+@@ -79 +497,6 @@ class SwapQuoteVMMapperTest {
 -                        quote = FakeSwapQuote(destinationAsset = destinationAsset, mode = mode),
 +                        quote = FakeSwapQuote(
 +                            destinationAsset = destinationAsset,
 +                            mode = mode,
 +                            destinationAddress = co.electriccoin.zcash.ui.common.model.DynamicSwapAddress(recipient),
++                            refundAddress = co.electriccoin.zcash.ui.common.model.DynamicSwapAddress(refund),
 +                        ),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt
 index 3027e6cda..af6cacc3a 100644

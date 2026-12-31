@@ -137,6 +137,15 @@ internal class SwapQuoteVMMapper {
                 subtitle = null,
                 layout = SwapQuoteInfoLayout.STACKED
             ).takeIf { !quote.destinationAsset.isZCashAsset },
+            if (quote.mode == FLEX_INPUT && quote.destinationAsset.isZCashAsset) {
+                SwapQuoteInfoItem(
+                    description = stringRes(R.string.swap_review_refund_address),
+                    title = stringResByAddress(quote.refundAddress.address, Ellipsize.NONE),
+                    layout = SwapQuoteInfoLayout.STACKED
+                )
+            } else {
+                null
+            },
             SwapQuoteInfoItem(
                 description = stringRes(R.string.private_wallet_transaction_fee),
                 title = stringRes(totalFeesZatoshi).withStyle(),

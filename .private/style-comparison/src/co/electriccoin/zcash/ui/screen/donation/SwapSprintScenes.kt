@@ -145,7 +145,9 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                 override val destinationAsset = if (deposit) origin else destination
                 override val depositAddress = co.electriccoin.zcash.ui.common.model.DynamicSwapAddress("bc1" + "sample".repeat(6) + "end")
                 override val destinationAddress = co.electriccoin.zcash.ui.common.model.DynamicSwapAddress("bc1" + "destination".repeat(4) + "end")
-                override val refundAddress = depositAddress
+                override val refundAddress = co.electriccoin.zcash.ui.common.model.DynamicSwapAddress(
+                    "bc1" + "refund".repeat(6) + "end"
+                )
                 override val provider = "synthetic"
                 override val minimumAmountIn = if (deposit) java.math.BigDecimal("0.09950000") else null
                 override val minimumAmountOut = if (deposit) java.math.BigDecimal("0.00013100") else null

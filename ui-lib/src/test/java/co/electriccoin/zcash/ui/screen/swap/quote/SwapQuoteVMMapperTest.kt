@@ -440,10 +440,17 @@ class SwapQuoteVMMapperTest {
         assertTrue(titleBounds.top >= labelBounds.bottom, "Explanation must be below the label")
         assertTrue(titleBounds.bottom - labelBounds.top < rowBounds.width * .7f, "Provider block is excessively tall")
         val target = composeTestRule.onNodeWithText(recipient)
+        val refundRow = composeTestRule.onNodeWithText(refund)
+        composeTestRule.onNodeWithText("deposit-address").assertDoesNotExist()
         val nodes = if (mode == SwapMode.FLEX_INPUT) {
             target.assertDoesNotExist()
-            listOf(label, included)
+            val heading = composeTestRule.onNodeWithText(
+                if (spanish) "Solo para reembolsos" else "Refund address only",
+                substring = true
+            )
+            listOf(label, included, heading, refundRow)
         } else {
+            refundRow.assertDoesNotExist()
             listOf(label, included, target)
         }
         for (node in nodes) {
@@ -474,6 +481,7 @@ class SwapQuoteVMMapperTest {
         bitmap.recycle()
     }
 
+    private val refund = "bc1" + "ab".repeat(28) + "end"
     private val recipient = "0x" + "ab".repeat(18) + "1234"
 
     private fun createItems(
@@ -490,6 +498,7 @@ class SwapQuoteVMMapperTest {
                             destinationAsset = destinationAsset,
                             mode = mode,
                             destinationAddress = co.electriccoin.zcash.ui.common.model.DynamicSwapAddress(recipient),
+                            refundAddress = co.electriccoin.zcash.ui.common.model.DynamicSwapAddress(refund),
                         ),
                         account = account
                     ),
