@@ -3,8 +3,7 @@
 No app keys enter this helper. Native SDK Tor remains enabled in the wallet.
 Funding uses pinned owned Tor and a real unavailable-proxy negative check;
 an external exit-IP service is not a dependency of wallet acceptance.
-The official Windows expert bundle is the latest stable prebuilt distribution
-verified 2026-11-05; its tor 0.4.9.15 trails source-only stable 0.4.9.16.
+Refresh both Expert Bundles together against the Tor Project signed builds.
 """
 from contextlib import closing, contextmanager
 from decimal import Decimal
@@ -23,8 +22,8 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import quote
 
-BUNDLE='https://archive.torproject.org/tor-package-archive/torbrowser/16.0/tor-expert-bundle-windows-x86_64-16.0.tar.gz'
-BUNDLE_SHA256='2ee123e9167318a3742778ff704e75f01d4780f05a14522d451fe011011077c4'
+BUNDLE='https://archive.torproject.org/tor-package-archive/torbrowser/16.0.4/tor-expert-bundle-windows-x86_64-16.0.4.tar.gz'
+BUNDLE_SHA256='a604c095282582fb7a466a47c945715f0ea148cbe8bbfe71a070970c702dbbd9'
 FAUCET='zcash-faucet.vercel.app'
 VALAR_HOST = 'faucet.testnet.valargroup.dev'
 VALAR_PROVIDER = 'valar-testnet'
@@ -652,7 +651,7 @@ def owned_tor(root):
     environment = tor_environment(tor)
     version=subprocess.check_output([str(tor),'--version'],text=True,timeout=10,creationflags=flags,
                                     env=environment).splitlines()[0]
-    if os.name == 'nt' and 'Tor version 0.4.9.15' not in version:
+    if version.split()[:3] != ['Tor', 'version', '0.4.9.18']:
         raise ValueError('Unexpected stable Tor binary version')
     torrc=root/'faucet-torrc'
     torrc.write_bytes(b'')

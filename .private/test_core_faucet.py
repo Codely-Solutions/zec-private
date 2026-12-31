@@ -5,6 +5,7 @@ import hashlib
 import io
 from itertools import count
 import tempfile
+import subprocess
 import json
 import os
 from pathlib import Path
@@ -145,6 +146,41 @@ class ReadinessTest(unittest.TestCase):
             tor.assert_not_called()
             self.assertEqual(ledger.read_text(),'prior uncertain claim')
 
+    def test_staged_tor_requires_current_bundle_and_binary_version(self):
+        bash = Path(os.environ.get('ProgramFiles', 'C:/Program Files')) / 'Git/bin/bash.exe' if os.name == 'nt' else 'bash'
+        if os.name == 'nt' and not bash.is_file():
+            self.skipTest('Git Bash required for the hosted installer')
+        script = Path(__file__).resolve().with_name('run_tor_ci.sh')
+        digest = next(line.split('=')[1] for line in script.read_text().splitlines() if line.startswith('digest='))
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'tor').mkdir()
+            def install(source, version):
+                binary = root / 'tor/tor'
+                binary.write_bytes(f'#!/bin/bash\necho "Tor version {version} (git-test)."\n'.encode())
+                origin = root / 'upstream-sha256.txt'
+                origin.write_bytes(source.encode())
+                (root / 'SHA256SUMS').write_bytes(''.join(
+                    f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.relative_to(root).as_posix()}\n'
+                    for p in (binary, origin)
+                ).encode())
+                return subprocess.run([bash, script.as_posix(), '--install-bundle', '.'], cwd=root,
+                                      timeout=10, capture_output=True).returncode
+            self.assertEqual(0, install(digest, '0.4.9.18'))
+            self.assertNotEqual(0, install('0' * 64, '0.4.9.18'))
+            self.assertNotEqual(0, install(digest, '0.4.9.180'))
+
+    def test_wrong_runtime_stops_before_bootstrap(self):
+        with tempfile.TemporaryDirectory() as temp, \
+                patch('core_faucet.tor_binary', return_value=(Path(temp) / 'tor', {})), \
+                patch('core_faucet.verify_unavailable_proxy', return_value=True), \
+                patch('core_faucet.subprocess.check_output', return_value='Tor version 0.4.9.180 (git-test).'), \
+                patch('core_faucet.subprocess.Popen') as launch:
+            with self.assertRaisesRegex(ValueError, 'Unexpected stable Tor'):
+                with core_faucet.owned_tor(Path(temp)):
+                    self.fail('Unexpected proxy')
+            launch.assert_not_called()
+
     def test_stuck_bootstrap_restarts_before_exposing_a_proxy(self):
         starts = []
         listener = MagicMock()
@@ -167,7 +203,7 @@ class ReadinessTest(unittest.TestCase):
             binary.write_bytes(b'isolated test binary')
             with patch('core_faucet.tor_binary', return_value=(binary, {})), \
                     patch('core_faucet.verify_unavailable_proxy', return_value=True), \
-                    patch('core_faucet.subprocess.check_output', return_value='Tor version 0.4.9.15\n'), \
+                    patch('core_faucet.subprocess.check_output', return_value='Tor version 0.4.9.18 (git-test).\n'), \
                     patch('core_faucet.subprocess.Popen', side_effect=start), \
                     patch('core_faucet.socket.socket', return_value=listener), \
                     patch('core_faucet.time.monotonic', side_effect=count(0, 45)), patch('core_faucet.time.sleep'):
