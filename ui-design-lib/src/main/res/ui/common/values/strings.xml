@@ -786,8 +786,9 @@
     <string name="send_failureShielding">Unable to shield</string>
     <string name="send_failureShieldingInfo">There was an error attempting to shield your
         coins. Try it again, please.</string>
-    <string name="send_success">Sent!</string>
-    <string name="send_successInfo">Your coins were successfully sent to\n
+    <string name="private_swap_started">Swap started</string>
+    <string name="private_payment_started">Payment started</string>
+    <string name="send_successInfo">The network still needs to confirm your payment to\n
         <xliff:g example="zs12ghrbdjfs24383x5T…" id="index">%1$s</xliff:g>
     </string>
     <string name="send_viewTransaction">View Transaction</string>
@@ -813,7 +814,7 @@
     </string>
     <string name="send_confirmation_multiple_trx_failure_report_unable_open_email">Unable to launch email app.</string>
     <string name="send_confirmation_multiple_trx_failure_copy_tag">Transaction IDs</string>
-    <string name="swapAndPay_successSwapInfo">You successfully initiated a swap.\nFollow its status on the transaction screen.</string>
+    <string name="swapAndPay_successSwapInfo">Track your swap in Activity to see when it finishes.</string>
     <string name="swapAndPay_failureSwapInfo">Check Activity to see if funds left your wallet before you try again.</string>
     <string name="private_swap_reservation_refused">This attempt sent no funds. The wallet could not save a new swap. Check Activity for an earlier payment before requesting another quote.</string>
     <string name="swapAndPay_sendingInfo">Your coins are being sent to the deposit address…</string>
@@ -828,7 +829,7 @@
     <string name="swapAndPay_pendingPayInfo">Payment submission is unconfirmed. Check Activity for updates.</string>
     <string name="send_pendingShieldingTitle">Shielding status</string>
     <string name="send_pendingShieldingInfo">We couldn’t confirm whether your funds were shielded. Check Activity before trying again.</string>
-    <string name="swapAndPay_successPayInfo">You successfully initiated a cross-chain payment.\nFollow its status on the transaction screen.</string>
+    <string name="swapAndPay_successPayInfo">Check Activity to see when the recipient gets paid.</string>
 
     <!-- ===== settings ===== -->
     <string name="settings_title">Settings</string>

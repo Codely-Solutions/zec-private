@@ -39,7 +39,7 @@ class EnrollmentReturn(private val router: NavigationRouter) {
         while (caller.isActive && owns()) {
             val visit = visits.first { it != null && it !== previous && it.entryId == owner && it.isCurrent() }
             val active = { caller.isActive && owns() && visits.value === visit && isCurrent() }
-            if (router.deliverFromVisit(owner, active) { command }) return
+            if (router.deliverFromVisit(owner, active, waitForHost = true) { command }) return
             previous = visit
         }
     }

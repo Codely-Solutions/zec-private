@@ -90,14 +90,18 @@ private fun visitCommand(
 suspend fun NavigationRouter.deliverFromVisit(
     entryId: String,
     isCurrent: () -> Boolean,
+    waitForHost: Boolean = false,
     command: () -> NavigationCommand?,
 ): Boolean {
     val receipt = CompletableDeferred<Boolean>()
-    navigateFromVisit(entryId, { receipt.isActive && isCurrent() }) {
+    val action = visitCommand(entryId, { receipt.isActive && isCurrent() }) {
         command().also { receipt.complete(it != null) }
     }
     return try {
-        withTimeoutOrNull(PAYMENT_NAVIGATION_BUDGET) { receipt.await() } == true
+        withTimeoutOrNull(PAYMENT_NAVIGATION_BUDGET) {
+            if (waitForHost) sendVisit(action) else custom(action)
+            receipt.await()
+        } == true
     } finally {
         receipt.cancel()
     }

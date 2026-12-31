@@ -437,8 +437,9 @@ internal fun SubmitResult.GrpcFailure.rejectionsIn(
 }
 
 internal fun submissionTitle(proposal: TransactionProposal) = when (proposal) {
-    is ShieldTransactionProposal, is MigrationSweepTransactionProposal -> stringRes(R.string.private_transfer_submitted)
-    else -> stringRes(R.string.send_success)
+    is ExactInputSwapTransactionProposal -> stringRes(R.string.private_swap_started)
+    is ExactOutputSwapTransactionProposal -> stringRes(R.string.private_payment_started)
+    else -> stringRes(R.string.private_transfer_submitted)
 }
 
 internal fun createSuccessSubtitle(proposal: TransactionProposal): StyledStringResource =

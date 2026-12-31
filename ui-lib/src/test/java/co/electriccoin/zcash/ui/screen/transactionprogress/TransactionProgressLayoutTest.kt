@@ -11,6 +11,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import co.electriccoin.zcash.ui.common.datasource.MigrationSweepTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.ShieldTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
+import co.electriccoin.zcash.ui.common.datasource.RegularTransactionProposal
+import co.electriccoin.zcash.ui.common.datasource.SendTransactionProposal
+import co.electriccoin.zcash.ui.common.datasource.Zip321TransactionProposal
+import io.mockk.every
 import io.mockk.mockk
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -87,6 +91,21 @@ class TransactionProgressLayoutTest {
         "Tus ZEC pasarán a Ironwood cuando la red confirme la transferencia.",
     )
 
+    @Test
+    fun ordinarySendDoesNotClaimConfirmation() {
+        val payment = mockk<RegularTransactionProposal> { every { destination.address } returns "u1fixture" }
+        checkSubmission(payment, "Submitted", "The network still needs to confirm your payment to")
+        compose.onNodeWithText("u1fixture", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "es-w320dp-h640dp")
+    fun paymentLinkAwaitsConfirmationInSpanish() {
+        val payment = mockk<Zip321TransactionProposal> { every { destination.address } returns "u1fixture" }
+        checkSubmission(payment, "Enviada", "La red aún debe confirmar tu pago a")
+        compose.onNodeWithText("u1fixture", substring = true).assertIsDisplayed()
+    }
+
     private fun checkSubmission(proposal: TransactionProposal, title: String, message: String) {
         val shown = unavailablePaymentProgress {}.copy(
             background = TransactionProgressState.Background.SUCCESS,
@@ -95,7 +114,7 @@ class TransactionProgressLayoutTest {
         )
         compose.setContent { ZcashTheme { TransactionProgressView(shown) } }
         compose.onNodeWithText(title).assertIsDisplayed()
-        compose.onNodeWithText(message).assertIsDisplayed()
+        compose.onNodeWithText(message, substring = proposal is SendTransactionProposal).assertIsDisplayed()
     }
 
     @Test

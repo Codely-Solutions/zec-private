@@ -762,8 +762,9 @@
     <string name="private_migration_submitted">Tus ZEC pasarán a Ironwood cuando la red confirme la transferencia.</string>
     <string name="send_failureShielding">No se pudo proteger</string>
     <string name="send_failureShieldingInfo">Hubo un error al intentar proteger tus monedas. Por favor, inténtalo de nuevo.</string>
-    <string name="send_success">¡Enviado!</string>
-    <string name="send_successInfo">Tus monedas fueron enviadas exitosamente a\n
+    <string name="private_swap_started">Intercambio iniciado</string>
+    <string name="private_payment_started">Pago iniciado</string>
+    <string name="send_successInfo">La red aún debe confirmar tu pago a\n
         <xliff:g example="zs12ghrbdjfs24383x5T…" id="index">%1$s</xliff:g>
     </string>
     <string name="transaction_failedSend">Error al Enviar</string>
@@ -788,7 +789,7 @@
     </string>
     <string name="send_confirmation_multiple_trx_failure_report_unable_open_email">No se pudo abrir la app de correo.</string>
     <string name="send_confirmation_multiple_trx_failure_copy_tag">IDs de Transacción</string>
-    <string name="swapAndPay_successSwapInfo">Iniciaste un intercambio exitosamente.\nSigue su estatus en la pantalla de transacciones.</string>
+    <string name="swapAndPay_successSwapInfo">Consulta el intercambio en Actividad para ver cuándo termina.</string>
     <string name="swapAndPay_failureSwapInfo">Antes de volver a intentarlo, revisa Actividad para ver si los fondos salieron de tu billetera.</string>
     <string name="private_swap_reservation_refused">No se enviaron fondos en este intento. La billetera no pudo guardar un nuevo intercambio. Revisa Actividad por si ya pagaste antes de pedir otra cotización.</string>
     <string name="swapAndPay_sendingInfo">Tus monedas se están enviando a la dirección de depósito…</string>
@@ -803,7 +804,7 @@
     <string name="swapAndPay_pendingPayInfo">El envío del pago sigue sin confirmar. Consulta su estado en Actividad.</string>
     <string name="send_pendingShieldingTitle">Estado de la protección</string>
     <string name="send_pendingShieldingInfo">No pudimos confirmar si se protegieron tus fondos. Consulta la actividad antes de volver a intentarlo.</string>
-    <string name="swapAndPay_successPayInfo">Has iniciado un pago entre cadenas exitosamente. Sigue su estado en la pantalla de transacciones.</string>
+    <string name="swapAndPay_successPayInfo">Consulta Actividad para ver cuándo se completa el pago al destinatario.</string>
 
     <!-- ===== settings ===== -->
     <string name="settings_title">Configuración</string>

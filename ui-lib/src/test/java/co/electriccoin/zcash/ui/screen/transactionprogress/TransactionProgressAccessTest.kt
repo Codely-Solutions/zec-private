@@ -9,6 +9,7 @@ import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.ScreenVisit
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.ExactInputSwapTransactionProposal
+import co.electriccoin.zcash.ui.common.datasource.RegularTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.ShieldTransactionProposal
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.SubmitResult
@@ -71,6 +72,34 @@ class TransactionProgressAccessTest {
         assertTrue(assertNotNull(shown.transactionIds).isEmpty())
         shown.onBack()
         assertTrue(submissions.ownsResult(current.id, result))
+    }
+
+    @Test
+    fun submittedPaymentStillOpensItsOwnTransaction() = runTest {
+        val accounts = mockk<AccountDataSource>()
+        every { accounts.allAccounts } returns MutableStateFlow(listOf(account(1)))
+        every { accounts.selectionRevision } returns 1L
+        val submissions = SubmissionProgressStore(accounts, WalletWriteAccess())
+        val send = mockk<RegularTransactionProposal> { every { destination.address } returns "u1fixture" }
+        val progress = assertNotNull(submissions.begin(send))
+        progress.record(SubmitResult.Success(listOf("payment-id")))
+        val entry = mockk<NavBackStackEntry> { every { id } returns "progress" }
+        val commands = mutableListOf<(NavBackStackEntry?) -> NavigationCommand?>()
+        val router = mockk<NavigationRouter>()
+        every { router.custom(capture(commands)) } returns Unit
+        val vm = TransactionProgressVM(
+            mockk(), mockk(), submissions, BoundTransactionProgressArgs(progress.id), router,
+            synchronizerProvider = mockk { every { synchronizer } returns MutableStateFlow(null) },
+            access = AppAccessSession().apply { unlock() },
+        )
+        val shown = assertNotNull(vm.state(ScreenVisit(), entry.id).first())
+        assertEquals(stringRes(R.string.private_transfer_submitted), shown.title)
+        val receipt = assertNotNull(shown.middleButton)
+        assertEquals(stringRes(R.string.send_viewTransaction), receipt.text)
+        receipt.onClick()
+        val command = commands.single()(entry) as NavigationCommand.FromEntry
+        val exit = command.resolve(entry) as NavigationCommand.ReplaceAll
+        assertEquals(TransactionDetailArgs("payment-id"), exit.routes.single())
     }
 
     @Test

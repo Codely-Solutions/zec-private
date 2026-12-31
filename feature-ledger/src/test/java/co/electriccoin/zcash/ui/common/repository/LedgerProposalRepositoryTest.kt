@@ -54,16 +54,33 @@ import java.math.BigDecimal
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
+    private fun swapDraft(expires: () -> Instant): ExactInputSwapTransactionProposal {
+        val origin = mockk<SwapAsset>(relaxed = true) {
+            every { tokenTicker } returns "zec"
+            every { chainTicker } returns "zec"
+            every { blockchain.chainTicker } returns "zec"
+            every { assetId } returns "zec-zec"
+            every { decimals } returns 8
+        }
+        val quote = object : SwapQuote by mockk<SwapQuote>() {
+            override val originAsset = origin
+            override val mode = SwapMode.EXACT_INPUT
+            override val provider = "near"
+            override val depositAddress = DynamicSwapAddress("synthetic-deposit")
+            override val amountInFormatted = BigDecimal.ONE
+            override val deadline: Instant get() = expires()
+        }
+        return ExactInputSwapTransactionProposal(
+            WalletAddress.Unified.new("synthetic-deposit"), Zatoshi(100000000), Memo(""), mockk<Proposal>(), quote
+        )
+    }
+
     @Test
     fun expiredQuoteReleasesRetainedLinkInsteadOfRequestingAnotherSignature() = runTest(dispatcher) {
-        val account = ledgerAccount()
-        givenPczt(account)
-        runCurrent()
         var expires = Instant.parse("2100-01-01T00:00:00Z")
-        val quote = mockk<SwapQuote> { every { deadline } answers { expires } }
-        val approval = repository.hardwarePayments.approve(
-            checkNotNull(repository.transactionProposal.value), account, SwapQuoteData.Success(quote),
-        ) { true }
+        givenPczt(ledgerAccount(), draft = swapDraft { expires })
+        runCurrent()
+        val approval = reviewed
         every { ledgerSigningDataSource.isLinked } returns false
         val rejected = mockk<LedgerException.UserRejected>(relaxed = true) { every { isRestartable } returns true }
         coEvery { ledgerSigningDataSource.sign(any(), any(), any(), any()) } throws rejected
@@ -88,24 +105,7 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
     fun quoteExpiringWhileAwaitingProofsAfterSigningCannotBroadcast() = runTest(dispatcher) {
         val proofsGate = CompletableDeferred<Unit>()
         var currentDeadline = Instant.parse("2100-01-01T00:00:00Z")
-        val origin = mockk<SwapAsset>(relaxed = true) {
-            every { tokenTicker } returns "zec"
-            every { chainTicker } returns "zec"
-            every { blockchain.chainTicker } returns "zec"
-            every { assetId } returns "zec-zec"
-            every { decimals } returns 8
-        }
-        val quote = object : SwapQuote by mockk<SwapQuote>() {
-            override val originAsset = origin
-            override val mode = SwapMode.EXACT_INPUT
-            override val provider = "near"
-            override val depositAddress = DynamicSwapAddress("synthetic-deposit")
-            override val amountInFormatted = BigDecimal.ONE
-            override val deadline: Instant get() = currentDeadline
-        }
-        val draft = ExactInputSwapTransactionProposal(
-            WalletAddress.Unified.new("synthetic-deposit"), Zatoshi(100000000), Memo(""), mockk<Proposal>(), quote
-        )
+        val draft = swapDraft { currentDeadline }
         givenPczt(ledgerAccount(), proofsGate = proofsGate, draft = draft)
         runCurrent()
         every { ledgerSigningDataSource.isLinked } returns true
