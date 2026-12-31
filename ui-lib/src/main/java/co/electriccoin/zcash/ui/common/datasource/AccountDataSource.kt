@@ -750,10 +750,10 @@ class AccountDataSourceImpl(
 
         return channelFlow {
             // Publish only after the replay-free rotation channel has registered this account.
-            val initial = rotateAddress()
+            var latest = rotateAddress()
             requestNextShieldedAddressChannel
                 .onSubscription {
-                    if (synchronizerProvider.isCurrentSynchronizer(synchronizer)) send(initial)
+                    if (synchronizerProvider.isCurrentSynchronizer(synchronizer)) send(latest)
                 }
                 .filter { it.engine === synchronizer && it.accountUuid == sdkAccount.accountUuid }
                 .collect {
@@ -770,8 +770,12 @@ class AccountDataSourceImpl(
                             it.reply.complete(null)
                             throw e
                         }
-                    val result = address.takeIf { _ -> it.reply.isActive && it.current() }
-                    if (result != null) send(result)
+                    // Queued callers may still hold an account snapshot from before the last rotation.
+                    val result = address.takeIf { next -> next != latest && it.reply.isActive && it.current() }
+                    if (result != null) {
+                        latest = result
+                        send(result)
+                    }
                     it.reply.complete(result)
                 }
         }.retryWhen { _, attempt ->

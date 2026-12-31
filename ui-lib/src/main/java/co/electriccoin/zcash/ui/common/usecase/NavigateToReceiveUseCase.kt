@@ -40,15 +40,16 @@ class NavigateToReceiveUseCase(
         if (!origin.isCurrent()) return
         val result = runCatchingWhileActive { accountDataSource.requestNextShieldedAddress() }
         val failure = result.exceptionOrNull()
-        if (!origin.isCurrent()) return
-        when (failure) {
-            null -> open(origin)
-            is FreshShieldedAddressUnavailableException -> {
-                showError(stringRes(R.string.receive_address_reuse))
-                open(origin)
+        if (origin.isCurrent()) {
+            when (failure) {
+                null -> open(origin)
+                is FreshShieldedAddressUnavailableException -> {
+                    showError(stringRes(R.string.receive_address_reuse))
+                    open(origin)
+                }
+                is CancellationException -> showError(stringRes(R.string.receive_address_unavailable))
+                else -> throw failure
             }
-            is CancellationException -> showError(stringRes(R.string.receive_address_unavailable))
-            else -> throw failure
         }
     }
 }

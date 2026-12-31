@@ -543,6 +543,20 @@ class AccountAddressRotationTest : AccountSourceFixture() {
     }
 
     @Test
+    fun repeatedAddressIsUnavailableForBothReceiveAndQuotesUntilTheSdkRotates() = runBlocking {
+        val source = dataSource(MutableStateFlow(null), addressAt = { if (it <= 3) "same" else "next" })
+        withTimeout(5000L) {
+            assertEquals("same", source.getSelectedAccount().unifiedAddress)
+            for (fresh in listOf(false, true)) {
+                assertFailsWith<FreshShieldedAddressUnavailableException> {
+                    source.requestNextShieldedAddress(fresh)
+                }
+            }
+            assertEquals("next", source.requestNextShieldedAddress())
+        }
+    }
+
+    @Test
     fun stalledDerivationBoundsQueuedRequestsAndDiscardsLateWork() = runBlocking {
         val entered = CompletableDeferred<Unit>()
         val resume = CompletableDeferred<Unit>()
@@ -697,6 +711,7 @@ abstract class AccountSourceFixture {
         ledgerBinding: LedgerAccountBindingData? = null,
         addressRequests: MutableList<UnifiedAddressRequest> = mutableListOf(),
         beforeAddress: suspend (Int) -> Unit = {},
+        addressAt: (Int) -> String = { "unified-address-$it" },
         beforeReceiver: suspend (Account) -> Unit = {},
         engines: MutableStateFlow<Synchronizer?> = MutableStateFlow(null),
         versions: MutableStateFlow<Long> = MutableStateFlow(0L),
@@ -713,7 +728,7 @@ abstract class AccountSourceFixture {
                 coEvery { getCustomUnifiedAddress(any(), capture(addressRequests)) } coAnswers {
                     beforeReceiver(firstArg())
                     beforeAddress(addressRequests.size)
-                    "unified-address-${addressRequests.size}"
+                    addressAt(addressRequests.size)
                 }
                 coEvery { getTransparentAddress(any()) } returns "transparent-address"
                 coEvery { getSaplingAddress(any()) } returns "sapling-address"
