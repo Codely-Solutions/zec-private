@@ -152486,10 +152486,10 @@ index 000000000..d9d89fcba
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapUnitLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapUnitLayoutTest.kt
 new file mode 100644
-index 000000000..427e8a062
+index 000000000..41062a70a
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapUnitLayoutTest.kt
-@@ -0,0 +1,152 @@
+@@ -0,0 +1,155 @@
 +package co.electriccoin.zcash.ui.screen.swap
 +
 +import co.electriccoin.zcash.ui.common.model.AddressBookContact
@@ -152569,7 +152569,10 @@ index 000000000..427e8a062
 +        val destination = compose.onNodeWithText("BTC\n$address")
 +        destination.performScrollTo().assertIsDisplayed()
 +        val refund = compose.onNodeWithText("Alice").performScrollTo()
-+        assertEquals("Quitar dirección de reembolso", refund.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
++        assertEquals(
++            "Quitar dirección de reembolso",
++            refund.fetchSemanticsNode().config[SemanticsActions.OnClick].label
++        )
 +        compose.runOnIdle { location.value = SwapState.AddressLocation.BOTTOM }
 +        val selected = compose.onNodeWithText("Alice").performScrollTo()
 +        assertEquals("Quitar destinatario", selected.fetchSemanticsNode().config[SemanticsActions.OnClick].label)

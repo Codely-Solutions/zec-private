@@ -3145,7 +3145,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SigningUnavailableTest.kt": "f05714ae136317d30416cada373e101d2eb667a6f2ed3938dbb8b06f16297245",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/support/model/CrashSummaryTest.kt": "6bff649c0f0439126fc55b32693f85416ffb2ac458e2b851f831d4fbff820bbd",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapAmountLayoutTest.kt": "c9f5a11217c5acbef16afc8853b7155ea2b6e2103499bc8dc8457f5672fec168",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapUnitLayoutTest.kt": "4f17b5b8f88fc18ca3e508c170986e0c478c4ddf7b6b8f07ee755640e957f259",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapUnitLayoutTest.kt": "1f34b8cc3f2eab7d63ea0a5ee8ab1a46ba5a5583012470dabb028b62708e9a7a",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapperChangeModeTest.kt": "5314297d0573b66d185b66d69fb49d971bdd75ab2fd9dd50f04ebcc5243fb69d",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMMapperGiftCardLinkTest.kt": "1cdc33590af2e0df3fde71308fc931cbac8411eca5e5fa91afe32e75fd668dea",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapVMTest.kt": "04402569972499d900cbc12da0681cbe3e1c4e4f91d9309b747fb594ab706714",

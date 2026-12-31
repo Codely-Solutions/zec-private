@@ -77,7 +77,10 @@ class SwapUnitLayoutTest {
         val destination = compose.onNodeWithText("BTC\n$address")
         destination.performScrollTo().assertIsDisplayed()
         val refund = compose.onNodeWithText("Alice").performScrollTo()
-        assertEquals("Quitar dirección de reembolso", refund.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
+        assertEquals(
+            "Quitar dirección de reembolso",
+            refund.fetchSemanticsNode().config[SemanticsActions.OnClick].label
+        )
         compose.runOnIdle { location.value = SwapState.AddressLocation.BOTTOM }
         val selected = compose.onNodeWithText("Alice").performScrollTo()
         assertEquals("Quitar destinatario", selected.fetchSemanticsNode().config[SemanticsActions.OnClick].label)
