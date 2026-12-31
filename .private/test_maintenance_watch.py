@@ -1,4 +1,5 @@
 import datetime as dt
+import hashlib
 import json
 import os
 import runpy
@@ -349,9 +350,41 @@ class MaintenanceWatchTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'no live matching publication proof'):
                     pending_recovery('repos/fork/wallet', directory,
                                      lambda _: {'release_tag': 'v3.19.0-private.20'})
-            (directory/(tag+'.json')).write_text(json.dumps({'apk_sha256': digest}))
-            with patch('maintenance_watch.api', return_value=latest):
-                self.assertIsNone(pending_recovery('repos/fork/wallet', directory))
+
+    def test_recorded_release_requires_current_updater_metadata_and_both_assets(self):
+        tag = 'v1.2.0-private.64'
+        apk = 'zec-private-latest.apk'
+        digest = 'a'*64
+        checksum = (digest + '  ' + apk + '\n').encode()
+        base = 'https://github.com/Codely-Solutions/zec-private/releases/download/' + tag + '/'
+        binary = dict(name=apk, digest='sha256:'+digest, size=80000000, browser_download_url=base+apk)
+        sums = dict(name='SHA256SUMS', digest='sha256:'+hashlib.sha256(checksum).hexdigest(),
+                    size=len(checksum), browser_download_url=base+'SHA256SUMS')
+        line = 'Android versionCode: 3234073'
+        latest = dict(tag_name=tag, draft=False, prerelease=False, body='Notes\r\n'+line+'\r\n', assets=[binary, sums])
+        with tempfile.TemporaryDirectory() as temp, patch('maintenance_watch.api') as api:
+            directory = Path(temp)
+            (directory/(tag+'.json')).write_text(json.dumps(dict(release_tag=tag, versionCode=3234073, apk_sha256=digest)))
+            older = directory/'v3.19.0-private.10.json'
+            older.write_text(json.dumps(dict(apk_sha256=digest)))
+            api.return_value = latest
+            self.assertIsNone(pending_recovery('repos/fork/wallet', directory))
+            api.assert_called_once_with('repos/fork/wallet/releases/latest')
+            for change in (dict(body=''), dict(body=line+'\n'+line), dict(body=line+' '), dict(body=line+'0'),
+                           dict(prerelease=True), dict(draft=True), dict(assets=[binary]), dict(assets=[binary, sums, sums]),
+                           dict(assets=[binary, dict(sums, digest='sha256:'+digest)]),
+                           dict(assets=[dict(binary, size=0), sums]), dict(assets=[dict(binary, digest=None), sums]),
+                           dict(assets=[dict(binary, browser_download_url=base+'old.apk'), sums])):
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    api.return_value = dict(latest, **change)
+                    pending_recovery('repos/fork/wallet', directory)
+            api.return_value = dict(latest, tag_name=older.stem)
+            with self.assertRaisesRegex(ValueError, 'newest integrated'):
+                pending_recovery('repos/fork/wallet', directory)
+            (directory/'v1.2.1-private.65.json').write_text(json.dumps(dict(versionCode=3234074)))
+            api.return_value = latest
+            with self.assertRaisesRegex(ValueError, 'newest integrated'):
+                pending_recovery('repos/fork/wallet', directory)
 
 
 if __name__ == '__main__':

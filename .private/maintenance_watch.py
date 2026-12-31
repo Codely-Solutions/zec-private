@@ -1,6 +1,7 @@
 """Read-only maintenance discovery. A shadow finding grants no promotion authority."""
 import base64
 import datetime as dt
+import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -113,6 +114,37 @@ def verified_wrapper(prefix, number, base, head, repository_id):
     return version, proposed
 
 
+def verify_recorded_release(latest, record):
+    """Check Android discovery metadata without downloading APKs or touching the release."""
+    evidence = json.loads(record.read_bytes())
+    tag = record.stem
+    # Old receipts predate versionCode. Never infer update order from marketing versions.
+    code = evidence.get('versionCode')
+    if (type(code) is not int or not 0 < code <= 2_100_000_000 or evidence.get('release_tag') != tag or
+            any(json.loads(path.read_bytes()).get('versionCode', 0) >= code
+                for path in record.parent.glob('v*-private.*.json') if path != record)):
+        raise ValueError('Latest release does not match the newest integrated Android version')
+    lines = re.split(r'\r\n?|\n', latest.get('body') or '')
+    if (latest.get('draft') is not False or latest.get('prerelease') is not False or
+            [line for line in lines if line.startswith('Android versionCode:')] != [f'Android versionCode: {code}']):
+        raise ValueError('Latest release is not discoverable by the Android updater')
+    apk = 'zec-private-latest.apk'
+    digest = evidence['apk_sha256']
+    checksum = f'{digest}  {apk}\n'.encode()
+    expected = {apk: digest, 'SHA256SUMS': hashlib.sha256(checksum).hexdigest()}
+    assets = {item['name']: item for item in latest['assets']}
+    if len(latest['assets']) != 2 or assets.keys() != expected.keys():
+        raise ValueError('Expected exactly the wallet APK and SHA256SUMS')
+    for name, sha in expected.items():
+        asset = assets[name]
+        url = f'https://github.com/{REPOSITORY}/releases/download/{tag}/{name}'
+        size = asset.get('size')
+        if (asset.get('digest') != 'sha256:' + sha or asset.get('browser_download_url') != url or
+                type(size) is not int or not 0 < size <= 150 * 1024 * 1024 or
+                (name == 'SHA256SUMS' and size != len(checksum))):
+            raise ValueError('Public release asset differs from trusted publication: ' + name)
+
+
 def pending_recovery(prefix, evidence_dir=RELEASE_EVIDENCE, resolve=None):
     latest = api(f'{prefix}/releases/latest')
     tag = latest['tag_name']
@@ -120,10 +152,7 @@ def pending_recovery(prefix, evidence_dir=RELEASE_EVIDENCE, resolve=None):
         raise ValueError('Unexpected latest wallet release identity')
     record = evidence_dir / (tag + '.json')
     if record.is_file():
-        digest = json.loads(record.read_text())['apk_sha256']
-        apks = [asset for asset in latest['assets'] if asset['name'] == 'zec-private-latest.apk']
-        if len(apks) != 1 or apks[0]['digest'] != 'sha256:' + digest:
-            raise ValueError('Public APK differs from its trusted integration record')
+        verify_recorded_release(latest, record)
         return None
     if resolve is None:
         from reconcile_release import resolve
