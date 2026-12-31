@@ -45,6 +45,17 @@ class FilterSwapAssetsUseCaseTest {
     }
 
     @Test
+    fun twoHistoryKeysResolvingToOneAvailableRowMoveItOnlyOnce() {
+        val sui = SwapAssetTestFixture.asset("USDC", "sui")
+        val assets = SwapAssetTestFixture.assetsData(listOf(sui))
+        val recent = setOf(
+            SwapAssetTestFixture.simpleAsset("USDC", "sui"),
+            SwapAssetTestFixture.simpleAsset("USDC", "su\u0131"),
+        )
+        assertEquals(listOf(sui), useCase(assets, recent, "", null).data)
+    }
+
+    @Test
     fun filtersByChainTicker() {
         val assets =
             SwapAssetTestFixture.assetsData(

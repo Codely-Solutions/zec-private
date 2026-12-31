@@ -44377,7 +44377,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..9421adf64 100644
+index 7b9af8bf7..155387aad 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -42 +41,0 @@
@@ -44909,7 +44909,7 @@ index 7b9af8bf7..9421adf64 100644
 -    <string name="swapToZec_info2">%s en %s</string>
 -    <string name="swap_to_zec_share_text">Dirección de depósito para %1$s %2$s en %3$s swap a %4$s en Zodl</string>
 +    <string name="swapToZec_info2">%1$s en %2$s</string>
-+    <string name="swap_to_zec_share_text">Dirección de depósito para %1$s %2$s en %3$s swap a %4$s en ZEC Private</string>
++    <string name="swap_to_zec_share_text">Depósito de un solo uso para cambiar a %4$s. La cotización es de %1$s %2$s en %3$s. Ten en cuenta las comisiones para que lleguen al menos %5$s %2$s antes del límite (%6$s UTC). No reutilices este código QR.</string>
 @@ -857,5 +885,5 @@
 -    <string name="swap_refund_address_info_message_empty">Si el swap falla o cambian las condiciones del mercado, tu transacción puede ser reembolsada menos las comisiones de red.\n\nLos reembolsos solo se aplican a swaps de $300 o más. Los swaps de menos de $300 no son elegibles para reembolso.\n\nEl monto reembolsado será devuelto a tu wallet en la moneda de origen. Por favor, ingresa una dirección válida para evitar la pérdida de fondos.</string>
 -    <string name="swap_refund_address_info_message">Si el swap falla o cambian las condiciones del mercado, tu transacción puede ser reembolsada menos las comisiones de red.\n\nLos reembolsos solo se aplican a swaps de $300 o más. Los swaps de menos de $300 no son elegibles para reembolso.\n\nEl monto reembolsado será devuelto a tu wallet en la moneda de origen en la misma red. Por favor, ingresa una dirección válida para evitar la pérdida de fondos.</string>
@@ -45270,7 +45270,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..d6b9e71ac 100644
+index f41234151..c522b1b03 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -17 +17 @@
@@ -45847,7 +45847,7 @@ index f41234151..d6b9e71ac 100644
 -    <string name="swapToZec_info2">%s on %s</string>
 -    <string name="swap_to_zec_share_text">Deposit address for %1$s %2$s on %3$s swap to %4$s in Zodl</string>
 +    <string name="swapToZec_info2">%1$s on %2$s</string>
-+    <string name="swap_to_zec_share_text">Deposit address for %1$s %2$s on %3$s swap to %4$s in ZEC Private</string>
++    <string name="swap_to_zec_share_text">One-time deposit for a swap to %4$s. The quote is for %1$s %2$s on %3$s. Allow for fees so at least %5$s %2$s arrives before %6$s UTC. Never reuse this QR code.</string>
 @@ -927,5 +925,5 @@
 -    <string name="swap_refund_address_info_message_empty">If the swap fails or market conditions change, your transaction may be refunded minus network fees.\n\nRefunds only apply to swaps of $300 or more. Swaps under $300 aren\'t eligible for a refund.\n\nThe refunded amount will be returned to your wallet in the source currency. Please enter a valid address to avoid loss of funds.</string>
 -    <string name="swap_refund_address_info_message">If the swap fails or market conditions change, your transaction may be refunded minus network fees.\n\nRefunds only apply to swaps of $300 or more. Swaps under $300 aren\'t eligible for a refund.\n\nThe refunded amount will be returned to your wallet in the source currency on the same network. Please enter a valid address to avoid loss of funds.</string>
@@ -63801,7 +63801,7 @@ index 81540cc83..b3d519263 100644
 +
 +private const val ZEC_DECIMAL_PLACES = 8
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/FilterSwapAssetsUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/FilterSwapAssetsUseCase.kt
-index 83eeb1d48..c88721898 100644
+index 83eeb1d48..74ae37116 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/FilterSwapAssetsUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/FilterSwapAssetsUseCase.kt
 @@ -19 +19,9 @@ class FilterSwapAssetsUseCase(
@@ -63874,6 +63874,9 @@ index 83eeb1d48..c88721898 100644
 +            if (start >= 0) return index * 2 + if (start == 0) 0 else 1
 +        }
 +        return size * 2
+@@ -90 +85 @@ class FilterSwapAssetsUseCase(
+-                }
++                }.distinct()
 @@ -102,0 +98,2 @@ class FilterSwapAssetsUseCase(
 +
 +private val WORD_BREAK = Regex("[\\s\\p{Z}]+")
@@ -97423,7 +97426,7 @@ index 0a91712e5..0b037140a 100644
 +    shareButton = shareButton.copy(onClick = { if (isCurrent()) onShareFundingQr?.invoke(isCurrent) }),
 +    expiredBackButton = expiredBackButton?.copy(onClick = { onExpiredBack?.invoke(entryId, isCurrent) }),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVM.kt
-index f13816997..222c64772 100644
+index f13816997..3b53108b6 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVM.kt
 @@ -4,0 +5 @@ import androidx.compose.ui.text.font.FontWeight
@@ -97601,27 +97604,32 @@ index f13816997..222c64772 100644
 -        chainName: StringResource
 +        displayed: SwapQuoteData.Success,
 +        isCurrent: () -> Boolean,
-@@ -161,0 +230,3 @@ class ORSwapConfirmationVM(
+@@ -161,0 +230,4 @@ class ORSwapConfirmationVM(
 +        val canShare = { isCurrent() && canFund(displayed) }
 +        if (!canShare()) return@launch
 +        val quote = displayed.quote
-@@ -163 +234 @@ class ORSwapConfirmationVM(
++        val minimum = quote.minimumAmountIn ?: return@launch
+@@ -163 +235 @@ class ORSwapConfirmationVM(
 -            qrData = qrData,
 +            qrData = quote.depositAddress.address,
-@@ -167,3 +238,3 @@ class ORSwapConfirmationVM(
+@@ -167,4 +239,6 @@ class ORSwapConfirmationVM(
 -                    stringResByNumber(amount),
 -                    tokenTicker.uppercase(),
 -                    chainName,
-+                    stringResByNumber(quote.amountInFormatted),
+-                    CURRENCY_TICKER
++                    quote.amountInFormatted.toPlainString(),
 +                    quote.originAsset.tokenTicker.uppercase(),
 +                    quote.originAsset.chainName,
-@@ -172,2 +243,3 @@ class ORSwapConfirmationVM(
++                    CURRENCY_TICKER,
++                    minimum.toPlainString(),
++                    quote.deadline.toString().removeSuffix("Z").replace('T', ' ')
+@@ -172,2 +246,3 @@ class ORSwapConfirmationVM(
 -            sharePickerText = stringRes("Swap Deposit Address"),
 -            filenamePrefix = "swap_deposit_address_"
 +            sharePickerText = stringRes(R.string.swap_deposit_chooser_title),
 +            filenamePrefix = "swap_deposit_address_",
 +            isAllowed = canShare,
-@@ -176,0 +249,2 @@ class ORSwapConfirmationVM(
+@@ -176,0 +252,2 @@ class ORSwapConfirmationVM(
 +
 +private const val FUNDING_CLOCK_INTERVAL_MILLIS = 1_000L
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationView.kt
@@ -126911,10 +126919,10 @@ index 000000000..6b4f2b0a1
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/FilterSwapAssetsUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/FilterSwapAssetsUseCaseTest.kt
-index 4d3db1c43..1d455a9a5 100644
+index 4d3db1c43..117f7ea2d 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/FilterSwapAssetsUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/FilterSwapAssetsUseCaseTest.kt
-@@ -33,0 +34,13 @@ class FilterSwapAssetsUseCaseTest {
+@@ -33,0 +34,24 @@ class FilterSwapAssetsUseCaseTest {
 +    @Test
 +    fun searchesTokensAndNetworksTogetherWithoutEscapingTheSelectedChain() {
 +        val eth = SwapAssetTestFixture.asset("usdc", "eth")
@@ -126926,6 +126934,17 @@ index 4d3db1c43..1d455a9a5 100644
 +        assertEquals(emptyList(), matches("usdc sol", "eth"))
 +        assertEquals(listOf(eth), matches(" USDC ", "ETH"))
 +        assertEquals(matches(""), matches("  "))
++    }
++
++    @Test
++    fun twoHistoryKeysResolvingToOneAvailableRowMoveItOnlyOnce() {
++        val sui = SwapAssetTestFixture.asset("USDC", "sui")
++        val assets = SwapAssetTestFixture.assetsData(listOf(sui))
++        val recent = setOf(
++            SwapAssetTestFixture.simpleAsset("USDC", "sui"),
++            SwapAssetTestFixture.simpleAsset("USDC", "su\u0131"),
++        )
++        assertEquals(listOf(sui), useCase(assets, recent, "", null).data)
 +    }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/FilterSwapBlockchainsUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/FilterSwapBlockchainsUseCaseTest.kt
@@ -149326,10 +149345,10 @@ index 000000000..d9d89fcba
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapUnitLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapUnitLayoutTest.kt
 new file mode 100644
-index 000000000..bd9e4ef7b
+index 000000000..46bdd2c5d
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/SwapUnitLayoutTest.kt
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,114 @@
 +package co.electriccoin.zcash.ui.screen.swap
 +
 +import androidx.compose.runtime.mutableStateOf
@@ -149369,6 +149388,15 @@ index 000000000..bd9e4ef7b
 +@Config(sdk = [34], qualifiers = "es-w320dp-h640dp")
 +class SwapUnitLayoutTest {
 +    @get:Rule val compose = createComposeRule()
++
++    @Test
++    fun sharedDepositDistinguishesQuoteFromMinimumAndIncludesTheTimeZone() {
++        val caption = RuntimeEnvironment.getApplication().getString(
++            R.string.swap_to_zec_share_text, "0.5", "BTC", "Bitcoin", "ZEC", "0.49999", "2027-01-01 00:00:00"
++        )
++        kotlin.test.assertTrue("0.5 BTC" in caption && "0.49999 BTC" in caption)
++        kotlin.test.assertTrue("2027-01-01 00:00:00 UTC" in caption && "Bitcoin" in caption)
++    }
 +
 +    @Test
 +    fun changedQuoteExplainsTheRetryAboveTheButton() {
@@ -151573,7 +151601,7 @@ index c7e01026d..3f9f9e42d 100644
 +        args, navigationRouter, sendEmailUseCase, AppAccessSession().apply { unlock() }, selection, WalletWriteAccess(),
 +    )
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVMTest.kt
-index 5d715d6d1..b14bc925e 100644
+index 5d715d6d1..946e4cb2c 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVMTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.swap.orconfirmation
@@ -151586,29 +151614,39 @@ index 5d715d6d1..b14bc925e 100644
 +import org.koin.dsl.module
 @@ -8,0 +15 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.ScreenVisit
-@@ -24,0 +32 @@ import io.mockk.mockkObject
+@@ -19 +25,0 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+-import co.electriccoin.zcash.ui.design.util.stringResByNumber
+@@ -24,0 +31 @@ import io.mockk.mockkObject
 +import io.mockk.slot
-@@ -36 +44 @@ import kotlinx.coroutines.test.TestScope
+@@ -36 +43 @@ import kotlinx.coroutines.test.TestScope
 -import kotlinx.coroutines.test.advanceUntilIdle
 +import kotlinx.coroutines.test.runCurrent
-@@ -45,0 +54,2 @@ import kotlin.test.assertEquals
+@@ -45,0 +53,2 @@ import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
 +import kotlin.time.Instant
-@@ -77,2 +87,4 @@ class ORSwapConfirmationVMTest {
+@@ -77,2 +86,4 @@ class ORSwapConfirmationVMTest {
 -            requireNotNull(vm.state.value).shareButton.onClick()
 -            advanceUntilIdle()
 +            val funding = requireNotNull(vm.state.value).withFundingPermission("deposit") { true }
 +            assertEquals(DEPOSIT_ADDRESS, funding.qr)
 +            funding.shareButton.onClick()
 +            runCurrent()
-@@ -91 +103 @@ class ORSwapConfirmationVMTest {
+@@ -86 +97 @@ class ORSwapConfirmationVMTest {
+-                            stringResByNumber(AMOUNT_IN),
++                            AMOUNT_IN.toPlainString(),
+@@ -89 +100,3 @@ class ORSwapConfirmationVMTest {
+-                            CURRENCY_TICKER
++                            CURRENCY_TICKER,
++                            "0.49999",
++                            "2100-01-01 00:00:00"
+@@ -91 +104 @@ class ORSwapConfirmationVMTest {
 -                    sharePickerText = stringRes("Swap Deposit Address"),
 +                    sharePickerText = stringRes(R.string.swap_deposit_chooser_title),
-@@ -93 +105,2 @@ class ORSwapConfirmationVMTest {
+@@ -93 +106,2 @@ class ORSwapConfirmationVMTest {
 -                    centerIcon = null
 +                    centerIcon = null,
 +                    isAllowed = any(),
-@@ -97,0 +111,20 @@ class ORSwapConfirmationVMTest {
+@@ -97,0 +112,20 @@ class ORSwapConfirmationVMTest {
 +    @Test
 +    fun stagedSharingDoesNotAuthorizeAReplacementWithTheSameAddress() = runTest(dispatcher) {
 +        val quotes = MutableStateFlow<SwapQuoteData?>(null)
@@ -151629,9 +151667,9 @@ index 5d715d6d1..b14bc925e 100644
 +        assertFalse(permit.captured())
 +    }
 +
-@@ -104,0 +138 @@ class ORSwapConfirmationVMTest {
+@@ -104,0 +139 @@ class ORSwapConfirmationVMTest {
 +            requireNotNull(state.minimumDeposit?.subtitle)
-@@ -111,0 +146,151 @@ class ORSwapConfirmationVMTest {
+@@ -111,0 +147,151 @@ class ORSwapConfirmationVMTest {
 +    @Test
 +    fun staleButtonsCannotCopyAfterSameAddressReplacementOrReturn() = runTest(dispatcher) {
 +        val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
@@ -151783,14 +151821,14 @@ index 5d715d6d1..b14bc925e 100644
 +        coVerify(exactly = 0) { share(any(), any(), any(), any(), any(), any()) }
 +    }
 +
-@@ -115,0 +301,6 @@ class ORSwapConfirmationVMTest {
+@@ -115,0 +302,6 @@ class ORSwapConfirmationVMTest {
 +        saveORSwap: SaveORSwapUseCase = mockk(relaxed = true),
 +        deadline: Instant = Instant.parse("2100-01-01T00:00:00Z"),
 +        quotes: MutableStateFlow<SwapQuoteData?> = MutableStateFlow(null),
 +        legacy: Boolean = false,
 +        cancel: CancelSwapQuoteUseCase = mockk(relaxed = true),
 +        onCollect: (kotlinx.coroutines.Job) -> Unit = {},
-@@ -117,16 +308,2 @@ class ORSwapConfirmationVMTest {
+@@ -117,16 +309,2 @@ class ORSwapConfirmationVMTest {
 -        val quote =
 -            FakeSwapQuote(
 -                originAsset = SwapAssetTestFixture.asset(tokenTicker = "btc", chainTicker = "btc"),
@@ -151809,7 +151847,7 @@ index 5d715d6d1..b14bc925e 100644
 -            }
 +        quotes.value = SwapQuoteData.Success(fundingQuote(AMOUNT_IN, deadline), IncomingOwner(mockk()) { true })
 +        val swapRepository = mockk<SwapRepository> { every { quote } returns quotes }
-@@ -136 +313,6 @@ class ORSwapConfirmationVMTest {
+@@ -136 +314,6 @@ class ORSwapConfirmationVMTest {
 -                cancelSwapQuote = mockk<CancelSwapQuoteUseCase>(relaxed = true),
 +                savedState = SavedStateHandle(
 +                    if (legacy) emptyMap() else mapOf(
@@ -151817,15 +151855,15 @@ index 5d715d6d1..b14bc925e 100644
 +                    )
 +                ),
 +                cancelSwapQuote = cancel,
-@@ -139 +321 @@ class ORSwapConfirmationVMTest {
+@@ -139 +322 @@ class ORSwapConfirmationVMTest {
 -                saveORSwap = mockk<SaveORSwapUseCase>(relaxed = true),
 +                saveORSwap = saveORSwap,
-@@ -142,2 +324,2 @@ class ORSwapConfirmationVMTest {
+@@ -142,2 +325,2 @@ class ORSwapConfirmationVMTest {
 -        backgroundScope.launch { vm.state.collect { } }
 -        advanceUntilIdle()
 +        onCollect(backgroundScope.launch { vm.state.collect { } })
 +        runCurrent()
-@@ -145,0 +328,15 @@ class ORSwapConfirmationVMTest {
+@@ -145,0 +329,15 @@ class ORSwapConfirmationVMTest {
 +
 +    private fun fundingQuote(amount: BigDecimal, deadline: Instant = Instant.parse("2100-01-01T00:00:00Z")) =
 +        FakeSwapQuote(
@@ -151834,14 +151872,14 @@ index 5d715d6d1..b14bc925e 100644
 +            mode = SwapMode.FLEX_INPUT,
 +            amountIn = amount,
 +            amountInFormatted = amount,
-+            minimumAmountIn = amount,
++            minimumAmountIn = amount - BigDecimal("0.00001"),
 +            amountOutFormatted = BigDecimal.ONE,
 +            depositAddress = DEPOSIT_ADDRESS,
 +            destinationAddress = "u1destination",
 +            refundAddress = "bc1refund",
 +            deadline = deadline,
 +        )
-@@ -148 +345 @@ class ORSwapConfirmationVMTest {
+@@ -148 +346 @@ class ORSwapConfirmationVMTest {
 -private const val DEPOSIT_ADDRESS = "bc1depositaddress"
 +private const val DEPOSIT_ADDRESS = "bc1syntheticdepositaddresswithaspecificending"
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapAssetPickerViewTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapAssetPickerViewTest.kt

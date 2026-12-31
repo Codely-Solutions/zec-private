@@ -919,7 +919,7 @@
     <string name="swapAndPay_payTo">Pay to</string>
     <string name="swap_to_zec_footer">Use your %s wallet \n to deposit funds. Depositing other assets may result in loss of funds.</string>
     <string name="swapToZec_info2">%1$s on %2$s</string>
-    <string name="swap_to_zec_share_text">Deposit address for %1$s %2$s on %3$s swap to %4$s in ZEC Private</string>
+    <string name="swap_to_zec_share_text">One-time deposit for a swap to %4$s. The quote is for %1$s %2$s on %3$s. Allow for fees so at least %5$s %2$s arrives before %6$s UTC. Never reuse this QR code.</string>
     <string name="swapToZec_refundAddress">Refund Address</string>
     <string name="swapToZec_refundAddress_title">Refund Address</string>
     <string name="swap_refund_address_info_message_empty">Use an address you control that accepts the asset on the sending network. A wrong address can cause permanent loss. Refunds for failed swaps may incur fees and are not guaranteed.</string>

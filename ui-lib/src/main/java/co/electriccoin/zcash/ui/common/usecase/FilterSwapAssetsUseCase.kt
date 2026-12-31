@@ -82,7 +82,7 @@ class FilterSwapAssetsUseCase(
                         asset.tokenTicker.equals(latest.tokenTicker, ignoreCase = true) &&
                             asset.chainTicker.equals(latest.chainTicker, ignoreCase = true)
                     }
-                }
+                }.distinct()
 
         if (foundSwapAssets.isEmpty()) return this
         val mutable = this.toMutableList()

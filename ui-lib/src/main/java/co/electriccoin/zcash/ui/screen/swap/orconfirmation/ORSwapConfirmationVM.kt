@@ -230,15 +230,18 @@ class ORSwapConfirmationVM(
         val canShare = { isCurrent() && canFund(displayed) }
         if (!canShare()) return@launch
         val quote = displayed.quote
+        val minimum = quote.minimumAmountIn ?: return@launch
         shareQR(
             qrData = quote.depositAddress.address,
             shareText =
                 stringRes(
                     R.string.swap_to_zec_share_text,
-                    stringResByNumber(quote.amountInFormatted),
+                    quote.amountInFormatted.toPlainString(),
                     quote.originAsset.tokenTicker.uppercase(),
                     quote.originAsset.chainName,
-                    CURRENCY_TICKER
+                    CURRENCY_TICKER,
+                    minimum.toPlainString(),
+                    quote.deadline.toString().removeSuffix("Z").replace('T', ' ')
                 ),
             sharePickerText = stringRes(R.string.swap_deposit_chooser_title),
             filenamePrefix = "swap_deposit_address_",

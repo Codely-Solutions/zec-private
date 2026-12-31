@@ -39,6 +39,15 @@ class SwapUnitLayoutTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
+    fun sharedDepositDistinguishesQuoteFromMinimumAndIncludesTheTimeZone() {
+        val caption = RuntimeEnvironment.getApplication().getString(
+            R.string.swap_to_zec_share_text, "0.5", "BTC", "Bitcoin", "ZEC", "0.49999", "2027-01-01 00:00:00"
+        )
+        kotlin.test.assertTrue("0.5 BTC" in caption && "0.49999 BTC" in caption)
+        kotlin.test.assertTrue("2027-01-01 00:00:00 UTC" in caption && "Bitcoin" in caption)
+    }
+
+    @Test
     fun changedQuoteExplainsTheRetryAboveTheButton() {
         var taps = 0
         val form = SwapState.previewViewOnly.copy(

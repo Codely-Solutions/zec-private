@@ -879,7 +879,7 @@
     <string name="swapAndPay_payTo">Pagar a</string>
     <string name="swap_to_zec_footer">Usa tu wallet %s \n para depositar fondos. Depositar otros activos puede resultar en pérdida de fondos.</string>
     <string name="swapToZec_info2">%1$s en %2$s</string>
-    <string name="swap_to_zec_share_text">Dirección de depósito para %1$s %2$s en %3$s swap a %4$s en ZEC Private</string>
+    <string name="swap_to_zec_share_text">Depósito de un solo uso para cambiar a %4$s. La cotización es de %1$s %2$s en %3$s. Ten en cuenta las comisiones para que lleguen al menos %5$s %2$s antes del límite (%6$s UTC). No reutilices este código QR.</string>
     <string name="swapToZec_refundAddress">Dirección de reembolso</string>
     <string name="swapToZec_refundAddress_title">Dirección de reembolso</string>
     <string name="swap_refund_address_info_message_empty">Usa una dirección que controles y que acepte el activo en la red de origen. Una dirección incorrecta puede causar pérdidas irreversibles. Los reembolsos pueden tener comisiones y no están garantizados.</string>

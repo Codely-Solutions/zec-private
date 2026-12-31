@@ -23,7 +23,6 @@ import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.SaveORSwapUseCase
 import co.electriccoin.zcash.ui.common.usecase.ShareQRUseCase
 import co.electriccoin.zcash.ui.design.util.stringRes
-import co.electriccoin.zcash.ui.design.util.stringResByNumber
 import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 import io.mockk.coVerify
 import io.mockk.every
@@ -95,10 +94,12 @@ class ORSwapConfirmationVMTest {
                     shareText =
                         stringRes(
                             R.string.swap_to_zec_share_text,
-                            stringResByNumber(AMOUNT_IN),
+                            AMOUNT_IN.toPlainString(),
                             "BTC",
                             stringRes("BTC"),
-                            CURRENCY_TICKER
+                            CURRENCY_TICKER,
+                            "0.49999",
+                            "2100-01-01 00:00:00"
                         ),
                     sharePickerText = stringRes(R.string.swap_deposit_chooser_title),
                     filenamePrefix = "swap_deposit_address_",
@@ -333,7 +334,7 @@ class ORSwapConfirmationVMTest {
             mode = SwapMode.FLEX_INPUT,
             amountIn = amount,
             amountInFormatted = amount,
-            minimumAmountIn = amount,
+            minimumAmountIn = amount - BigDecimal("0.00001"),
             amountOutFormatted = BigDecimal.ONE,
             depositAddress = DEPOSIT_ADDRESS,
             destinationAddress = "u1destination",
