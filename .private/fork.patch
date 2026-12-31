@@ -89212,7 +89212,7 @@ index 2e5db5acd..7b658ec24 100644
 +        )
 +        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingSmall))
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt
-index 1fd4028dd..32142cabc 100644
+index 1fd4028dd..1757bfdc8 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt
 @@ -10,0 +11,2 @@ import androidx.compose.foundation.verticalScroll
@@ -89246,23 +89246,13 @@ index 1fd4028dd..32142cabc 100644
 @@ -88 +96 @@ internal fun RequestQrCodeView(
 -        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingBig))
 +        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingSmall))
-@@ -89,0 +98,26 @@ internal fun RequestQrCodeView(
+@@ -89,0 +98,16 @@ internal fun RequestQrCodeView(
 +        Text(
 +            text = stringResource(R.string.request_receiving_account, state.accountName.getValue()),
 +            style = ZashiTypography.textSm,
 +            fontWeight = FontWeight.SemiBold,
 +            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
 +            color = ZashiColors.Text.textPrimary,
-+        )
-+        // Keep Copy payment link as the only copy action so the amount and memo travel together.
-+        AddressQrText(
-+            address = state.walletAddress.address,
-+            abbreviate = true,
-+            style = ZashiTypography.textSm.copy(color = ZashiColors.Text.textSecondary),
-+            onCopy = null,
-+            showLabel = stringResource(R.string.qr_address_show),
-+            hideLabel = stringResource(R.string.qr_address_shorten),
-+            copyLabel = null,
 +        )
 +        Spacer(Modifier.height(ZcashTheme.dimens.spacingSmall))
 +        if (state.request.qrCodeState.memo.isNotBlank()) {
@@ -89273,7 +89263,18 @@ index 1fd4028dd..32142cabc 100644
 +            )
 +            Spacer(Modifier.height(ZcashTheme.dimens.spacingSmall))
 +        }
-@@ -94,0 +129,8 @@ internal fun RequestQrCodeView(
+@@ -94,0 +119,19 @@ internal fun RequestQrCodeView(
++        Spacer(Modifier.height(ZcashTheme.dimens.spacingSmall))
++        // Keep Copy payment link as the only copy action so the amount and memo travel together.
++        AddressQrText(
++            address = state.walletAddress.address,
++            abbreviate = true,
++            style = ZashiTypography.textSm.copy(color = ZashiColors.Text.textSecondary),
++            onCopy = null,
++            showLabel = stringResource(R.string.qr_address_show),
++            hideLabel = stringResource(R.string.qr_address_shorten),
++            copyLabel = null,
++        )
 +        TextButton(onClick = state.onCopyPaymentLink) {
 +            val label = if (state.request.qrCodeState.memo.isNotBlank()) {
 +                R.string.request_copy_payment_link_memo
@@ -89282,10 +89283,10 @@ index 1fd4028dd..32142cabc 100644
 +            }
 +            Text(stringResource(label))
 +        }
-@@ -98,0 +141,2 @@ internal fun RequestQrCodeView(
+@@ -98,0 +142,2 @@ internal fun RequestQrCodeView(
 +private const val HEIGHT_DIVISOR = 3
 +
-@@ -109,0 +154,4 @@ private fun ColumnScope.QrCode(
+@@ -109,0 +155,4 @@ private fun ColumnScope.QrCode(
 +        qrSize = minOf(
 +            ZashiQrDefaults.width,
 +            (LocalConfiguration.current.screenHeightDp.dp / HEIGHT_DIVISOR).coerceAtLeast(208.dp),

@@ -102,16 +102,6 @@ internal fun RequestQrCodeView(
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             color = ZashiColors.Text.textPrimary,
         )
-        // Keep Copy payment link as the only copy action so the amount and memo travel together.
-        AddressQrText(
-            address = state.walletAddress.address,
-            abbreviate = true,
-            style = ZashiTypography.textSm.copy(color = ZashiColors.Text.textSecondary),
-            onCopy = null,
-            showLabel = stringResource(R.string.qr_address_show),
-            hideLabel = stringResource(R.string.qr_address_shorten),
-            copyLabel = null,
-        )
         Spacer(Modifier.height(ZcashTheme.dimens.spacingSmall))
         if (state.request.qrCodeState.memo.isNotBlank()) {
             Text(
@@ -126,6 +116,17 @@ internal fun RequestQrCodeView(
             modifier = Modifier.padding(horizontal = 24.dp),
         )
 
+        Spacer(Modifier.height(ZcashTheme.dimens.spacingSmall))
+        // Keep Copy payment link as the only copy action so the amount and memo travel together.
+        AddressQrText(
+            address = state.walletAddress.address,
+            abbreviate = true,
+            style = ZashiTypography.textSm.copy(color = ZashiColors.Text.textSecondary),
+            onCopy = null,
+            showLabel = stringResource(R.string.qr_address_show),
+            hideLabel = stringResource(R.string.qr_address_shorten),
+            copyLabel = null,
+        )
         TextButton(onClick = state.onCopyPaymentLink) {
             val label = if (state.request.qrCodeState.memo.isNotBlank()) {
                 R.string.request_copy_payment_link_memo
