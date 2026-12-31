@@ -7,6 +7,8 @@ import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.model.DynamicSwapAddress
+import co.electriccoin.zcash.ui.common.repository.paymentRecipientHash
 import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
 import co.electriccoin.zcash.ui.common.model.SimpleSwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapAsset
@@ -134,6 +136,30 @@ class SwapDetailVMTest {
         runCurrent()
         val verified = assertNotNull(harness.state().message)
         assertTrue(verified.text != verified.visibleText(balancesAvailable = false))
+    }
+
+    @Test
+    fun refundAddressRequiresAMatchingApprovalAndCurrentReceipt() = runTest {
+        val original = "synthetic-refund"
+        val approved = saved(SwapStatus.REFUNDED).copy(approvedRefundHash = paymentRecipientHash(original))
+        val report = status(SwapStatus.REFUNDED)
+        every { report.refundAddress } returns DynamicSwapAddress(original)
+        val live = SwapQuoteStatusData(isLoading = false, savedMetadata = approved, status = report)
+        val harness = harness(live)
+        val copy = assertNotNull(harness.state().refundAddress?.onClick)
+        copy()
+        for (replacement in listOf(
+            live.copy(error = unavailable()),
+            live.copy(savedMetadata = approved.copy(approvedRefundHash = null)),
+            live.copy(savedMetadata = approved.copy(approvedRefundHash = paymentRecipientHash("other"))),
+            live.copy(savedMetadata = approved.copy(depositAddress = "other")),
+        )) {
+            harness.emit(replacement)
+            runCurrent()
+            assertNull(harness.state().refundAddress)
+            copy()
+        }
+        verify(exactly = 1) { harness.clipboard(original) }
     }
 
     @Test

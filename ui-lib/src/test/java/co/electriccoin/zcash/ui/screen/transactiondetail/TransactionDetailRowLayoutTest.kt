@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -81,7 +82,7 @@ class TransactionDetailRowLayoutTest {
             visible.value = false
         }
         compose.onNodeWithText(address, useUnmergedTree = true).assertDoesNotExist()
-        compose.onNodeWithText("Contact").assertIsDisplayed()
+        compose.onNodeWithText("Contact").assertIsDisplayed().assertHasNoClickAction()
     }
 
     @Test
@@ -128,6 +129,7 @@ class TransactionDetailRowLayoutTest {
         assertFalse(layouts.single().hasVisualOverflow)
         compose.runOnIdle { visible.value = false }
         compose.onNodeWithText(value, useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("-----").assertHasNoClickAction()
     }
 
     @Test

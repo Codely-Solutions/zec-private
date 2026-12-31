@@ -9,6 +9,7 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
+import co.electriccoin.zcash.ui.common.repository.paymentRecipientHash
 import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
 import co.electriccoin.zcash.ui.common.model.SwapStatus.EXPIRED
 import co.electriccoin.zcash.ui.common.model.SwapStatus.FAILED
@@ -103,6 +104,14 @@ class SwapDetailVM(
                         )
                     },
                     minimumDeposit = swapData.minimumRow(incoming),
+                    refundAddress = swapData.verifiedRefund(incoming)?.let { address ->
+                        TransactionDetailInfoRowState(
+                            title = stringRes(R.string.swapToZec_refundAddress),
+                            message = stringResByAddress(address, Ellipsize.NONE),
+                            trailingIcon = R.drawable.ic_transaction_detail_info_copy,
+                            onClick = copyDisplayed(address),
+                        )
+                    },
                     refresh = if (swapData.error == null &&
                         (getSwapMessage.canRefreshReport(swapData.status, swapData.savedWarning(args.depositAddress)) ||
                             swapData.data.hasIdleRefund(args.depositAddress))
@@ -323,10 +332,16 @@ class SwapDetailVM(
             val current = state.value ?: return
             if (captureDetailVisit?.invoke()?.second?.invoke() != true) return
             val displayed = current.depositTo?.onClick === this || current.recipient.onClick === this ||
-                current.explorerLinks.any { it.onCopy === this }
+                current.refundAddress?.onClick === this || current.explorerLinks.any { it.onCopy === this }
             if (viewModelScope.isActive && displayed) copyToClipboard(value)
         }
     }
+}
+
+private fun SwapData.verifiedRefund(incoming: TransactionSwapMetadata?): String? {
+    val approved = incoming?.approvedRefundHash ?: return null
+    return status?.takeIf { error == null && it.depositAddress.address == incoming.depositAddress }
+        ?.refundAddress?.address?.takeIf { it.isNotBlank() && paymentRecipientHash(it) == approved }
 }
 
 private fun SwapData.minimumRow(incoming: TransactionSwapMetadata?): TransactionDetailInfoRowState? {

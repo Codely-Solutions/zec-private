@@ -63,14 +63,15 @@ internal fun SentRecipientRow(
         RecipientKind.MULTIPLE -> R.string.transaction_one_of_many
         RecipientKind.WALLET_ADDRESS -> R.string.transaction_wallet_address
     }
-    val showFullAddress = expanded && recipient != null && LocalBalancesAvailable.current
+    val visible = LocalBalancesAvailable.current
+    val showFullAddress = expanded && recipient != null && visible
     val name = contact?.takeUnless { showFullAddress }
     val label = name?.withStyle() ?: recipient?.let {
         stringResByAddress(it, if (showFullAddress) Ellipsize.NONE else Ellipsize.MIDDLE)
     } ?: return
 
     CompositionLocalProvider(LocalBalancesAvailable provides (name != null || LocalBalancesAvailable.current)) {
-        val copy = onCopy?.takeIf { recipient != null }
+        val copy = onCopy?.takeIf { recipient != null && visible }
         TransactionDetailInfoRow(
             state = TransactionDetailInfoRowState(
                 title = stringRes(title),
@@ -127,8 +128,9 @@ fun TransactionDetailInfoRow(
     stacked: Boolean = false,
     selectableValue: Boolean = false,
 ) {
+    val visible = LocalBalancesAvailable.current
     TransactionDetailRowSurface(
-        onClick = state.onClick,
+        onClick = state.onClick?.takeIf { visible && state.message != null },
         modifier = modifier,
         contentPadding = contentPadding
     ) {
@@ -190,13 +192,13 @@ fun TransactionDetailInfoRow(
                 }
             }
         }
-        if (state.trailingIcon != null && state.message != null) {
+        if (visible && state.trailingIcon != null && state.message != null) {
             Spacer(Modifier.width(6.dp))
             Image(
                 painter = painterResource(state.trailingIcon),
                 contentDescription = null
             )
-        } else if (state.trailingIcon != null) {
+        } else if (visible && state.trailingIcon != null) {
             val painter = painterResource(state.trailingIcon)
             val height = with(LocalDensity.current) { painter.intrinsicSize.height.toDp() }
             Spacer(modifier = Modifier.height(height))

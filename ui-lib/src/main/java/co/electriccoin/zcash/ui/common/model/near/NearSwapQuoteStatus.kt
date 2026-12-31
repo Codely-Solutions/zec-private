@@ -18,7 +18,7 @@ data class NearSwapQuoteStatus(
     val destination: SwapAsset,
     override val depositAddress: SwapAddress,
     override val destinationAddress: SwapAddress,
-    val refundAddress: SwapAddress,
+    override val refundAddress: SwapAddress,
 ) : SwapQuoteStatus {
     init {
         val details = response.swapDetails

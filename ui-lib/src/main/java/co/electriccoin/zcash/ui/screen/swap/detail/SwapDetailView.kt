@@ -182,6 +182,10 @@ fun SwapDetailView(
                                     ZashiHorizontalDivider()
                                     TransactionDetailInfoRow(state.recipient, stacked = true)
                                 }
+                                state.refundAddress?.let {
+                                    ZashiHorizontalDivider()
+                                    TransactionDetailInfoRow(it, stacked = true)
+                                }
                                 state.refundedAmount?.let {
                                     ZashiHorizontalDivider()
                                     TransactionDetailInfoRow(it, stacked = true, selectableValue = true)

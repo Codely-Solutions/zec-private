@@ -153,6 +153,7 @@ data class SwapMetadataV3(
     val originalDepositDeadlineMillis: Long? = null,
     @Serializable(BigDecimalSerializer::class)
     val originalMinimumDeposit: BigDecimal? = null,
+    val approvedRefundHash: String? = null,
 ) {
     @Transient
     val totalFeesUsd: BigDecimal = checkNotNull(totalFeesUsdInternal ?: totalUSDFeesInternal)

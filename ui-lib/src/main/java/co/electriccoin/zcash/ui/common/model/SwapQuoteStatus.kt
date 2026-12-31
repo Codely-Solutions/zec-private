@@ -8,6 +8,7 @@ interface SwapQuoteStatus {
     val destinationAsset: SwapAsset
     val depositAddress: SwapAddress
     val destinationAddress: SwapAddress
+    val refundAddress: SwapAddress? get() = null
 
     /** Quote creation can precede the deposit by hours. */
     val timestamp: Instant
