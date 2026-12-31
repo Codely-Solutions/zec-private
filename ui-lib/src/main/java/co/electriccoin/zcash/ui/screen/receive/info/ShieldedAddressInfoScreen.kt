@@ -10,6 +10,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.Spacer
@@ -78,13 +80,14 @@ data object AddressReuseArgs
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AddressReuseScreen(router: NavigationRouter = koinInject()) {
-    BackHandler(onBack = router::back)
+internal fun AddressReuseScreen(entryId: String, router: NavigationRouter = koinInject()) {
+    val dismiss = androidx.compose.runtime.remember(entryId, router) { { router.dismissReuseNotice(entryId) } }
+    BackHandler(onBack = dismiss)
     ZodlInfoBottomSheetView(
-        onBack = router::back,
+        onBack = dismiss,
         primaryButton = ButtonState(
             text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_ok),
-            onClick = router::back,
+            onClick = dismiss,
         ),
     ) {
         Text(
@@ -94,3 +97,7 @@ internal fun AddressReuseScreen(router: NavigationRouter = koinInject()) {
         )
     }
 }
+
+// A second sheet can be waiting underneath. Never consume its Back or dismiss it with a delayed tap.
+internal fun NavigationRouter.dismissReuseNotice(entryId: String) =
+    navigateFromVisit(entryId, { true }) { NavigationCommand.Back }

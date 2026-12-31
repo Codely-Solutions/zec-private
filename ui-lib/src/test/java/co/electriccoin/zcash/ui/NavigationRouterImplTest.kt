@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui
 
 import co.electriccoin.zcash.ui.common.model.VKType
+import co.electriccoin.zcash.ui.screen.receive.info.dismissReuseNotice
 import co.electriccoin.zcash.ui.screen.exportvk.ExportVKArgs
 import co.electriccoin.zcash.ui.screen.exportvk.detail.VKDetailArgs
 import kotlin.test.AfterTest
@@ -108,6 +109,26 @@ class NavigationRouterImplTest {
             runCurrent()
             assertEquals(4, delivered.size)
         }
+
+    @Test
+    fun dismissingReuseNoticeAllowsImmediateBackFromTheRateSheet() = runTest(dispatcher) {
+        val router = NavigationRouterImpl()
+        val commands = collectedCommands(router)
+        val notice = io.mockk.mockk<androidx.navigation.NavBackStackEntry>()
+        val rates = io.mockk.mockk<androidx.navigation.NavBackStackEntry>()
+        io.mockk.every { notice.id } returns "notice"
+        io.mockk.every { rates.id } returns "rates"
+        router.dismissReuseNotice(notice.id)
+        runCurrent()
+        val close = commands.single() as CustomNavigationCommand
+        val admitted = close.block(notice) as NavigationCommand.FromEntry
+        assertSame(NavigationCommand.Back, admitted.resolve(notice))
+        assertNull(close.block(rates))
+        assertNull(admitted.resolve(rates))
+        router.back()
+        runCurrent()
+        assertSame(NavigationCommand.Back, commands[1])
+    }
 
     @Test
     fun enrollmentResultWaitsThroughLockAndScannerAndReturnsOnlyToItsEntry() = runTest(dispatcher) {

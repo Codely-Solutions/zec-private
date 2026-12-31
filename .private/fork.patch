@@ -49864,7 +49864,7 @@ index 000000000..ad5b310f6
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
-index 4b540bea1..89e7f0081 100644
+index 4b540bea1..65c2101e2 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui
@@ -50040,7 +50040,7 @@ index 4b540bea1..89e7f0081 100644
 +            UpdateGenericABContactScreen(it.toRoute<UpdateABContactByIdentityArgs>(), it)
 +        }
 @@ -373,0 +397 @@ fun NavGraphBuilder.walletNavGraph(
-+        dialogComposable<AddressReuseArgs> { AddressReuseScreen() }
++        dialogComposable<AddressReuseArgs> { AddressReuseScreen(it.id) }
 @@ -379,2 +403,3 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable<ORSwapConfirmationArgs> { ORSwapConfirmationScreen() }
 -        composable<SwapDetailArgs> { SwapDetailScreen(it.toRoute()) }
@@ -85941,23 +85941,27 @@ index 31b503b72..5bd47e21b 100644
 -        )
 -    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/receive/info/ShieldedAddressInfoScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/receive/info/ShieldedAddressInfoScreen.kt
-index 54eaab6cd..b7c21ac77 100644
+index 54eaab6cd..296be4337 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/receive/info/ShieldedAddressInfoScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/receive/info/ShieldedAddressInfoScreen.kt
-@@ -74,0 +75,22 @@ data object ShieldedAddressInfoArgs
+@@ -12,0 +13,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.NavigationCommand
++import co.electriccoin.zcash.ui.navigateFromVisit
+@@ -74,0 +77,27 @@ data object ShieldedAddressInfoArgs
 +
 +@Serializable
 +data object AddressReuseArgs
 +
 +@OptIn(ExperimentalMaterial3Api::class)
 +@Composable
-+internal fun AddressReuseScreen(router: NavigationRouter = koinInject()) {
-+    BackHandler(onBack = router::back)
++internal fun AddressReuseScreen(entryId: String, router: NavigationRouter = koinInject()) {
++    val dismiss = androidx.compose.runtime.remember(entryId, router) { { router.dismissReuseNotice(entryId) } }
++    BackHandler(onBack = dismiss)
 +    ZodlInfoBottomSheetView(
-+        onBack = router::back,
++        onBack = dismiss,
 +        primaryButton = ButtonState(
 +            text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_ok),
-+            onClick = router::back,
++            onClick = dismiss,
 +        ),
 +    ) {
 +        Text(
@@ -85967,6 +85971,10 @@ index 54eaab6cd..b7c21ac77 100644
 +        )
 +    }
 +}
++
++// A second sheet can be waiting underneath. Never consume its Back or dismiss it with a delayed tap.
++internal fun NavigationRouter.dismissReuseNotice(entryId: String) =
++    navigateFromVisit(entryId, { true }) { NavigationCommand.Back }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/GiftCardStatusState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/GiftCardStatusState.kt
 index 7a106cfe8..cb113966e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/GiftCardStatusState.kt
@@ -111441,24 +111449,26 @@ index 000000000..c7aabf0cd
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt
-index b983bc0a2..046402788 100644
+index b983bc0a2..02e5ec450 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt
-@@ -5,0 +6,6 @@ import co.electriccoin.zcash.ui.screen.exportvk.detail.VKDetailArgs
+@@ -3,0 +4 @@ import co.electriccoin.zcash.ui.common.model.VKType
++import co.electriccoin.zcash.ui.screen.receive.info.dismissReuseNotice
+@@ -5,0 +7,6 @@ import co.electriccoin.zcash.ui.screen.exportvk.detail.VKDetailArgs
 +import kotlin.test.AfterTest
 +import kotlin.test.BeforeTest
 +import kotlin.test.Test
 +import kotlin.test.assertEquals
 +import kotlin.test.assertNull
 +import kotlin.test.assertSame
-@@ -11,0 +18 @@ import kotlinx.coroutines.test.TestScope
+@@ -11,0 +19 @@ import kotlinx.coroutines.test.TestScope
 +import kotlinx.coroutines.test.advanceTimeBy
-@@ -17,4 +23,0 @@ import kotlinx.coroutines.test.setMain
+@@ -17,4 +24,0 @@ import kotlinx.coroutines.test.setMain
 -import kotlin.test.AfterTest
 -import kotlin.test.BeforeTest
 -import kotlin.test.Test
 -import kotlin.test.assertEquals
-@@ -78,0 +82,62 @@ class NavigationRouterImplTest {
+@@ -78,0 +83,82 @@ class NavigationRouterImplTest {
 +    @Test
 +    fun releasesCapturedScreensAfterBackoffWithoutExpiringANewerRepeat() =
 +        runTest(dispatcher) {
@@ -111488,6 +111498,26 @@ index b983bc0a2..046402788 100644
 +            runCurrent()
 +            assertEquals(4, delivered.size)
 +        }
++
++    @Test
++    fun dismissingReuseNoticeAllowsImmediateBackFromTheRateSheet() = runTest(dispatcher) {
++        val router = NavigationRouterImpl()
++        val commands = collectedCommands(router)
++        val notice = io.mockk.mockk<androidx.navigation.NavBackStackEntry>()
++        val rates = io.mockk.mockk<androidx.navigation.NavBackStackEntry>()
++        io.mockk.every { notice.id } returns "notice"
++        io.mockk.every { rates.id } returns "rates"
++        router.dismissReuseNotice(notice.id)
++        runCurrent()
++        val close = commands.single() as CustomNavigationCommand
++        val admitted = close.block(notice) as NavigationCommand.FromEntry
++        assertSame(NavigationCommand.Back, admitted.resolve(notice))
++        assertNull(close.block(rates))
++        assertNull(admitted.resolve(rates))
++        router.back()
++        runCurrent()
++        assertSame(NavigationCommand.Back, commands[1])
++    }
 +
 +    @Test
 +    fun enrollmentResultWaitsThroughLockAndScannerAndReturnsOnlyToItsEntry() = runTest(dispatcher) {
@@ -143655,10 +143685,10 @@ index 84ae9d368..f6d6103e0 100644
 +    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/receive/ReceiveAddressNoticeTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/receive/ReceiveAddressNoticeTest.kt
 new file mode 100644
-index 000000000..fab094ae8
+index 000000000..20d8e299f
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/receive/ReceiveAddressNoticeTest.kt
-@@ -0,0 +1,40 @@
+@@ -0,0 +1,72 @@
 +package co.electriccoin.zcash.ui.screen.receive
 +
 +import androidx.compose.ui.test.assertIsDisplayed
@@ -143669,7 +143699,18 @@ index 000000000..fab094ae8
 +import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 +import co.electriccoin.zcash.ui.screen.receive.info.AddressReuseScreen
 +import io.mockk.mockk
-+import io.mockk.verify
++import androidx.navigation.NavHostController
++import androidx.navigation.compose.NavHost
++import androidx.navigation.compose.composable
++import androidx.navigation.compose.rememberNavController
++import androidx.compose.material3.Text
++import co.electriccoin.zcash.ui.dialogComposable
++import co.electriccoin.zcash.ui.NavigationCommand
++import co.electriccoin.zcash.ui.screen.exchangerateunavailable.ExchangeRateUnavailableArgs
++import co.electriccoin.zcash.ui.screen.receive.info.AddressReuseArgs
++import co.electriccoin.zcash.ui.screen.request.RequestArgs
++import io.mockk.every
++import kotlin.test.assertSame
 +import org.junit.Rule
 +import org.junit.Test
 +import org.junit.runner.RunWith
@@ -143691,12 +143732,33 @@ index 000000000..fab094ae8
 +
 +    private fun checkNotice(reason: String) {
 +        val router = mockk<NavigationRouter>(relaxed = true)
-+        compose.setContent { ZcashTheme { AddressReuseScreen(router) } }
++        lateinit var controller: NavHostController
++        every { router.custom(any()) } answers {
++            val block = firstArg<(androidx.navigation.NavBackStackEntry?) -> NavigationCommand?>()
++            val close = block(controller.currentBackStackEntry) as NavigationCommand.FromEntry
++            assertSame(NavigationCommand.Back, close.resolve(controller.currentBackStackEntry))
++            controller.popBackStack()
++            Unit
++        }
++        compose.setContent {
++            val nav = rememberNavController()
++            controller = nav
++            ZcashTheme {
++                NavHost(nav, startDestination = RequestArgs(ReceiveAddressType.Unified.ordinal)) {
++                    composable<RequestArgs> { Text("Request") }
++                    dialogComposable<ExchangeRateUnavailableArgs> { Text("Currency choices") }
++                    dialogComposable<AddressReuseArgs> { AddressReuseScreen(it.id, router) }
++                }
++            }
++        }
++        compose.runOnIdle {
++            controller.navigate(ExchangeRateUnavailableArgs)
++            controller.navigate(AddressReuseArgs)
++        }
 +        compose.onNodeWithText(reason, substring = true).assertIsDisplayed()
 +        val ok = RuntimeEnvironment.getApplication().getString(co.electriccoin.zcash.ui.design.R.string.general_ok)
 +        compose.onNodeWithText(ok).assertIsDisplayed().performClick()
-+        compose.waitForIdle()
-+        verify(exactly = 1) { router.back() }
++        compose.onNodeWithText("Currency choices").assertIsDisplayed()
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/receive/ReceiveVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/receive/ReceiveVMTest.kt

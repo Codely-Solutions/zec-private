@@ -394,7 +394,7 @@ fun NavGraphBuilder.walletNavGraph(
         composable<ThemeSettingsArgs> { ThemeSettingsScreen() }
         dialogComposable<ThemeDarkLookArgs> { ThemeDarkLookScreen(it.toRoute()) }
         composable<TorOptInArgs> { TorOptInScreen() }
-        dialogComposable<AddressReuseArgs> { AddressReuseScreen() }
+        dialogComposable<AddressReuseArgs> { AddressReuseScreen(it.id) }
         dialogComposable<ShieldedAddressInfoArgs> { ShieldedAddressInfoScreen() }
         dialogComposable<TransparentAddressInfoArgs> { TransparentAddressInfoScreen() }
         composable<ExchangeRateOptInArgs> { ExchangeRateOptInScreen() }
