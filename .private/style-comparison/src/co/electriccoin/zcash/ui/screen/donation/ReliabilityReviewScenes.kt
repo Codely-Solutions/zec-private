@@ -95,7 +95,7 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                 bound = true,
                 close = {},
                 copy = {},
-                report = {},
+                report = ButtonState(text = stringRes(R.string.error_share_diagnostics)),
             )
         )
         "refund-limit" -> SwapRefundWarningView(
@@ -125,7 +125,7 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                     AddressBookItem.Contact(
                         address,
                         ContactListItemState(
-                            imageRes(name.take(1)), null, false, stringRes(name), stringResByAddress(address), {}
+                            imageRes(name.take(1)), null, false, stringRes(name), stringResByAddress(address), onClick = {}
                         )
                     )
                 },
@@ -216,7 +216,7 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
             BalanceBreakdownView(
                 BalanceBreakdownState(
                     title = stringRes(R.string.balance_breakdown_title),
-                    subtitle = stringRes(R.string.balance_breakdown_view_only),
+                    subtitle = stringRes(R.string.balance_spending_unavailable),
                     total = item(R.string.balance_breakdown_total, 1_500_000),
                     locked = Zatoshi(100_000),
                     pools = listOf(

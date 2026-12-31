@@ -101,7 +101,7 @@ internal fun IncomingSwapReviewScene(screen: String): Boolean {
                     stringRes(R.string.swapToZec_depositTo), stringRes("Sample deposit").withStyle()
                 ),
                 recipient = empty,
-                totalFees = empty,
+                outputDetail = empty,
                 maxSlippage = empty,
                 timestamp = TransactionDetailInfoRowState(
                     stringRes(if (withIds) R.string.private_swap_provider_update else R.string.private_swap_saved_update),
