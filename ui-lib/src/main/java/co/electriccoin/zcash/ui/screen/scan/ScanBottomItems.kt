@@ -1,6 +1,13 @@
 package co.electriccoin.zcash.ui.screen.scan
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -129,13 +136,19 @@ private fun scanFailureText(
  * is shown.
  */
 @Composable
-private fun ScanInfoRow(
+internal fun ScanInfoRow(
     failureText: String?,
     infoText: String?,
 ) {
     val messageText = failureText ?: infoText ?: return
+    val warning = remember { BringIntoViewRequester() }
+    LaunchedEffect(failureText) {
+        if (failureText != null) warning.bringIntoView()
+    }
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().bringIntoViewRequester(warning).semantics {
+            if (failureText != null) liveRegion = LiveRegionMode.Polite
+        },
         verticalAlignment = Alignment.CenterVertically
     ) {
         Image(painter = painterResource(R.drawable.ic_scan_info), contentDescription = null)

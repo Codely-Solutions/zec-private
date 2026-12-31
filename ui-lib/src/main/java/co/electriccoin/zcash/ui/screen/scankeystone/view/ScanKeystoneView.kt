@@ -1,7 +1,6 @@
 package co.electriccoin.zcash.ui.screen.scankeystone.view
 
 import android.Manifest
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -37,7 +35,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -58,7 +55,7 @@ import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
 import co.electriccoin.zcash.ui.design.util.getValue
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.scan.ScanScreenState
-import co.electriccoin.zcash.ui.screen.scan.ScanTag
+import co.electriccoin.zcash.ui.screen.scan.ScanInfoRow
 import co.electriccoin.zcash.ui.screen.scan.ScanValidationState
 import co.electriccoin.zcash.ui.screen.scankeystone.e2e.E2eKeystoneQrFrameSource
 import co.electriccoin.zcash.ui.screen.scankeystone.model.ScanKeystoneState
@@ -192,24 +189,7 @@ fun ScanBottomItems(
         Spacer(modifier = Modifier.height(32.dp))
 
         if (failureText != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Image(painter = painterResource(R.drawable.ic_scan_info), contentDescription = failureText)
-                Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                    text = failureText,
-                    style = ZashiTypography.textXs,
-                    color = ZashiColors.Text.textPrimary,
-                    fontWeight = FontWeight.Medium,
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .testTag(ScanTag.FAILED_TEXT_STATE)
-                )
-            }
-
+            ScanInfoRow(failureText, infoText = null)
             Spacer(modifier = Modifier.height(28.dp))
         } else {
             Spacer(modifier = Modifier.height(4.dp))

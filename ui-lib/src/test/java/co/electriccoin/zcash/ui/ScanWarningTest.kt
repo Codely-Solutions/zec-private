@@ -39,7 +39,7 @@ class ScanWarningTest {
     fun cameraFreeImportShowsImageFeedbackAndPaymentPasteWithoutSettings() = verifyFallback()
 
     @Test
-    @Config(qualifiers = "w640dp-h320dp-land")
+    @Config(qualifiers = "w640dp-h280dp-land")
     fun fallbackWarningClearsTheBackButtonInShortWindows() = verifyFallback()
 
     private fun verifyFallback() {
@@ -71,7 +71,10 @@ class ScanWarningTest {
         val warning = compose.onNodeWithText(app.getString(R.string.scan_invalidImage))
             .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         kotlin.test.assertTrue(warning.top >= back.bottom)
+        compose.onNodeWithText(app.getString(co.electriccoin.zcash.ui.design.R.string.general_cancel))
+            .performScrollTo()
         compose.runOnIdle { feedback.value = ScanValidationState.UNAVAILABLE }
+        compose.waitForIdle()
         compose.onNodeWithText(app.getString(R.string.scan_check_unavailable)).assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.scan_invalidImage)).assertDoesNotExist()
         compose.onNodeWithText(app.getString(R.string.scan_openSettings)).assertDoesNotExist()
