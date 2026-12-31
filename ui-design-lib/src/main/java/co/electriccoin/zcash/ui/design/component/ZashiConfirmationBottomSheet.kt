@@ -14,7 +14,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
+import androidx.compose.material3.SheetValue
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -31,9 +33,22 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ZashiConfirmationBottomSheet(state: ZashiConfirmationState?) {
+fun ZashiConfirmationBottomSheet(state: ZashiConfirmationState?, waitForDismissal: Boolean = false) {
+    val pending = rememberUpdatedState(state?.onBack?.takeIf { waitForDismissal })
+    val sheet = rememberInScreenModalBottomSheetState(
+        confirmValueChange = { value ->
+            val dismiss = pending.value
+            if (value == SheetValue.Hidden && dismiss != null) {
+                dismiss()
+                false
+            } else {
+                true
+            }
+        }
+    )
     ZashiInScreenModalBottomSheet(
         state = state,
+        sheetState = sheet,
         shape =
             if (state?.style == ZashiConfirmationStyle.UNVERIFIED_POLL_WARNING) {
                 RoundedCornerShape(34.dp)

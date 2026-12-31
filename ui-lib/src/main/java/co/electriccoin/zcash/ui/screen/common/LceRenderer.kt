@@ -14,7 +14,7 @@ fun <T : Any> LceRenderer(
     state: LceState<T>,
     modifier: Modifier = Modifier,
     loading: @Composable (Boolean) -> Unit = { },
-    error: @Composable (LceError) -> Unit = ::LceErrorRenderer,
+    error: @Composable (LceError) -> Unit = { LceErrorRenderer(it) },
     content: @Composable (T) -> Unit,
 ) {
     Box(modifier) {
@@ -25,7 +25,7 @@ fun <T : Any> LceRenderer(
 }
 
 @Composable
-fun LceErrorRenderer(state: LceError) {
+fun LceErrorRenderer(state: LceError, waitForDismissal: Boolean = false) {
     when (state) {
         is LceError.BottomSheet -> {
             val scope = rememberCoroutineScope()
@@ -33,7 +33,7 @@ fun LceErrorRenderer(state: LceError) {
                 state.resume(scope)
                 onPauseOrDispose { state.pause() }
             }
-            ZashiConfirmationBottomSheet(state.state)
+            ZashiConfirmationBottomSheet(state.state, waitForDismissal)
         }
     }
 }

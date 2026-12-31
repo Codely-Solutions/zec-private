@@ -66,6 +66,7 @@ import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
 import co.electriccoin.zcash.ui.design.util.getValue
 import co.electriccoin.zcash.ui.design.util.scaffoldPadding
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.common.LceErrorRenderer
 import co.electriccoin.zcash.ui.screen.common.LceRenderer
 import co.electriccoin.zcash.ui.screen.common.WalletHeaderIcons
 import co.electriccoin.zcash.ui.screen.common.WalletHeaderIconsState
@@ -78,6 +79,7 @@ fun MigrationSetupScreen(entryId: String) {
     val state by vm.state.collectAsStateWithLifecycle()
     LceRenderer(
         state = state,
+        error = { LceErrorRenderer(it, waitForDismissal = state.content == null) },
         loading = { isLoading -> if (isLoading && state.content == null) CircularScreenProgressIndicator() },
     ) { s ->
         BackHandler { s.onBack() }

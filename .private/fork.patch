@@ -11438,20 +11438,24 @@ index f9f586912..db9963319 100644
 +    val accountKeyId: String? = null,
 +    val useTor: Boolean? = null,
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewScreen.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewScreen.kt
-index 2c9a83423..88a80d9d4 100644
+index 2c9a83423..8592b4d6b 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewScreen.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewScreen.kt
 @@ -10,0 +11 @@ import androidx.compose.foundation.layout.Column
 +import androidx.compose.foundation.layout.FlowRow
 @@ -43,0 +45 @@ import androidx.compose.ui.unit.dp
 +import androidx.compose.runtime.DisposableEffect
-@@ -77,2 +79,3 @@ import co.electriccoin.zcash.ui.design.R as DesignR
+@@ -66,0 +69 @@ import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.screen.common.LceErrorRenderer
+@@ -77,2 +80,3 @@ import co.electriccoin.zcash.ui.design.R as DesignR
 -fun MigrationReviewScreen(args: MigrationReviewArgs) {
 -    val vm = koinViewModel<MigrationReviewVM> { parametersOf(args) }
 +fun MigrationReviewScreen(args: MigrationReviewArgs, entryId: String) {
 +    val vm = koinViewModel<MigrationReviewVM> { parametersOf(args, entryId) }
 +    BindReviewVisit(vm)
-@@ -95,0 +99,9 @@ fun MigrationReviewScreen(args: MigrationReviewArgs) {
+@@ -86,0 +91 @@ fun MigrationReviewScreen(args: MigrationReviewArgs) {
++        error = { LceErrorRenderer(it, waitForDismissal = state.content == null) },
+@@ -95,0 +101,9 @@ fun MigrationReviewScreen(args: MigrationReviewArgs) {
 +// BiometricActivity pauses the entry while authenticating. Only disposal or Back ends this review.
 +@Composable
 +internal fun BindReviewVisit(vm: MigrationReviewVM) {
@@ -11461,12 +11465,12 @@ index 2c9a83423..88a80d9d4 100644
 +    }
 +}
 +
-@@ -199 +211 @@ private fun ImmediateReviewContent(
+@@ -199 +213 @@ private fun ImmediateReviewContent(
 -            ImmediateDetailsCard(amount = state.totalAmount, fee = state.fee)
 +            ImmediateDetailsCard(amount = state.totalAmount, fee = state.fee, requireTor = state.requireTor)
-@@ -225,0 +238 @@ internal fun ImmediateDetailsCard(
+@@ -225,0 +240 @@ internal fun ImmediateDetailsCard(
 +    requireTor: Boolean? = null,
-@@ -248,0 +262,7 @@ internal fun ImmediateDetailsCard(
+@@ -248,0 +264,7 @@ internal fun ImmediateDetailsCard(
 +        requireTor?.let { tor ->
 +            val route = if (tor) DesignR.string.migrationReview_torRequired else DesignR.string.migrationReview_usual
 +            ImmediateDetailsRow(
@@ -11474,7 +11478,7 @@ index 2c9a83423..88a80d9d4 100644
 +                value = stringRes(route).getValue(),
 +            )
 +        }
-@@ -277,14 +297,2 @@ internal fun ImmediateDetailsRow(label: String, value: String) {
+@@ -277,14 +299,2 @@ internal fun ImmediateDetailsRow(label: String, value: String) {
 -private fun PrivacyReviewContent(
 -    state: MigrationReviewState,
 -    paddingValues: PaddingValues,
@@ -11491,13 +11495,13 @@ index 2c9a83423..88a80d9d4 100644
 -    ) {
 +private fun ScheduleHeader(state: MigrationReviewState) {
 +    Column {
-@@ -292 +300,4 @@ private fun PrivacyReviewContent(
+@@ -292 +302,4 @@ private fun PrivacyReviewContent(
 -            text = stringRes(DesignR.string.migrationReview_confirmTransferPlanTitle).getValue(),
 +            text = stringRes(
 +                if (state.completed) DesignR.string.migrationScheduled_doneTitle
 +                else DesignR.string.migrationReview_confirmTransferPlanTitle
 +            ).getValue(),
-@@ -301 +312,6 @@ private fun PrivacyReviewContent(
+@@ -301 +314,6 @@ private fun PrivacyReviewContent(
 -                    DesignR.string.migrationReview_privacyBody,
 +                    when {
 +                        state.completed -> DesignR.string.migrationScheduled_doneSubtitle
@@ -11505,7 +11509,7 @@ index 2c9a83423..88a80d9d4 100644
 +                        state.isKeystone -> DesignR.string.migrationReview_keystoneBody
 +                        else -> DesignR.string.migrationReview_privacyBody
 +                    },
-@@ -307,0 +324,10 @@ private fun PrivacyReviewContent(
+@@ -307,0 +326,10 @@ private fun PrivacyReviewContent(
 +        state.requireTor?.let { tor ->
 +            Spacer(Modifier.height(8.dp))
 +            val route = if (tor) DesignR.string.migrationReview_scheduledTor else DesignR.string.migrationReview_noTor
@@ -11516,7 +11520,7 @@ index 2c9a83423..88a80d9d4 100644
 +                color = ZashiColors.Text.textPrimary,
 +            )
 +        }
-@@ -318 +344,19 @@ private fun PrivacyReviewContent(
+@@ -318 +346,19 @@ private fun PrivacyReviewContent(
 -        // Only this list scrolls when it doesn't fit — header and Confirm button stay pinned.
 +    }
 +}
@@ -11537,12 +11541,12 @@ index 2c9a83423..88a80d9d4 100644
 +                ),
 +    ) {
 +        // The explanation scrolls with the schedule so enlarged text cannot hide the transfers.
-@@ -319,0 +364 @@ private fun PrivacyReviewContent(
+@@ -319,0 +366 @@ private fun PrivacyReviewContent(
 +            item { ScheduleHeader(state) }
-@@ -362 +407 @@ private fun PrivacyReviewContent(
+@@ -362 +409 @@ private fun PrivacyReviewContent(
 -                        subtitle = stringRes("Ready now"),
 +                        subtitle = stringRes(DesignR.string.migrationTimeline_ready),
-@@ -387,10 +432,8 @@ private fun PrivacyReviewContent(
+@@ -387,10 +434,8 @@ private fun PrivacyReviewContent(
 -                    // Figma node 5596:55122: "Start Migration" for the idle state (AUTOMATIC
 -                    // mode only — ImmediateReviewContent's "Confirm" is a different screen/copy).
 -                    text =
@@ -11561,7 +11565,7 @@ index 2c9a83423..88a80d9d4 100644
 +                            else -> DesignR.string.migrationReview_startMigration
 +                        }
 +                    ),
-@@ -503,38 +546,5 @@ private fun TransferTimelineRow(
+@@ -503,38 +548,5 @@ private fun TransferTimelineRow(
 -        Column(modifier = Modifier.weight(1f)) {
 -            Text(
 -                text = title,
@@ -11605,16 +11609,16 @@ index 2c9a83423..88a80d9d4 100644
 +            horizontalArrangement = Arrangement.SpaceBetween,
 +        ) {
 +            Column(modifier = Modifier.padding(end = 8.dp)) {
-@@ -542 +552 @@ private fun TransferTimelineRow(
+@@ -542 +554 @@ private fun TransferTimelineRow(
 -                    text = it.getValue(),
 +                    text = title,
-@@ -547,2 +556,0 @@ private fun TransferTimelineRow(
+@@ -547,2 +558,0 @@ private fun TransferTimelineRow(
 -            }
 -            fiatAmount?.let { fiat ->
-@@ -550 +558 @@ private fun TransferTimelineRow(
+@@ -550 +560 @@ private fun TransferTimelineRow(
 -                    text = fiat.getValue(),
 +                    text = subtitle.getValue(),
-@@ -553,0 +562,40 @@ private fun TransferTimelineRow(
+@@ -553,0 +564,40 @@ private fun TransferTimelineRow(
 +                onShowDetails?.let { onClick ->
 +                    Row(
 +                        modifier =
@@ -11655,15 +11659,15 @@ index 2c9a83423..88a80d9d4 100644
 +                        color = ZashiColors.Text.textTertiary,
 +                    )
 +                }
-@@ -709,2 +757,2 @@ private fun PreviewPrivacyWithPreparations() =
+@@ -709,2 +759,2 @@ private fun PreviewPrivacyWithPreparations() =
 -                            MigrationReviewPreparationState(1, stringRes("Ready now")),
 -                            MigrationReviewPreparationState(2, stringRes("Ready now")),
 +                            MigrationReviewPreparationState(1, stringRes(DesignR.string.migrationTimeline_ready)),
 +                            MigrationReviewPreparationState(2, stringRes(DesignR.string.migrationTimeline_ready)),
-@@ -781 +829 @@ private fun PreviewPrivacyWithMultiStepSplitBalance() =
+@@ -781 +831 @@ private fun PreviewPrivacyWithMultiStepSplitBalance() =
 -                                        statusLabel = stringRes("Ready to send"),
 +                                        statusLabel = stringRes(DesignR.string.migrationTimeline_readyToSend),
-@@ -786 +834 @@ private fun PreviewPrivacyWithMultiStepSplitBalance() =
+@@ -786 +836 @@ private fun PreviewPrivacyWithMultiStepSplitBalance() =
 -                                        statusLabel = stringRes("Preparing"),
 +                                        statusLabel = stringRes(DesignR.string.migrationTimeline_preparing),
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewState.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewState.kt
@@ -13094,14 +13098,18 @@ index f6acbc6ca..000000000
 -    }
 -}
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupScreen.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupScreen.kt
-index a0ac021c1..a3d83924f 100644
+index a0ac021c1..c8512f2d0 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupScreen.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupScreen.kt
-@@ -76,2 +76,2 @@ import co.electriccoin.zcash.ui.design.R as DesignR
+@@ -68,0 +69 @@ import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.screen.common.LceErrorRenderer
+@@ -76,2 +77,2 @@ import co.electriccoin.zcash.ui.design.R as DesignR
 -fun MigrationSetupScreen() {
 -    val vm = koinViewModel<MigrationSetupVM>()
 +fun MigrationSetupScreen(entryId: String) {
 +    val vm = koinViewModel<MigrationSetupVM> { org.koin.core.parameter.parametersOf(entryId) }
+@@ -80,0 +82 @@ fun MigrationSetupScreen() {
++        error = { LceErrorRenderer(it, waitForDismissal = state.content == null) },
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupVM.kt
 index e84eff32e..e2fc37204 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupVM.kt
@@ -17646,10 +17654,10 @@ index 000000000..62da51bb7
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/component/MigrationFailureSheetTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/component/MigrationFailureSheetTest.kt
 new file mode 100644
-index 000000000..c81db2cfa
+index 000000000..faeb75249
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/component/MigrationFailureSheetTest.kt
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,88 @@
 +package co.electriccoin.zcash.ui.screen.migration.component
 +
 +import androidx.compose.ui.test.assertIsDisplayed
@@ -17659,11 +17667,15 @@ index 000000000..c81db2cfa
 +import androidx.compose.ui.test.performTouchInput
 +import androidx.compose.ui.test.swipeDown
 +import cash.z.ecc.android.sdk.TransferResult
++import co.electriccoin.zcash.ui.common.model.LceContent
 +import co.electriccoin.zcash.ui.common.model.migration.MigrationTransferFailureState
 +import co.electriccoin.zcash.ui.common.model.migration.migrationFailureMessage
 +import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 +import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.design.R as DesignR
++import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
++import co.electriccoin.zcash.ui.screen.common.LceErrorRenderer
++import io.mockk.mockk
 +import kotlin.test.assertTrue
 +import org.junit.Rule
 +import org.junit.Test
@@ -17698,6 +17710,25 @@ index 000000000..c81db2cfa
 +        }
 +        compose.onNodeWithText("Back", ignoreCase = true).assertIsDisplayed().performClick()
 +        compose.runOnIdle { assertTrue(closed) }
++    }
++
++    @Test
++    fun missedExitKeepsProposalRetryVisibleAfterSwipe() {
++        var dismissed = false
++        var retried = false
++        val error = ErrorMapperUseCase(mockk(), mockk()).mapToState(
++            LceContent.Error(IllegalStateException(), { retried = true }, { dismissed = true }),
++            title = stringRes("Proposal unavailable"),
++        )
++        compose.setContent { ZcashTheme { LceErrorRenderer(error, waitForDismissal = true) } }
++        compose.onNodeWithText("Proposal unavailable").performTouchInput {
++            swipeDown(startY = centerY, endY = centerY + 600f)
++        }
++        compose.waitForIdle()
++        compose.runOnIdle { assertTrue(dismissed) }
++        compose.onNodeWithText("Proposal unavailable").assertIsDisplayed()
++        compose.onNodeWithText("Try again", ignoreCase = true).assertIsDisplayed().performClick()
++        compose.runOnIdle { assertTrue(retried) }
 +    }
 +
 +    @Test
@@ -39822,6 +39853,31 @@ index 2a5cac5d7..9e52fce3b 100644
 +                ).then(
 +                    if (isSelected == null) Modifier else Modifier.semantics { selected = isSelected }
 +                ).padding(contentPadding),
+diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiConfirmationBottomSheet.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiConfirmationBottomSheet.kt
+index b0670dde5..30e6b6c1c 100644
+--- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiConfirmationBottomSheet.kt
++++ b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiConfirmationBottomSheet.kt
+@@ -16,0 +17 @@ import androidx.compose.material3.Text
++import androidx.compose.material3.SheetValue
+@@ -17,0 +19 @@ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.rememberUpdatedState
+@@ -34 +36,13 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+-fun ZashiConfirmationBottomSheet(state: ZashiConfirmationState?) {
++fun ZashiConfirmationBottomSheet(state: ZashiConfirmationState?, waitForDismissal: Boolean = false) {
++    val pending = rememberUpdatedState(state?.onBack?.takeIf { waitForDismissal })
++    val sheet = rememberInScreenModalBottomSheetState(
++        confirmValueChange = { value ->
++            val dismiss = pending.value
++            if (value == SheetValue.Hidden && dismiss != null) {
++                dismiss()
++                false
++            } else {
++                true
++            }
++        }
++    )
+@@ -36,0 +51 @@ fun ZashiConfirmationBottomSheet(state: ZashiConfirmationState?) {
++        sheetState = sheet,
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiFrost.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiFrost.kt
 index 6742c1802..59d7d81e9 100644
 --- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiFrost.kt
@@ -77532,12 +77588,18 @@ index a8fa9f511..bda9637b9 100644
 +        onClick = { copy(height.toString()) },
 +    )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/LceRenderer.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/LceRenderer.kt
-index 45598f590..528d057cf 100644
+index 45598f590..fd5ec4038 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/LceRenderer.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/LceRenderer.kt
 @@ -4,0 +5,2 @@ import androidx.compose.runtime.Composable
 +import androidx.compose.runtime.rememberCoroutineScope
 +import androidx.lifecycle.compose.LifecycleResumeEffect
+@@ -15 +17 @@ fun <T : Any> LceRenderer(
+-    error: @Composable (LceError) -> Unit = ::LceErrorRenderer,
++    error: @Composable (LceError) -> Unit = { LceErrorRenderer(it) },
+@@ -26 +28 @@ fun <T : Any> LceRenderer(
+-fun LceErrorRenderer(state: LceError) {
++fun LceErrorRenderer(state: LceError, waitForDismissal: Boolean = false) {
 @@ -28 +30,8 @@ fun LceErrorRenderer(state: LceError) {
 -        is LceError.BottomSheet -> ZashiConfirmationBottomSheet(state.state)
 +        is LceError.BottomSheet -> {
@@ -77546,7 +77608,7 @@ index 45598f590..528d057cf 100644
 +                state.resume(scope)
 +                onPauseOrDispose { state.pause() }
 +            }
-+            ZashiConfirmationBottomSheet(state.state)
++            ZashiConfirmationBottomSheet(state.state, waitForDismissal)
 +        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/HWWalletEnrollment.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/HWWalletEnrollment.kt
 index 263cf2572..82d370851 100644

@@ -7,11 +7,15 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import cash.z.ecc.android.sdk.TransferResult
+import co.electriccoin.zcash.ui.common.model.LceContent
 import co.electriccoin.zcash.ui.common.model.migration.MigrationTransferFailureState
 import co.electriccoin.zcash.ui.common.model.migration.migrationFailureMessage
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.R as DesignR
+import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
+import co.electriccoin.zcash.ui.screen.common.LceErrorRenderer
+import io.mockk.mockk
 import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -46,6 +50,25 @@ class MigrationFailureSheetTest {
         }
         compose.onNodeWithText("Back", ignoreCase = true).assertIsDisplayed().performClick()
         compose.runOnIdle { assertTrue(closed) }
+    }
+
+    @Test
+    fun missedExitKeepsProposalRetryVisibleAfterSwipe() {
+        var dismissed = false
+        var retried = false
+        val error = ErrorMapperUseCase(mockk(), mockk()).mapToState(
+            LceContent.Error(IllegalStateException(), { retried = true }, { dismissed = true }),
+            title = stringRes("Proposal unavailable"),
+        )
+        compose.setContent { ZcashTheme { LceErrorRenderer(error, waitForDismissal = true) } }
+        compose.onNodeWithText("Proposal unavailable").performTouchInput {
+            swipeDown(startY = centerY, endY = centerY + 600f)
+        }
+        compose.waitForIdle()
+        compose.runOnIdle { assertTrue(dismissed) }
+        compose.onNodeWithText("Proposal unavailable").assertIsDisplayed()
+        compose.onNodeWithText("Try again", ignoreCase = true).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertTrue(retried) }
     }
 
     @Test

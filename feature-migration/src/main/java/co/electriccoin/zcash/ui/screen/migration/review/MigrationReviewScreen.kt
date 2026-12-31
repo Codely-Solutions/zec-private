@@ -66,6 +66,7 @@ import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.getValue
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.common.LceErrorRenderer
 import co.electriccoin.zcash.ui.screen.common.LceRenderer
 import co.electriccoin.zcash.ui.screen.common.WalletHeaderIcons
 import co.electriccoin.zcash.ui.screen.common.WalletHeaderIconsState
@@ -87,6 +88,7 @@ fun MigrationReviewScreen(args: MigrationReviewArgs, entryId: String) {
     BackHandler { state.content?.onBack?.invoke() ?: vm.navigateBack() }
     LceRenderer(
         state = state,
+        error = { LceErrorRenderer(it, waitForDismissal = state.content == null) },
         // MOB-1623: the default loading slot is empty, so this screen showed a black frame while
         // the plan proposal/fetch was in flight. Guarded on content == null so a later
         // isLoading=true (e.g. a retry) doesn't flash the spinner back over content already shown.
