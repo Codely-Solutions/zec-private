@@ -40,6 +40,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -292,10 +293,17 @@ class MigrationKeystoneScanVMTest {
         router.skipDelivery = true
         vm.onScanned("frame")
         advanceUntilIdle()
-        val retry = assertNotNull(vm.failureSheet.value?.onRetry)
+        val old = assertNotNull(vm.visibleFailure.first())
+        old.onDismiss()
+        advanceUntilIdle()
+        router.skipDelivery = false
+        old.onDismiss()
+        assertNotNull(old.onRetry).invoke()
+        advanceUntilIdle()
+        assertEquals(0, router.backCount)
+        val retry = assertNotNull(vm.visibleFailure.first()?.onRetry)
         assertNull(vm.state.value.progress)
         assertEquals(0, batch.get(testAccountKeyId)?.roundIndex)
-        router.skipDelivery = false
         vm.onScanned("same frame")
         advanceUntilIdle()
         assertTrue(router.replacedRoutes.isEmpty())

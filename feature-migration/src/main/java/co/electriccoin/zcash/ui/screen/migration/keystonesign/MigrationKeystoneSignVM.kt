@@ -134,14 +134,19 @@ class MigrationKeystoneSignVM(
     }
 
     private suspend fun initialRound(): SigningRound? {
-        val accountKey = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
-        val owner = checkNotNull(migrationWrites.captureSelected()?.takeIf { it.accountKey == accountKey })
+        // Bind loading controls to the exact plan before the first suspending lookup.
+        val owner = checkNotNull(migrationWrites.captureSelected())
         origin = owner
         viewModelScope.launch {
             migrationWrites.observeCurrent(owner).collect { if (!it) expireRound() }
         }
         val schedule = pendingSchedule.peek(owner.accountKey) ?: return null
-        return SigningRound(owner, schedule, pendingKeystonePczts.get(owner.accountKey)).also { activeRound = it }
+        val round = SigningRound(owner, schedule, pendingKeystonePczts.get(owner.accountKey))
+        activeRound = round
+        if (getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId() != owner.accountKey) {
+            throw MigrationPlanUnavailable()
+        }
+        return round
     }
 
     private fun showPreparationFailure(error: Throwable) {

@@ -63,7 +63,7 @@ abstract class MigrationSigningFixture {
             accountUuid = UUID.fromString("00000000-0000-0000-0000-000000000002")
         )
     protected val testAccountKeyId = testSdkAccount.accountUuid.toStorageKeyId()
-    private val testWalletAccount: WalletAccount =
+    protected val testWalletAccount: WalletAccount =
         mockk(relaxed = true) {
             every { sdkAccount } returns testSdkAccount
         }
@@ -562,6 +562,11 @@ class MigrationKeystoneSignNavigationTest : MigrationSigningFixture() {
     @Test
     fun backDuringPreparationAlsoRejectsTheCompletedQrOfTheSameRound() = runTest {
         val build = CompletableDeferred<Unit>()
+        val lookup = CompletableDeferred<Unit>()
+        coEvery { testGetSelectedWalletAccount() } coAnswers {
+            lookup.await()
+            testWalletAccount
+        }
         val delivery = CompletableDeferred<Unit>()
         val sdk = fakeSdk()
         coEvery { sdk.buildKeystoneSignBatchQrParts(any(), any(), any(), any()) } coAnswers {
@@ -575,6 +580,7 @@ class MigrationKeystoneSignNavigationTest : MigrationSigningFixture() {
         val collect = launch { vm.state.collect {} }
         runCurrent()
         assertNotNull(vm.state.value).onBack()
+        lookup.complete(Unit)
         build.complete(Unit)
         runCurrent()
         assertNotNull(rounds.get(testAccountKeyId))

@@ -30,6 +30,7 @@ import co.electriccoin.zcash.ui.screen.scan.ScanValidationState
 import co.electriccoin.zcash.ui.screen.scankeystone.model.ScanKeystoneState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
@@ -57,16 +58,26 @@ class MigrationKeystoneScanVM(
     val failureSheet = MutableStateFlow<MigrationTransferFailureState?>(null)
 
     private class Visit(val entryId: String)
-    private var visit: Visit? = null
+    private val visits = MutableStateFlow<Visit?>(null)
+    private val visit get() = visits.value
+    internal val visibleFailure = combine(visits, failureSheet) { from, sheet ->
+        if (from == null || sheet == null) return@combine null
+        fun allowed() = visit === from && failureSheet.value === sheet
+        sheet.copy(
+            onRetry = sheet.onRetry?.let { retry -> { if (allowed()) retry() } },
+            onDismiss = { if (allowed()) sheet.onDismiss() },
+        )
+    }
+
     private var closing: Visit? = null
 
     internal fun beginVisit(entryId: String) {
         closing = null
-        visit = Visit(entryId)
+        visits.value = Visit(entryId)
     }
 
     internal fun endVisit() {
-        visit = null
+        visits.value = null
         closing = null
     }
 
@@ -183,10 +194,7 @@ class MigrationKeystoneScanVM(
         failureSheet.value = MigrationTransferFailureState(
             message = stringRes(DesignR.string.migrationKeystoneScan_firmwareUnsupported),
             onRetry = null,
-            onDismiss = {
-                failureSheet.value = null
-                onBack()
-            },
+            onDismiss = ::onBack,
         )
         return false
     }
@@ -270,10 +278,7 @@ class MigrationKeystoneScanVM(
                         }
                     },
                 onRetry = { failureSheet.value = null },
-                onDismiss = {
-                    failureSheet.value = null
-                    onBack()
-                },
+                onDismiss = ::onBack,
             )
         }
     }
@@ -296,9 +301,10 @@ class MigrationKeystoneScanVM(
     fun onBack() {
         val started = visit ?: return
         closing = started
-        visit = null
+        visits.value = null
         val exit = navigationRouter.queueFromVisit(viewModelScope, started.entryId, { closing === started }) {
             closing = null
+            failureSheet.value = null
             if (lostOwner) NavigationCommand.BackToRoot else NavigationCommand.Back
         }
         viewModelScope.launch {

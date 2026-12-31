@@ -35,7 +35,7 @@ fun MigrationKeystoneScanScreen(args: MigrationKeystoneScanArgs, entryId: String
     val snackbarHostState = remember { SnackbarHostState() }
     val validationState by vm.validationState.collectAsStateWithLifecycle()
     val state by vm.state.collectAsStateWithLifecycle()
-    val failureSheet by vm.failureSheet.collectAsStateWithLifecycle()
+    val failureSheet by vm.visibleFailure.collectAsStateWithLifecycle(initialValue = null)
 
     LifecycleResumeEffect(vm, entryId) {
         vm.beginVisit(entryId)
