@@ -44517,7 +44517,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..0be6e7ea0 100644
+index 7b9af8bf7..79b9f958e 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -42 +41,0 @@
@@ -44915,7 +44915,7 @@ index 7b9af8bf7..0be6e7ea0 100644
 +    <string name="restore_scan_start">El escaneo empezará en el bloque %1$s. Es posible que el saldo no incluya pagos anteriores.</string>
 +    <string name="torSettingsSheet_msg">Tor oculta tu dirección IP a los servidores mientras recuperas tu billetera. La sincronización puede tardar más. Usa Tor solo donde esté permitido.</string>
 +    <string name="torSettingsSheet_desc">Usar Tor durante y después de la recuperación. Puedes cambiarlo en los ajustes avanzados.</string>
-+    <string name="resync_bd_estimation_message">Elegiste %1$s (bloque %2$s). La billetera puede ajustar este bloque. La resincronización no puede comenzar antes del inicio del escaneo original.</string>
++    <string name="resync_bd_estimation_message">El inicio estimado del escaneo es en %1$s (bloque %2$s). La billetera puede ajustar este bloque. La resincronización no puede comenzar antes del inicio del escaneo original.</string>
 @@ -622,2 +648,2 @@
 -    <string name="resyncWallet_dateInfo">A menos que especifiques lo contrario a continuación, Zodl se resincronizará desde la fecha mostrada.</string>
 -    <string name="confirm_resync_info">Tu billetera se resincronizará desde %1$s (%2$s bloques). Usa el botón de abajo si deseas cambiarlo.</string>
@@ -45421,7 +45421,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..3a55d1c79 100644
+index f41234151..9d650edf6 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -17 +17 @@
@@ -45844,7 +45844,7 @@ index f41234151..3a55d1c79 100644
 +    <string name="restore_scan_start">Start scanning at block %1$s. Earlier payments may be missing from your balance.</string>
 +    <string name="torSettingsSheet_msg">Tor hides your IP address from wallet servers while you recover your wallet. Sync can take longer. Use Tor only where permitted.</string>
 +    <string name="torSettingsSheet_desc">Use Tor during and after recovery. You can change this in Advanced Settings.</string>
-+    <string name="resync_bd_estimation_message">You selected %1$s (block %2$s). The wallet may adjust this block. Resync cannot go back further than the start of the original scan.</string>
++    <string name="resync_bd_estimation_message">The estimated scan starts in %1$s (block %2$s). The wallet may adjust this block. Resync cannot go back further than the start of the original scan.</string>
 @@ -663,3 +673,3 @@
 -        balance.\n\nUnless you specify otherwise below, Zodl will resync from the date displayed.</string>
 -    <string name="resyncWallet_dateInfo">Unless you specify otherwise below, Zodl will resync from the date displayed.</string>
@@ -146387,10 +146387,10 @@ index 000000000..80b5cf514
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/resync/ResyncScreenTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/resync/ResyncScreenTest.kt
 new file mode 100644
-index 000000000..55f4b8df0
+index 000000000..3e1cc6a51
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/resync/ResyncScreenTest.kt
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,82 @@
 +package co.electriccoin.zcash.ui.screen.resync
 +
 +import androidx.compose.runtime.collectAsState
@@ -146406,6 +146406,9 @@ index 000000000..55f4b8df0
 +import co.electriccoin.zcash.ui.common.usecase.ConfirmResyncUseCase
 +import co.electriccoin.zcash.ui.common.usecase.GetResyncDataFromHeightUseCase
 +import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.screen.common.EstimatedBlockHeightView
++import co.electriccoin.zcash.ui.screen.resync.estimation.ResyncEstimationArgs
++import co.electriccoin.zcash.ui.screen.resync.estimation.ResyncEstimationVM
 +import co.electriccoin.zcash.ui.screen.resync.confirm.ResyncConfirmVM
 +import co.electriccoin.zcash.ui.screen.resync.confirm.ResyncConfirmView
 +import io.mockk.coEvery
@@ -146427,6 +146430,23 @@ index 000000000..55f4b8df0
 +class ResyncScreenTest {
 +    @get:Rule
 +    val compose = createComposeRule()
++
++    @Test
++    fun checkpointMonthIsLabeledAsAnEstimate() {
++        val date = mockk<GetResyncDataFromHeightUseCase>()
++        coEvery { date(any()) } returns YearMonth.of(2026, 10)
++        val vm = ResyncEstimationVM(
++            ResyncEstimationArgs("fixture", 3535130L), mockk(), mockk(), date, mockk(), mockk()
++        )
++        try {
++            compose.setContent {
++                ZcashTheme { vm.state.collectAsState().value.content?.let { EstimatedBlockHeightView(it) } }
++            }
++            compose.onNodeWithText("estimated scan starts", substring = true).assertIsDisplayed()
++        } finally {
++            vm.viewModelScope.cancel()
++        }
++    }
 +
 +    @Test
 +    fun storedBirthdayIsPresentedAsARequestAndCannotChangeDuringRewind() {

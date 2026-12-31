@@ -13,6 +13,9 @@ import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.common.usecase.ConfirmResyncUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetResyncDataFromHeightUseCase
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
+import co.electriccoin.zcash.ui.screen.common.EstimatedBlockHeightView
+import co.electriccoin.zcash.ui.screen.resync.estimation.ResyncEstimationArgs
+import co.electriccoin.zcash.ui.screen.resync.estimation.ResyncEstimationVM
 import co.electriccoin.zcash.ui.screen.resync.confirm.ResyncConfirmVM
 import co.electriccoin.zcash.ui.screen.resync.confirm.ResyncConfirmView
 import io.mockk.coEvery
@@ -34,6 +37,23 @@ import kotlin.test.Test
 class ResyncScreenTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun checkpointMonthIsLabeledAsAnEstimate() {
+        val date = mockk<GetResyncDataFromHeightUseCase>()
+        coEvery { date(any()) } returns YearMonth.of(2026, 10)
+        val vm = ResyncEstimationVM(
+            ResyncEstimationArgs("fixture", 3535130L), mockk(), mockk(), date, mockk(), mockk()
+        )
+        try {
+            compose.setContent {
+                ZcashTheme { vm.state.collectAsState().value.content?.let { EstimatedBlockHeightView(it) } }
+            }
+            compose.onNodeWithText("estimated scan starts", substring = true).assertIsDisplayed()
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
 
     @Test
     fun storedBirthdayIsPresentedAsARequestAndCannotChangeDuringRewind() {
