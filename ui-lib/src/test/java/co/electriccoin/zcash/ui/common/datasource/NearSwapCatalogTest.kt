@@ -16,6 +16,7 @@ import co.electriccoin.zcash.ui.common.model.near.QuoteRequest
 import co.electriccoin.zcash.ui.common.model.near.QuoteResponseDto
 import co.electriccoin.zcash.ui.common.model.near.SwapStatusResponseDto
 import co.electriccoin.zcash.ui.common.model.near.SwapType
+import co.electriccoin.zcash.ui.common.model.resolveSelection
 import co.electriccoin.zcash.ui.common.provider.NearApiProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import io.mockk.coEvery
@@ -68,6 +69,20 @@ class NearSwapCatalogTest {
         for (order in listOf(rows, rows.reversed())) {
             coEvery { nearApiProvider.getSupportedTokens() } returns order
             assertEquals(listOf(omni.assetId), dataSource.getSupportedTokens().map { it.assetId })
+        }
+    }
+
+    @Test
+    fun equivalentProviderRowsKeepOneSelectablePricedAsset() = runBlocking {
+        val btc = NearTokenDto(bitcoin.assetId, 8, "btc", "BTC", BigDecimal.ONE)
+        val alias = btc.copy(symbol = "btc")
+        val missing = alias.copy(price = null)
+        for (rows in listOf(listOf(btc, alias), listOf(missing, btc), listOf(btc, missing))) {
+            coEvery { nearApiProvider.getSupportedTokens() } returns rows
+            val assets = dataSource.getSupportedTokens()
+            val selected = assets.single()
+            assertEquals(BigDecimal.ONE, selected.usdPrice)
+            assertEquals(selected, assets.resolveSelection(selected))
         }
     }
 
