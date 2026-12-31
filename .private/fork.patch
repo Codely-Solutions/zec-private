@@ -62555,10 +62555,12 @@ index 000000000..713683319
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CopyToClipboardUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CopyToClipboardUseCase.kt
-index 8f2c7efe7..97c5c532d 100644
+index 8f2c7efe7..c2d054d28 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CopyToClipboardUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CopyToClipboardUseCase.kt
-@@ -19,8 +18,0 @@ class CopyToClipboardUseCase(
+@@ -12,0 +13 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
+@@ -19,8 +19,0 @@ class CopyToClipboardUseCase(
 -    private val extraIsSensitive: String
 -        get() =
 -            if (AndroidApiVersion.isAtLeastTiramisu) {
@@ -62567,42 +62569,34 @@ index 8f2c7efe7..97c5c532d 100644
 -                "android.content.extra.IS_SENSITIVE"
 -            }
 -
-@@ -35,0 +28,27 @@ class CopyToClipboardUseCase(
+@@ -35,0 +29,19 @@ class CopyToClipboardUseCase(
 +        copyWithMetadata(value, PersistableBundle())
 +    }
 +
 +    internal fun copyWithMetadata(value: String, metadata: PersistableBundle): Boolean {
-+        val copied = try {
-+            writeClip(value, metadata)
-+            true
-+        } catch (_: SecurityException) {
-+            false
-+        }
-+        showFeedback(copied)
++        val copied = runCatchingRecoverable { writeClip(value, metadata) }.isSuccess
++        // Feedback is optional. Profile or toast service failures must not skip recovery cleanup.
++        runCatchingRecoverable { showFeedback(copied) }
 +        return copied
 +    }
 +
 +    private fun showFeedback(copied: Boolean) {
-+        try {
-+            if (!copied) {
-+                Toast.makeText(context, R.string.recovery_copy_failed, Toast.LENGTH_SHORT).show()
-+            } else if (needsManualClipboardToast) {
-+                Toast.makeText(context, R.string.general_copied_to_clipboard, Toast.LENGTH_SHORT).show()
-+            }
-+        } catch (_: SecurityException) {
-+            // Denied feedback must not prevent cleanup of a successful recovery copy.
++        if (!copied) {
++            Toast.makeText(context, R.string.recovery_copy_failed, Toast.LENGTH_SHORT).show()
++        } else if (needsManualClipboardToast) {
++            Toast.makeText(context, R.string.general_copied_to_clipboard, Toast.LENGTH_SHORT).show()
 +        }
 +    }
 +
 +    private fun writeClip(value: String, metadata: PersistableBundle) {
-@@ -41 +60 @@ class CopyToClipboardUseCase(
+@@ -41 +53 @@ class CopyToClipboardUseCase(
 -                    description.extras = PersistableBundle().apply { putBoolean(extraIsSensitive, true) }
 +                    description.markWalletCopySensitive(metadata)
-@@ -51,3 +69,0 @@ class CopyToClipboardUseCase(
+@@ -51,3 +62,0 @@ class CopyToClipboardUseCase(
 -        if (needsManualClipboardToast) {
 -            Toast.makeText(context, R.string.general_copied_to_clipboard, Toast.LENGTH_SHORT).show()
 -        }
-@@ -55,0 +72,10 @@ class CopyToClipboardUseCase(
+@@ -55,0 +65,10 @@ class CopyToClipboardUseCase(
 +
 +internal fun ClipDescription.markWalletCopySensitive(metadata: PersistableBundle? = extras) {
 +    val flag =
@@ -75490,6 +75484,18 @@ index 565c9cbee..9a6cc4ff9 100644
 +            Spacer(Modifier.height(8.dp))
 +            ZashiButton(it, modifier = Modifier.fillMaxWidth())
 +        }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/EstimatedBlockHeightState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/EstimatedBlockHeightState.kt
+index a8fa9f511..bda9637b9 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/EstimatedBlockHeightState.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/EstimatedBlockHeightState.kt
+@@ -21,0 +22,7 @@ data class EstimatedBlockHeightState(
++
++internal fun copyHeightButton(height: Long, copy: (String) -> Unit) =
++    ButtonState(
++        text = stringRes(co.electriccoin.zcash.ui.design.R.string.receive_copy),
++        icon = R.drawable.ic_copy,
++        onClick = { copy(height.toString()) },
++    )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/LceRenderer.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/LceRenderer.kt
 index 45598f590..528d057cf 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/LceRenderer.kt
@@ -75608,6 +75614,25 @@ index 32493930f..b0ccbbfe0 100644
 +                    }
 +                }
 +            }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/estimation/HWEstimationVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/estimation/HWEstimationVM.kt
+index caf69fa83..c778cc921 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/estimation/HWEstimationVM.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/estimation/HWEstimationVM.kt
+@@ -18 +18 @@ import co.electriccoin.zcash.ui.design.component.IconButtonState
+-import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
+@@ -20,0 +21 @@ import co.electriccoin.zcash.ui.screen.common.EstimatedBlockHeightState
++import co.electriccoin.zcash.ui.screen.common.copyHeightButton
+@@ -34,0 +36 @@ class HWEstimationVM(
++    private val copyToClipboard: CopyToClipboardUseCase,
+@@ -64,6 +66 @@ class HWEstimationVM(
+-        copyButton =
+-            ButtonState(
+-                text = stringRes(co.electriccoin.zcash.ui.design.R.string.receive_copy),
+-                icon = R.drawable.ic_copy,
+-                onClick = {},
+-            ),
++        copyButton = copyHeightButton(args.blockHeight, copyToClipboard::invoke),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/height/HWHeightVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/height/HWHeightVM.kt
 index 5c54cac5d..552f804c3 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/height/HWHeightVM.kt
@@ -87455,10 +87480,27 @@ index 9cbc8ff3e..000000000
 -    val restore: ButtonState,
 -)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationVM.kt
-index d974d3788..649effca4 100644
+index d974d3788..3e463a1d4 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationVM.kt
-@@ -58 +58 @@ class RestoreEstimationVM(
+@@ -12,0 +13 @@ import co.electriccoin.zcash.ui.screen.common.EstimatedBlockHeightState
++import co.electriccoin.zcash.ui.screen.common.copyHeightButton
+@@ -37,6 +38 @@ class RestoreEstimationVM(
+-            copyButton =
+-                ButtonState(
+-                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.receive_copy),
+-                    icon = R.drawable.ic_copy,
+-                    onClick = ::onCopyClick
+-                ),
++            copyButton = copyHeightButton(args.blockHeight, copyToClipboard::invoke),
+@@ -51,6 +46,0 @@ class RestoreEstimationVM(
+-    private fun onCopyClick() {
+-        copyToClipboard(
+-            value = args.blockHeight.toString()
+-        )
+-    }
+-
+@@ -58 +48 @@ class RestoreEstimationVM(
 -        navigationRouter.forward(RestoreTorArgs(seed = args.seed.trim(), blockHeight = args.blockHeight))
 +        navigationRouter.forward(RestoreTorArgs(sessionId = args.sessionId, blockHeight = args.blockHeight))
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationView.kt
@@ -88650,27 +88692,44 @@ index d54443e9d..6b139c65c 100644
 +                }
 +            }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/estimation/ResyncEstimationVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/estimation/ResyncEstimationVM.kt
-index 5d712be93..ab66fd82f 100644
+index 5d712be93..8b63b2435 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/estimation/ResyncEstimationVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/estimation/ResyncEstimationVM.kt
 @@ -7,0 +8 @@ import co.electriccoin.zcash.ui.common.model.LceState
 +import co.electriccoin.zcash.ui.common.model.exitOnLoadFailure
 @@ -8,0 +10 @@ import co.electriccoin.zcash.ui.common.model.groupLce
 +import co.electriccoin.zcash.ui.common.model.guardLoading
-@@ -54 +56,3 @@ class ResyncEstimationVM(
+@@ -24,0 +27 @@ import co.electriccoin.zcash.ui.screen.common.EstimatedBlockHeightState
++import co.electriccoin.zcash.ui.screen.common.copyHeightButton
+@@ -54 +57,3 @@ class ResyncEstimationVM(
 -        }.withLce(groupLce(initLce, confirmLce), errorStateMapper::mapToState)
 +        }.withLce(groupLce(initLce, confirmLce)) { error ->
 +            errorStateMapper.mapToState(error.exitOnLoadFailure(initLce, ::onBack))
 +        }
-@@ -110,2 +114,2 @@ class ResyncEstimationVM(
+@@ -89,6 +94 @@ class ResyncEstimationVM(
+-            copyButton =
+-                ButtonState(
+-                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.receive_copy),
+-                    icon = R.drawable.ic_copy,
+-                    onClick = ::onCopyClick
+-                ),
++            copyButton = copyHeightButton(args.blockHeight, copyToClipboard::invoke),
+@@ -103,6 +102,0 @@ class ResyncEstimationVM(
+-    private fun onCopyClick() {
+-        copyToClipboard(
+-            value = args.blockHeight.toString()
+-        )
+-    }
+-
+@@ -110,2 +104,2 @@ class ResyncEstimationVM(
 -        confirmLce.execute {
 -            confirmResync(BlockHeight.new(args.blockHeight))
 +        confirmLce.guardLoading {
 +            confirmLce.execute { check(confirmResync(BlockHeight.new(args.blockHeight))) }
-@@ -114 +118 @@ class ResyncEstimationVM(
+@@ -114 +108 @@ class ResyncEstimationVM(
 -    private fun onInfoClick() = navigationRouter.forward(HeightInfoArgs)
 +    private fun onInfoClick() = confirmLce.guardLoading { navigationRouter.forward(HeightInfoArgs) }
-@@ -116 +120 @@ class ResyncEstimationVM(
+@@ -116 +110 @@ class ResyncEstimationVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() = confirmLce.guardLoading { navigationRouter.back() }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/height/ResyncHeightScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/height/ResyncHeightScreen.kt
@@ -129122,10 +129181,10 @@ index 000000000..cd3bfb9aa
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/RecoveryClipboardWriteTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/RecoveryClipboardWriteTest.kt
 new file mode 100644
-index 000000000..2594f2306
+index 000000000..ec525b0af
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/RecoveryClipboardWriteTest.kt
-@@ -0,0 +1,99 @@
+@@ -0,0 +1,110 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import android.content.ClipData
@@ -129215,6 +129274,17 @@ index 000000000..2594f2306
 +        CopyToClipboardUseCase(context)("fake address")
 +        verify(exactly = 1) { failure.show() }
 +        verify(exactly = 0) { toast.show() }
++    }
++
++    @Test
++    fun interruptedSystemServicesDoNotConfuseCopyFeedbackWithWriteSuccess() {
++        val copy = CopyToClipboardUseCase(context)
++        every { toast.show() } throws IllegalStateException("feedback unavailable")
++        assertTrue(copy.copyWithMetadata("fake recovery", PersistableBundle()))
++        every { clipboard.setPrimaryClip(any()) } throws IllegalStateException("clipboard unavailable")
++        assertFalse(copy.copyWithMetadata("fake height", PersistableBundle()))
++        verify(exactly = 1) { toast.show() }
++        verify(exactly = 1) { failure.show() }
 +    }
 +
 +    @Test
@@ -135536,64 +135606,129 @@ index 000000000..5e7424826
 +        }
 +    }
 +}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/common/EstimatedHeightCopyTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/common/EstimatedHeightCopyTest.kt
+new file mode 100644
+index 000000000..582814601
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/common/EstimatedHeightCopyTest.kt
+@@ -0,0 +1,44 @@
++package co.electriccoin.zcash.ui.screen.common
++
++import android.content.ClipData
++import android.content.ClipboardManager
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
++import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.screen.restore.estimation.RestoreEstimationArgs
++import co.electriccoin.zcash.ui.screen.restore.estimation.RestoreEstimationVM
++import io.mockk.mockk
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import kotlin.test.assertEquals
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34], qualifiers = "en-rUS-w360dp-h640dp-port")
++class EstimatedHeightCopyTest {
++    @get:Rule
++    val compose = createComposeRule()
++
++    @Test
++    fun copyReplacesThePreviousClipWithPlainHeightDigits() {
++        val context = RuntimeEnvironment.getApplication()
++        val clipboard = checkNotNull(context.getSystemService(ClipboardManager::class.java))
++        clipboard.setPrimaryClip(ClipData.newPlainText("", "old value"))
++        val vm = RestoreEstimationVM(
++            RestoreEstimationArgs("synthetic", 2_500_000L), mockk(), CopyToClipboardUseCase(context)
++        )
++        compose.setContent { ZcashTheme { EstimatedBlockHeightView(vm.state.value) } }
++        compose.onNodeWithText("Copy").performScrollTo().assertIsDisplayed().performClick()
++        compose.runOnIdle {
++            assertEquals("2500000", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
++            clipboard.clearPrimaryClip()
++        }
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt
-index 34f86a64f..5a3b49d63 100644
+index 34f86a64f..24d72246a 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt
 @@ -3,0 +4 @@ import cash.z.ecc.android.sdk.model.BlockHeight
 +import co.electriccoin.zcash.ui.common.model.VersionInfo
-@@ -60,3 +61,3 @@ class HWEnrollmentVMTest {
+@@ -25,0 +27 @@ import io.mockk.mockk
++import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
+@@ -60,3 +62,3 @@ class HWEnrollmentVMTest {
 -            HWWalletEnrollment.Keystone(ur = "ur:zcash-accounts/fixture"),
 -            HWWalletEnrollment.Ledger,
 -            HWWalletEnrollment.ViewOnly,
 +            HWWalletEnrollment.Keystone(scanId = "scan"),
 +            HWWalletEnrollment.Ledger("pair"),
 +            HWWalletEnrollment.ViewOnly("test"),
-@@ -67,2 +68,2 @@ class HWEnrollmentVMTest {
+@@ -67,2 +69,2 @@ class HWEnrollmentVMTest {
 -            HWWalletEnrollment.Keystone(ur = "ur:zcash-accounts/fixture"),
 -            HWWalletEnrollment.Ledger,
 +            HWWalletEnrollment.Keystone(scanId = "scan"),
 +            HWWalletEnrollment.Ledger("pair"),
-@@ -99,2 +100,2 @@ class HWEnrollmentVMTest {
+@@ -99,2 +101,2 @@ class HWEnrollmentVMTest {
 -        val keystone = brandingOf(HWWalletEnrollment.Keystone(ur = "ur"), viewOnlyContent)
 -        val ledger = brandingOf(HWWalletEnrollment.Ledger, viewOnlyContent)
 +        val keystone = brandingOf(HWWalletEnrollment.Keystone(scanId = "scan"), viewOnlyContent)
 +        val ledger = brandingOf(HWWalletEnrollment.Ledger("pair"), viewOnlyContent)
-@@ -124,2 +125,2 @@ class HWEnrollmentVMTest {
+@@ -124,2 +126,2 @@ class HWEnrollmentVMTest {
 -        val keystone = brandingOf(HWWalletEnrollment.Keystone(ur = "ur"), viewOnlyContent)
 -        val ledger = brandingOf(HWWalletEnrollment.Ledger, viewOnlyContent)
 +        val keystone = brandingOf(HWWalletEnrollment.Keystone(scanId = "scan"), viewOnlyContent)
 +        val ledger = brandingOf(HWWalletEnrollment.Ledger("pair"), viewOnlyContent)
-@@ -138 +139 @@ class HWEnrollmentVMTest {
+@@ -138 +140 @@ class HWEnrollmentVMTest {
 -        assertSame(viewOnlyBranding, brandingOf(HWWalletEnrollment.ViewOnly, viewOnlyContent))
 +        assertSame(viewOnlyBranding, brandingOf(HWWalletEnrollment.ViewOnly("test"), viewOnlyContent))
-@@ -155 +156 @@ class HWEnrollmentVMTest {
+@@ -155 +157 @@ class HWEnrollmentVMTest {
 -            val vm = newOrActiveVM(HWWalletEnrollment.ViewOnly, createAccount, navigationRouter)
 +            val vm = newOrActiveVM(HWWalletEnrollment.ViewOnly("test"), createAccount, navigationRouter)
-@@ -172,0 +174 @@ class HWEnrollmentVMTest {
+@@ -172,0 +175 @@ class HWEnrollmentVMTest {
 +                assertEquals(R.string.keystone_addHWWallet_connectNew, state.newDevice.text.resourceId())
-@@ -188 +190,3 @@ class HWEnrollmentVMTest {
+@@ -188 +191,3 @@ class HWEnrollmentVMTest {
 -                assertNotNull(vm.state.value.content).activeDevice.onClick()
 +                val scan = assertNotNull(vm.state.value.content).activeDevice
 +                assertEquals(R.string.keystone_addHWWallet_connectActive, scan.text.resourceId())
 +                scan.onClick()
-@@ -252,2 +256,2 @@ class HWEnrollmentVMTest {
+@@ -252,2 +257,2 @@ class HWEnrollmentVMTest {
 -                        HWWalletEnrollment.Ledger -> R.drawable.ic_ledger_wordmark
 -                        HWWalletEnrollment.ViewOnly -> null
 +                        is HWWalletEnrollment.Ledger -> R.drawable.ic_ledger_wordmark
 +                        is HWWalletEnrollment.ViewOnly -> null
-@@ -271 +275 @@ class HWEnrollmentVMTest {
+@@ -271 +276 @@ class HWEnrollmentVMTest {
 -        val viewOnly = assertNotNull(dateVM(HWWalletEnrollment.ViewOnly, readyUseCase()).state.value.content)
 +        val viewOnly = assertNotNull(dateVM(HWWalletEnrollment.ViewOnly("test"), readyUseCase()).state.value.content)
-@@ -286 +290,2 @@ class HWEnrollmentVMTest {
+@@ -286 +291,2 @@ class HWEnrollmentVMTest {
 -        val selection = assertNotNull(dateVM(HWWalletEnrollment.ViewOnly, readyUseCase()).state.value.content).selection
 +        val vm = dateVM(HWWalletEnrollment.ViewOnly("test"), readyUseCase())
 +        val selection = assertNotNull(vm.state.value.content).selection
-@@ -318 +323,2 @@ class HWEnrollmentVMTest {
+@@ -296 +302,3 @@ class HWEnrollmentVMTest {
+-                val vm = estimationVM(enrollment, createAccount)
++                val copy = mockk<CopyToClipboardUseCase>(relaxed = true)
++                val router = mockk<NavigationRouter>(relaxed = true)
++                val vm = estimationVM(enrollment, createAccount, router, copy)
+@@ -299,0 +308,7 @@ class HWEnrollmentVMTest {
++                state.copyButton.onClick()
++                runCurrent()
++                verify(exactly = 1) { copy("2500000") }
++                verify(exactly = 0) { router.forward(any()) }
++                verify(exactly = 0) { router.back() }
++                verify(exactly = 0) { router.backToRoot() }
++                coVerify(exactly = 0) { createAccount.invoke(any(), any()) }
+@@ -318 +333,2 @@ class HWEnrollmentVMTest {
 -                assertNotNull(vm.state.value.content).blockHeight.onValueChange(heightText("1"))
 +                val field = assertNotNull(vm.state.value.content).blockHeight
 +                field.onValueChange(heightText(VALID_HEIGHT))
-@@ -320 +326,12 @@ class HWEnrollmentVMTest {
+@@ -320 +336,12 @@ class HWEnrollmentVMTest {
 -                assertFalse(assertNotNull(vm.state.value.content).primaryButton.isEnabled)
 +                val previous = assertNotNull(vm.state.value.content).primaryButton
 +                for (invalid in listOf("1", "2500000.5", "4294967296", "18446744073712051616")) {
@@ -135607,9 +135742,9 @@ index 34f86a64f..5a3b49d63 100644
 +                    runCurrent()
 +                }
 +                coVerify(exactly = 0) { createAccount.invoke(enrollment, any()) }
-@@ -325,0 +343 @@ class HWEnrollmentVMTest {
+@@ -325,0 +353 @@ class HWEnrollmentVMTest {
 +                assertFalse(valid.blockHeight.isError)
-@@ -385,0 +404,21 @@ class HWEnrollmentVMTest {
+@@ -385,0 +414,21 @@ class HWEnrollmentVMTest {
 +    fun earliestHeightFillsTheFieldAndRequiresConfirmation() =
 +        runTest {
 +            val earliest = VersionInfo.NETWORK.saplingActivationHeight
@@ -135631,7 +135766,7 @@ index 34f86a64f..5a3b49d63 100644
 +        }
 +
 +    @Test
-@@ -397,0 +437,8 @@ class HWEnrollmentVMTest {
+@@ -397,0 +447,8 @@ class HWEnrollmentVMTest {
 +                ready.blockHeight.onValueChange(heightText("2600000"))
 +                assertNotNull(ready.earliestHeightButton).onClick()
 +                runCurrent()
@@ -135640,6 +135775,10 @@ index 34f86a64f..5a3b49d63 100644
 +                assertFalse(assertNotNull(active.earliestHeightButton).isEnabled)
 +                assertEquals(ready.blockHeight.innerState, active.blockHeight.innerState)
 +                ready.primaryButton.onClick()
+@@ -451,0 +509 @@ class HWEnrollmentVMTest {
++        copy: CopyToClipboardUseCase = mockk(relaxed = true),
+@@ -452,0 +511 @@ class HWEnrollmentVMTest {
++        copyToClipboard = copy,
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt
 index 514e2b2bc..461cac93f 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt

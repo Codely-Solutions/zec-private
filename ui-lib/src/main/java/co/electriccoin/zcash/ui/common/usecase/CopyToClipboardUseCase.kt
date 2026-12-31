@@ -10,6 +10,7 @@ import android.widget.Toast
 import co.electriccoin.zcash.spackle.AndroidApiVersion
 import co.electriccoin.zcash.spackle.getSystemService
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 
@@ -29,25 +30,17 @@ class CopyToClipboardUseCase(
     }
 
     internal fun copyWithMetadata(value: String, metadata: PersistableBundle): Boolean {
-        val copied = try {
-            writeClip(value, metadata)
-            true
-        } catch (_: SecurityException) {
-            false
-        }
-        showFeedback(copied)
+        val copied = runCatchingRecoverable { writeClip(value, metadata) }.isSuccess
+        // Feedback is optional. Profile or toast service failures must not skip recovery cleanup.
+        runCatchingRecoverable { showFeedback(copied) }
         return copied
     }
 
     private fun showFeedback(copied: Boolean) {
-        try {
-            if (!copied) {
-                Toast.makeText(context, R.string.recovery_copy_failed, Toast.LENGTH_SHORT).show()
-            } else if (needsManualClipboardToast) {
-                Toast.makeText(context, R.string.general_copied_to_clipboard, Toast.LENGTH_SHORT).show()
-            }
-        } catch (_: SecurityException) {
-            // Denied feedback must not prevent cleanup of a successful recovery copy.
+        if (!copied) {
+            Toast.makeText(context, R.string.recovery_copy_failed, Toast.LENGTH_SHORT).show()
+        } else if (needsManualClipboardToast) {
+            Toast.makeText(context, R.string.general_copied_to_clipboard, Toast.LENGTH_SHORT).show()
         }
     }
 

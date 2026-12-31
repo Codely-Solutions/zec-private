@@ -90,6 +90,17 @@ class RecoveryClipboardWriteTest {
     }
 
     @Test
+    fun interruptedSystemServicesDoNotConfuseCopyFeedbackWithWriteSuccess() {
+        val copy = CopyToClipboardUseCase(context)
+        every { toast.show() } throws IllegalStateException("feedback unavailable")
+        assertTrue(copy.copyWithMetadata("fake recovery", PersistableBundle()))
+        every { clipboard.setPrimaryClip(any()) } throws IllegalStateException("clipboard unavailable")
+        assertFalse(copy.copyWithMetadata("fake height", PersistableBundle()))
+        verify(exactly = 1) { toast.show() }
+        verify(exactly = 1) { failure.show() }
+    }
+
+    @Test
     fun deniedProfileCheckPreservesWriteResultForRecoveryCleanup() {
         every { userManager.isAdminUser } throws SecurityException("fake denial")
         assertTrue(CopyToClipboardUseCase(context).copyWithMetadata("fake text", PersistableBundle()))

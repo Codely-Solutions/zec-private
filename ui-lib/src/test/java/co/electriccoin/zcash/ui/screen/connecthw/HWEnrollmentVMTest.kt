@@ -24,6 +24,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -298,10 +299,19 @@ class HWEnrollmentVMTest {
         runTest {
             enrollments.forEach { enrollment ->
                 val createAccount = readyUseCase()
-                val vm = estimationVM(enrollment, createAccount)
+                val copy = mockk<CopyToClipboardUseCase>(relaxed = true)
+                val router = mockk<NavigationRouter>(relaxed = true)
+                val vm = estimationVM(enrollment, createAccount, router, copy)
                 collect { vm.state.collect { } }
 
                 val state = assertNotNull(vm.state.value.content)
+                state.copyButton.onClick()
+                runCurrent()
+                verify(exactly = 1) { copy("2500000") }
+                verify(exactly = 0) { router.forward(any()) }
+                verify(exactly = 0) { router.back() }
+                verify(exactly = 0) { router.backToRoot() }
+                coVerify(exactly = 0) { createAccount.invoke(any(), any()) }
                 assertEquals(brandingOf(enrollment, viewOnlyContent).connect, state.primaryButton.text)
                 state.primaryButton.onClick()
                 runCurrent()
@@ -496,7 +506,9 @@ class HWEnrollmentVMTest {
         enrollment: HWWalletEnrollment,
         createAccount: CreateHWWalletAccountUseCase,
         navigationRouter: NavigationRouter = mockk(relaxed = true),
+        copy: CopyToClipboardUseCase = mockk(relaxed = true),
     ) = HWEstimationVM(
+        copyToClipboard = copy,
         args = HWEstimationArgs(enrollment, ESTIMATED_HEIGHT),
         createHWWalletAccount = createAccount,
         navigationRouter = navigationRouter,

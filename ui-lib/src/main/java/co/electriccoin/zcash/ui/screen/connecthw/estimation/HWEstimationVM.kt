@@ -15,9 +15,10 @@ import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.IconButtonState
-import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 import co.electriccoin.zcash.ui.design.util.stringResByNumber
 import co.electriccoin.zcash.ui.screen.common.EstimatedBlockHeightState
+import co.electriccoin.zcash.ui.screen.common.copyHeightButton
 import co.electriccoin.zcash.ui.screen.connecthw.brandingOf
 import co.electriccoin.zcash.ui.screen.heightinfo.HeightInfoArgs
 import kotlinx.coroutines.flow.StateFlow
@@ -32,6 +33,7 @@ class HWEstimationVM(
     private val createHWWalletAccount: CreateHWWalletAccountUseCase,
     private val navigationRouter: NavigationRouter,
     private val errorStateMapper: ErrorMapperUseCase,
+    private val copyToClipboard: CopyToClipboardUseCase,
     viewOnlyContent: ViewOnlyContent,
 ) : ViewModel() {
     private val branding = brandingOf(args.enrollment, viewOnlyContent)
@@ -61,12 +63,7 @@ class HWEstimationVM(
             ),
         onBack = ::onBack,
         blockHeightText = stringResByNumber(args.blockHeight, 0),
-        copyButton =
-            ButtonState(
-                text = stringRes(co.electriccoin.zcash.ui.design.R.string.receive_copy),
-                icon = R.drawable.ic_copy,
-                onClick = {},
-            ),
+        copyButton = copyHeightButton(args.blockHeight, copyToClipboard::invoke),
         primaryButton =
             ButtonState(
                 text = branding.connect,

@@ -10,6 +10,7 @@ import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByNumber
 import co.electriccoin.zcash.ui.screen.common.EstimatedBlockHeightState
+import co.electriccoin.zcash.ui.screen.common.copyHeightButton
 import co.electriccoin.zcash.ui.screen.restore.info.SeedInfo
 import co.electriccoin.zcash.ui.screen.restore.tor.RestoreTorArgs
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,12 +35,7 @@ class RestoreEstimationVM(
                 ),
             onBack = ::onBack,
             blockHeightText = stringResByNumber(args.blockHeight, 0),
-            copyButton =
-                ButtonState(
-                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.receive_copy),
-                    icon = R.drawable.ic_copy,
-                    onClick = ::onCopyClick
-                ),
+            copyButton = copyHeightButton(args.blockHeight, copyToClipboard::invoke),
             primaryButton =
                 ButtonState(
                     text = stringRes(R.string.root_existingWallet_restore),
@@ -47,12 +43,6 @@ class RestoreEstimationVM(
                     hapticFeedbackType = HapticFeedbackType.Confirm
                 ),
         )
-
-    private fun onCopyClick() {
-        copyToClipboard(
-            value = args.blockHeight.toString()
-        )
-    }
 
     private fun onRestoreClick() {
         navigationRouter.forward(RestoreTorArgs(sessionId = args.sessionId, blockHeight = args.blockHeight))

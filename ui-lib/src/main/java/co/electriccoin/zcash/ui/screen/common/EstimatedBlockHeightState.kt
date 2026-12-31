@@ -19,3 +19,10 @@ data class EstimatedBlockHeightState(
     val copyButton: ButtonState,
     val primaryButton: ButtonState,
 )
+
+internal fun copyHeightButton(height: Long, copy: (String) -> Unit) =
+    ButtonState(
+        text = stringRes(co.electriccoin.zcash.ui.design.R.string.receive_copy),
+        icon = R.drawable.ic_copy,
+        onClick = { copy(height.toString()) },
+    )

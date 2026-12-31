@@ -24,6 +24,7 @@ import co.electriccoin.zcash.ui.design.util.stringResByNumber
 import co.electriccoin.zcash.ui.design.util.styledStringResource
 import co.electriccoin.zcash.ui.design.util.withStyle
 import co.electriccoin.zcash.ui.screen.common.EstimatedBlockHeightState
+import co.electriccoin.zcash.ui.screen.common.copyHeightButton
 import co.electriccoin.zcash.ui.screen.heightinfo.HeightInfoArgs
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -90,12 +91,7 @@ class ResyncEstimationVM(
                 ),
             onBack = ::onBack,
             blockHeightText = stringResByNumber(args.blockHeight, 0),
-            copyButton =
-                ButtonState(
-                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.receive_copy),
-                    icon = R.drawable.ic_copy,
-                    onClick = ::onCopyClick
-                ),
+            copyButton = copyHeightButton(args.blockHeight, copyToClipboard::invoke),
             primaryButton =
                 ButtonState(
                     text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_confirm),
@@ -103,12 +99,6 @@ class ResyncEstimationVM(
                     onClick = ::onConfirmClick,
                 ),
         )
-
-    private fun onCopyClick() {
-        copyToClipboard(
-            value = args.blockHeight.toString()
-        )
-    }
 
     private fun onConfirmClick() =
         confirmLce.guardLoading {
