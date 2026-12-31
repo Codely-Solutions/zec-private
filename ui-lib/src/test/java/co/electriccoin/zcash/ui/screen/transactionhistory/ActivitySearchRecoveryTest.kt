@@ -71,6 +71,28 @@ class ActivitySearchRecoveryTest {
     }
 
     @Test
+    fun slowSearchKeepsTheCurrentResultsAndRemovesTheNoticeWhenComplete() {
+        val pending = mutableStateOf(true)
+        val heading = ActivityHistoryItem.Header(stringRes("Today"))
+        compose.setContent {
+            val button = IconButtonState(icon = R.drawable.ic_transaction_filters, onClick = {})
+            ZcashTheme {
+                ActivityHistoryView(
+                    state = ActivityHistoryState.Data({}, button, listOf(heading), searchPending = pending.value),
+                    search = TextFieldState(stringRes("BTC"), onValueChange = {}),
+                    mainAppBarState = null,
+                )
+            }
+        }
+        val notice = compose.onNodeWithText("More results may appear", substring = true)
+        notice.assertIsDisplayed()
+        compose.onNodeWithText("BTC").assertIsDisplayed()
+        compose.runOnIdle { pending.value = false }
+        notice.assertDoesNotExist()
+        compose.onNodeWithText("BTC").assertIsDisplayed()
+    }
+
+    @Test
     fun pendingChipExposesSelectionOnTheControlThatTogglesIt() {
         val selection = mutableStateOf(emptyList<TransactionFilter>())
         compose.setContent {

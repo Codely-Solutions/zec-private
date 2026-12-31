@@ -30,6 +30,7 @@ sealed interface ActivityHistoryState {
         override val filterButton: IconButtonState,
         val items: List<ActivityHistoryItem>,
         val filtersId: String = UUID.randomUUID().toString(),
+        val searchPending: Boolean = false,
         override val retryMemoSearch: (() -> Unit)? = null,
         override val retryHistory: (() -> Unit)? = null,
     ) : ActivityHistoryState

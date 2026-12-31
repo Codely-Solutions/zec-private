@@ -174,6 +174,14 @@ fun ActivityHistoryView(
                 }
 
                 if (state is ActivityHistoryState.Data) {
+                    if (state.searchPending) {
+                        Text(
+                            text = stringResource(R.string.activity_more_matches),
+                            modifier = Modifier.padding(horizontal = ZashiDimensions.Spacing.spacing3xl),
+                            style = ZashiTypography.textSm,
+                            color = ZashiColors.Text.textSecondary,
+                        )
+                    }
                     DockedHeaderItem(
                         state = state,
                         lazyListState = lazyListState

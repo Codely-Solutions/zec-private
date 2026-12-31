@@ -112,7 +112,7 @@ class ActivityHistoryVM(
                         searchHash = searchHash,
                         retryMemoSearch = result.retryMemoSearch,
                         retryHistory = result.retryHistory,
-                    )
+                    ).copy(searchPending = result.searchPending)
                 }
             }
         }.flowOn(Dispatchers.Default)

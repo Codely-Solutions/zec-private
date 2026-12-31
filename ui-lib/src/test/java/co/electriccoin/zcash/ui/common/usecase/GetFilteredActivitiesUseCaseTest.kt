@@ -225,6 +225,7 @@ class GetFilteredActivitiesUseCaseTest {
         )
         val results = useCase.observe().produceIn(backgroundScope)
         assertEquals(ActivityResults(listOf(activity)), results.receive())
+        assertEquals(ActivityResults(listOf(activity), searchPending = true), results.receive())
         filters.applyFulltext("memo")
         assertEquals(ActivityResults(null), results.receive())
         assertEquals(ActivityResults(emptyList(), searchPending = true), results.receive())

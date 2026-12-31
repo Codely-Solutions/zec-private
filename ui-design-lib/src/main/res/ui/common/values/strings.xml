@@ -1549,6 +1549,7 @@
     <string name="activity_retry_memos">Try searching memos again</string>
     <string name="activity_memos_unavailable">Couldn’t check memos. You can retry without changing your search.</string>
     <string name="activity_search_minimum">Enter at least %1$d characters to search.</string>
+    <string name="activity_more_matches">More results may appear as contacts and memos load.</string>
     <string name="activity_search_pending">Some contacts or memos are still loading. Matches will appear here. You can also change or clear your search.</string>
     <string name="activity_incomplete_search">Search incomplete</string>
     <string name="activity_clear_filters">Clear search and filters</string>

@@ -94,21 +94,23 @@ class GetFilteredActivitiesUseCase(
     private val result = combine(filtered, search, hiddenBalances) { result, criteria, hidden ->
         val rows = result.rows
         if (rows.isNullOrEmpty() || criteria == null) return@combine result
-        val matches = rows.filter { matchesSearch(it, criteria, hidden) }
+        var pending = false
+        val matches = rows.filter { row ->
+            val matched = matchesSearch(row, criteria, hidden)
+            if (!matched && !pending && row is ActivityData.ByTransaction) {
+                pending = (criteria.names == null && row.transaction.recipient != null) ||
+                    (criteria.memos == null && row.transaction.memoCount > 0)
+            }
+            matched
+        }
         val retry = criteria.retry?.takeIf {
             rows.any { it is ActivityData.ByTransaction && it.transaction.memoCount > 0 }
         }
-        if (matches.isNotEmpty() || retry != null) return@combine result.copy(rows = matches, retryMemoSearch = retry)
-        // Delay an empty result only when a pending lookup could still add a match.
-        val pending = rows.any { row ->
-            row is ActivityData.ByTransaction &&
-                ((criteria.names == null && row.transaction.recipient != null) ||
-                    (criteria.memos == null && row.transaction.memoCount > 0))
-        }
-        result.copy(rows = matches, searchPending = pending)
+        result.copy(rows = matches, searchPending = pending, retryMemoSearch = retry)
     }.distinctUntilChanged().flowOn(Dispatchers.Default).transformLatest { result ->
-        if (result.searchPending) {
-            emit(ActivityResults(null))
+        if (result.searchPending && result.retryMemoSearch == null && result.retryHistory == null) {
+            // Keep known matches visible while slower lookups finish.
+            emit(if (result.rows.isNullOrEmpty()) ActivityResults(null) else result.copy(searchPending = false))
             delay(SEARCH_PROGRESS_DELAY_MS)
         }
         emit(result)

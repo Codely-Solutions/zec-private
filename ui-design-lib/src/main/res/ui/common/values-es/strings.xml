@@ -1430,6 +1430,7 @@
     <string name="activity_retry_memos">Volver a buscar en mensajes</string>
     <string name="activity_memos_unavailable">No se pudieron consultar los mensajes. Puedes reintentar sin cambiar la búsqueda.</string>
     <string name="activity_search_minimum">Escribe al menos %1$d caracteres para buscar.</string>
+    <string name="activity_more_matches">Pueden aparecer más resultados al cargar contactos y mensajes.</string>
     <string name="activity_search_pending">Todavía se están cargando contactos o mensajes. Los resultados aparecerán aquí. También puedes cambiar o borrar la búsqueda.</string>
     <string name="activity_incomplete_search">Búsqueda incompleta</string>
     <string name="activity_clear_filters">Borrar búsqueda y filtros</string>
