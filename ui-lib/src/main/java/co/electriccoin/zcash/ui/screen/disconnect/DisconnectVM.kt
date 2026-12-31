@@ -13,6 +13,8 @@ import co.electriccoin.zcash.ui.common.model.mutableLce
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.model.withLce
+import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
+import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
 import co.electriccoin.zcash.ui.common.usecase.DisconnectUseCase
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
@@ -195,7 +197,14 @@ class DisconnectVM(
         disconnectLce.execute {
             // Retry also passes through here. Revalidate before opening a system prompt.
             if (!hwAccount.matches(target.first())) return@execute
-            disconnect(hwAccount)
+            try {
+                disconnect(hwAccount)
+            } catch (_: BiometricsCancelledException) {
+                return@execute
+            } catch (_: BiometricsFailureException) {
+                // The approval prompt already explains the failure. No deletion was attempted.
+                return@execute
+            }
             if (accountKeyId == null) {
                 navigationRouter.backToRoot()
             } else {

@@ -13,6 +13,8 @@ import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
+import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
+import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
 import co.electriccoin.zcash.ui.common.usecase.DisconnectUseCase
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
@@ -126,6 +128,34 @@ class DisconnectVMTest {
             runCurrent()
             assertNull(assertNotNull(vm.state.value.content).confirmationDialog)
         }
+
+    @Test
+    fun anUnapprovedDisconnectStaysOnScreenWithoutOfferingSupportAndAllowsRetry() = runTest {
+        val account = ledger(isSelected = true)
+        val disconnect = mockk<DisconnectUseCase>()
+        val router = mockk<NavigationRouter>(relaxed = true)
+        val vm = vm(MutableStateFlow(account), disconnect, router)
+        collect(vm)
+
+        fun confirm() {
+            assertNotNull(vm.state.value.content).disconnectButton.onClick()
+            runCurrent()
+            assertNotNull(assertNotNull(vm.state.value.content).confirmationDialog).primaryAction.onClick()
+            runCurrent()
+        }
+
+        listOf(BiometricsCancelledException(), BiometricsFailureException()).forEach { failure ->
+            coEvery { disconnect(account) } throws failure
+            confirm()
+            assertNull(vm.state.value.error)
+            assertNull(vm.state.value.content?.confirmationDialog)
+            verify(exactly = 0) { router.backToRoot() }
+        }
+        coEvery { disconnect(account) } returns Unit
+        confirm()
+        coVerify(exactly = 3) { disconnect(account) }
+        verify(exactly = 1) { router.backToRoot() }
+    }
 
     @Test
     fun aFailedDisconnectOffersContactSupportAboveTheTryAgainButtonThatRetries() =
