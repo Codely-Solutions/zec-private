@@ -1,9 +1,8 @@
 package co.electriccoin.zcash.ui.common.usecase
 
-import cash.z.ecc.android.sdk.model.FiatCurrency
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
-import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
+import co.electriccoin.zcash.ui.common.wallet.failedAlternativeCurrency
 import co.electriccoin.zcash.ui.screen.exchangerateunavailable.ExchangeRateUnavailableArgs
 import co.electriccoin.zcash.ui.screen.send.Send
 
@@ -18,15 +17,10 @@ class NavigateToSendUseCase(
      */
     suspend operator fun invoke() {
         if (rejectIfSelectedAccountCannotSpend()) return
-        if (hasExchangeRateError()) {
+        if (exchangeRateRepository.state.value.failedAlternativeCurrency() != null) {
             navigationRouter.forward(Send(), ExchangeRateUnavailableArgs)
         } else {
             navigationRouter.forward(Send())
         }
-    }
-
-    private fun hasExchangeRateError(): Boolean {
-        val state = exchangeRateRepository.state.value as? ExchangeRateState.Data ?: return false
-        return state.error != null && state.expectedCurrency != FiatCurrency.USD
     }
 }

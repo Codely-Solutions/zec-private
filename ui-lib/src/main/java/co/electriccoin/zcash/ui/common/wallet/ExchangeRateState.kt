@@ -25,6 +25,10 @@ sealed interface ExchangeRateState {
     data object OptedOut : ExchangeRateState
 }
 
+internal fun ExchangeRateState.failedAlternativeCurrency(): FiatCurrency? =
+    (this as? ExchangeRateState.Data)?.takeIf { it.error != null && it.expectedCurrency != FiatCurrency.USD }
+        ?.expectedCurrency
+
 enum class ExchangeRateError {
     /** CMC responded successfully but the quote was missing, or no CMC key is configured. */
     CMC_EXCHANGE_RATE_UNAVAILABLE,

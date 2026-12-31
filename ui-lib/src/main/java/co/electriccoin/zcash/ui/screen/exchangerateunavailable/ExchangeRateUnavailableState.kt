@@ -8,7 +8,7 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 data class ExchangeRateUnavailableState(
     val title: StringResource,
     val subtitle: StringResource,
-    val switchToUsdButton: ButtonState,
+    val switchToUsdButton: ButtonState?,
     val continueInZecButton: ButtonState,
     override val onBack: () -> Unit,
 ) : ModalBottomSheetState {

@@ -345,7 +345,8 @@
     <string name="currencyConversion_refreshDesc">The rate is refreshed automatically and can also be refreshed manually.</string>
     <string name="tooltip_exchangeRate_title">Exchange rate unavailable</string>
     <string name="send_currencyUnavailable_title">%1$s conversion unavailable</string>
-    <string name="send_currencyUnavailable_desc">Live rates for %1$s can\'t be fetched right now. You can use USD as a fallback, or keep entering amounts in ZEC only.</string>
+    <string name="send_currencyUnavailable_desc">We couldn’t get a rate for %1$s. Switching to USD saves it as your preferred currency. Continue in ZEC to keep your settings.</string>
+    <string name="currency_keep_preference">You can continue with your current currency settings.</string>
     <string name="send_currencyUnavailable_switchToUSD">Switch to USD</string>
     <string name="send_currencyUnavailable_continueInZEC">Continue in ZEC</string>
     <string name="exchange_rate_opt_in_title">New Feature</string>

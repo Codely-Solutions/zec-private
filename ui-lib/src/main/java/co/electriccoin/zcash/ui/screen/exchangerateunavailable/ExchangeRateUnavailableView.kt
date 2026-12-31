@@ -82,11 +82,10 @@ private fun BottomSheetContent(
                 textAlign = TextAlign.Center
             )
             Spacer(36.dp)
-            ZashiButton(
-                state = state.switchToUsdButton,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(8.dp)
+            state.switchToUsdButton?.let {
+                ZashiButton(state = it, modifier = Modifier.fillMaxWidth())
+                Spacer(8.dp)
+            }
             ZashiButton(
                 state = state.continueInZecButton,
                 modifier = Modifier.fillMaxWidth(),

@@ -13,6 +13,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.compose.material3.Text
+import co.electriccoin.zcash.ui.screen.exchangerateunavailable.ExchangeRateUnavailableState
+import co.electriccoin.zcash.ui.screen.exchangerateunavailable.ExchangeRateUnavailableView
 import co.electriccoin.zcash.ui.dialogComposable
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.screen.exchangerateunavailable.ExchangeRateUnavailableArgs
@@ -54,7 +56,9 @@ class ReceiveAddressNoticeTest {
             ZcashTheme {
                 NavHost(nav, startDestination = RequestArgs(ReceiveAddressType.Unified.ordinal)) {
                     composable<RequestArgs> { Text("Request") }
-                    dialogComposable<ExchangeRateUnavailableArgs> { Text("Currency choices") }
+                    dialogComposable<ExchangeRateUnavailableArgs> {
+                        ExchangeRateUnavailableView(ExchangeRateUnavailableState.preview)
+                    }
                     dialogComposable<AddressReuseArgs> { AddressReuseScreen(it.id, router) }
                 }
             }
@@ -66,6 +70,6 @@ class ReceiveAddressNoticeTest {
         compose.onNodeWithText(reason, substring = true).assertIsDisplayed()
         val ok = RuntimeEnvironment.getApplication().getString(co.electriccoin.zcash.ui.design.R.string.general_ok)
         compose.onNodeWithText(ok).assertIsDisplayed().performClick()
-        compose.onNodeWithText("Currency choices").assertIsDisplayed()
+        compose.onNodeWithText("Continue in ZEC").assertIsDisplayed()
     }
 }

@@ -16,8 +16,10 @@ import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlin.test.assertNull
+import kotlin.test.assertNotNull
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -33,6 +35,14 @@ import kotlin.test.assertEquals
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ExchangeRateUnavailableVMTest {
+    private val main = StandardTestDispatcher()
+
+    @org.junit.Before
+    fun setUp() = Dispatchers.setMain(main)
+
+    @org.junit.After
+    fun tearDown() = Dispatchers.resetMain()
+
     @Test
     fun titleAndSubtitleNameTheFailedCurrency() {
         val vm = vm(expectedCurrency = FiatCurrency("JPY"))
@@ -51,28 +61,42 @@ class ExchangeRateUnavailableVMTest {
     }
 
     @Test
-    fun fallsBackToUsdCopyWhenStateIsNotData() {
-        val vm = vm(repositoryState = ExchangeRateState.OptIn)
-
-        assertEquals(stringRes(R.string.send_currencyUnavailable_title, "USD"), vm.state.value.title)
+    fun restoredSheetDoesNotOfferToEnableConversionOrReplaceUsd() {
+        for (rate in listOf(ExchangeRateState.OptIn, ExchangeRateState.OptedOut, dataState(FiatCurrency.USD))) {
+            val state = vm(repositoryState = rate).state.value
+            assertNull(state.switchToUsdButton)
+            assertEquals(stringRes(R.string.currency_keep_preference), state.subtitle)
+        }
     }
 
     @Test
-    fun switchToUsdOptsInWithUsd() =
-        runTest {
-            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-            try {
-                val state = vm().state.value
-                state.switchToUsdButton.onClick()
-                state.switchToUsdButton.onClick()
-                advanceUntilIdle()
+    fun aRecoveredRateRevokesBothVisibleAndAlreadyQueuedSwitches() = runTest(main) {
+        val failed = dataState(FiatCurrency("JPY"))
+        val repository = FakeExchangeRateRepository(failed)
+        val vm = ExchangeRateUnavailableVM(router, save, repository)
+        backgroundScope.launch { vm.state.collect {} }
+        runCurrent()
+        val switch = assertNotNull(vm.state.value.switchToUsdButton)
+        switch.onClick()
+        repository.state.value = failed.copy(error = null)
+        runCurrent()
+        assertNull(vm.state.value.switchToUsdButton)
+        switch.onClick()
+        repository.state.value = dataState(FiatCurrency("EUR"))
+        runCurrent()
+        assertNull(vm.state.value.switchToUsdButton)
+        coVerify(exactly = 0) { save(any(), any()) }
+    }
 
-                coVerify(exactly = 1) { save(true, FiatCurrency.USD) }
-                verify(exactly = 1) { router.back() }
-            } finally {
-                Dispatchers.resetMain()
-            }
-        }
+    @Test
+    fun switchToUsdOptsInWithUsd() = runTest(main) {
+        val switch = assertNotNull(vm().state.value.switchToUsdButton)
+        switch.onClick()
+        switch.onClick()
+        advanceUntilIdle()
+        coVerify(exactly = 1) { save(true, FiatCurrency.USD) }
+        verify(exactly = 1) { router.back() }
+    }
 
     @Test
     fun continueInZecDismissesWithoutChangingAnything() {
@@ -116,7 +140,7 @@ private fun dataState(expectedCurrency: FiatCurrency) =
 private class FakeExchangeRateRepository(
     state: ExchangeRateState
 ) : ExchangeRateRepository {
-    override val state: StateFlow<ExchangeRateState> = MutableStateFlow(state).asStateFlow()
+    override val state = MutableStateFlow(state)
 
     override fun refreshExchangeRateUsd() = Unit
 }

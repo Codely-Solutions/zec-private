@@ -332,7 +332,8 @@
     <string name="currencyConversion_refreshDesc">La tasa se actualiza automáticamente y también se puede actualizar manualmente.</string>
     <string name="tooltip_exchangeRate_title">Tasa de cambio no disponible</string>
     <string name="send_currencyUnavailable_title">Conversión de %1$s no disponible</string>
-    <string name="send_currencyUnavailable_desc">No se pueden obtener las tasas en vivo de %1$s en este momento. Puedes usar USD como alternativa o seguir introduciendo importes solo en ZEC.</string>
+    <string name="send_currencyUnavailable_desc">No se pudo obtener el tipo de cambio para %1$s. Si cambias a USD, se guardará como moneda preferida. Continúa en ZEC para conservar tus ajustes.</string>
+    <string name="currency_keep_preference">Puedes continuar con tu configuración de moneda actual.</string>
     <string name="send_currencyUnavailable_switchToUSD">Cambiar a USD</string>
     <string name="send_currencyUnavailable_continueInZEC">Continuar en ZEC</string>
     <string name="exchange_rate_opt_in_title">Nueva función</string>
