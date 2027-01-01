@@ -9,7 +9,10 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.coEvery
 import io.mockk.coVerify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
@@ -18,6 +21,36 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class TransactionRepositoryAccountTest {
+    @Test
+    fun replacingTheSynchronizerCancelsTheOldMemoLookupAndSearchesTheNewWallet() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val stopped = CompletableDeferred<Unit>()
+        val old = mockk<Synchronizer> {
+            coEvery { getTransactionsByMemoSubstring("memo") } returns flow {
+                started.complete(Unit)
+                try {
+                    awaitCancellation()
+                } finally {
+                    stopped.complete(Unit)
+                }
+            }
+        }
+        val current = MutableStateFlow<Synchronizer?>(old)
+        val repository = TransactionRepositoryImpl(
+            mockk { every { selectedAccount } returns flowOf(null) },
+            mockk { every { synchronizer } returns current },
+        )
+        val results = repository.observeTransactionsByMemo("memo").produceIn(backgroundScope)
+        started.await()
+        current.value = null
+        stopped.await()
+        assertEquals(null, results.receive())
+        current.value = mockk<Synchronizer> {
+            coEvery { getTransactionsByMemoSubstring("memo") } returns flowOf(emptyList())
+        }
+        assertEquals(0, results.receive()?.size)
+    }
+
     @Test
     fun requiresExplicitAccountAndSameSyncedTipAcrossRead() = runTest {
         val requested = AccountUuid.new(ByteArray(16) { it.toByte() })

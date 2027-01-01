@@ -29,7 +29,12 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -397,7 +402,15 @@ class TransactionRepositoryImpl(
         synchronizerProvider
             .synchronizer
             .flatMapLatest { synchronizer ->
-                synchronizer?.getTransactionsByMemoSubstring(memo)?.onEmpty { emit(listOf()) } ?: flowOf(null)
+                if (synchronizer == null) return@flatMapLatest flowOf(null)
+                flow {
+                    emitAll(synchronizer.getTransactionsByMemoSubstring(memo))
+                }.onEmpty { emit(emptyList()) }.catch { failure ->
+                    // A cancelled child of flatMapLatest can otherwise leave the search waiting forever.
+                    if (failure !is CancellationException) throw failure
+                    currentCoroutineContext().ensureActive()
+                    throw IllegalStateException("Memo lookup interrupted", failure)
+                }
             }.distinctUntilChanged()
 
     override fun stillContains(payment: Transaction): Boolean = transactions.value?.contains(payment) == true

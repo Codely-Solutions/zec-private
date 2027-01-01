@@ -17,6 +17,8 @@ import co.electriccoin.zcash.ui.common.repository.TransactionFilter
 import co.electriccoin.zcash.ui.common.repository.TransactionFilterRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.TransactionMetadata
 import co.electriccoin.zcash.ui.common.repository.TransactionRepository
+import co.electriccoin.zcash.ui.common.repository.TransactionRepositoryImpl
+import cash.z.ecc.android.sdk.Synchronizer
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 import co.electriccoin.zcash.ui.common.repository.paymentRecipientHash
 import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
@@ -188,15 +190,19 @@ class GetFilteredActivitiesUseCaseTest {
         )
         val filters = TransactionFilterRepositoryImpl().apply { applyFulltext("BTC") }
         var attempts = 0
-        val repo = mockk<TransactionRepository> {
-            every { observeTransactionsByMemo("unmatched") } returns kotlinx.coroutines.flow.flow {
+        val sdk = mockk<Synchronizer> {
+            coEvery { getTransactionsByMemoSubstring("unmatched") } returns kotlinx.coroutines.flow.flow {
                 throw kotlinx.coroutines.CancellationException("lookup interrupted")
             }
-            every { observeTransactionsByMemo("BTC") } answers {
+            coEvery { getTransactionsByMemoSubstring("BTC") } answers {
                 if (++attempts == 1) throw java.io.IOException()
                 flowOf(listOf(row.transaction.id))
             }
         }
+        val repo = TransactionRepositoryImpl(
+            mockk { every { selectedAccount } returns flowOf(null) },
+            mockk { every { synchronizer } returns MutableStateFlow(sdk) },
+        )
         val results = GetFilteredActivitiesUseCase(
             mockk { every { observe() } returns flowOf(ActivityResults(listOf(row, activity))) },
             filters, repo, mockk(), mockk { every { contacts } returns flowOf(null) },
