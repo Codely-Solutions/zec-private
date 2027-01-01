@@ -6,6 +6,7 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.GIFT_CARD_MEMO_SEPARATOR
 import co.electriccoin.zcash.ui.design.component.ButtonState
+import co.electriccoin.zcash.ui.design.component.CheckboxState
 import co.electriccoin.zcash.ui.design.component.ButtonStyle
 import co.electriccoin.zcash.ui.design.util.ImageResource
 import co.electriccoin.zcash.ui.design.util.StringResource
@@ -63,6 +64,7 @@ sealed interface RedeemGiftState {
         val messageLabel: StringResource,
         val message: StringResource?,
         val disclaimer: StringResource,
+        val confirmation: CheckboxState?,
         val redeemButton: ButtonState,
         override val onBack: () -> Unit,
     ) : RedeemGiftState
@@ -115,6 +117,8 @@ sealed interface RedeemGiftState {
             message: String?,
             walletName: StringResource?,
             viewOnlyDisclaimer: StringResource?,
+            confirmed: Boolean = false,
+            onConfirm: () -> Unit = {},
             onRedeem: () -> Unit,
             onBack: () -> Unit,
         ) = Ready(
@@ -130,12 +134,15 @@ sealed interface RedeemGiftState {
                     viewOnlyDisclaimer != null -> viewOnlyDisclaimer
                     else -> stringRes(R.string.redeemGift_ready_disclaimer, walletName)
                 },
+            confirmation = viewOnlyDisclaimer?.takeIf { walletName != null }?.let {
+                CheckboxState(stringRes(R.string.redeemGift_confirm_viewing), confirmed, onClick = onConfirm)
+            },
             redeemButton =
                 ButtonState(
                     text = stringRes(R.string.redeemGift_redeem),
                     style = ButtonStyle.PRIMARY,
                     hapticFeedbackType = HapticFeedbackType.Confirm,
-                    isEnabled = walletName != null,
+                    isEnabled = walletName != null && (viewOnlyDisclaimer == null || confirmed),
                     onClick = onRedeem
                 ),
             onBack = onBack

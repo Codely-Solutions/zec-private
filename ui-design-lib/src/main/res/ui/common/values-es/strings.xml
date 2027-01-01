@@ -561,6 +561,7 @@
     <string name="redeemGift_destination_title">Dirección de recepción no disponible</string>
     <string name="redeemGift_destination_subtitle">El canje no se inició. Verifica la tarjeta de nuevo y confirma la cuenta de destino antes de canjearla.</string>
     <string name="redeemGift_memo">Tarjeta de regalo</string>
+    <string name="redeemGift_confirm_viewing">Quiero enviar el regalo a la cuenta de solo lectura</string>
     <string name="redeemGift_redeem">Canjear</string>
     <string name="redeemGift_pending_title">Preparando tu regalo…</string>
     <string name="redeemGift_pending_subtitle"><xliff:g id="amount" example="0.1 ZEC">%1$s</xliff:g> necesita algunas confirmaciones más antes de poder canjearse. Seguiremos verificando mientras esta pantalla esté abierta.</string>

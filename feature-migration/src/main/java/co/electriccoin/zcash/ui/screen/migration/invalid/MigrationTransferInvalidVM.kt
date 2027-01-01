@@ -131,8 +131,9 @@ class MigrationTransferInvalidVM(
             if (retired.value || info !== recoveryInfo.value) return@execute
             // The SDK has already replaced the failed plan. Retry only its route lookup.
             if (awaitingTransport?.owner == owner) return@execute openReplannedSchedule(owner, active)
-            val outcome = restart(info, active) ?: return@execute
-            if (!active()) return@execute
+            val outcome = restart(info, active)
+            if (!active() || retired.value) return@execute
+            checkNotNull(outcome) { "Could not verify the migration account" }
             // Review the replacement returned by the SDK before signing.
             when (outcome) {
                 is MigrationRestartOutcome.Replanned -> openReplannedSchedule(owner, active)

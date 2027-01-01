@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.design.component.BlankBgScaffold
 import co.electriccoin.zcash.ui.design.component.ZashiAutoSizeText
 import co.electriccoin.zcash.ui.design.component.ZashiButton
+import co.electriccoin.zcash.ui.design.component.ZashiCheckbox
 import co.electriccoin.zcash.ui.design.component.ZashiSmallTopAppBar
 import co.electriccoin.zcash.ui.design.component.ZashiTopAppBarBackNavigation
 import co.electriccoin.zcash.ui.design.component.rememberZashiFrostState
@@ -130,6 +131,10 @@ private fun ReadyContent(
         Spacer(Modifier.weight(1f))
         Spacer(Modifier.height(ZashiDimensions.Spacing.spacing3xl))
         Disclaimer(text = state.disclaimer.getValue())
+        state.confirmation?.let {
+            Spacer(Modifier.height(ZashiDimensions.Spacing.spacingLg))
+            ZashiCheckbox(state = it, modifier = Modifier.fillMaxWidth())
+        }
         Spacer(Modifier.height(ZashiDimensions.Spacing.spacing3xl))
         ZashiButton(
             state = state.redeemButton,

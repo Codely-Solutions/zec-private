@@ -66,5 +66,5 @@
     <string name="view_only_remove_message">Necesitarás la clave de visualización completa para volver a añadir esta cuenta. Al eliminarla del dispositivo, se conservan tus contactos, los metadatos de la cuenta y su historial en la cadena.</string>
     <string name="view_only_remove_cancel">Cancelar</string>
     <string name="view_only_remove_biometric_message">Confirma para eliminar esta cuenta</string>
-    <string name="view_only_gift_destination">Este regalo se enviará a %1$s, una cuenta de solo lectura. Puedes ver los fondos aquí, pero no puedes gastarlos desde esta cuenta. El importe ya descuenta la comisión.</string>
+    <string name="view_only_gift_destination">%1$s es una cuenta de solo lectura. Quien tenga la clave de gasto podrá gastar este regalo. El envío es irreversible. El importe ya descuenta la comisión.</string>
 </resources>

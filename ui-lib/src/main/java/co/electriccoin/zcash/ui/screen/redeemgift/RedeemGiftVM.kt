@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 
@@ -66,13 +67,22 @@ class RedeemGiftVM(
         this.origin.value = origin
     }
 
+    private var displayed: Actions? = null
+    private val confirmed = MutableStateFlow<Actions?>(null)
+
     val state: StateFlow<RedeemGiftState?> =
         combine(
             session,
-            getSelectedWalletAccount.observe(),
+            getSelectedWalletAccount.observe().distinctUntilChangedBy {
+                Triple(it?.sdkAccount?.accountUuid, it?.name, it?.isSpendable)
+            },
             origin,
         ) { session, account, origin ->
-            createState(session, account, Actions(origin))
+            // Each visit, new card phase or destination needs its own confirmation.
+            confirmed.value = null
+            Triple(session, account, Actions(origin).also { displayed = it })
+        }.combine(confirmed) { (session, account, actions), approval ->
+            createState(session, account, actions, approval === actions)
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
@@ -80,9 +90,17 @@ class RedeemGiftVM(
         )
 
     private inner class Actions(private val origin: GiftScreenOrigin?) {
+        private fun current() =
+            displayed === this && origin === this@RedeemGiftVM.origin.value && origin?.permits?.invoke() == true
+
+        fun confirm(accepted: Boolean) {
+            if (current()) confirmed.value = if (accepted) this else null
+        }
+
         fun redeem(account: WalletAccount?, reviewed: GiftCardPhase.Ready) {
-            if (origin?.permits?.invoke() == true) {
-                val destination = getDestinationAddress.prepare(account ?: return) ?: return
+            if (account == null || !current()) return
+            if (account.isSpendable || confirmed.value === this) {
+                val destination = getDestinationAddress.prepare(account) ?: return
                 giftCardRepository.redeem(args.linkId, reviewed, destination)
             }
         }
@@ -117,6 +135,7 @@ class RedeemGiftVM(
         session: GiftCardSession,
         account: WalletAccount?,
         actions: Actions,
+        approved: Boolean,
     ): RedeemGiftState =
         when (val phase = session.phase) {
             GiftCardPhase.Checking -> {
@@ -131,6 +150,8 @@ class RedeemGiftVM(
                     walletName = account?.name,
                     viewOnlyDisclaimer =
                         account?.takeUnless { it.isSpendable }?.let { viewOnlyContent.giftDestination(it.name) },
+                    confirmed = approved,
+                    onConfirm = { actions.confirm(!approved) },
                     onRedeem = { actions.redeem(account, phase) },
                     onBack = actions::back
                 )

@@ -146,19 +146,24 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
         "gift-destination" -> co.electriccoin.zcash.ui.screen.redeemgift.RedeemGiftView(
             co.electriccoin.zcash.ui.screen.redeemgift.RedeemGiftState.destinationUnavailable({}, {})
         )
-        "gift-waiting", "gift-viewing" -> co.electriccoin.zcash.ui.screen.redeemgift.RedeemGiftView(
-            co.electriccoin.zcash.ui.screen.redeemgift.RedeemGiftState.ready(
-                redeemable = Zatoshi(1000000),
-                ticker = stringRes("ZEC"),
-                message = "Happy birthday!",
-                walletName = if (screen == "gift-waiting") null else stringRes("Savings"),
-                viewOnlyDisclaimer =
-                    org.koin.compose.koinInject<co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent>()
-                        .giftDestination(stringRes("Savings")),
-                onRedeem = {},
-                onBack = {},
+        "gift-waiting", "gift-viewing" -> {
+            val approval = remember(screen) { androidx.compose.runtime.mutableStateOf(false) }
+            co.electriccoin.zcash.ui.screen.redeemgift.RedeemGiftView(
+                co.electriccoin.zcash.ui.screen.redeemgift.RedeemGiftState.ready(
+                    redeemable = Zatoshi(1000000),
+                    ticker = stringRes("ZEC"),
+                    message = "Happy birthday!",
+                    walletName = if (screen == "gift-waiting") null else stringRes("Savings"),
+                    viewOnlyDisclaimer =
+                        org.koin.compose.koinInject<co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent>()
+                            .giftDestination(stringRes("Savings")),
+                    confirmed = approval.value,
+                    onConfirm = { approval.value = !approval.value },
+                    onRedeem = {},
+                    onBack = {},
+                )
             )
-        )
+        }
         "reliability-onboarding", "reliability-onboarding-pending", "reliability-onboarding-failed" -> Onboarding(
             onImportWallet = {},
             onCreateWallet = {},

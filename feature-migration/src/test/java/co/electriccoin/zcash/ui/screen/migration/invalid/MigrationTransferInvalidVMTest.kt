@@ -367,6 +367,34 @@ class MigrationTransferInvalidVMTest {
             collectJob.cancel()
         }
 
+    @Test
+    fun temporaryAccountCheckFailureOffersRetryBeforeRestart() = runTest {
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
+            coEvery { getMigrationStateUnreconciled() } returns
+                MigrationState.RequiresAttention(AttentionReason.TransferExpired)
+            coEvery { getMigrationTransferStates() } returns livePlan()
+            coEvery { restartCurrentMigrationStep() } returns MigrationRestartOutcome.Replanned(mockk())
+        }
+        var verified = false
+        val vm = vm(
+            snapshot = expiredPlan(),
+            getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+            committed = { verified },
+        )
+        val observer = launch { vm.state.collect {} }
+        advanceUntilIdle()
+        invokeOnContinue(vm)
+        advanceUntilIdle()
+        coVerify(exactly = 0) { sdk.restartCurrentMigrationStep() }
+        val sheet = kotlin.test.assertIs<LceError.BottomSheet>(vm.state.value.error).state
+        assertEquals(stringRes(DesignR.string.disconnectHWWallet_tryAgain), sheet.primaryAction.text)
+        verified = true
+        sheet.primaryAction.onClick()
+        advanceUntilIdle()
+        coVerify(exactly = 1) { sdk.restartCurrentMigrationStep() }
+        observer.cancel()
+    }
+
     private fun invokeOnContinue(vm: MigrationTransferInvalidVM) {
         checkNotNull(vm.state.value.content).onContinue()
     }
@@ -498,6 +526,7 @@ class MigrationTransferInvalidVMTest {
         router: NavigationRouter = FakeNavigationRouter(),
         walletWrites: WalletWriteAccess = WalletWriteAccess(),
         transport: GetMigrationPrivacyOrReviewDestinationUseCase = mockk(relaxed = true),
+        committed: () -> Boolean = { true },
     ): MigrationTransferInvalidVM {
         val fakeAccount =
             AccountFixture.new(
@@ -513,7 +542,7 @@ class MigrationTransferInvalidVMTest {
             every { allAccounts } returns MutableStateFlow(listOf(walletAccount))
             every { selectionRevision } returns 0L
             every { selectionChecks } returns kotlinx.coroutines.flow.flowOf(Unit)
-            coEvery { isCommittedSelection(walletAccount) } returns true
+            coEvery { isCommittedSelection(walletAccount) } coAnswers { committed() }
         }
         val sdkLookup = mockk<GetOrchardMigrationSdkUseCase> {
             coEvery { this@mockk(owner) } coAnswers { getOrchardMigrationSdk() }
