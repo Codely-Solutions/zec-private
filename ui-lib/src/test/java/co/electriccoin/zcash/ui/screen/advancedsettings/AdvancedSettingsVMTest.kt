@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.screen.advancedsettings
 
 import androidx.navigation.NavBackStackEntry
+import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import co.electriccoin.zcash.ui.BaseNavigationCommand
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
@@ -93,6 +94,38 @@ class AdvancedSettingsVMTest {
             assertFalse(vm.taxFileRow().isEnabled)
         }
 
+    @Test
+    fun connectionChoicesFollowSavedChangesWithoutShowingHosts() = runTest(dispatcher) {
+        val vm = startedVm()
+        fun subtitle(id: Int) = vm.state.value.items.single { it.title == stringRes(id) }.subtitle
+        assertEquals(stringRes(R.string.serverSetup_automatic), subtitle(R.string.settings_chooseServer))
+        assertEquals(stringRes(R.string.settings_tor_off), subtitle(R.string.settings_private))
+        automatic.value = false
+        tor.value = true
+        advanceUntilIdle()
+        assertEquals(stringRes(R.string.serverSetup_manual), subtitle(R.string.settings_chooseServer))
+        assertEquals(stringRes(R.string.settings_tor_on), subtitle(R.string.settings_private))
+        endpoint.value = LightWalletEndpoint("ohttp.zec-private.invalid", 443, true)
+        advanceUntilIdle()
+        assertEquals(stringRes(R.string.choose_server_relay), subtitle(R.string.settings_chooseServer))
+        endpoint.value = null
+        advanceUntilIdle()
+        assertEquals(null, subtitle(R.string.settings_chooseServer))
+    }
+
+    @Test
+    fun unreadableTorChoiceLeavesOtherSettingsAvailable() = runTest(dispatcher) {
+        val vm = startedVm(torChoice = kotlinx.coroutines.flow.flow { throw java.io.IOException() })
+        val items = vm.state.value.items
+        assertEquals(null, items.single { it.title == stringRes(R.string.settings_private) }.subtitle)
+        assertTrue(items.single { it.title == stringRes(R.string.settings_recoveryPhrase) }.isEnabled)
+        assertTrue(vm.taxFileRow().isEnabled)
+    }
+
+    private val automatic = MutableStateFlow(true)
+    private val tor = MutableStateFlow(false)
+    private val endpoint = MutableStateFlow<LightWalletEndpoint?>(LightWalletEndpoint("server.example", 443, true))
+
     private fun AdvancedSettingsVM.exportViewingKeyRow() =
         state.value.items.single { it.title == stringRes(R.string.exportViewingKey_settingsItem) }
 
@@ -102,6 +135,7 @@ class AdvancedSettingsVMTest {
     private fun TestScope.startedVm(
         walletRestoringState: WalletRestoringState = WalletRestoringState.SYNCING,
         router: FakeNavigationRouter = FakeNavigationRouter(),
+        torChoice: Flow<Boolean> = tor,
     ): AdvancedSettingsVM {
         val getWalletRestoringState =
             mockk<GetWalletRestoringStateUseCase> {
@@ -129,6 +163,9 @@ class AdvancedSettingsVMTest {
                 navigateToResetWallet = mockk(relaxed = true),
                 migrationGate = mockk<MigrationGate> { coEvery { isRestartAvailable() } returns false },
                 migrationNavigator = mockk(relaxed = true),
+                isServerAutomatic = mockk { every { observe() } returns automatic },
+                getSelectedEndpoint = mockk { every { observe() } returns endpoint },
+                isTorEnabled = mockk { every { observe() } returns torChoice },
             )
         backgroundScope.launch { vm.state.collect { } }
         advanceUntilIdle()

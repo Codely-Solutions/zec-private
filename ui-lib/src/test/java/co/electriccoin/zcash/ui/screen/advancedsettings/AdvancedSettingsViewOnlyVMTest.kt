@@ -110,6 +110,9 @@ class AdvancedSettingsViewOnlyVMTest {
                     coEvery { isRestartAvailable() } returns false
                 },
             migrationNavigator = mockk(relaxed = true),
+            isServerAutomatic = mockk { every { observe() } returns MutableStateFlow(true) },
+            getSelectedEndpoint = mockk { every { observe() } returns MutableStateFlow(null) },
+            isTorEnabled = mockk { every { observe() } returns MutableStateFlow(false) },
         )
 
     private fun zodl(isSelected: Boolean) =

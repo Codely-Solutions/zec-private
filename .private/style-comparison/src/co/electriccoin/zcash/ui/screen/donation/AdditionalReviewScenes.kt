@@ -190,8 +190,15 @@ internal fun AdditionalReviewScene(screen: String, onBack: () -> Unit, appBar: Z
                     ListItemState(title = stringRes(R.string.settings_exportPrivateData), bigIcon = imageRes(R.drawable.ic_advanced_settings_export), onClick = {}),
                     ListItemState(title = stringRes(R.string.exportViewingKey_settingsItem), bigIcon = imageRes(R.drawable.ic_advanced_settings_viewing_key), onClick = {}),
                     ListItemState(title = stringRes(R.string.taxExport_taxFile), bigIcon = imageRes(R.drawable.ic_advanced_settings_tax), onClick = {}),
-                    ListItemState(title = stringRes(R.string.settings_chooseServer), bigIcon = imageRes(R.drawable.ic_advanced_settings_choose_server), onClick = {}),
-                    ListItemState(title = stringRes(R.string.currencyConversion_title), bigIcon = imageRes(R.drawable.ic_advanced_settings_currency_conversion), onClick = {}),
+                    ListItemState(
+                        title = stringRes(R.string.settings_chooseServer),
+                        subtitle = stringRes(R.string.choose_server_relay),
+                        bigIcon = imageRes(R.drawable.ic_advanced_settings_choose_server), onClick = {},
+                    ),
+                    ListItemState(
+                        title = stringRes(R.string.settings_private), subtitle = stringRes(R.string.settings_tor_off),
+                        bigIcon = imageRes(R.drawable.ic_advanced_settings_privacy), onClick = {},
+                    ),
                 ),
                 deleteButton = ButtonState(stringRes(R.string.settings_deleteZashi), onClick = {}),
             ),

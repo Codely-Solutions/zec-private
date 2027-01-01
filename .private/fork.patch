@@ -45391,7 +45391,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..2fe312e57 100644
+index 7b9af8bf7..09cba8f8b 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -13 +13 @@
@@ -45444,40 +45444,43 @@ index 7b9af8bf7..2fe312e57 100644
 -    <string name="settings_exportPrivateData">Exportar datos privados</string>
 +    <string name="settings_recoveryPhrase">Frase de recuperación de ZEC Private</string>
 +    <string name="settings_exportPrivateData">Exportar base de datos</string>
-@@ -124,0 +127 @@
+@@ -123,0 +126,2 @@
++    <string name="settings_tor_on">Preferencia guardada · Activado</string>
++    <string name="settings_tor_off">Preferencia guardada · Desactivado</string>
+@@ -124,0 +129 @@
 +    <string name="currency_conversion_save_failed">No se pudo guardar la configuración de conversión de moneda. Inténtalo de nuevo.</string>
-@@ -128,2 +131,2 @@
+@@ -128,2 +133,2 @@
 -    <string name="settings_deleteZashi">Restablecer Zodl</string>
 -    <string name="taxExport_taxFile">Exportar archivo fiscal</string>
 +    <string name="settings_deleteZashi">Restablecer ZEC Private</string>
 +    <string name="taxExport_taxFile">Exportar historial (CSV)</string>
-@@ -140,2 +143,2 @@
+@@ -140,2 +145,2 @@
 -    <string name="connectedHWInfo">Si desconectas ahora, tu Keystone dejará de estar vinculado con tu billetera Zodl.</string>
 -    <string name="connectedHWInfo_ledger">Si desconectas ahora, tu Ledger dejará de estar vinculado con tu billetera Zodl.</string>
 +    <string name="connectedHWInfo">Si desconectas ahora, tu Keystone dejará de estar vinculado con tu billetera ZEC Private.</string>
 +    <string name="connectedHWInfo_ledger">Si desconectas ahora, tu Ledger dejará de estar vinculado con tu billetera ZEC Private.</string>
-@@ -150 +153 @@
+@@ -150 +155 @@
 -        Autenticación para <xliff:g id="app_name" example="Zodl">%1$s</xliff:g>
 +        Autenticación para <xliff:g id="app_name" example="ZEC Private">%1$s</xliff:g>
-@@ -156 +159 @@
+@@ -156 +161 @@
 -    <string name="authentication_use_case_export_data">Función de Exportar Datos Privados</string>
 +    <string name="authentication_use_case_export_data">la base de datos privada</string>
-@@ -159,3 +162 @@
+@@ -159,3 +164 @@
 -    <string name="authentication_use_case_vote_submission">Envío de voto</string>
 -    <string name="authentication_use_case_adress_book">Función de Libreta de Direcciones</string>
 -    <string name="authentication_use_case_tax_export">Exportación de Impuestos</string>
 +    <string name="authentication_use_case_tax_export">tu historial de transacciones (CSV)</string>
-@@ -165 +166 @@
+@@ -165 +168 @@
 -    <string name="authentication_error_text">La autenticación falló por la siguiente razón. Intenta nuevamente o contacta al equipo de soporte para obtener ayuda.</string>
 +    <string name="authentication_error_text">La autenticación falló por la siguiente razón. Intenta nuevamente o exporta el diagnóstico si el problema continúa.</string>
-@@ -169,2 +170 @@
+@@ -169,2 +172 @@
 -    <string name="coinVote_common_retry">Reintentar</string>
 -    <string name="errorPage_action_contactSupport">Contactar Soporte</string>
 +    <string name="errorPage_action_contactSupport">Exportar diagnóstico</string>
-@@ -173 +173 @@
+@@ -173 +175 @@
 -        La autenticación fue presentada pero no reconocida. Intenta nuevamente o contacta al equipo de soporte para obtener ayuda.
 +        La autenticación fue presentada pero no reconocida. Intenta nuevamente o exporta el diagnóstico si el problema continúa.
-@@ -175,3 +175,8 @@
+@@ -175,3 +177,8 @@
 -    <string name="disconnectHWWallet_contactSupport">Contactar Soporte</string>
 -    <string name="authentication_failed_welcome_icon_cont_desc">Toca para desbloquear la aplicación <xliff:g id="app_name" example="Zodl">%1$s</xliff:g></string>
 -    <string name="splash_authTitle">Tu cuenta de Zodl está protegida.</string>
@@ -45489,24 +45492,25 @@ index 7b9af8bf7..2fe312e57 100644
 +    <string name="unlock_sensor">El sensor biométrico no está disponible. Toca la llave para reintentar o usa el bloqueo de pantalla si aparece.</string>
 +    <string name="unlock_timeout">Se agotó el tiempo. Toca la llave para volver a intentarlo.</string>
 +    <string name="unlock_update">Android requiere una actualización de seguridad para la biometría. Toca la llave y usa el bloqueo de pantalla si aparece.</string>
-@@ -204,0 +210,2 @@
+@@ -204,0 +212,2 @@
 +    <string name="server_address_format">Escribe el host y el puerto, por ejemplo, example.com:443.</string>
 +    <string name="server_address_relay">Las direcciones OHTTP no se pueden usar como servidores personalizados.</string>
-@@ -205,0 +213,2 @@
+@@ -205,0 +215,3 @@
++    <string name="choose_server_relay">OHTTP a través de Zodl</string>
 +    <string name="choose_server_relay_unavailable">No disponible. Elige otro servidor para volver a conectarte.</string>
 +    <string name="choose_server_relay_detail">Un intermediario independiente oculta tu IP al servidor de la billetera. Sin Tor, los proveedores de intercambio pueden ver tu IP.</string>
-@@ -206,0 +216 @@
+@@ -206,0 +219 @@
 +    <string name="choose_server_saved">Selección guardada</string>
-@@ -208,3 +218,2 @@
+@@ -208,3 +221,2 @@
 -    <string name="choose_server_validation_dialog_error_title">Punto final del servidor no válido</string>
 -    <string name="choose_server_validation_dialog_error_text">Error: El intento de cambiar el punto final falló.
 -        Verifique que el nombre del host y el puerto sean correctos, y estén formateados como &lt;nombre del host&gt;:&lt;puerto&gt;.</string>
 +    <string name="choose_server_validation_dialog_error_title">No se pudo guardar la selección del servidor</string>
 +    <string name="choose_server_validation_dialog_error_text">Revisa tu conexión e inténtalo de nuevo. Si usas un servidor personalizado, comprueba el host y el puerto.</string>
-@@ -226 +235 @@
+@@ -226 +238 @@
 -    <string name="choose_server_multi_server_info">Podemos usar varios servidores para optimizar el rendimiento. Para reducir la exposición de metadatos, selecciona el modo de conexión Manual para elegir un único servidor de tu preferencia y asegúrate de que Tor esté habilitado en Configuración Avanzada.</string>
 +    <string name="choose_server_multi_server_info">Los pagos pendientes pueden reenviarse por servidores anteriores o nuevos. El modo automático puede enviar pagos nuevos a varios servidores y el manual a uno. Las pruebas de velocidad pueden contactar con otros.</string>
-@@ -237,4 +246,4 @@
+@@ -237,4 +249,4 @@
 -    <string name="keystone_addHWWallet_deviceQuestion">¿Dispositivo Nuevo o Activo?</string>
 -    <string name="keystone_addHWWallet_deviceDesc">Conectarte a un hardware wallet que ya estuvo vinculado a Zodl requerirá sincronización para descubrir tu historial de transacciones. Te guiaremos en el proceso.</string>
 -    <string name="keystone_addHWWallet_connectNew">Conectar dispositivo nuevo</string>
@@ -45515,19 +45519,19 @@ index 7b9af8bf7..2fe312e57 100644
 +    <string name="keystone_addHWWallet_deviceDesc">Busca pagos anteriores si usaste esta cuenta en cualquier billetera o tienes dudas. Si omites la búsqueda, tu saldo podría no incluir pagos anteriores.</string>
 +    <string name="keystone_addHWWallet_connectNew">Omitir si la cuenta es nueva</string>
 +    <string name="keystone_addHWWallet_connectActive">Buscar pagos anteriores</string>
-@@ -244 +252,0 @@
+@@ -244 +255,0 @@
 -    <string name="firstWalletTransactionSubtitleHWWallet">Ingresar la altura de bloque en la que se creó tu billetera garantiza que se escanee el número correcto de bloques. Si no estás seguro/a, elige una fecha anterior.</string>
-@@ -265,0 +274 @@
+@@ -265,0 +277 @@
 +    <string name="addressBook_error_nameRequired">Escribe un nombre para este contacto.</string>
-@@ -274 +283 @@
+@@ -274 +286 @@
 -    <string name="crash_reporting_opt_in_title">Ayuda a Mejorar Zodl</string>
 +    <string name="crash_reporting_opt_in_title">Ayuda a Mejorar ZEC Private</string>
-@@ -277,2 +286,2 @@
+@@ -277,2 +289,2 @@
 -    <string name="crash_reporting_opt_in_positive_desc">Compartir reportes de fallos con los desarrolladores de Zodl.</string>
 -    <string name="crash_reporting_opt_in_negative_desc">No compartir reportes de fallos con los desarrolladores de Zodl.</string>
 +    <string name="crash_reporting_opt_in_positive_desc">Compartir reportes de fallos con los desarrolladores de ZEC Private.</string>
 +    <string name="crash_reporting_opt_in_negative_desc">No compartir reportes de fallos con los desarrolladores de ZEC Private.</string>
-@@ -282,9 +291,12 @@
+@@ -282,9 +294,12 @@
 -    <string name="deleteWallet_title">Restablecer Zodl</string>
 -    <string name="deleteWallet_message2">Asegúrate de haber guardado tanto tu frase de recuperación secreta como la altura de cumpleaños de la billetera antes de continuar.</string>
 -    <string name="delete_wallet_text_2">Restablecer la aplicación Zodl eliminará la base de datos y los datos en
@@ -45549,7 +45553,7 @@ index 7b9af8bf7..2fe312e57 100644
 +    <string name="deleteWallet_metadataRestore">Si restauras la misma billetera en este dispositivo, puedes recuperar contactos, notas, marcadores y detalles de intercambios y pagos.</string>
 +    <string name="deleteWallet_sheet_msg">No se puede deshacer. Necesitarás tu frase de recuperación. Se conservarán las copias locales de contactos, notas y detalles de intercambios.</string>
 +    <string name="deleteWallet_actionButtonTitle">Restablecer ZEC Private</string>
-@@ -295 +307,8 @@
+@@ -295 +310,8 @@
 -    <string name="error_general_message">Causa desconocida. Por favor, contacta a nuestro equipo de soporte si el problema persiste.\n\n%s</string>
 +    <string name="error_general_message">Si estabas haciendo un pago, consulta Actividad antes de repetirlo. Si el problema persiste, envía un informe.</string>
 +    <string name="private_shield_partial">Quedaron transacciones de protección sin enviar. Consulta Actividad antes de volver a intentarlo.</string>
@@ -45559,25 +45563,25 @@ index 7b9af8bf7..2fe312e57 100644
 +    <string name="private_backup_not_saved">No se pudo guardar la confirmación de tu copia de seguridad. Inténtalo de nuevo.</string>
 +    <string name="private_reminder_not_saved">No se pudo guardar el recordatorio. Vuelve a configurarlo o haz una copia de seguridad ahora.</string>
 +    <string name="private_fresh_address_unavailable">No se pudo crear una nueva dirección protegida. Espera a que termine la sincronización y vuelve a intentarlo.</string>
-@@ -298,2 +317 @@
+@@ -298,2 +320 @@
 -    <string name="shieldFunds_error_failure_message">Ocurrió un error durante la última transacción de protección. Puedes intentarlo nuevamente más tarde o reportar este problema si persiste.\n\n%s</string>
 -    <string name="shieldFunds_error_gprc_message">Ocurrió un error durante la última transacción de protección. Intentaremos reenviar la transacción más tarde. Si falla, es posible que debas repetir el intento de protección en otro momento.</string>
 +    <string name="shieldFunds_error_gprc_message">Se produjo un error al proteger los fondos. Consulta la actividad antes de volver a intentarlo.</string>
-@@ -309,2 +327 @@
+@@ -309,2 +330 @@
 -    <string name="currencyConversion_ipDesc">La función de conversión de moneda de Zodl no compromete tu dirección IP.</string>
 -    <string name="exchange_rate_info_subtitle_1_no_cmc">Las tasas de cambio son obtenidas a travez de Tor para proteger tu dirección IP. Verifica si el uso de Tor esta permitido en tu region.</string>
 +    <string name="currencyConversion_ipDesc">Las consultas de precios usan Tor aunque la protección con Tor esté desactivada. Activa la conversión solo donde se permita usar Tor.</string>
-@@ -311,0 +329 @@
+@@ -311,0 +332 @@
 +    <string name="currencyConversion_refreshAction">Actualizar tasa de cambio</string>
-@@ -314 +331,0 @@
+@@ -314 +334,0 @@
 -    <string name="tooltip_exchangeRate_desc">Intentamos actualizar la tasa de cambio, pero no pudimos. Verifica tu conexión, reinicia la app e intentaremos nuevamente.</string>
-@@ -316 +333,2 @@
+@@ -316 +336,2 @@
 -    <string name="send_currencyUnavailable_desc">No se pueden obtener las tasas en vivo de %1$s en este momento. Puedes usar USD como alternativa o seguir introduciendo importes solo en ZEC.</string>
 +    <string name="send_currencyUnavailable_desc">No se pudo obtener el tipo de cambio para %1$s. Si cambias a USD, se guardará como moneda preferida. Continúa en ZEC para conservar tus ajustes.</string>
 +    <string name="currency_keep_preference">Puedes continuar con tu configuración de moneda actual.</string>
-@@ -320 +337,0 @@
+@@ -320 +340,0 @@
 -    <string name="torSetup_option1_title">Conversión de Moneda</string>
-@@ -328,7 +345,2 @@
+@@ -328,7 +348,2 @@
 -    <string name="currencyConversion_learnMoreDesc">Muestra tu saldo y montos de pago en la moneda seleccionada. Para Swap y Pay, los tipos de cambio se seguirán mostrando en USD. Puedes administrar esta función en Configuración avanzada.</string>
 -    <string name="currencyConversion_settingsDesc">Muestra tu saldo y montos de pago en la moneda seleccionada. Para Swap y Pay, los tipos de cambio se seguirán mostrando en USD.</string>
 -    <string name="torSetup_ccSheet_title">Tor requerido para la conversión de moneda</string>
@@ -45587,7 +45591,7 @@ index 7b9af8bf7..2fe312e57 100644
 -    <string name="currencyConversion_torOffInfo">Si deseas proteger tu dirección IP, activa la Protección Tor en la Configuración Avanzada.</string>
 +    <string name="currency_conversion_usd">Muestra el valor aproximado de tu saldo y tus pagos en ZEC en dólares estadounidenses.</string>
 +    <string name="currencyConversion_settingsDesc">Muestra el valor aproximado de tu saldo y tus pagos en la moneda que elijas. Las cotizaciones de Swap y CrossPay siguen en USD.</string>
-@@ -339,8 +351,6 @@
+@@ -339,8 +354,6 @@
 -    <string name="privateDataConsent_screenTitle">Exportar Datos</string>
 -    <string name="privateDataConsent_title">Consentimiento para Exportar Datos Privados</string>
 -    <string name="export_data_text">
@@ -45602,7 +45606,7 @@ index 7b9af8bf7..2fe312e57 100644
 +    <string name="privateDataConsent_confirmation">Estoy de acuerdo con las Políticas de Exportación de Datos Privados y la Política de Privacidad de ZEC Private</string>
 +    <string name="export_data_export_data_chooser_title">Compartir base de datos privada</string>
 +    <string name="export_data_unable_to_share">No se pudieron compartir los datos privados. Inténtalo de nuevo.</string>
-@@ -349,8 +359,3 @@
+@@ -349,8 +362,3 @@
 -    <string name="sendFeedback_title">Envíanos tus comentarios</string>
 -    <string name="sendFeedback_ratingQuestion">¿Cómo ha sido tu experiencia con Zodl?</string>
 -    <string name="sendFeedback_howCanWeHelp">¿En qué podemos ayudarte?</string>
@@ -45614,13 +45618,13 @@ index 7b9af8bf7..2fe312e57 100644
 +    <string name="support_confirmation_dialog_title">Exportar diagnóstico</string>
 +    <string name="support_confirmation_explanation">Elige una aplicación y destinatario para compartir el diagnóstico. Revisa su contenido antes de compartirlo; ningún equipo de soporte lo recibe automáticamente.</string>
 +    <string name="support_email_part_1">¿Cómo ha sido tu experiencia con ZEC Private?\n<xliff:g id="emoji_encoding" example="😍">%1$s</xliff:g> <xliff:g id="emoji_order" example="5">%2$s</xliff:g>/5</string>
-@@ -367 +372 @@
+@@ -367 +375 @@
 -    <string name="smartBanner_content_disconnected_info">Revisa tu conexión y recarga Zodl</string>
 +    <string name="smartBanner_content_disconnected_info">Revisa tu conexión y el servidor de la wallet</string>
-@@ -375 +380 @@
+@@ -375 +383 @@
 -    <string name="smartBanner_content_restore_info">Mantén Zodl abierto en la pantalla activa del teléfono</string>
 +    <string name="smartBanner_content_restore_info">Mantén ZEC Private abierto en la pantalla activa del teléfono</string>
-@@ -378 +383,10 @@
+@@ -378 +386,10 @@
 -    <string name="home_message_resyncing_subtitle">Mantén Zodl abierto en la pantalla activa del teléfono</string>
 +    <string name="home_message_resyncing_subtitle">Mantén ZEC Private abierto en la pantalla activa del teléfono</string>
 +    <string name="private_scan_complete">Billetera sincronizada</string>
@@ -45632,23 +45636,23 @@ index 7b9af8bf7..2fe312e57 100644
 +    <string name="private_scan_waiting">Esperando el estado de la sincronización</string>
 +    <string name="private_scan_waiting_info">ZEC Private está comprobando cuántos bloques quedan.</string>
 +    <string name="home_message_active_sync">Sincronizando billetera</string>
-@@ -388 +402 @@
+@@ -388 +405 @@
 -    <string name="smartBanner_help_backup_point1">Frase Secreta de Recuperación (un conjunto único de 24 palabras en un orden exacto)</string>
 +    <string name="smartBanner_help_backup_point1">Frase Secreta de Recuperación (un conjunto único de palabras en un orden exacto)</string>
-@@ -390,2 +404,2 @@
+@@ -390,2 +407,2 @@
 -    <string name="smartBanner_help_backup_info3">En caso de perder acceso a la app o al dispositivo, conocer la Frase Secreta de Recuperación es la única forma de recuperar tus fondos. Nosotros no podemos verla ni ayudarte a recuperarla.</string>
 -    <string name="smartBanner_help_backup_info4">Cualquiera con acceso a tu Frase Secreta de Recuperación tendrá control total de tu wallet, así que guárdala de forma segura y nunca la compartas.</string>
 +    <string name="smartBanner_help_backup_info3">Si pierdes el teléfono, necesitas estas palabras para recuperar tu billetera de software. No podemos verlas ni recuperarlas.</string>
 +    <string name="smartBanner_help_backup_info4">Quien tenga estas palabras puede gastar los fondos de tu billetera de software. Nunca las compartas. Guarda por separado las copias de tus billeteras físicas y las claves de visualización.</string>
-@@ -396,2 +410,2 @@
+@@ -396,2 +413,2 @@
 -    <string name="smartBanner_help_shield_info1">Para proteger la privacidad del usuario, Zodl no permite gastar %s transparentes. Toca el botón "Proteger" abajo para hacer que tus fondos transparentes sean utilizables y tu balance total en Zodl sea privado.</string>
 -    <string name="smartBanner_help_shield_info2">Esto creará una transacción de protección dentro de la wallet, consolidando tus fondos transparentes y protegidos. (Comisión típica: %1$s %2$s)</string>
 +    <string name="smartBanner_help_shield_info1">Al proteger tus %1$s transparentes, pasan a tu saldo protegido. La actividad anterior de la dirección pública seguirá visible.</string>
 +    <string name="smartBanner_help_shield_info2">Se descuenta una comisión de red de los fondos que proteges. El importe depende de la transacción.</string>
-@@ -399 +413 @@
+@@ -399 +416 @@
 -    <string name="smartBanner_help_diconnected_info">Parece que estás sin conexión. Restaura tu conexión a internet para usar la wallet Zodl.</string>
 +    <string name="smartBanner_help_diconnected_info">La sincronización está en pausa. Tu saldo puede estar desactualizado. Comprueba tu conexión a internet. Si otras aplicaciones funcionan, revisa el servidor y la configuración de Tor.</string>
-@@ -401,4 +415,4 @@
+@@ -401,4 +418,4 @@
 -    <string name="smartBanner_help_restore_info">Zodl está escaneando la blockchain para recuperar tus transacciones. Restaurar wallets antiguas puede tardar horas. Sigue estos pasos para evitar interrupciones:</string>
 -    <string name="home_info_restoring_bullet_1">Mantén la app de Zodl abierta en la pantalla activa del teléfono.</string>
 -    <string name="home_info_restoring_bullet_2">Para evitar que la pantalla se apague, desactiva el modo de ahorro de energía y mantén tu teléfono cargando.</string>
@@ -45657,30 +45661,30 @@ index 7b9af8bf7..2fe312e57 100644
 +    <string name="home_info_restoring_bullet_1">Mantén ZEC Private abierta y la pantalla encendida.</string>
 +    <string name="home_info_restoring_bullet_2">Conecta el teléfono al cargador. Si el ahorro de batería interrumpe el análisis, desactívalo temporalmente.</string>
 +    <string name="smartBanner_help_restore_warning">Aún no puedes gastar los fondos.</string>
-@@ -406 +420 @@
+@@ -406 +423 @@
 -    <string name="home_info_resyncing_message">Zodl está escaneando la blockchain para mostrar tus transacciones más recientes y asegurar que tus balances estén correctos. Mantén la app de Zodl abierta en la pantalla activa del teléfono para evitar interrupciones.</string>
 +    <string name="home_info_resyncing_message">ZEC Private está escaneando la blockchain para mostrar tus transacciones más recientes y asegurar que tus balances estén correctos. Mantén la app de ZEC Private abierta en la pantalla activa del teléfono para evitar interrupciones.</string>
-@@ -408 +422 @@
+@@ -408 +425 @@
 -    <string name="smartBanner_help_sync_info">Zodl está escaneando la blockchain para mostrar tus transacciones más recientes y asegurar que tus balances estén correctos. Mantén la app de Zodl abierta en la pantalla activa del teléfono para evitar interrupciones.</string>
 +    <string name="smartBanner_help_sync_info">ZEC Private está escaneando la blockchain para mostrar tus transacciones más recientes y asegurar que tus balances estén correctos. Mantén la app de ZEC Private abierta en la pantalla activa del teléfono para evitar interrupciones.</string>
-@@ -411 +425 @@
+@@ -411 +428 @@
 -    <string name="crash_report_detail_title">Ayuda a Mejorar Zodl</string>
 +    <string name="crash_report_detail_title">Ayuda a Mejorar ZEC Private</string>
-@@ -415 +429 @@
+@@ -415 +432 @@
 -    <string name="crash_report_detail_item_subtitle_2">Zodl no accede ni puede acceder a información sobre usuarios individuales, sus dispositivos, transacciones o su actividad dentro de la app. Los datos son completamente anónimos.</string>
 +    <string name="crash_report_detail_item_subtitle_2">ZEC Private no accede ni puede acceder a información sobre usuarios individuales, sus dispositivos, transacciones o su actividad dentro de la app. Los datos son completamente anónimos.</string>
-@@ -419 +433 @@
+@@ -419 +436 @@
 -    <string name="home_message_crash_reporting_title">Ayuda a mejorar Zodl</string>
 +    <string name="home_message_crash_reporting_title">Ayuda a mejorar ZEC Private</string>
-@@ -424,2 +438,2 @@
+@@ -424,2 +441,2 @@
 -    <string name="balances_infoSyncing">Zodl está escaneando la blockchain para asegurar que tus balances se muestren correctamente.</string>
 -    <string name="balances_infoShielding">Protege tu %1$s transparente para hacerlo utilizable y privado. Esto creará una transacción de protección dentro de la wallet, consolidando tus fondos transparentes y protegidos. (Comisión típica: %2$s %3$s)</string>
 +    <string name="balances_infoSyncing">ZEC Private está escaneando la blockchain para asegurar que tus balances se muestren correctamente.</string>
 +    <string name="balances_infoShielding">Protege tus %1$s transparentes para gastarlos de forma privada. Se descuenta una comisión de red variable de los fondos que proteges.</string>
-@@ -433 +447 @@
+@@ -433 +450 @@
 -    <string name="sheet_insufficientBalance_msg">No pudimos crear esta transacción. Tu billetera no tiene suficiente saldo para cubrir tanto el monto de la transacción como las comisiones. Por favor, reduce el monto para considerar las comisiones.</string>
 +    <string name="sheet_insufficientBalance_msg">Tu saldo no cubre el monto y la comisión de red de Zcash. Reduce el monto e inténtalo de nuevo.</string>
-@@ -436,5 +450,3 @@
+@@ -436,5 +453,3 @@
 -    <string name="torSetup_option3_title">Integraciones</string>
 -    <string name="integrations_coinbase">Compra <xliff:g id="currency" example="ZEC">%1$s</xliff:g> con Coinbase</string>
 -    <string name="integrations_coinbase_subtitle">Una manera fácil de comprar <xliff:g id="currency" example="ZEC">%1$s</xliff:g> y recibirlo directamente en tu wallet Zodl.</string>
@@ -45689,42 +45693,42 @@ index 7b9af8bf7..2fe312e57 100644
 +    <string name="torSetup_option3_title">Intercambios</string>
 +    <string name="integrations_info">Las integraciones de ZEC Private brindan acceso a servicios de terceros. Las funciones e información compartida con ellos están fuera de nuestro control y sujetas a sus políticas de privacidad.</string>
 +    <string name="integrations_dialog_info">La información que compartas con los socios de integración de ZEC Private está sujeta a sus políticas de privacidad.</string>
-@@ -442,4 +453,0 @@
+@@ -442,4 +456,0 @@
 -    <string name="settings_flexa">Pagar con Flexa</string>
 -    <string name="settings_flexaDesc">Gasta ZEC en miles de establecimientos comerciales.</string>
 -    <string name="integrations_flexa_biometric_message">Autentícate para pagar con Flexa</string>
 -    <string name="integrations_disabled_info_flexa">Cambia de Keystone a Zodl para usar Flexa.</string>
-@@ -449 +456,0 @@
+@@ -449 +459,0 @@
 -    <string name="integrations_coinbase_subtitle_disabled">Coinbase Onramp está temporalmente no disponible.</string>
-@@ -454,3 +461,3 @@
+@@ -454,3 +464,3 @@
 -    <string name="restoreInfo_title">¡Mantén Zodl abierto!</string>
 -    <string name="keep_open_description">Zodl está escaneando la cadena de bloques para recuperar tus transacciones. Las billeteras más antiguas pueden tardar horas en sincronizarse. Sigue estos pasos para evitar interrupciones:</string>
 -    <string name="keep_open_bullet_1">Mantén la app de Zodl abierta con la pantalla del teléfono activa.</string>
 +    <string name="restoreInfo_title">¡Mantén ZEC Private abierto!</string>
 +    <string name="keep_open_description">ZEC Private está escaneando la cadena de bloques para recuperar tus transacciones. Las billeteras más antiguas pueden tardar horas en sincronizarse. Sigue estos pasos para evitar interrupciones:</string>
 +    <string name="keep_open_bullet_1">Mantén la app de ZEC Private abierta con la pantalla del teléfono activa.</string>
-@@ -458 +465 @@
+@@ -458 +468 @@
 -    <string name="keepZodlOpenInstructionsHWWallet">Zodl está escaneando la cadena de bloques para recuperar tus transacciones. Las billeteras más antiguas pueden tardar horas en completar la sincronización. Sigue estos pasos para evitar interrupciones:</string>
 +    <string name="keepZodlOpenInstructionsHWWallet">ZEC Private está escaneando la cadena de bloques para recuperar tus transacciones. Las billeteras más antiguas pueden tardar horas en completar la sincronización. Sigue estos pasos para evitar interrupciones:</string>
-@@ -460 +467 @@
+@@ -460 +470 @@
 -    <string name="keep_open_keystone_warning">No podrás usar tus fondos de Zodl hasta que tu billetera Keystone esté sincronizada.</string>
 +    <string name="keep_open_keystone_warning">No podrás usar tus fondos de ZEC Private hasta que tu billetera Keystone esté sincronizada.</string>
-@@ -463 +470 @@
+@@ -463 +473 @@
 -    <string name="keepZodlOpenInstructionsResyncing">Zodl está escaneando la cadena de bloques para recuperar tus transacciones. Las billeteras más antiguas pueden tardar horas en resincronizarse. Sigue estos pasos para evitar interrupciones:</string>
 +    <string name="keepZodlOpenInstructionsResyncing">ZEC Private está escaneando la cadena de bloques para recuperar tus transacciones. Las billeteras más antiguas pueden tardar horas en resincronizarse. Sigue estos pasos para evitar interrupciones:</string>
-@@ -467,0 +475 @@
+@@ -467,0 +478 @@
 +    <string name="keep_open_retry">No se pudo guardar. Reintentar</string>
-@@ -478,2 +486,2 @@
+@@ -478,2 +489,2 @@
 -    <string name="pay_info_subtitle">Haz pagos entre cadenas en cualquier moneda o token compatible con NEAR.\n\nSi el deslizamiento o las condiciones de la red resultan en que tu destinatario reciba menos de la cantidad prometida, tu pago será reembolsado menos las comisiones de red.\n\nLos reembolsos solo se aplican a pagos de $300 o más. Los pagos de menos de $300 no son elegibles para reembolso. Verifica todos los detalles antes de continuar.</string>
 -    <string name="swapAndPay_slippageWarn">Cualquier parte no utilizada de la comisión por deslizamiento será reembolsada si el intercambio se ejecuta con un deslizamiento menor al esperado.</string>
 +    <string name="pay_info_subtitle">Paga con ZEC para que el destinatario reciba un activo compatible en otra red. Antes de firmar, comprueba el destinatario, el activo, la red y el importe.\n\nSi el pago falla, podrías recibir un reembolso tras descontar las comisiones. No está garantizado. NEAR no estudia solicitudes de recuperación por errores del usuario de menos de 300 USD.</string>
 +    <string name="swapAndPay_slippageWarn">El deslizamiento es un margen para cambios de precio, no una comisión fija. El margen no utilizado se reembolsa.</string>
-@@ -487 +494,0 @@
+@@ -487 +497,0 @@
 -    <string name="partners_flexa_transactionFailedTitle">Transacción Fallida</string>
-@@ -490 +497 @@
+@@ -490 +500 @@
 -    <string name="payment_request_dialog_error_grpc_text">Zodl encontró algunos problemas de conexión al enviar la transacción a la red. Volverá a intentarlo durante los próximos minutos.</string>
 +    <string name="payment_request_dialog_error_grpc_text">ZEC Private encontró algunos problemas de conexión al enviar la transacción a la red. Volverá a intentarlo durante los próximos minutos.</string>
-@@ -506,3 +513,4 @@
+@@ -506,3 +516,4 @@
 -    <string name="qr_code_share_chooser_title">Mi Dirección %s en Zodl</string>
 -    <string name="qr_code_share_chooser_text">Hola, ¡escanea este código QR para enviarme un pago en %s! Enlace de descarga:
 -        https://play.google.com/store/apps/details?id=co.electriccoin.zcash</string>
@@ -45732,42 +45736,42 @@ index 7b9af8bf7..2fe312e57 100644
 +    <string name="swap_deposit_chooser_title">Dirección de depósito del intercambio</string>
 +    <string name="qr_code_share_chooser_title">Mi Dirección %s en ZEC Private</string>
 +    <string name="qr_code_share_chooser_text">Escanea este código QR para enviar %s a esta dirección.</string>
-@@ -515 +522,0 @@
+@@ -515 +525,0 @@
 -    <string name="receive_warning">Para mayor privacidad, usa siempre una dirección protegida.</string>
-@@ -517 +523,0 @@
+@@ -517 +526,0 @@
 -    <string name="receive_qrCode">Código QR</string>
-@@ -522 +527,0 @@
+@@ -522 +530,0 @@
 -    <string name="receive_wallet_address_unified_subtitle">Rota cada vez que la usas</string>
-@@ -525,2 +530,2 @@
+@@ -525,2 +533,2 @@
 -    <string name="receive_help_shielded_desc2">Se genera una nueva dirección protegida de Zcash cada vez que abres la pantalla de "Recibir".</string>
 -    <string name="receive_help_shielded_desc3">Todas las transacciones enviadas a tus diferentes direcciones protegidas rotativas formarán parte de un mismo saldo de billetera vinculado a tu frase semilla.</string>
 +    <string name="receive_help_shielded_desc2">Cada vez que abres Recibir, la billetera intenta crear una dirección protegida nueva. Si la reutilizas, los remitentes podrían relacionar tus pagos.</string>
 +    <string name="receive_help_shielded_desc3">Los pagos a cualquiera de estas direcciones llegan a la misma cuenta.</string>
-@@ -531 +536 @@
+@@ -531 +539 @@
 -    <string name="receive_help_transparent_desc3">Para proteger tu privacidad, Zodl te guiará para proteger cualquier %s transparente que recibas con un solo clic.</string>
 +    <string name="receive_help_transparent_desc3">Para proteger tu privacidad, ZEC Private te guiará para proteger cualquier %s transparente que recibas con un solo clic.</string>
-@@ -537 +542 @@
+@@ -537 +545 @@
 -    <string name="redeemGift_scan_externalLink">Parece que abriste una tarjeta de regalo desde otra aplicación. Para mayor seguridad y protección, escanea el código QR de la tarjeta de regalo con Zodl.</string>
 +    <string name="redeemGift_scan_externalLink">Parece que abriste una tarjeta de regalo desde otra aplicación. Para mayor seguridad y protección, escanea el código QR de la tarjeta de regalo con ZEC Private.</string>
-@@ -539 +544,3 @@
+@@ -539 +547,3 @@
 -    <string name="redeemGift_paste_subtitle">Pega el enlace que vino con tu tarjeta de regalo de Zcash. Verás el monto antes de canjearla.</string>
 +    <string name="redeemGift_paste_subtitle">Cualquier persona con el enlace puede canjear el regalo. Mantenlo en privado. Verás el monto antes de canjearlo.</string>
 +    <string name="redeemGift_show_link">Mostrar enlace</string>
 +    <string name="redeemGift_hide_link">Ocultar enlace</string>
-@@ -550,2 +557,4 @@
+@@ -550,2 +560,4 @@
 -    <string name="redeemGift_ready_disclaimer">Los fondos se enviarán a tu billetera <xliff:g id="wallet" example="Zodl">%1$s</xliff:g>. La comisión de red ya está descontada del monto mostrado.</string>
 -    <string name="redeemGift_ready_disclaimer_noWallet">La comisión de red ya está descontada del monto mostrado.</string>
 +    <string name="redeemGift_ready_disclaimer">Los fondos se enviarán a tu billetera <xliff:g id="wallet" example="ZEC Private">%1$s</xliff:g>. La comisión de red ya está descontada del monto mostrado.</string>
 +    <string name="redeemGift_ready_disclaimer_noWallet">Espera a que aparezca la cuenta de destino. La comisión de red ya se descontó del monto mostrado.</string>
 +    <string name="redeemGift_destination_title">Dirección de recepción no disponible</string>
 +    <string name="redeemGift_destination_subtitle">El canje no se inició. Verifica la tarjeta de nuevo y confirma la cuenta de destino antes de canjearla.</string>
-@@ -555,0 +565,3 @@
+@@ -555,0 +568,3 @@
 +    <string name="gift_refresh_failed">No se pudo actualizar el regalo</string>
 +    <string name="gift_pending_stale">En la última consulta, %1$s estaban pendientes de confirmación. Seguiremos comprobándolo mientras esta pantalla esté abierta.</string>
 +    <string name="gift_empty_stale">En la última consulta no había fondos para canjear. Vuelve a comprobar si ya han llegado.</string>
-@@ -570,0 +583 @@
+@@ -570,0 +586 @@
 +    <string name="redeemGift_copy_id">Copiar ID de transacción</string>
-@@ -602,2 +615,7 @@
+@@ -602,2 +618,7 @@
 -    <string name="request_qr_code_share_chooser_text">Hola, ¡escanea este código QR para enviarme un pago en %s! Enlace de descarga:
 -        https://play.google.com/store/apps/details?id=co.electriccoin.zcash</string>
 +    <string name="request_shielded_payment">Pago protegido</string>
@@ -45777,7 +45781,7 @@ index 7b9af8bf7..2fe312e57 100644
 +    <string name="request_share_link_memo">Compartir enlace con nota</string>
 +    <string name="request_link_failed">No se pudo compartir el enlace. Prueba a copiarlo.</string>
 +    <string name="request_copy_payment_link_memo">Copiar enlace con nota</string>
-@@ -607 +625,6 @@
+@@ -607 +628,6 @@
 -    <string name="restoreWallet_info">Por favor, ingresa tu frase secreta de recuperación de 24 palabras en el orden correcto.</string>
 +    <string name="private_restore_count">%1$d palabras</string>
 +    <string name="private_restore_selected">Escribe las %1$d palabras en orden. Para cambiar la cantidad, borra las palabras.</string>
@@ -45785,16 +45789,16 @@ index 7b9af8bf7..2fe312e57 100644
 +    <string name="restore_seed_paste">Pegar frase de recuperación</string>
 +    <string name="restore_seed_check_order">Revisa cada palabra y su posición.</string>
 +    <string name="restore_seed_paste_error">Comprueba que la frase sea válida y tenga exactamente %1$d palabras.</string>
-@@ -609 +632 @@
+@@ -609 +635 @@
 -    <string name="restore_dialog_message_1">es un conjunto único de 24 palabras que aparecen en un orden preciso. Puede usarse para obtener control total de tus fondos desde cualquier dispositivo a través de cualquier app de billetera Zcash. Piénsala como la llave maestra de tu billetera. Está guardada en la Configuración Avanzada de Zodl.</string>
 +    <string name="restore_dialog_message_1">recupera tu billetera de software. Quien tenga estas palabras en orden puede gastar sus fondos. Nunca las compartas. Puedes consultarlas en Configuración avanzada. Nunca introduzcas aquí la frase de una billetera física.</string>
-@@ -611 +634 @@
+@@ -611 +637 @@
 -    <string name="restore_dialog_message_2">es la altura de bloque (número de bloque en la cadena de bloques) en la que se creó tu billetera. Si alguna vez pierdes acceso a tu app de Zodl y necesitas recuperar tus fondos, proporcionar esta altura junto con tu frase de recuperación puede acelerar significativamente el proceso.</string>
 +    <string name="restore_dialog_message_2">es la altura de bloque (número de bloque en la cadena de bloques) en la que se creó tu billetera. Si alguna vez pierdes acceso a tu app de ZEC Private y necesitas recuperar tus fondos, proporcionar esta altura junto con tu frase de recuperación puede acelerar significativamente el proceso.</string>
-@@ -613 +636 @@
+@@ -613 +639 @@
 -    <string name="firstWalletTransactionSubtitleRestore">Decide hasta dónde debe escanear Zodl. Ingresa una fecha anterior a tu primera transacción recibida. Si no estás seguro/a, elige una fecha anterior.</string>
 +    <string name="recovery_start_month">Elige el mes en que recibiste ZEC por primera vez. Si tienes dudas, elige un mes anterior. Si empiezas demasiado tarde, podrían faltar pagos en tu saldo.</string>
-@@ -615,5 +638,6 @@
+@@ -615,5 +641,6 @@
 -    <string name="restore_seed_warning_suggestions">Esta palabra no está en el diccionario de frases de recuperación. Por favor selecciona la correcta de las sugerencias.</string>
 -    <string name="torSettingsSheet_msg">Si Tor está disponible en tu región, recomendamos habilitarlo para una mayor privacidad durante la restauración de la billetera. Este paso es completamente opcional.</string>
 -    <string name="torSettingsSheet_desc">Redirige tu conexión a través de la red Tor para mayor anonimato y protección de privacidad.</string>
@@ -45806,20 +45810,20 @@ index 7b9af8bf7..2fe312e57 100644
 +    <string name="torSettingsSheet_msg">Tor oculta tu dirección IP a los servidores mientras recuperas tu billetera. La sincronización puede tardar más. Usa Tor solo donde esté permitido.</string>
 +    <string name="torSettingsSheet_desc">Usar Tor durante y después de la recuperación. Puedes cambiarlo en los ajustes avanzados.</string>
 +    <string name="resync_bd_estimation_message">El inicio estimado del escaneo es en %1$s (bloque %2$s). La billetera puede ajustar este bloque. La resincronización no puede comenzar antes del inicio del escaneo original.</string>
-@@ -622,2 +646,2 @@
+@@ -622,2 +649,2 @@
 -    <string name="resyncWallet_dateInfo">A menos que especifiques lo contrario a continuación, Zodl se resincronizará desde la fecha mostrada.</string>
 -    <string name="confirm_resync_info">Tu billetera se resincronizará desde %1$s (%2$s bloques). Usa el botón de abajo si deseas cambiarlo.</string>
 +    <string name="resyncWallet_dateInfo">A menos que especifiques lo contrario a continuación, ZEC Private se resincronizará desde la fecha mostrada.</string>
 +    <string name="confirm_resync_info">Se solicitará la resincronización desde %1$s (bloque %2$s). La billetera puede usar otro bloque inicial.</string>
-@@ -633,0 +658 @@
+@@ -633,0 +661 @@
 +    <string name="scan_payment_link_invalid">Copia un enlace de pago de Zcash y vuelve a intentarlo.</string>
-@@ -635 +660,2 @@
+@@ -635 +663,2 @@
 -    <string name="scan_cameraSettings">La cámara no está autorizada. Por favor, ve a la configuración del sistema de Zodl y actívala.</string>
 +    <string name="scan_open_qr_image">Abrir imagen con código QR</string>
 +    <string name="scan_cameraSettings">Permite el acceso a la cámara en Ajustes para escanear un código QR.</string>
-@@ -641,0 +668 @@
+@@ -641,0 +671 @@
 +    <string name="gallery_unavailable">No se pudo abrir la galería. Inténtalo de nuevo o usa la cámara.</string>
-@@ -643,4 +670,6 @@
+@@ -643,4 +673,6 @@
 -    <string name="deeplinkWarning_screenTitle">¡Hola!</string>
 -    <string name="deeplinkWarning_title">Parece que utilizaste una aplicación de terceros para escanear un pago.</string>
 -    <string name="deeplinkWarning_desc">Para mayor seguridad y protección, vuelve a escanear el código QR con Zodl.</string>
@@ -45830,60 +45834,60 @@ index 7b9af8bf7..2fe312e57 100644
 +    <string name="deeplinkWarning_cta">Escanear o pegar enlace</string>
 +    <string name="deeplinkWarning_setup">Primero termina de configurar tu billetera. Después abre el escáner para escanear el QR original o pegar el enlace de pago.</string>
 +    <string name="deeplinkWarning_back">Volver a la configuración</string>
-@@ -654 +683 @@
+@@ -654 +686 @@
 -        Zodl y actívala.</string>
 +        ZEC Private y actívala.</string>
-@@ -660 +689 @@
+@@ -660 +692 @@
 -    <string name="coinVote_delegationSigning_scanInstructions">Escanea tu wallet Keystone para firmar la transacción</string>
 +    <string name="private_keystone_scan_instructions">Escanea tu wallet Keystone para firmar la transacción</string>
-@@ -664,2 +693,2 @@
+@@ -664,2 +696,2 @@
 -    <string name="recoveryPhraseDisplay_title">Frase Secreta de Recuperación</string>
 -    <string name="recoveryPhraseDisplay_description">¡Estas palabras son la única forma de recuperar tus fondos! Asegúrate de guardarlas en el orden correcto.</string>
 +    <string name="recoveryPhraseDisplay_title">Copia de la billetera de software</string>
 +    <string name="recoveryPhraseDisplay_description">Anota estas palabras en orden y guárdalas en secreto. Solo recuperan tu billetera de software. Vuelve a conectar las billeteras físicas e importa las claves de visualización por separado.</string>
-@@ -670 +699 @@
+@@ -670 +702 @@
 -    <string name="seed_recovery_bday_tooltip_message">La Altura de Cumpleaños de la Billetera determina la altura (cadena) de nacimiento de tu billetera y facilita un proceso de restauración más rápido. Guarda este número junto con tu frase de recuperación en un lugar seguro.</string>
 +    <string name="seed_recovery_bday_tooltip_message">Guarda este número con la frase de recuperación. Indica desde dónde buscar pagos. Si lo pierdes, puedes escanear desde la primera altura disponible. Esto tarda más.</string>
-@@ -673 +702 @@
+@@ -673 +705 @@
 -    <string name="recoveryPhraseDisplay_warningInfo">Tu frase secreta de recuperación es un conjunto único de 24 palabras, que aparecen en un orden preciso. Protege el acceso a tus fondos.</string>
 +    <string name="recoveryPhraseDisplay_warningInfo">Tu frase secreta de recuperación es un conjunto único de palabras, que aparecen en un orden preciso. Protege el acceso a tus fondos.</string>
-@@ -678 +707 @@
+@@ -678 +710 @@
 -    <string name="recoveryPhraseDisplay_warningControl_info">Úsala para acceder a tus fondos desde otros dispositivos y billeteras Zcash.</string>
 +    <string name="recoveryPhraseDisplay_warningControl_info">Estas palabras recuperan tu billetera de software. Guarda por separado las copias de tus billeteras físicas y las claves de visualización.</string>
-@@ -694,0 +724 @@
+@@ -694,0 +727 @@
 +    <string name="send_roundedAmount">El importe en ZEC se redondea hacia abajo. Revísalo antes de enviar.</string>
-@@ -696,0 +727,2 @@
+@@ -696,0 +730,2 @@
 +    <string name="send_memo_notRestored">El memo era demasiado largo para restaurarlo. Vuelve a escribirlo o descártalo.</string>
 +    <string name="send_memo_discard">Descartar memo</string>
-@@ -701,2 +733,2 @@
+@@ -701,2 +736,2 @@
 -    <string name="send_alert_failure_title">Error al enviar fondos</string>
 -    <string name="send_dialog_error_text">Error: El intento de enviar fondos falló. Inténtelo de nuevo, por favor.</string>
 +    <string name="send_alert_failure_title">No se pudo preparar el pago</string>
 +    <string name="send_dialog_error_text">Revisa los datos del pago e inténtalo de nuevo. No se enviaron fondos.</string>
-@@ -723,2 +755,4 @@
+@@ -723,2 +758,4 @@
 -    <string name="send_successShielding">¡Protegidas!</string>
 -    <string name="send_successShieldingInfo">Tus monedas han sido protegidas exitosamente</string>
 +    <string name="private_transfer_submitted">Enviada</string>
 +    <string name="send_successShieldingInfo">Tus ZEC quedarán protegidos cuando la red confirme la transacción.</string>
 +    <string name="private_migration_submitting">Enviando tu migración a Ironwood…</string>
 +    <string name="private_migration_submitted">Tus ZEC pasarán a Ironwood cuando la red confirme la transferencia.</string>
-@@ -727,2 +761,3 @@
+@@ -727,2 +764,3 @@
 -    <string name="send_success">¡Enviado!</string>
 -    <string name="send_successInfo">Tus monedas fueron enviadas exitosamente a\n
 +    <string name="private_swap_started">Intercambio iniciado</string>
 +    <string name="private_payment_started">Pago iniciado</string>
 +    <string name="send_successInfo">La red aún debe confirmar tu pago a\n
-@@ -736,4 +771,2 @@
+@@ -736,4 +774,2 @@
 -    <string name="send_confirmation_failure_grpc_subtitle">Zodl encontró problemas de conexión al enviar la transacción. Reintentará en los próximos minutos.</string>
 -    <string name="send_confirmation_multiple_trx_failure_text">Enviar a este destinatario requirió múltiples
 -        transacciones, pero solo algunas tuvieron éxito y las demás fallaron. Tus fondos están seguros, pero
 -        necesitan ser recuperados con nuestra asistencia.\n\nPor favor, usa el botón de abajo para contactarnos. Preparará automáticamente toda la información que necesitamos para ayudarte a restaurar tus fondos.</string>
 +    <string name="send_confirmation_failure_grpc_subtitle">ZEC Private encontró problemas de conexión al enviar la transacción. Reintentará en los próximos minutos.</string>
 +    <string name="send_confirmation_multiple_trx_failure_text">La billetera aún podría enviar este pago. Revisa la actividad antes de volver a intentarlo.</string>
-@@ -742 +775 @@
+@@ -742 +778 @@
 -    <string name="send_confirmation_multiple_report_text">Hola, equipo de Zodl.\n\nAl enviar una transacción a una dirección TEX, encontré un error. Me comunico para recibir orientación sobre cómo recuperar mis fondos.\n\nGracias.</string>
 +    <string name="send_confirmation_multiple_report_text">La billetera no envió todas las transacciones.</string>
-@@ -744,12 +777,4 @@
+@@ -744,12 +780,4 @@
 -    <string name="send_confirmation_multiple_report_status_success">
 -        <xliff:g example="1" id="index">%1$d</xliff:g>: Éxito
 -    </string>
@@ -45900,21 +45904,21 @@ index 7b9af8bf7..2fe312e57 100644
 +    <string name="report_submission_failed">Falló el envío de la transacción.</string>
 +    <string name="report_sdk_uncertain">El SDK de la billetera no pudo confirmar el envío.</string>
 +    <string name="report_submission_unknown">Se desconoce el estado del envío de la transacción.</string>
-@@ -763,2 +788,3 @@
+@@ -763,2 +791,3 @@
 -    <string name="swapAndPay_successSwapInfo">Iniciaste un intercambio exitosamente.\nSigue su estatus en la pantalla de transacciones.</string>
 -    <string name="swapAndPay_failureSwapInfo">Hubo un error al iniciar un intercambio.\nPor favor, inténtalo de nuevo.</string>
 +    <string name="swapAndPay_successSwapInfo">Consulta el intercambio en Actividad para ver cuándo termina.</string>
 +    <string name="swapAndPay_failureSwapInfo">Antes de volver a intentarlo, revisa Actividad para ver si los fondos salieron de tu billetera.</string>
 +    <string name="private_swap_reservation_refused">No se enviaron fondos en este intento. La billetera no pudo guardar un nuevo intercambio. Revisa Actividad por si ya pagaste antes de pedir otra cotización.</string>
-@@ -768,2 +794,2 @@
+@@ -768,2 +797,2 @@
 -    <string name="send_pendingTitle">Transacción Pendiente</string>
 -    <string name="send_pendingInfo">Tu transacción se está procesando.</string>
 +    <string name="send_pendingTitle">Estado de la transacción</string>
 +    <string name="send_pendingInfo">Consulta la actividad antes de volver a enviar.</string>
-@@ -772 +798 @@
+@@ -772 +801 @@
 -    <string name="swapAndPay_pendingSwapInfo">Tu swap se está procesando. Siga el estado en la pantalla de transacción.</string>
 +    <string name="swapAndPay_pendingSwapInfo">El envío del intercambio sigue sin confirmar. Consulta su estado en Actividad.</string>
-@@ -774,4 +800,4 @@
+@@ -774,4 +803,4 @@
 -    <string name="swapAndPay_pendingPayInfo">Tu cross-chain pago se está procesando. Siga el estado en la pantalla de transacción.</string>
 -    <string name="send_pendingShieldingTitle">Fondos Protegidos Pendiente</string>
 -    <string name="send_pendingShieldingInfo">Tus Fondos Protegidos se están procesando.</string>
@@ -45923,38 +45927,38 @@ index 7b9af8bf7..2fe312e57 100644
 +    <string name="send_pendingShieldingTitle">Estado de la protección</string>
 +    <string name="send_pendingShieldingInfo">No pudimos confirmar si se protegieron tus fondos. Consulta la actividad antes de volver a intentarlo.</string>
 +    <string name="swapAndPay_successPayInfo">Consulta Actividad para ver cuándo se completa el pago al destinatario.</string>
-@@ -804 +830 @@
+@@ -804 +833 @@
 -    <string name="swap_info_message">Haz swap entre %1$s y cualquier moneda o token compatible con NEAR.\n\nSi haces swap HACIA %2$s, enviarás fondos desde una wallet de terceros y deberás proporcionar una dirección donde se puedan reembolsar los fondos.\n\nLos reembolsos solo se aplican a swaps de $300 o más. Los swaps de menos de $300 no son elegibles para reembolso si se envía el activo incorrecto o se envía por la red incorrecta.\n\nSi haces swap DESDE %3$s, debes proporcionar una dirección válida para el activo al que haces swap.</string>
 +    <string name="swap_info_message">Cambia %1$s por un activo compatible o recibe %2$s desde otra red. Para recibir, indica una dirección de reembolso y envía el depósito exacto desde la otra cartera. Al enviar %3$s, comprueba el activo, la red y la dirección de destino.\n\nSi el intercambio falla, el reembolso no está garantizado. NEAR no estudia solicitudes de recuperación por errores del usuario de menos de 300 USD.</string>
-@@ -810 +836 @@
+@@ -810 +839 @@
 -    <string name="swapAndPay_slippageDesc">Esta configuración determina la diferencia máxima permitida entre el precio esperado de un swap y el precio real que pagas, lo cual está fuera del control de Zodl.</string>
 +    <string name="swapAndPay_slippageDesc">Esta configuración determina la diferencia máxima permitida entre el precio esperado de un swap y el precio real que pagas, lo cual está fuera del control de ZEC Private.</string>
-@@ -813,2 +839,2 @@
+@@ -813,2 +842,2 @@
 -    <string name="swap_slippage_low_warning">El slippage %1$s aumenta la probabilidad de que tu swap no se complete y sea reembolsado. Considera usar %2$s, especialmente para montos mayores.</string>
 -    <string name="swap_slippage_low_warning_1">menor al %s%%</string>
 +    <string name="swap_slippage_low_warning">Con un límite de deslizamiento %1$s, es más probable que el intercambio falle. Revisa el límite sugerido del %2$s antes de continuar.</string>
 +    <string name="swap_slippage_low_warning_1">inferior al %s%%</string>
-@@ -816 +842 @@
+@@ -816 +845 @@
 -    <string name="pay_slippage_info">Podrías pagar hasta %s más, además de las comisiones de transacción.</string>
 +    <string name="pay_slippage_info">Podrías pagar hasta %s más si cambia el precio. Las comisiones de red de Zcash son adicionales.</string>
-@@ -829,2 +855 @@
+@@ -829,2 +858 @@
 -    <string name="swap_quote_error_too_low_try_at_least">El monto es muy bajo para el puente, intenta al menos %s</string>
 -    <string name="swap_quote_error_too_low_try_higher">El monto es muy bajo para el puente, intenta con un monto mayor.</string>
 +    <string name="swap_quote_error_too_low_try_at_least">El proveedor indica un mínimo de %s.</string>
-@@ -833,2 +858,2 @@
+@@ -833,2 +861,2 @@
 -    <string name="swap_quoteUnavailable">Intentamos, pero no pudimos obtener una cotización para un pago con tus parámetros. Puedes ajustar el slippage o intentarlo más tarde.</string>
 -    <string name="swap_quoteUnavailableSwap">Intentamos, pero no pudimos obtener una cotización para un swap con tus parámetros. Puedes ajustar el slippage o intentarlo más tarde.</string>
 +    <string name="swap_quoteUnavailable">No hay cotización para este pago. Vuelve a intentarlo más tarde.</string>
 +    <string name="swap_quoteUnavailableSwap">No hay cotización para este intercambio. Vuelve a intentarlo más tarde.</string>
-@@ -846 +871 @@
+@@ -846 +874 @@
 -    <string name="swapAndPay_swapQuoteSlippageWarn">Podrías recibir hasta %s menos según el deslizamiento %s que configuraste.</string>
 +    <string name="swapAndPay_swapQuoteSlippageWarn">Podrías recibir hasta %1$s menos según el deslizamiento %2$s que configuraste.</string>
-@@ -853,2 +878,2 @@
+@@ -853,2 +881,2 @@
 -    <string name="swapToZec_info2">%s en %s</string>
 -    <string name="swap_to_zec_share_text">Dirección de depósito para %1$s %2$s en %3$s swap a %4$s en Zodl</string>
 +    <string name="swapToZec_info2">%1$s en %2$s</string>
 +    <string name="swap_to_zec_share_text">Depósito de un solo uso para cambiar a %4$s. La cotización es de %1$s %2$s en %3$s. Ten en cuenta las comisiones para que lleguen al menos %5$s %2$s antes del límite (%6$s UTC). No reutilices este código QR.</string>
-@@ -857,5 +882,5 @@
+@@ -857,5 +885,5 @@
 -    <string name="swap_refund_address_info_message_empty">Si el swap falla o cambian las condiciones del mercado, tu transacción puede ser reembolsada menos las comisiones de red.\n\nLos reembolsos solo se aplican a swaps de $300 o más. Los swaps de menos de $300 no son elegibles para reembolso.\n\nEl monto reembolsado será devuelto a tu wallet en la moneda de origen. Por favor, ingresa una dirección válida para evitar la pérdida de fondos.</string>
 -    <string name="swap_refund_address_info_message">Si el swap falla o cambian las condiciones del mercado, tu transacción puede ser reembolsada menos las comisiones de red.\n\nLos reembolsos solo se aplican a swaps de $300 o más. Los swaps de menos de $300 no son elegibles para reembolso.\n\nEl monto reembolsado será devuelto a tu wallet en la moneda de origen en la misma red. Por favor, ingresa una dirección válida para evitar la pérdida de fondos.</string>
 -    <string name="swap_refund_warning_title">Sin reembolsos por debajo de $300</string>
@@ -45965,18 +45969,18 @@ index 7b9af8bf7..2fe312e57 100644
 +    <string name="swap_refund_warning_title">Errores de menos de 300 USD</string>
 +    <string name="swap_refund_warning_message_swap">Comprueba el activo, la red y la dirección. NEAR no estudia solicitudes de recuperación por errores de menos de 300 USD. A partir de 300 USD, la recuperación tampoco está garantizada.</string>
 +    <string name="swap_refund_warning_message_pay">Comprueba el destinatario, el activo y la red. NEAR no estudia solicitudes de recuperación por errores de menos de 300 USD. A partir de 300 USD, la recuperación tampoco está garantizada.</string>
-@@ -864,0 +890,5 @@
+@@ -864,0 +893,5 @@
 +    <string name="private_refresh_swap">Actualizar estado</string>
 +    <string name="private_original_deposit_deadline">Plazo original para el depósito</string>
 +    <string name="private_original_minimum">Depósito mínimo original</string>
 +    <string name="private_deposit_minimum_conflict">No se pudo confirmar el mínimo original con el último informe. Toca Actualizar estado. No envíes más a esta dirección.</string>
 +    <string name="private_past_deposit">Depósito · No reutilizar</string>
-@@ -868,0 +899 @@
+@@ -868,0 +902 @@
 +    <string name="private_original_payment">Pago original</string>
-@@ -878 +909 @@
+@@ -878 +912 @@
 -    <string name="depositFunds_bulletPoint1">Envía el monto exacto del activo que se muestra. Enviar menos resultará en un reembolso.</string>
 +    <string name="depositFunds_bulletPoint1">Envía el importe exacto con el activo y la red indicados. Un depósito incompleto puede retrasar o impedir el intercambio.</string>
-@@ -883,3 +914,7 @@
+@@ -883,3 +917,7 @@
 -    <string name="taxExport_title">Exportación de Datos</string>
 -    <string name="taxExport_desc">Descarga el historial de transacciones de <xliff:g example="Zodl" id="account_name">%s</xliff:g> del año calendario anterior en formato .csv.</string>
 -    <string name="taxExport_download">Descargar</string>
@@ -45987,37 +45991,37 @@ index 7b9af8bf7..2fe312e57 100644
 +    <string name="taxExport_incomplete">Faltan detalles de algunos pagos. Los importes o las comisiones podrían ser incorrectos. Vuelve a pulsar Compartir CSV más tarde o comparte el archivo incompleto ahora.</string>
 +    <string name="taxExport_partial">Compartir CSV incompleto</string>
 +    <string name="taxExport_download">Compartir CSV</string>
-@@ -894,2 +929,2 @@
+@@ -894,2 +932,2 @@
 -    <string name="texKeystone_step1_title">Envía primero a Zodl</string>
 -    <string name="texKeystone_step1_desc">Transfiere ZEC a tu dirección protegida de Zodl</string>
 +    <string name="texKeystone_step1_title">Envía primero a ZEC Private</string>
 +    <string name="texKeystone_step1_desc">Transfiere ZEC a tu dirección protegida de ZEC Private</string>
-@@ -897,2 +932,2 @@
+@@ -897,2 +935,2 @@
 -    <string name="texKeystone_step2_title">Envía desde Zodl a la dirección TEX</string>
 -    <string name="texKeystone_step2_desc">Una vez recibido en Zodl, envía los tokens a tu dirección TEX de destino final</string>
 +    <string name="texKeystone_step2_title">Envía desde ZEC Private a la dirección TEX</string>
 +    <string name="texKeystone_step2_desc">Una vez recibido en ZEC Private, envía los tokens a tu dirección TEX de destino final</string>
-@@ -902,3 +937 @@
+@@ -902,3 +940 @@
 -    <string name="tor_settings_subtitle">Brinda protección adicional para tu dirección IP. Utiliza
 -        Tor para obtener tasas de cambio, enviar transacciones, recuperar datos de transacciones y conectarse a APIs
 -        de terceros.\n\nSi el uso de Tor está permitido en tu región, te recomendamos habilitarlo.</string>
 +    <string name="tor_settings_subtitle">Tor oculta tu dirección IP a los servidores de la billetera y a los proveedores de intercambios. La sincronización puede tardar más. Usa Tor solo donde esté permitido.\n\nPara aplicar el cambio, tendrás que forzar la detención de ZEC Private en los ajustes de Android y volver a abrirla.</string>
-@@ -906,2 +939 @@
+@@ -906,2 +942 @@
 -    <string name="torSetup_disableDesc">No conectarse a través de Tor</string>
 -    <string name="torSetup_option1_desc">Obtener tasas de cambio desde servidores de terceros sin revelar tu dirección IP. (Solo disponible con Tor activado).</string>
 +    <string name="tor_conversion_exception">Si la conversión de moneda está activa, seguirá usando Tor. Para detener las consultas de precios, desactiva la conversión en Configuración.</string>
-@@ -910 +942 @@
+@@ -910 +945 @@
 -    <string name="torSetup_option3_desc">Acceder a APIs de terceros (por ejemplo, NEAR) mediante Tor para mayor privacidad.</string>
 +    <string name="torSetup_option3_desc">Consulta cotizaciones y el estado de tus intercambios a través de Tor.</string>
-@@ -913,0 +946,4 @@
+@@ -913,0 +949,4 @@
 +    <string name="taxExport_missingFee">Falta la comisión de una transacción. No se compartió ningún archivo.</string>
 +    <string name="taxExport_emptyYear">Esta cuenta no tiene transacciones para exportar ese año. Elige otro año.</string>
 +    <string name="taxExport_missingDate">Falta la fecha de una transacción minada. Espera a que se carguen los detalles y vuelve a intentarlo. No se compartió ningún archivo.</string>
 +    <string name="transaction_detail_fee_unavailable">No disponible</string>
-@@ -921,0 +958,2 @@
+@@ -921,0 +961,2 @@
 +    <string name="transaction_one_of_many">Uno de varios destinatarios</string>
 +    <string name="transaction_wallet_address">Dirección de esta billetera</string>
-@@ -948,4 +986,4 @@
+@@ -948,4 +989,4 @@
 -    <string name="swapAndPay_refundInfo">Tu depósito fue detectado pero el swap no pudo completarse. Tus fondos han sido devueltos, descontando las comisiones de transacción. Si aún no los recibiste, contacta al equipo de soporte de Zodl.</string>
 -    <string name="swapAndPay_refundTitle">Fondos devueltos</string>
 -    <string name="swapAndPay_processingMsg">Tu swap se ha demorado. Los swaps generalmente se completan en minutos, pero pueden tardar más según las condiciones del mercado.</string>
@@ -46026,27 +46030,27 @@ index 7b9af8bf7..2fe312e57 100644
 +    <string name="swapAndPay_refundTitle">Reembolso informado</string>
 +    <string name="swapAndPay_processingMsg">El proveedor lleva al menos una hora sin actualizar el estado de este swap.</string>
 +    <string name="swapAndPay_failedMsg">Si enviaste fondos, toca Actualizar estado para ver si el proveedor informa de un reembolso.</string>
-@@ -953 +991 @@
+@@ -953 +994 @@
 -    <string name="swapAndPay_expiredMsg">Este swap venció tras su ventana de validez de 24 horas. Si no enviaste fondos, no es necesario hacer nada. Si enviaste fondos, contacta a soporte para que podamos ayudarte.</string>
 +    <string name="swapAndPay_expiredMsg">Si enviaste fondos, toca Actualizar estado para comprobar qué pasó con tu depósito. Si no enviaste fondos, no hace falta hacer nada.</string>
-@@ -957 +995,2 @@
+@@ -957 +998,2 @@
 -    <string name="reportSwap_msg">Al tocar el botón de abajo, se enviarán detalles de este swap (como la dirección de depósito y el activo destino) al equipo de soporte de Zodl para que puedan ayudarte a resolver tu problema. La información de la transacción se incluye automáticamente.</string>
 +    <string name="private_swap_report_failed">No se pudo abrir el menú para compartir. Comprueba que este swap pertenece a la cuenta actual e inténtalo de nuevo. No se envió ningún informe.</string>
 +    <string name="reportSwap_msg">Exporta detalles de este swap, como la dirección de depósito y el activo destino. Elige el destinatario y revisa el contenido antes de compartirlo. No se envía ningún informe automáticamente.</string>
-@@ -962 +1001 @@
+@@ -962 +1004 @@
 -    <string name="swap_mismatch_msg_2">Te agradeceríamos que nos lo reportaras para que podamos investigarlo con el proveedor de swap.</string>
 +    <string name="swap_mismatch_msg_2">El informe incluye la dirección de depósito si el proveedor la indicó. Revísalo antes de compartirlo.</string>
-@@ -965,2 +1004,2 @@
+@@ -965,2 +1007,2 @@
 -    <string name="swap_mismatch_support_email_subject">Zodl Swap: discrepancia en la API</string>
 -    <string name="swap_mismatch_support_email_body">Zodl detectó el siguiente error en la respuesta de la API del proveedor de swap. Proporcionar estos detalles nos permite plantearlo con ellos para investigarlo. No compartiremos tus datos personales con el proveedor de swap. Puedes enviarlo tal cual o incluir una nota para nosotros. Gracias de antemano.\n\nProveedor de swap: %1$s\nTipo de swap: %2$s\nTipo de discrepancia: %3$s\nID de cotización: %4$s</string>
 +    <string name="swap_mismatch_support_email_subject">ZEC Private Swap: discrepancia en la API</string>
 +    <string name="swap_mismatch_support_email_body">ZEC Private rechazó una respuesta del proveedor que no coincidía con la solicitud. Revisa estos detalles antes de compartirlos.\n\nProveedor: %1$s\nTipo de swap: %2$s\nDiscrepancia: %3$s\nDirección de depósito: %4$s</string>
-@@ -973,0 +1013 @@
+@@ -973,0 +1016 @@
 +    <string name="swap_mismatch_type_fundingTerms">Instrucciones de depósito o comisiones de la aplicación</string>
-@@ -982 +1022 @@
+@@ -982 +1025 @@
 -    <string name="swap_mismatch_quoteId_unknown">desconocido</string>
 +    <string name="swap_mismatch_quoteId_unknown">desconocida</string>
-@@ -996 +1036,6 @@
+@@ -996 +1039,6 @@
 -    <string name="transaction_detail_info_incomplete_deposit_message">Deposita %1$s adicionales para completar este swap antes del %2$s, o tu depósito será reembolsado.</string>
 +    <string name="private_payout_unconfirmed">Pago sin confirmar</string>
 +    <string name="private_payout_short">El proveedor marcó el intercambio como completado e indicó un pago de %1$s. El mínimo era %2$s. Pulsa Actualizar estado. Evita pagar dos veces.</string>
@@ -46054,70 +46058,70 @@ index 7b9af8bf7..2fe312e57 100644
 +    <string name="incomplete_deposit_check_status">Pulsa Actualizar estado para comprobar el depósito. El reembolso no está garantizado.</string>
 +    <string name="private_deposit_unverified">No se pudo actualizar el estado. Pulsa Actualizar estado antes de enviar más fondos. El reembolso no está garantizado.</string>
 +    <string name="transaction_detail_info_incomplete_deposit_message">El proveedor registró un depósito de %1$s. Faltaban %2$s para alcanzar el mínimo. Pulsa Actualizar estado. El reembolso no está garantizado.</string>
-@@ -1001,0 +1047,4 @@
+@@ -1001,0 +1050,4 @@
 +    <string name="transaction_details_delayed">Los detalles del pago están tardando más de lo previsto.</string>
 +    <string name="transaction_records_missing">No se pudieron leer todos los registros. Es posible que el pago se haya enviado a una dirección de intercambio de un solo uso.</string>
 +    <string name="transaction_retry_details">Recargar detalles</string>
 +    <string name="transaction_retry_memo">Volver a cargar el mensaje</string>
-@@ -1009,0 +1059 @@
+@@ -1009,0 +1062 @@
 +    <string name="transaction_history_shielded_outputs">Salidas protegidas</string>
-@@ -1015,0 +1066 @@
+@@ -1015,0 +1069 @@
 +    <string name="activity_date_unknown">Fecha no disponible</string>
-@@ -1035,0 +1087 @@
+@@ -1035,0 +1090 @@
 +    <string name="private_payment_unverified">Sin verificar</string>
-@@ -1051 +1103 @@
+@@ -1051 +1106 @@
 -    <string name="update_title_available">Zodl aquí.</string>
 +    <string name="update_title_available">ZEC Private aquí.</string>
-@@ -1054 +1106 @@
+@@ -1054 +1109 @@
 -        Hay una actualización requerida para Zodl que realiza importantes mejoras en el rendimiento y/o la seguridad.
 +        Hay una actualización requerida para ZEC Private que realiza importantes mejoras en el rendimiento y/o la seguridad.
-@@ -1057 +1109 @@
+@@ -1057 +1112 @@
 -        Hay una nueva versión de Zodl que realiza actualizaciones menores para mejorar el rendimiento y/o la seguridad.\n\nPor favor, toma un momento para actualizar a la última versión.
 +        Hay una nueva versión de ZEC Private que realiza actualizaciones menores para mejorar el rendimiento y/o la seguridad.\n\nPor favor, toma un momento para actualizar a la última versión.
-@@ -1065 +1117 @@
+@@ -1065 +1120 @@
 -    <string name="addressBook_alert_message">You are about to delete this contact. This cannot be undone.</string>
 +    <string name="addressBook_alert_message">Vas a eliminar este contacto. Esta acción no se puede deshacer.</string>
-@@ -1069 +1121 @@
+@@ -1069 +1124 @@
 -    <string name="notEnoughFreeSpace_messagePre">Zodl requiere <xliff:g example="1" id="required_gigabytes">%1$d</xliff:g> GB de espacio para sincronizar la blockchain de Zcash, pero solo hay</string>
 +    <string name="notEnoughFreeSpace_messagePre">ZEC Private requiere <xliff:g example="1" id="required_gigabytes">%1$d</xliff:g> GB de espacio para sincronizar la blockchain de Zcash, pero solo hay</string>
-@@ -1084 +1136 @@
+@@ -1084 +1139 @@
 -    <string name="migration_notification_transferComplete">Transferencia %1$d de %2$d completada</string>
 +    <string name="migration_notification_transferSent">Transferencias enviadas (%1$d de %2$d)</string>
-@@ -1091 +1143 @@
+@@ -1091 +1146 @@
 -    <string name="migration_notification_torFailureText">Una transferencia programada no se pudo enviar por Tor. Abre Zodl para resolverlo.</string>
 +    <string name="migration_notification_torFailureText">Una transferencia programada no se pudo enviar por Tor. Abre ZEC Private para resolverlo.</string>
-@@ -1093,2 +1145,2 @@
+@@ -1093,2 +1148,2 @@
 -    <string name="migration_notification_planInvalidText">El plan de migración necesita actualizarse. Abre Zodl para revisar los detalles.</string>
 -    <string name="migration_notification_transferExpiredText">Una transferencia expiró. Abre Zodl para continuar tu migración.</string>
 +    <string name="migration_notification_planInvalidText">El plan de migración necesita actualizarse. Abre ZEC Private para revisar los detalles.</string>
 +    <string name="migration_notification_transferExpiredText">Una transferencia expiró. Abre ZEC Private para continuar tu migración.</string>
-@@ -1096 +1148 @@
+@@ -1096 +1151 @@
 -    <string name="migration_notification_completeText">Todos tus fondos han sido migrados a Ironwood.</string>
 +    <string name="migration_notification_completeText">Las transferencias programadas a Ironwood finalizaron. Consulta el saldo restante en Orchard.</string>
-@@ -1101,2 +1153,2 @@
+@@ -1101,2 +1156,2 @@
 -    <string name="restartMigration_body">Si tu migración parece atascada, puedes reiniciarla de forma segura. Esto crea un nuevo plan para tus fondos restantes. Las transferencias completadas no se ven afectadas.</string>
 -    <string name="restartMigration_summaryMigratedLabel">Migrado</string>
 +    <string name="restartMigration_body">Cancela el plan actual y revisa un nuevo plan para tus fondos disponibles en Orchard. Las transferencias enviadas aún pueden estar pendientes de confirmación.</string>
 +    <string name="restartMigration_summaryMigratedLabel">Enviadas</string>
-@@ -1104 +1156 @@
+@@ -1104 +1159 @@
 -    <string name="restartMigration_summaryRemainingLabel">Saldo restante</string>
 +    <string name="restartMigration_summaryRemainingLabel">Disponible en Orchard</string>
-@@ -1106 +1158,3 @@
+@@ -1106 +1161,3 @@
 -    <string name="restartMigration_support">Si reiniciar no resuelve el problema, contacta al soporte de Zodl a través de Enviar comentarios.</string>
 +    <string name="restartMigration_support">Si reiniciar no resuelve el problema, conserva tus datos de recuperación y exporta el diagnóstico desde la pantalla de error. Nunca compartas tu frase de recuperación.</string>
 +    <string name="restartMigration_cancelled">Plan cancelado. Ya puedes revisar un nuevo plan de migración.</string>
 +    <string name="restartMigration_expired">El plan o la cuenta han cambiado. Vuelve atrás y revisa la migración actual.</string>
-@@ -1109 +1163 @@
+@@ -1109 +1166 @@
 -    <string name="restartMigration_confirmMessage">Se creará un nuevo plan para tu saldo restante de %1$s. Las %2$d transferencias ya completadas se mantienen como están y no se repetirán.</string>
 +    <string name="restartMigration_confirmMessage">¿Cancelar este plan? Después podrás revisar un nuevo plan para los %1$s disponibles. Las transferencias ya enviadas (%2$d) no se pueden anular.</string>
-@@ -1132 +1186,5 @@
+@@ -1132 +1189,5 @@
 -    <string name="migrationPrivacy_bodyImmediate">Si Tor está disponible en tu región, te recomendamos encarecidamente activarlo para evitar vincular tu saldo con tu dirección IP. También puedes usar una VPN de confianza si Tor no está disponible en tu región.</string>
 +    <string name="migrationReview_planUnavailable">Esta cartera ya tiene un plan de migración. Revisa su progreso y la configuración de Tor. Para cancelarlo, usa Reiniciar migración en Configuración avanzada.</string>
 +    <string name="migrationReview_reviewAgain">Esta revisión ya no es válida. Vuelve atrás y revisa la migración de nuevo.</string>
 +    <string name="migrationReview_privateSplitUnavailable">Este plan requiere una transacción preparatoria que solo se puede enviar sin Tor. Para usar Tor, elige la migración inmediata y mantén Tor activado para la transferencia.</string>
 +    <string name="migrationPrivacy_bodyImmediate">Usa Tor para enviar esta transferencia y reintentar el envío si es necesario. Si Tor no está disponible, la billetera no hará un envío directo. Las demás conexiones de tu billetera no cambiarán.</string>
 +    <string name="migrationPrivacy_bodyImmediateOff">Esta transferencia usará la conexión habitual de tu billetera. Sin Tor, el servidor o intermediario puede ver tu dirección IP.</string>
-@@ -1143,7 +1201 @@
+@@ -1143,7 +1204 @@
 -    <string name="migrationSending_title">Enviando...</string>
 -    <string name="migrationSending_subtitle">Tus ZEC se están migrando a\nIronwood...</string>
 -
@@ -46126,68 +46130,68 @@ index 7b9af8bf7..2fe312e57 100644
 -    <string name="migrationProgress_subtitleInProgressRemaining">Tu saldo se divide en %1$d transferencias. Quedan aproximadamente %2$s. Quedan %3$d transferencias.</string>
 -    <string name="migrationProgress_subtitleInProgressLate">Tu saldo se divide en %1$d transferencias. Terminando… Quedan %2$d transferencias.</string>
 +    <string name="migrationProgress_subtitleComplete">Transferencias confirmadas (%1$d)</string>
-@@ -1160,3 +1212,3 @@
+@@ -1160,3 +1215,3 @@
 -    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s permaneció en Orchard. Un monto tan específico puede identificarte en la red. Para proteger tu privacidad, te recomendamos bloquear este saldo en lugar de migrarlo.</string>
 -    <string name="migrationComplete_migrateAnyway">Migrar de todas formas</string>
 -    <string name="migrationComplete_migrating">Migrando…</string>
 +    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s permaneció en Orchard. Un monto tan específico puede identificarte en la red. Puedes dejar este saldo en Orchard. Los nuevos bloqueos de saldo no están disponibles temporalmente.</string>
 +    <string name="migrationComplete_expired">Cambió la billetera o la cuenta. Vuelve al inicio para consultar tu saldo actual.</string>
 +    <string name="migrationComplete_reviewRemainder">Revisar saldo restante</string>
-@@ -1165,2 +1217,2 @@
+@@ -1165,2 +1220,2 @@
 -    <string name="migrationComplete_orchardBalanceLockedTitle">Saldo de Orchard bloqueado</string>
 -    <string name="migrationComplete_orchardBalanceLockedBody">%1$s ahora está bloqueado en Orchard. El bloqueo hace que este monto no se pueda gastar para proteger tu privacidad.</string>
 +    <string name="migrationComplete_orchardBalanceLockedTitle">Bloqueo anterior de Orchard</string>
 +    <string name="migrationComplete_orchardBalanceLockedBody">Tu billetera indica que hay %1$s disponibles en Orchard. El registro anterior no identifica qué fondos se bloquearon.</string>
-@@ -1168,4 +1219,0 @@
+@@ -1168,4 +1222,0 @@
 -    <string name="migrationComplete_migrateAnywayFailureNetworkError">No se pudo conectar a la red. Revisa tu conexión e inténtalo de nuevo.</string>
 -    <string name="migrationComplete_migrateAnywayFailureRejected">La red rechazó esta transacción. Comunícate con el soporte.</string>
 -    <string name="migrationComplete_migrateAnywayFailureError">Ocurrió un error al enviar. Comunícate con el soporte.</string>
 -    <string name="migrationComplete_migrateAnywayFailurePartial">Se enviaron algunas partes de esta transacción, pero no todas. Comunícate con el soporte.</string>
-@@ -1176 +1224 @@
+@@ -1176 +1227 @@
 -    <string name="migrationComplete_residueRecommendationBody">%1$s todavía está en Orchard. Mover un monto tan específico podría vincular tus fondos de Ironwood con tu historial de Orchard. Te recomendamos bloquearlo en su lugar.</string>
 +    <string name="migrationComplete_residueRecommendationBody">%1$s todavía está en Orchard. Mover un monto tan específico podría vincular tus fondos de Ironwood con tu historial de Orchard. Puedes dejarlo en Orchard. Los nuevos bloqueos de saldo no están disponibles temporalmente.</string>
-@@ -1179 +1227 @@
+@@ -1179 +1230 @@
 -    <string name="migrationNotifPermission_subtitle">Si se pierde una transferencia programada o falla un envío en segundo plano, podemos enviarte una notificación local para que abras Zodl. Recibe avisos sobre:</string>
 +    <string name="migrationNotifPermission_subtitle">Si se pierde una transferencia programada o falla un envío en segundo plano, podemos enviarte una notificación local para que abras ZEC Private. Recibe avisos sobre:</string>
-@@ -1186 +1234 @@
+@@ -1186 +1237 @@
 -    <string name="migrationNotifPermission_warningHint">Sin notificaciones, tendrás que abrir Zodl para revisar el progreso de la migración y aprobar tú mismo cualquier transferencia manual.</string>
 +    <string name="migrationNotifPermission_warningHint">Sin notificaciones, tendrás que abrir ZEC Private para revisar el progreso de la migración y aprobar tú mismo cualquier transferencia manual.</string>
-@@ -1195,3 +1243 @@
+@@ -1195,3 +1246 @@
 -    <string name="migrationTorFailure_title">No se pudo conectar a Tor</string>
 -    <string name="migrationTorFailure_body">No pudimos establecer una conexión Tor. Puedes continuar sin la protección de Tor, o cancelar e intentarlo de nuevo.</string>
 -    <string name="migrationTorFailure_riskBody">Sin Tor, tu dirección IP queda expuesta al servidor y podría vincularse con los montos de la migración.</string>
 +    <string name="migrationProgress_retryOverTor">Reintentar con Tor</string>
-@@ -1215 +1261 @@
+@@ -1215 +1264 @@
 -    <string name="migrationLockExplainer_bullet2Bold">El bloqueo existe solo en esta instancia de Zodl/Keystone.</string>
 +    <string name="migrationLockExplainer_bullet2Bold">El bloqueo existe solo en esta instancia de ZEC Private/Keystone.</string>
-@@ -1219,0 +1266 @@
+@@ -1219,0 +1269 @@
 +    <string name="migrationKeystoneSign_stopped">Se detuvo la firma con Keystone</string>
-@@ -1220,0 +1268 @@
+@@ -1220,0 +1271 @@
 +    <string name="private_migration_check_status">No se pudo confirmar este paso. Revisa el estado de la migración antes de iniciar otro plan.</string>
-@@ -1224 +1271,0 @@
+@@ -1224 +1274,0 @@
 -    <string name="migrationSending_notReady">Esta transferencia todavía no está lista para enviarse. Inténtalo de nuevo en un momento.</string>
-@@ -1232,2 +1279,2 @@
+@@ -1232,2 +1282,2 @@
 -    <string name="migrationTransferInvalid_planUpdateBody">Algunas notas de Orchard se gastaron fuera del flujo de migración, lo que invalidó el plan de transferencias prefirmado. El plan debe volver a crearse para el saldo restante. No se pierden fondos: solo se descartan las transacciones prefirmadas.</string>
 -    <string name="migrationTransferInvalid_planUpdateFirstStep">Se descarta la transferencia invalidada</string>
 +    <string name="migrationTransferInvalid_planUpdateBody">El plan actual ya no se puede usar. Revisa un nuevo plan para el saldo restante de Orchard antes de firmar.</string>
 +    <string name="migrationTransferInvalid_planUpdateFirstStep">Se deja de usar el plan anterior</string>
-@@ -1235,2 +1282,2 @@
+@@ -1235,2 +1285,2 @@
 -    <string name="migrationTransferInvalid_transferExpiredBodyPlural">Las transferencias %1$s caducaron sin enviarse: la app no se abrió a tiempo para transmitirlas. El plan de migración debe volver a crearse para el saldo restante. No se pierden fondos: solo se descartan las transacciones prefirmadas.</string>
 -    <string name="migrationTransferInvalid_transferExpiredBodySingular">La transferencia %1$s caducó sin enviarse: la app no se abrió a tiempo para transmitirla. El plan de migración debe volver a crearse para el saldo restante. No se pierden fondos: solo se descartan las transacciones prefirmadas.</string>
 +    <string name="migrationTransferInvalid_transferExpiredBodyPlural">Las transferencias %1$s han caducado. Revisa un nuevo plan para el saldo restante de Orchard antes de firmar.</string>
 +    <string name="migrationTransferInvalid_transferExpiredBodySingular">La transferencia %1$s ha caducado. Revisa un nuevo plan para el saldo restante de Orchard antes de firmar.</string>
-@@ -1241 +1288 @@
+@@ -1241 +1291 @@
 -    <string name="migrationTransferInvalid_transfersDoneProgress">%1$d de %2$d transferencias completadas; la migración continuará.</string>
 +    <string name="migrationTransferInvalid_transfersDoneProgress">Transferencias enviadas (%1$d de %2$d).</string>
-@@ -1247,2 +1294,2 @@
+@@ -1247,2 +1297,2 @@
 -    <string name="migrationHowItWorks_approveOnceTitle">Aprueba una vez</string>
 -    <string name="migrationHowItWorks_approveOnceDescription">Zodl se encarga del resto, enviando cada transferencia automáticamente en su ventana programada mientras la app se ejecuta en segundo plano.</string>
 +    <string name="migrationHowItWorks_approvePlanTitle">Aprueba el plan</string>
 +    <string name="migrationHowItWorks_approvePlanDescription">Keystone puede requerir varias rondas de firma por QR. Mantén la aplicación en segundo plano para enviar cada transferencia programada.</string>
-@@ -1256 +1303 @@
+@@ -1256 +1306 @@
 -    <string name="migrationReview_immediateBody">Todo tu saldo de Orchard se transferirá a Ironwood en una sola transferencia en cadena. Una vez confirmada, esta transferencia no se puede cancelar.</string>
 +    <string name="migrationReview_immediateBody">El importe indicado pasará de Orchard a Ironwood en una sola transacción. La comisión de red se muestra por separado. Una vez confirmada, esta transferencia no se puede cancelar.</string>
-@@ -1262 +1309,28 @@
+@@ -1262 +1312,28 @@
 -    <string name="migrationReview_privacyBody">Tu saldo se divide en %1$d transferencias a lo largo de %2$s. Apruébalo una vez y nosotros nos encargamos del resto: solo mantén la app ejecutándose en segundo plano. Los montos se aleatorizan por privacidad. Si se pierde una ventana de envío, Zodl te avisará la próxima vez que abras la app.</string>
 +    <string name="migrationTimeline_ready">Listo ahora</string>
 +    <string name="migrationTimeline_done">Listo</string>
@@ -46217,35 +46221,35 @@ index 7b9af8bf7..2fe312e57 100644
 +    <string name="migrationReview_resume">Reanudar migración</string>
 +    <string name="migrationReview_keystoneBody">%1$d transferencias en %2$s. Firma con Keystone en una o varias rondas de QR. Mantén la aplicación abierta para los envíos programados.</string>
 +    <string name="migrationReview_privacyBody">Tu saldo se divide en %1$d transferencias a lo largo de %2$s. Apruébalo una vez y nosotros nos encargamos del resto: solo mantén la app ejecutándose en segundo plano. Los montos se aleatorizan por privacidad. Si se pierde una ventana de envío, ZEC Private te avisará la próxima vez que abras la app.</string>
-@@ -1277 +1351 @@
+@@ -1277 +1354 @@
 -    <string name="migrationBattery_body">Para enviar las transferencias de migración en sus horarios programados, Zodl necesita seguir ejecutándose en segundo plano. Permite la actividad en segundo plano para Zodl en la configuración de tu dispositivo.</string>
 +    <string name="migrationBattery_body">Para enviar las transferencias de migración en sus horarios programados, ZEC Private necesita seguir ejecutándose en segundo plano. Permite la actividad en segundo plano para ZEC Private en la configuración de tu dispositivo.</string>
-@@ -1279 +1353 @@
+@@ -1279 +1356 @@
 -    <string name="migrationBattery_scheduledWindowsBody">Zodl se activa y envía cada transferencia en el horario programado, sin que tengas que hacer nada.</string>
 +    <string name="migrationBattery_scheduledWindowsBody">ZEC Private se activa y envía cada transferencia en el horario programado, sin que tengas que hacer nada.</string>
-@@ -1283,2 +1357,2 @@
+@@ -1283,2 +1360,2 @@
 -    <string name="migrationBattery_fixedScheduleBody">Las transferencias se envían en horarios fijos de la red, por lo que no están vinculadas a cuándo abres Zodl.</string>
 -    <string name="migrationBattery_withoutPermissionHint">Sin este permiso, tendrás que abrir Zodl manualmente en cada horario programado para enviar.</string>
 +    <string name="migrationBattery_fixedScheduleBody">Las transferencias se envían en horarios fijos de la red, por lo que no están vinculadas a cuándo abres ZEC Private.</string>
 +    <string name="migrationBattery_withoutPermissionHint">Sin este permiso, tendrás que abrir ZEC Private manualmente en cada horario programado para enviar.</string>
-@@ -1285,0 +1360,4 @@
+@@ -1285,0 +1363,4 @@
 +    <string name="migrationScheduled_summaryUnavailable">No se pudo cargar tu plan de migración</string>
 +    <string name="migrationScheduled_reload">Vuelve a intentarlo para cargar el resumen. No se programará otra transferencia.</string>
 +    <string name="migrationScheduled_signatureTitle">Falta una firma para la migración</string>
 +    <string name="migrationScheduled_signatureBody">Pulsa Cerrar y abre Configuración avanzada → Reiniciar migración para revisar las opciones. Confirmar el reinicio cancela el plan actual. «Intentar de nuevo» solo consulta el estado.</string>
-@@ -1298,0 +1377,4 @@
+@@ -1298,0 +1380,4 @@
 +    <string name="migrationHome_details">Toca para ver los detalles</string>
 +    <string name="migrationHome_expiredRange">Transferencia caducada (%1$s)</string>
 +    <string name="migrationHome_expired">Revisa el plan de migración</string>
 +    <string name="migrationHome_ready">La transferencia %1$d está lista para enviar</string>
-@@ -1306 +1387,0 @@
+@@ -1306 +1390,0 @@
 -    <string name="coinVote_confirmSubmission_detailExcludedWeight">Excluido de esta votación</string>
-@@ -1312,2 +1393,2 @@
+@@ -1312,2 +1396,2 @@
 -    <string name="migrationTipUnavailable_title">Zodl sigue sincronizando</string>
 -    <string name="migrationTipUnavailable_message">Zodl debe terminar de sincronizar antes de planificar una migración. Inténtalo de nuevo en un momento.</string>
 +    <string name="migrationTipUnavailable_title">ZEC Private sigue sincronizando</string>
 +    <string name="migrationTipUnavailable_message">ZEC Private debe terminar de sincronizar antes de planificar una migración. Inténtalo de nuevo en un momento.</string>
-@@ -1337,0 +1419,32 @@
+@@ -1337,0 +1422,32 @@
 +    <string name="rejected_expired">Transacción rechazada: caducada</string>
 +    <string name="rejected_too_large">Transacción rechazada: demasiado grande</string>
 +    <string name="rejected_invalid">Transacción rechazada: no válida</string>
@@ -46318,7 +46322,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..ea0e1454f 100644
+index f41234151..fd0ed3ceb 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -14 +14 @@
@@ -46373,40 +46377,43 @@ index f41234151..ea0e1454f 100644
 -    <string name="settings_exportPrivateData">Export Private Data</string>
 +    <string name="settings_recoveryPhrase">ZEC Private Recovery Phrase</string>
 +    <string name="settings_exportPrivateData">Export wallet database</string>
-@@ -130,0 +133 @@
+@@ -129,0 +132,2 @@
++    <string name="settings_tor_on">Saved preference · On</string>
++    <string name="settings_tor_off">Saved preference · Off</string>
+@@ -130,0 +135 @@
 +    <string name="currency_conversion_save_failed">Couldn’t save currency conversion settings. Try again.</string>
-@@ -134,2 +137,2 @@
+@@ -134,2 +139,2 @@
 -    <string name="settings_deleteZashi">Reset Zodl</string>
 -    <string name="taxExport_taxFile">Export Tax File</string>
 +    <string name="settings_deleteZashi">Reset ZEC Private</string>
 +    <string name="taxExport_taxFile">Export history (CSV)</string>
-@@ -148,2 +151,2 @@
+@@ -148,2 +153,2 @@
 -    <string name="connectedHWInfo">If you disconnect now, your Keystone will no longer be paired with your Zodl wallet.</string>
 -    <string name="connectedHWInfo_ledger">If you disconnect now, your Ledger will no longer be paired with your Zodl wallet.</string>
 +    <string name="connectedHWInfo">If you disconnect now, your Keystone will no longer be paired with your ZEC Private wallet.</string>
 +    <string name="connectedHWInfo_ledger">If you disconnect now, your Ledger will no longer be paired with your ZEC Private wallet.</string>
-@@ -157 +160 @@
+@@ -157 +162 @@
 -        Authentication for <xliff:g id="app_name" example="Zodl">%1$s</xliff:g>
 +        Authentication for <xliff:g id="app_name" example="ZEC Private">%1$s</xliff:g>
-@@ -163 +166 @@
+@@ -163 +168 @@
 -    <string name="authentication_use_case_export_data">Export Private Data feature</string>
 +    <string name="authentication_use_case_export_data">the private wallet database</string>
-@@ -166,3 +169 @@
+@@ -166,3 +171 @@
 -    <string name="authentication_use_case_vote_submission">Vote submission</string>
 -    <string name="authentication_use_case_adress_book">Address Book feature</string>
 -    <string name="authentication_use_case_tax_export">Tax export</string>
 +    <string name="authentication_use_case_tax_export">your transaction history (CSV)</string>
-@@ -172 +173 @@
+@@ -172 +175 @@
 -    <string name="authentication_error_text">Authentication failed for the following reason. Retry the authentication, or contact the support team for help.</string>
 +    <string name="authentication_error_text">Authentication failed for the following reason. Retry the authentication, or export diagnostics if the problem persists.</string>
-@@ -176,2 +177 @@
+@@ -176,2 +179 @@
 -    <string name="coinVote_common_retry">Retry</string>
 -    <string name="errorPage_action_contactSupport">Contact Support</string>
 +    <string name="errorPage_action_contactSupport">Export diagnostics</string>
-@@ -180 +180 @@
+@@ -180 +182 @@
 -        Authentication was presented but not recognized. Retry authentication, or contact the support team for help.
 +        Authentication was presented but not recognized. Retry authentication, or export diagnostics if the problem persists.
-@@ -182,2 +182,7 @@
+@@ -182,2 +184,7 @@
 -    <string name="authentication_failed_welcome_icon_cont_desc">Tap to unlock <xliff:g id="app_name" example="Zodl">%1$s</xliff:g> app</string>
 -    <string name="splash_authTitle">Your Zodl account is secured.</string>
 +    <string name="authentication_failed_welcome_icon_cont_desc">Tap to unlock <xliff:g id="app_name" example="ZEC Private">%1$s</xliff:g> app</string>
@@ -46416,25 +46423,25 @@ index f41234151..ea0e1454f 100644
 +    <string name="unlock_sensor">The biometric sensor is unavailable. Tap the key to try again or use your screen lock if offered.</string>
 +    <string name="unlock_timeout">Unlock timed out. Tap the key to try again.</string>
 +    <string name="unlock_update">Android requires a security update for biometrics. Tap the key and use your screen lock if offered.</string>
-@@ -210,0 +216,2 @@
+@@ -210,0 +218,2 @@
 +    <string name="server_address_format">Enter a host and port, like example.com:443.</string>
 +    <string name="server_address_relay">OHTTP addresses cannot be used as custom servers.</string>
-@@ -212,0 +220 @@
+@@ -212,0 +222 @@
 +    <string name="choose_server_saved">Selection saved</string>
-@@ -214,3 +222,2 @@
+@@ -214,3 +224,2 @@
 -    <string name="choose_server_validation_dialog_error_title">Invalid server endpoint</string>
 -    <string name="choose_server_validation_dialog_error_text">Error: The attempt to switch endpoints failed.
 -        Check that the hostname and port are correct, and are formatted as &lt;hostname&gt;:&lt;port&gt;.</string>
 +    <string name="choose_server_validation_dialog_error_title">Couldn’t save server selection</string>
 +    <string name="choose_server_validation_dialog_error_text">Check your connection and try again. For a custom server, check the host and port.</string>
-@@ -219,0 +227,3 @@
+@@ -219,0 +229,3 @@
 +    <string name="choose_server_relay">OHTTP via Zodl</string>
 +    <string name="choose_server_relay_unavailable">Unavailable. Choose another server to reconnect.</string>
 +    <string name="choose_server_relay_detail">An independent relay hides your IP from the wallet server. Swap providers can still see your IP when Tor is off.</string>
-@@ -232 +242 @@
+@@ -232 +244 @@
 -    <string name="choose_server_multi_server_info">We may use multiple servers to optimize performance. To reduce metadata exposure, choose Manual connection mode to select your single server of choice, and ensure Tor is enabled in Advanced Settings.</string>
 +    <string name="choose_server_multi_server_info">Pending payments may retry through old or new servers. Automatic can send new payments to several servers, Manual to one. Speed tests may contact others.</string>
-@@ -243,4 +253,4 @@
+@@ -243,4 +255,4 @@
 -    <string name="keystone_addHWWallet_deviceQuestion">New or Active Device ?</string>
 -    <string name="keystone_addHWWallet_deviceDesc">Connecting to a hardware wallet that was previously connected to Zodl will require synchronization to discover your transaction history. We\'ll guide you through it.</string>
 -    <string name="keystone_addHWWallet_connectNew">Connect new device</string>
@@ -46443,20 +46450,20 @@ index f41234151..ea0e1454f 100644
 +    <string name="keystone_addHWWallet_deviceDesc">Scan for past payments if you used this account in any wallet or you’re unsure. Skipping the scan can hide earlier payments from your balance.</string>
 +    <string name="keystone_addHWWallet_connectNew">Skip scan for a new account</string>
 +    <string name="keystone_addHWWallet_connectActive">Scan for past payments</string>
-@@ -250 +259,0 @@
+@@ -250 +261,0 @@
 -    <string name="firstWalletTransactionSubtitleHWWallet">Entering the block height at which your wallet was created ensures that correct number of blocks will be scanned. If you\’re not sure, choose an earlier date.</string>
-@@ -272,0 +282 @@
+@@ -272,0 +284 @@
 +    <string name="addressBook_error_nameRequired">Enter a name for this contact.</string>
-@@ -281 +291 @@
+@@ -281 +293 @@
 -    <string name="crash_reporting_opt_in_title">Help Improve Zodl</string>
 +    <string name="crash_reporting_opt_in_title">Help Improve ZEC Private</string>
-@@ -289 +299 @@
+@@ -289 +301 @@
 -    <string name="crash_reporting_opt_in_positive_desc">Share crash reports with Zodl developers.</string>
 +    <string name="crash_reporting_opt_in_positive_desc">Share crash reports with ZEC Private developers.</string>
-@@ -291 +301 @@
+@@ -291 +303 @@
 -    <string name="crash_reporting_opt_in_negative_desc">Don’t share crash reports with Zodl developers.</string>
 +    <string name="crash_reporting_opt_in_negative_desc">Don’t share crash reports with ZEC Private developers.</string>
-@@ -294,8 +304,12 @@
+@@ -294,8 +306,12 @@
 -    <string name="deleteWallet_title">Reset Zodl</string>
 -    <string name="deleteWallet_message2">Make sure you have both your secret recovery phrase and wallet birthday height saved before you proceed.</string>
 -    <string name="delete_wallet_text_2">Resetting the Zodl app will delete the Zodl database and cache, and will disconnect all connected hardware wallets.</string>
@@ -46477,7 +46484,7 @@ index f41234151..ea0e1454f 100644
 +    <string name="deleteWallet_metadataRestore">Restoring the same wallet here can recover contacts, notes, bookmarks, and details for swaps and payments.</string>
 +    <string name="deleteWallet_sheet_msg">This cannot be undone. You’ll need your recovery phrase. Reset will keep local backups of contacts, notes and swap details.</string>
 +    <string name="deleteWallet_actionButtonTitle">Reset ZEC Private</string>
-@@ -306,2 +320,8 @@
+@@ -306,2 +322,8 @@
 -    <string name="error_general_message">Unknown cause. Please contact our support team if the problem persists
 -        .\n\n%s</string>
 +    <string name="error_general_message">If you were making a payment, check Activity before trying again. If the problem continues, send a report.</string>
@@ -46488,25 +46495,25 @@ index f41234151..ea0e1454f 100644
 +    <string name="private_backup_not_saved">The wallet could not save your backup confirmation. Please try again.</string>
 +    <string name="private_reminder_not_saved">The wallet could not save your backup reminder. Set it again or back up your wallet now.</string>
 +    <string name="private_fresh_address_unavailable">The wallet could not create a new shielded address. Wait for sync to finish and try again.</string>
-@@ -310,3 +330 @@
+@@ -310,3 +332 @@
 -    <string name="shieldFunds_error_failure_message">An error happened during the last shielding transaction. You can try again
 -        later or report this issue if the problem persists.\n\n%s</string>
 -    <string name="shieldFunds_error_gprc_message">An error happened during the last shielding transaction. We will try to resubmit the transaction later. If it fails, you may need to repeat the shielding attempt at a later time.</string>
 +    <string name="shieldFunds_error_gprc_message">Shielding encountered an error. Check Activity before trying again.</string>
-@@ -322,2 +340 @@
+@@ -322,2 +342 @@
 -    <string name="currencyConversion_ipDesc">Zodl\'s currency conversion feature doesn\'t compromise your IP address.</string>
 -    <string name="exchange_rate_info_subtitle_1_no_cmc">Exchange rates are fetched over Tor to protect your IP address. Ensure Tor use is allowed in your region.</string>
 +    <string name="currencyConversion_ipDesc">Price checks use Tor even when Tor Protection is off. Enable conversion only where Tor is allowed.</string>
-@@ -324,0 +342 @@
+@@ -324,0 +344 @@
 +    <string name="currencyConversion_refreshAction">Refresh exchange rate</string>
-@@ -327,2 +344,0 @@
+@@ -327,2 +346,0 @@
 -    <string name="tooltip_exchangeRate_desc">We tried but we couldn\’t refresh the exchange rate
 -        for you. Check your connection, relaunch the app, and we\’ll try again.</string>
-@@ -330 +346,2 @@
+@@ -330 +348,2 @@
 -    <string name="send_currencyUnavailable_desc">Live rates for %1$s can\'t be fetched right now. You can use USD as a fallback, or keep entering amounts in ZEC only.</string>
 +    <string name="send_currencyUnavailable_desc">We couldn’t get a rate for %1$s. Switching to USD saves it as your preferred currency. Continue in ZEC to keep your settings.</string>
 +    <string name="currency_keep_preference">You can continue with your current currency settings.</string>
-@@ -343,8 +360,2 @@
+@@ -343,8 +362,2 @@
 -    <string name="currencyConversion_learnMoreDesc">Display your balance and payment amounts in selected currency. For Swap and Pay, exchange rates will continue to be shown in USD. You can manage this feature in Advanced Settings.</string>
 -    <string name="currencyConversion_settingsDesc">Display your balance and payment amounts in your selected currency. For Swap and Pay, exchange rates will continue to be shown in USD.</string>
 -    <string name="torSetup_ccSheet_title">Tor Required for Currency Conversion</string>
@@ -46517,7 +46524,7 @@ index f41234151..ea0e1454f 100644
 -    <string name="currencyConversion_torOffInfo">If you would like to protect your IP address, enable Tor Protection in Advanced Settings.</string>
 +    <string name="currency_conversion_usd">Show the estimated value of your ZEC balance and payments in US dollars.</string>
 +    <string name="currencyConversion_settingsDesc">Show the estimated value of your ZEC balance and payments in your chosen currency. Swap and CrossPay quotes still use USD.</string>
-@@ -355,14 +366,6 @@
+@@ -355,14 +368,6 @@
 -    <string name="privateDataConsent_screenTitle">Data Export</string>
 -    <string name="privateDataConsent_title">Consent for Exporting Private Data</string>
 -    <string name="export_data_text">
@@ -46538,12 +46545,12 @@ index f41234151..ea0e1454f 100644
 +    <string name="privateDataConsent_confirmation">I agree to ZEC Private\'s Export Private Data Policies and Privacy Policy</string>
 +    <string name="export_data_export_data_chooser_title">Share private wallet database</string>
 +    <string name="export_data_unable_to_share">Could not share private data. Please try again.</string>
-@@ -372,4 +374,0 @@
+@@ -372,4 +376,0 @@
 -    <string name="sendFeedback_title">Send Us Feedback</string>
 -    <string name="sendFeedback_ratingQuestion">How is your Zodl experience?</string>
 -    <string name="sendFeedback_howCanWeHelp">How can we help you?</string>
 -    <string name="sendFeedback_hcwhPlaceholder">I would like to ask about…</string>
-@@ -377,5 +376,3 @@
+@@ -377,5 +378,3 @@
 -    <string name="support_confirmation_dialog_title">Open e-mail app</string>
 -    <string name="support_confirmation_explanation">Zodl is about to
 -        open your e-mail app with a pre-filled message.\n\nBe sure to hit send within your e-mail app.</string>
@@ -46552,13 +46559,13 @@ index f41234151..ea0e1454f 100644
 +    <string name="support_confirmation_dialog_title">Export diagnostics</string>
 +    <string name="support_confirmation_explanation">Choose an app and recipient to share diagnostics. Review the contents before sharing; no support team receives them automatically.</string>
 +    <string name="support_email_part_1">How is your ZEC Private experience?\n<xliff:g id="emoji_encoding" example="😍">%1$s</xliff:g> <xliff:g id="emoji_order" example="5">%2$s</xliff:g>/5</string>
-@@ -393 +390 @@
+@@ -393 +392 @@
 -    <string name="smartBanner_content_disconnected_info">Check your connection and reload Zodl</string>
 +    <string name="smartBanner_content_disconnected_info">Check your connection and wallet server</string>
-@@ -401 +398 @@
+@@ -401 +400 @@
 -    <string name="smartBanner_content_restore_info">Keep Zodl open on active phone screen</string>
 +    <string name="smartBanner_content_restore_info">Keep ZEC Private open on active phone screen</string>
-@@ -402,0 +400,9 @@
+@@ -402,0 +402,9 @@
 +    <string name="private_scan_complete">Wallet synced</string>
 +    <string name="private_scan_complete_info">Your wallet has scanned all known blocks.</string>
 +    <string name="private_scan_delayed">Still checking for new payments</string>
@@ -46568,20 +46575,20 @@ index f41234151..ea0e1454f 100644
 +    <string name="private_scan_waiting">Waiting for sync status</string>
 +    <string name="private_scan_waiting_info">ZEC Private is checking how many blocks remain.</string>
 +    <string name="home_message_active_sync">Syncing wallet</string>
-@@ -405 +411 @@
+@@ -405 +413 @@
 -    <string name="home_message_resyncing_subtitle">Keep Zodl open on an active phone screen</string>
 +    <string name="home_message_resyncing_subtitle">Keep ZEC Private open on an active phone screen</string>
-@@ -414 +420 @@
+@@ -414 +422 @@
 -    <string name="smartBanner_help_backup_point1">Secret Recovery Phrase (a unique set of 24 words in a precise
 +    <string name="smartBanner_help_backup_point1">Secret Recovery Phrase (a unique set of words in a precise
-@@ -418,4 +424,2 @@
+@@ -418,4 +426,2 @@
 -    <string name="smartBanner_help_backup_info3">In case you lose access to the app or to your device, knowing the Secret
 -        Recovery Phrase is the only way to recover your funds. We cannot see it and cannot help you recover it.</string>
 -    <string name="smartBanner_help_backup_info4">Anyone with access to your Secret Recovery Phrase will have full control
 -        of your wallet, so keep it secure and never show it to anyone.</string>
 +    <string name="smartBanner_help_backup_info3">If you lose your phone, you need these words to recover your software wallet. We cannot see or recover them.</string>
 +    <string name="smartBanner_help_backup_info4">Anyone with these words can spend funds from your software wallet. Never share them. Keep hardware wallet backups and viewing keys separately.</string>
-@@ -426,6 +430,3 @@
+@@ -426,6 +432,3 @@
 -    <string name="smartBanner_help_shield_info1">To protect user privacy, Zodl doesn\'t support spending transparent
 -        %s. Tap the \"Shield\" button below to make your transparent funds spendable and your total Zodl balance private. </string>
 -    <string name="smartBanner_help_shield_info2">This will create a shielding in-wallet transaction, consolidating your
@@ -46591,10 +46598,10 @@ index f41234151..ea0e1454f 100644
 +    <string name="smartBanner_help_shield_info1">Shielding moves transparent %1$s into your shielded balance. It cannot hide past activity on a public address.</string>
 +    <string name="smartBanner_help_shield_info2">A network fee is deducted from the funds you shield. The fee depends on the transaction.</string>
 +    <string name="smartBanner_help_diconnected_info">Sync has paused. Your balance may be out of date. Check your internet connection. If other apps work, review your server and Tor settings.</string>
-@@ -433 +434 @@
+@@ -433 +436 @@
 -    <string name="smartBanner_help_restore_info">Zodl is scanning the blockchain to retrieve your transactions. Older
 +    <string name="smartBanner_help_restore_info">ZEC Private is scanning the blockchain to retrieve your transactions. Older
-@@ -435,4 +436,3 @@
+@@ -435,4 +438,3 @@
 -    <string name="home_info_restoring_bullet_1">Keep the Zodl app open on an active phone screen.</string>
 -    <string name="home_info_restoring_bullet_2">To prevent your phone screen from going dark, turn off power-saving
 -        mode and keep your phone plugged in.</string>
@@ -46602,37 +46609,37 @@ index f41234151..ea0e1454f 100644
 +    <string name="home_info_restoring_bullet_1">Keep ZEC Private open and the screen on.</string>
 +    <string name="home_info_restoring_bullet_2">Plug in your phone. If battery saver interrupts the scan, turn it off temporarily.</string>
 +    <string name="smartBanner_help_restore_warning">Funds cannot be spent yet.</string>
-@@ -440,2 +440,2 @@
+@@ -440,2 +442,2 @@
 -    <string name="home_info_resyncing_message">Zodl is scanning the blockchain for your latest transactions to make sure
 -        your balances are displayed correctly. Keep the Zodl app open on an active phone screen to avoid interruptions.</string>
 +    <string name="home_info_resyncing_message">ZEC Private is scanning the blockchain for your latest transactions to make sure
 +        your balances are displayed correctly. Keep the ZEC Private app open on an active phone screen to avoid interruptions.</string>
-@@ -443,2 +443,2 @@
+@@ -443,2 +445,2 @@
 -    <string name="smartBanner_help_sync_info">Zodl is scanning the blockchain for your latest transactions to make sure
 -        your balances are displayed correctly. Keep the Zodl app open on an active phone screen to avoid interruptions.</string>
 +    <string name="smartBanner_help_sync_info">ZEC Private is scanning the blockchain for your latest transactions to make sure
 +        your balances are displayed correctly. Keep the ZEC Private app open on an active phone screen to avoid interruptions.</string>
-@@ -447 +447 @@
+@@ -447 +449 @@
 -    <string name="crash_report_detail_title">Help Improve Zodl</string>
 +    <string name="crash_report_detail_title">Help Improve ZEC Private</string>
-@@ -451 +451 @@
+@@ -451 +453 @@
 -    <string name="crash_report_detail_item_subtitle_2">Zodl does not and cannot access or collect information about individual users, their devices, transactions, or their in-app activity. The data is completely anonymized.</string>
 +    <string name="crash_report_detail_item_subtitle_2">ZEC Private does not and cannot access or collect information about individual users, their devices, transactions, or their in-app activity. The data is completely anonymized.</string>
-@@ -453 +453 @@
+@@ -453 +455 @@
 -    <string name="home_message_crash_reporting_title">Help improve Zodl</string>
 +    <string name="home_message_crash_reporting_title">Help improve ZEC Private</string>
-@@ -455,2 +454,0 @@
+@@ -455,2 +456,0 @@
 -    <string name="home_message_coinholder_polling_subtitle" tools:ignore="MissingTranslation">Shape the future of the Zcash network.</string>
 -    <string name="home_message_coinholder_polling_button" tools:ignore="MissingTranslation">Start</string>
-@@ -460,2 +458,2 @@
+@@ -460,2 +460,2 @@
 -    <string name="balances_infoSyncing">Zodl is scanning the blockchain to make sure your balances are displayed correctly.</string>
 -    <string name="balances_infoShielding">Shield your transparent %1$s to make it spendable and private. Doing so will create a shielding in-wallet transaction, consolidating your transparent and shielded funds. (Typical fee: %2$s %3$s)</string>
 +    <string name="balances_infoSyncing">ZEC Private is scanning the blockchain to make sure your balances are displayed correctly.</string>
 +    <string name="balances_infoShielding">Shield transparent %1$s to spend it privately. A variable network fee is deducted from the funds you shield.</string>
-@@ -469 +467 @@
+@@ -469 +469 @@
 -    <string name="sheet_insufficientBalance_msg">We couldn\'t create this transaction for you. Your wallet doesn\'t have enough balance to cover both the transaction amount and transaction fees. Please lower the transaction amount to account for the fees.</string>
 +    <string name="sheet_insufficientBalance_msg">Your balance cannot cover both the amount and the Zcash network fee. Lower the amount and try again.</string>
-@@ -472,5 +470,3 @@
+@@ -472,5 +472,3 @@
 -    <string name="torSetup_option3_title">Integrations</string>
 -    <string name="integrations_coinbase">Buy <xliff:g id="currency" example="ZEC">%1$s</xliff:g> with Coinbase</string>
 -    <string name="integrations_coinbase_subtitle">A hassle-free way to buy <xliff:g id="currency" example="ZEC">%1$s</xliff:g> and get it directly into your Zodl wallet.</string>
@@ -46641,42 +46648,42 @@ index f41234151..ea0e1454f 100644
 +    <string name="torSetup_option3_title">Swaps</string>
 +    <string name="integrations_info">ZEC Private integrations provide access to third party services. Features and information shared with them are outside of our control and subject to their privacy policies.</string>
 +    <string name="integrations_dialog_info">Information shared with ZEC Private integrations is subject to their privacy policies.</string>
-@@ -478,4 +473,0 @@
+@@ -478,4 +475,0 @@
 -    <string name="settings_flexa">Pay with Flexa</string>
 -    <string name="settings_flexaDesc">Spend ZEC at thousands of retail locations.</string>
 -    <string name="integrations_flexa_biometric_message">Authenticate yourself to pay with Flexa</string>
 -    <string name="integrations_disabled_info_flexa">Switch from Keystone to Zodl to use Flexa.</string>
-@@ -485 +476,0 @@
+@@ -485 +478,0 @@
 -    <string name="integrations_coinbase_subtitle_disabled">Coinbase Onramp is temporarily unavailable.</string>
-@@ -490,3 +481,3 @@
+@@ -490,3 +483,3 @@
 -    <string name="restoreInfo_title">Keep Zodl open!</string>
 -    <string name="keep_open_description">Zodl is scanning the blockchain to retrieve your transactions. Older wallets can take hours to sync. Follow these steps to prevent interruption:</string>
 -    <string name="keep_open_bullet_1">Keep the Zodl app open on an active phone screen.</string>
 +    <string name="restoreInfo_title">Keep ZEC Private open!</string>
 +    <string name="keep_open_description">ZEC Private is scanning the blockchain to retrieve your transactions. Older wallets can take hours to sync. Follow these steps to prevent interruption:</string>
 +    <string name="keep_open_bullet_1">Keep the ZEC Private app open on an active phone screen.</string>
-@@ -494 +485 @@
+@@ -494 +487 @@
 -    <string name="keepZodlOpenInstructionsHWWallet">Zodl is scanning the blockchain to retrieve your transactions. Older wallets can take hours to complete syncing. Follow these steps to prevent interruption:</string>
 +    <string name="keepZodlOpenInstructionsHWWallet">ZEC Private is scanning the blockchain to retrieve your transactions. Older wallets can take hours to complete syncing. Follow these steps to prevent interruption:</string>
-@@ -496 +487 @@
+@@ -496 +489 @@
 -    <string name="keep_open_keystone_warning">Your Zodl funds cannot be spent until your Keystone wallet is synced.</string>
 +    <string name="keep_open_keystone_warning">Your ZEC Private funds cannot be spent until your Keystone wallet is synced.</string>
-@@ -499 +490 @@
+@@ -499 +492 @@
 -    <string name="keepZodlOpenInstructionsResyncing">Zodl is scanning the blockchain to retrieve your transactions. Older wallets can take hours to resync. Follow these steps to prevent interruption:</string>
 +    <string name="keepZodlOpenInstructionsResyncing">ZEC Private is scanning the blockchain to retrieve your transactions. Older wallets can take hours to resync. Follow these steps to prevent interruption:</string>
-@@ -503,0 +495 @@
+@@ -503,0 +497 @@
 +    <string name="keep_open_retry">Couldn’t save. Try again</string>
-@@ -514,2 +506,2 @@
+@@ -514,2 +508,2 @@
 -    <string name="pay_info_subtitle">Make cross-chain payments in any NEAR-supported coin or token.\n\nIf slippage or network conditions result in your recipient receiving less than the promised amount, your payment will be refunded minus network fees.\n\nRefunds only apply to payments of $300 or more. Payments under $300 aren\'t eligible for a refund. Please double-check all details before continuing.</string>
 -    <string name="swapAndPay_slippageWarn">Any unused portion of the slippage fee will be refunded if the swap executes with lower slippage than expected.</string>
 +    <string name="pay_info_subtitle">Send ZEC to pay someone in a supported asset on another network. Check the recipient, asset, network and amount before signing.\n\nIf a payment fails, a refund may be possible after fees. Refunds are not guaranteed. NEAR does not consider recovery requests for user mistakes under $300.</string>
 +    <string name="swapAndPay_slippageWarn">Slippage is a price-movement allowance, not a fixed fee. Any unused allowance is refunded.</string>
-@@ -523 +514,0 @@
+@@ -523 +516,0 @@
 -    <string name="partners_flexa_transactionFailedTitle">Transaction Failed</string>
-@@ -526 +517 @@
+@@ -526 +519 @@
 -    <string name="payment_request_dialog_error_grpc_text">Zodl encountered some connection issues when submitting
 +    <string name="payment_request_dialog_error_grpc_text">ZEC Private encountered some connection issues when submitting
-@@ -543,3 +534,4 @@
+@@ -543,3 +536,4 @@
 -    <string name="qr_code_share_chooser_title">My Zodl %s Address</string>
 -    <string name="qr_code_share_chooser_text">Hi, scan this QR code to send me a %s payment! Download Link:
 -        https://play.google.com/store/apps/details?id=co.electriccoin.zcash</string>
@@ -46684,43 +46691,43 @@ index f41234151..ea0e1454f 100644
 +    <string name="swap_deposit_chooser_title">Swap deposit address</string>
 +    <string name="qr_code_share_chooser_title">My ZEC Private %s Address</string>
 +    <string name="qr_code_share_chooser_text">Scan this QR code to send %s to this address.</string>
-@@ -552,2 +543,0 @@
+@@ -552,2 +545,0 @@
 -    <string name="receive_warning">For privacy, always use shielded address.</string>
 -    <string name="receive_qrCode">QR Code</string>
-@@ -557 +546,0 @@
+@@ -557 +548,0 @@
 -    <string name="receive_wallet_address_unified_subtitle">Rotates every time you use it</string>
-@@ -559,3 +548,3 @@
+@@ -559,3 +550,3 @@
 -    <string name="receive_info_shielded_bullet_1">Use this address to receive and store your %s privately. Transparent and shielded %s sent to this address will be received and stored as shielded %s.</string>
 -    <string name="receive_help_shielded_desc2">A new Zcash Shielded Address is generated each time you open the Receive screen.</string>
 -    <string name="receive_help_shielded_desc3">All transactions sent to your different rotating Shielded Addresses will remain part of one wallet balance under the same seed phrase.</string>
 +    <string name="receive_info_shielded_bullet_1">Use this address to receive and store your %1$s privately. Transparent and shielded %2$s sent to this address will be received and stored as shielded %3$s.</string>
 +    <string name="receive_help_shielded_desc2">Receive tries to create a new shielded address each time you open it. Reusing an address can let senders link payments.</string>
 +    <string name="receive_help_shielded_desc3">Payments to any of these addresses go to the same account.</string>
-@@ -566 +555 @@
+@@ -566 +557 @@
 -    <string name="receive_help_transparent_desc3">To protect your privacy, Zodl will guide you to shield any transparent %s you receive with just one click.</string>
 +    <string name="receive_help_transparent_desc3">To protect your privacy, ZEC Private will guide you to shield any transparent %s you receive with just one click.</string>
-@@ -572 +561 @@
+@@ -572 +563 @@
 -    <string name="redeemGift_scan_externalLink">Looks like you opened a gift card from another app. For better safety and security, scan the gift card\'s QR code with Zodl.</string>
 +    <string name="redeemGift_scan_externalLink">Looks like you opened a gift card from another app. For better safety and security, scan the gift card\'s QR code with ZEC Private.</string>
-@@ -574 +563,3 @@
+@@ -574 +565,3 @@
 -    <string name="redeemGift_paste_subtitle">Paste the link that came with your Zcash gift card. You will see the amount before you redeem it.</string>
 +    <string name="redeemGift_paste_subtitle">Anyone with this link can claim the gift. Keep it private. You’ll see the amount before you redeem it.</string>
 +    <string name="redeemGift_show_link">Show link</string>
 +    <string name="redeemGift_hide_link">Hide link</string>
-@@ -585,2 +576,4 @@
+@@ -585,2 +578,4 @@
 -    <string name="redeemGift_ready_disclaimer">The funds will be sent to your <xliff:g id="wallet" example="Zodl">%1$s</xliff:g> wallet. The network fee is already deducted from the amount shown.</string>
 -    <string name="redeemGift_ready_disclaimer_noWallet">The network fee is already deducted from the amount shown.</string>
 +    <string name="redeemGift_ready_disclaimer">The funds will be sent to your <xliff:g id="wallet" example="ZEC Private">%1$s</xliff:g> wallet. The network fee is already deducted from the amount shown.</string>
 +    <string name="redeemGift_ready_disclaimer_noWallet">Wait for your receiving account to appear. The network fee has already been deducted.</string>
 +    <string name="redeemGift_destination_title">Receiving address unavailable</string>
 +    <string name="redeemGift_destination_subtitle">Redemption did not start. Check the card again, then confirm the receiving account before you redeem.</string>
-@@ -591,0 +585,3 @@
+@@ -591,0 +587,3 @@
 +    <string name="gift_refresh_failed">Couldn’t update your gift</string>
 +    <string name="gift_pending_stale">At the last check, %1$s was waiting for confirmations. We’ll keep checking while this screen is open.</string>
 +    <string name="gift_empty_stale">There was nothing to redeem at the last check. Check again to see if funds have arrived.</string>
-@@ -606,0 +603 @@
+@@ -606,0 +605 @@
 +    <string name="redeemGift_copy_id">Copy transaction ID</string>
-@@ -637,2 +634,7 @@
+@@ -637,2 +636,7 @@
 -    <string name="request_qr_code_share_chooser_text">Hi, scan this QR code to send me a %s payment! Download Link:
 -        https://play.google.com/store/apps/details?id=co.electriccoin.zcash</string>
 +    <string name="request_shielded_payment">Shielded payment</string>
@@ -46730,7 +46737,7 @@ index f41234151..ea0e1454f 100644
 +    <string name="request_share_link_memo">Share link with memo</string>
 +    <string name="request_link_failed">Could not share the link. Try copying it instead.</string>
 +    <string name="request_copy_payment_link_memo">Copy link with memo</string>
-@@ -643 +645,6 @@
+@@ -643 +647,6 @@
 -    <string name="restoreWallet_info">Please type in your 24-word secret recovery phrase in the correct order.</string>
 +    <string name="private_restore_count">%1$d words</string>
 +    <string name="private_restore_selected">Enter all %1$d words in order. To change the length, clear the fields.</string>
@@ -46738,15 +46745,15 @@ index f41234151..ea0e1454f 100644
 +    <string name="restore_seed_paste">Paste recovery phrase</string>
 +    <string name="restore_seed_check_order">Check each word and its position.</string>
 +    <string name="restore_seed_paste_error">Check that you copied a valid phrase with exactly %1$d words.</string>
-@@ -645,3 +652 @@
+@@ -645,3 +654 @@
 -    <string name="restore_dialog_message_1">is a unique set of 24 words, appearing in a
 -        precise order. It can be used to gain full control of your funds from any device via any Zcash wallet app.
 -        Think of it as the master key to your wallet. It is stored in Zodl’s Advanced Settings.</string>
 +    <string name="restore_dialog_message_1">restores your software wallet. Anyone with these words in order can spend its funds. Never share them. You can find them in Advanced Settings. Never enter a hardware wallet phrase here.</string>
-@@ -650 +655 @@
+@@ -650 +657 @@
 -        blockchain) at which your wallet was created. If you ever lose access to your Zodl app and need to recover
 +        blockchain) at which your wallet was created. If you ever lose access to your ZEC Private app and need to recover
-@@ -654,6 +659,7 @@
+@@ -654,6 +661,7 @@
 -    <string name="firstWalletTransactionSubtitleRestore">Decide how far Zodl should scan. Enter a date before your first received transaction. If you\’re not sure, choose an earlier date.</string>
 -    <string name="restore_seed_warning_suggestions">This word is not in the seed phrase dictionary.  Please select the correct one from the suggestions.</string>
 -    <string name="torSettingsSheet_msg">If Tor is available in your region, we recommend enabling it for enhanced privacy during wallet restoration. This step is completely optional.</string>
@@ -46760,22 +46767,22 @@ index f41234151..ea0e1454f 100644
 +    <string name="torSettingsSheet_msg">Tor hides your IP address from wallet servers while you recover your wallet. Sync can take longer. Use Tor only where permitted.</string>
 +    <string name="torSettingsSheet_desc">Use Tor during and after recovery. You can change this in Advanced Settings.</string>
 +    <string name="resync_bd_estimation_message">The estimated scan starts in %1$s (block %2$s). The wallet may adjust this block. Resync cannot go back further than the start of the original scan.</string>
-@@ -663,3 +669,3 @@
+@@ -663,3 +671,3 @@
 -        balance.\n\nUnless you specify otherwise below, Zodl will resync from the date displayed.</string>
 -    <string name="resyncWallet_dateInfo">Unless you specify otherwise below, Zodl will resync from the date displayed.</string>
 -    <string name="confirm_resync_info">Your wallet will be resynced from %1$s (%2$s blocks). Use the button below if you wish to change it.</string>
 +        balance.\n\nUnless you specify otherwise below, ZEC Private will resync from the date displayed.</string>
 +    <string name="resyncWallet_dateInfo">Unless you specify otherwise below, ZEC Private will resync from the date displayed.</string>
 +    <string name="confirm_resync_info">Resync will request %1$s (block %2$s). The wallet may use a different starting block.</string>
-@@ -674,0 +681 @@
+@@ -674,0 +683 @@
 +    <string name="scan_payment_link_invalid">Copy a Zcash payment link, then try again.</string>
-@@ -676 +683,2 @@
+@@ -676 +685,2 @@
 -    <string name="scan_cameraSettings">The camera is not authorized. Please go to the system settings of Zodl and turn in on.</string>
 +    <string name="scan_open_qr_image">Open QR image</string>
 +    <string name="scan_cameraSettings">Allow camera access in Settings to scan a QR code.</string>
-@@ -682,0 +691 @@
+@@ -682,0 +693 @@
 +    <string name="gallery_unavailable">Couldn’t open the gallery. Try again or scan with the camera.</string>
-@@ -684,4 +693,6 @@
+@@ -684,4 +695,6 @@
 -    <string name="deeplinkWarning_screenTitle">Hello!</string>
 -    <string name="deeplinkWarning_title">Looks like you used a third-party app to scan for payment.</string>
 -    <string name="deeplinkWarning_desc">For better safety and security, rescan the QR code with Zodl.</string>
@@ -46786,66 +46793,66 @@ index f41234151..ea0e1454f 100644
 +    <string name="deeplinkWarning_cta">Scan or paste a link</string>
 +    <string name="deeplinkWarning_setup">Finish setting up your wallet first. Then open the scanner to scan the original QR code or paste the payment link.</string>
 +    <string name="deeplinkWarning_back">Back to setup</string>
-@@ -694 +705 @@
+@@ -694 +707 @@
 -        Zodl and turn in on.</string>
 +        ZEC Private and turn in on.</string>
-@@ -700 +711 @@
+@@ -700 +713 @@
 -    <string name="coinVote_delegationSigning_scanInstructions">Scan Keystone QR code to sign the transaction</string>
 +    <string name="private_keystone_scan_instructions">Scan Keystone QR code to sign the transaction</string>
-@@ -704,2 +715,2 @@
+@@ -704,2 +717,2 @@
 -    <string name="recoveryPhraseDisplay_title">Secret Recovery Phrase</string>
 -    <string name="recoveryPhraseDisplay_description">These words are the only way to recover your funds! Make sure to save them in the correct order.</string>
 +    <string name="recoveryPhraseDisplay_title">Software wallet backup</string>
 +    <string name="recoveryPhraseDisplay_description">Write these words down in order and keep them private. They restore only your software wallet. Reconnect hardware wallets and import viewing keys separately.</string>
-@@ -709,3 +720 @@
+@@ -709,3 +722 @@
 -    <string name="seed_recovery_bday_tooltip_message">Wallet Birthday Height determines the birth (chain) height of
 -        your wallet and facilitates faster wallet restore process. Save this number together with your seed phrase in
 -        a safe place.</string>
 +    <string name="seed_recovery_bday_tooltip_message">Save this number with your recovery phrase. It tells the wallet where to start looking for payments. If you lose it, you can scan from the earliest supported height. This takes longer.</string>
-@@ -714 +723 @@
+@@ -714 +725 @@
 -    <string name="recoveryPhraseDisplay_warningInfo">Your secret recovery phrase is a unique set of 24 words, appearing in a precise order. It protects access to your funds.</string>
 +    <string name="recoveryPhraseDisplay_warningInfo">Your secret recovery phrase is a unique set of words, appearing in a precise order. It protects access to your funds.</string>
-@@ -719 +728 @@
+@@ -719 +730 @@
 -    <string name="recoveryPhraseDisplay_warningControl_info">Use it to access your funds from other devices and Zcash wallets.</string>
 +    <string name="recoveryPhraseDisplay_warningControl_info">These words restore your software wallet. Keep a separate backup for each hardware wallet and save your viewing keys.</string>
-@@ -735,0 +745 @@
+@@ -735,0 +747 @@
 +    <string name="send_roundedAmount">The ZEC amount is rounded down. Check it before sending.</string>
-@@ -738,0 +749,2 @@
+@@ -738,0 +751,2 @@
 +    <string name="send_memo_notRestored">The memo was too long to restore. Enter it again or discard it.</string>
 +    <string name="send_memo_discard">Discard memo</string>
-@@ -743,2 +755,2 @@
+@@ -743,2 +757,2 @@
 -    <string name="send_alert_failure_title">Failed to send funds</string>
 -    <string name="send_dialog_error_text">Error: The attempt to send funds failed. Try it again, please.</string>
 +    <string name="send_alert_failure_title">Could not prepare payment</string>
 +    <string name="send_dialog_error_text">Check the payment details and try again. No funds were sent.</string>
-@@ -764,2 +776,4 @@
+@@ -764,2 +778,4 @@
 -    <string name="send_successShielding">Shielded!</string>
 -    <string name="send_successShieldingInfo">Your coins have been successfully shielded</string>
 +    <string name="private_transfer_submitted">Submitted</string>
 +    <string name="send_successShieldingInfo">Your ZEC becomes shielded once the network confirms the transaction.</string>
 +    <string name="private_migration_submitting">Submitting your migration to Ironwood…</string>
 +    <string name="private_migration_submitted">Your ZEC moves to Ironwood once the network confirms the transfer.</string>
-@@ -769,2 +783,3 @@
+@@ -769,2 +785,3 @@
 -    <string name="send_success">Sent!</string>
 -    <string name="send_successInfo">Your coins were successfully sent to\n
 +    <string name="private_swap_started">Swap started</string>
 +    <string name="private_payment_started">Payment started</string>
 +    <string name="send_successInfo">The network still needs to confirm your payment to\n
-@@ -778 +793 @@
+@@ -778 +795 @@
 -    <string name="send_confirmation_failure_grpc_subtitle">Zodl encountered connection issues when submitting the
 +    <string name="send_confirmation_failure_grpc_subtitle">ZEC Private encountered connection issues when submitting the
-@@ -780,4 +795 @@
+@@ -780,4 +797 @@
 -    <string name="send_confirmation_multiple_trx_failure_text">Send to this recipient required multiple
 -        transactions but only some of them succeeded and the rest failed. Your funds are safe but need to be
 -        recovered with assistance from our side.\n\nPlease use the button below to contact us. it
 -        automatically prepares all the data we need in order to help you restore your funds.</string>
 +    <string name="send_confirmation_multiple_trx_failure_text">Your wallet may still send this payment. Check Activity before you try again.</string>
-@@ -786,3 +798 @@
+@@ -786,3 +800 @@
 -    <string name="send_confirmation_multiple_report_text">Hi, Zodl Team.\n\nWhile sending a transaction to a TEX
 -        address, I encountered an error state. I\'m reaching out to get guidance on how to recover my funds.\n\nThank
 -        you.</string>
 +    <string name="send_confirmation_multiple_report_text">The wallet did not submit every transaction.</string>
-@@ -790,12 +800,4 @@
+@@ -790,12 +802,4 @@
 -    <string name="send_confirmation_multiple_report_status_success">
 -        <xliff:g example="1" id="index">%1$d</xliff:g>: Success
 -    </string>
@@ -46862,21 +46869,21 @@ index f41234151..ea0e1454f 100644
 +    <string name="report_submission_failed">Transaction submission failed.</string>
 +    <string name="report_sdk_uncertain">The wallet SDK could not confirm submission.</string>
 +    <string name="report_submission_unknown">Transaction submission status is unknown.</string>
-@@ -809,2 +811,3 @@
+@@ -809,2 +813,3 @@
 -    <string name="swapAndPay_successSwapInfo">You successfully initiated a swap.\nFollow its status on the transaction screen.</string>
 -    <string name="swapAndPay_failureSwapInfo">There was an error initiating a swap.\nTry it again, please.</string>
 +    <string name="swapAndPay_successSwapInfo">Track your swap in Activity to see when it finishes.</string>
 +    <string name="swapAndPay_failureSwapInfo">Check Activity to see if funds left your wallet before you try again.</string>
 +    <string name="private_swap_reservation_refused">This attempt sent no funds. The wallet could not save a new swap. Check Activity for an earlier payment before requesting another quote.</string>
-@@ -814,2 +817,2 @@
+@@ -814,2 +819,2 @@
 -    <string name="send_pendingTitle">Transaction Pending</string>
 -    <string name="send_pendingInfo">Your transaction is being processed.</string>
 +    <string name="send_pendingTitle">Transaction status</string>
 +    <string name="send_pendingInfo">Check Activity for the latest status before sending again.</string>
-@@ -818 +821 @@
+@@ -818 +823 @@
 -    <string name="swapAndPay_pendingSwapInfo">Your swap is being processed. Follow its status on the transaction screen.</string>
 +    <string name="swapAndPay_pendingSwapInfo">Swap submission is unconfirmed. Check Activity for updates.</string>
-@@ -820,4 +823,4 @@
+@@ -820,4 +825,4 @@
 -    <string name="swapAndPay_pendingPayInfo">Your cross-chain payment is being processed. Follow its status on the transaction screen.</string>
 -    <string name="send_pendingShieldingTitle">Shielding Pending</string>
 -    <string name="send_pendingShieldingInfo">Your shielding transaction is being processed.</string>
@@ -46885,9 +46892,9 @@ index f41234151..ea0e1454f 100644
 +    <string name="send_pendingShieldingTitle">Shielding status</string>
 +    <string name="send_pendingShieldingInfo">We couldn’t confirm whether your funds were shielded. Check Activity before trying again.</string>
 +    <string name="swapAndPay_successPayInfo">Check Activity to see when the recipient gets paid.</string>
-@@ -832 +834,0 @@
+@@ -832 +836,0 @@
 -    <string name="settings_coinholderPolling" tools:ignore="MissingTranslation">Beta: Coinholder Polling</string>
-@@ -849,23 +851 @@
+@@ -849,23 +853 @@
 -    <string name="coinVote_common_confirmation" tools:ignore="MissingTranslation">Confirmation</string>
 -    <string name="coinVote_delegationSigning_instruction" tools:ignore="MissingTranslation" translatable="false">After you have signed with Keystone, tap on the Scan Signature button below.</string>
 -    <string name="coinVote_delegationSigning_scanSignature" tools:ignore="MissingTranslation" translatable="false">Scan Signature</string>
@@ -46912,36 +46919,36 @@ index f41234151..ea0e1454f 100644
 -    <string name="authorize_vote_use_signed_bundles_only_subtitle" tools:ignore="MissingTranslation" translatable="false">Continue without the remaining %1$s</string>
 -    <string name="coinVote_delegationSigning_memo" tools:ignore="MissingTranslation" translatable="false">Memo</string>
 +    <string name="private_keystone_signing_unavailable" tools:ignore="MissingTranslation" translatable="false">Unable to prepare Keystone signing</string>
-@@ -874 +854 @@
+@@ -874 +856 @@
 -    <string name="swap_info_message">Swap between %1$s and any NEAR-supported coin or token.\n\nIf swapping TO %2$s, you will send funds from a third-party wallet and provide an address where funds can be refunded.\n\nRefunds only apply to swaps of $300 or more. Swaps under $300 aren\'t eligible for a refund if the wrong asset is sent, or sent on the wrong network.\n\nIf swapping FROM %3$s, you must provide a valid address for the asset you are swapping to.</string>
 +    <string name="swap_info_message">Swap %1$s for a supported asset or receive %2$s from another network. For incoming swaps, send the exact deposit from your other wallet and provide a refund address. When sending %3$s, check the destination asset, network and address.\n\nRefunds for failed swaps are not guaranteed. NEAR does not consider recovery requests for user mistakes under $300.</string>
-@@ -880 +860 @@
+@@ -880 +862 @@
 -    <string name="swapAndPay_slippageDesc">This setting determines the maximum allowable difference between the expected price of a swap and the actual price you pay, which is outside of Zodl\'s control.</string>
 +    <string name="swapAndPay_slippageDesc">This setting determines the maximum allowable difference between the expected price of a swap and the actual price you pay, which is outside of ZEC Private\'s control.</string>
-@@ -883 +863 @@
+@@ -883 +865 @@
 -    <string name="swap_slippage_low_warning">Slippage %1$s increases the chance your swap will be unsuccessful and refunded. Consider using %2$s, especially for larger amounts.</string>
 +    <string name="swap_slippage_low_warning">With a slippage limit of %1$s, the swap is more likely to fail. Review the suggested limit of %2$s before continuing.</string>
-@@ -886 +866 @@
+@@ -886 +868 @@
 -    <string name="pay_slippage_info">You may pay up to %s more, in addition to transaction fees.</string>
 +    <string name="pay_slippage_info">You may pay up to %s more if the price changes. Zcash network fees are additional.</string>
-@@ -899,2 +879 @@
+@@ -899,2 +881 @@
 -    <string name="swap_quote_error_too_low_try_at_least">Amount is too low for bridge, try at least %s</string>
 -    <string name="swap_quote_error_too_low_try_higher">Amount is too low for bridge, try higher amount.</string>
 +    <string name="swap_quote_error_too_low_try_at_least">The provider reports a minimum of %s.</string>
-@@ -903,2 +882,2 @@
+@@ -903,2 +884,2 @@
 -    <string name="swap_quoteUnavailable">We tried but couldn\’t get a quote for a payment with your parameters. You can try to adjust the slippage or try again later.</string>
 -    <string name="swap_quoteUnavailableSwap">We tried but couldn\’t get a quote for a swap with your parameters. You can try to adjust the slippage or try again later.</string>
 +    <string name="swap_quoteUnavailable">No quote is available for this payment. Try again later.</string>
 +    <string name="swap_quoteUnavailableSwap">No quote is available for this swap. Try again later.</string>
-@@ -916 +895 @@
+@@ -916 +897 @@
 -    <string name="swapAndPay_swapQuoteSlippageWarn">You could receive up to %s less based on the %s slippage you set.</string>
 +    <string name="swapAndPay_swapQuoteSlippageWarn">You could receive up to %1$s less based on the %2$s slippage you set.</string>
-@@ -923,2 +902,2 @@
+@@ -923,2 +904,2 @@
 -    <string name="swapToZec_info2">%s on %s</string>
 -    <string name="swap_to_zec_share_text">Deposit address for %1$s %2$s on %3$s swap to %4$s in Zodl</string>
 +    <string name="swapToZec_info2">%1$s on %2$s</string>
 +    <string name="swap_to_zec_share_text">One-time deposit for a swap to %4$s. The quote is for %1$s %2$s on %3$s. Allow for fees so at least %5$s %2$s arrives before %6$s UTC. Never reuse this QR code.</string>
-@@ -927,5 +906,5 @@
+@@ -927,5 +908,5 @@
 -    <string name="swap_refund_address_info_message_empty">If the swap fails or market conditions change, your transaction may be refunded minus network fees.\n\nRefunds only apply to swaps of $300 or more. Swaps under $300 aren\'t eligible for a refund.\n\nThe refunded amount will be returned to your wallet in the source currency. Please enter a valid address to avoid loss of funds.</string>
 -    <string name="swap_refund_address_info_message">If the swap fails or market conditions change, your transaction may be refunded minus network fees.\n\nRefunds only apply to swaps of $300 or more. Swaps under $300 aren\'t eligible for a refund.\n\nThe refunded amount will be returned to your wallet in the source currency on the same network. Please enter a valid address to avoid loss of funds.</string>
 -    <string name="swap_refund_warning_title">No Refunds Under $300</string>
@@ -46952,12 +46959,12 @@ index f41234151..ea0e1454f 100644
 +    <string name="swap_refund_warning_title">Mistakes under $300</string>
 +    <string name="swap_refund_warning_message_swap">Check the asset, network and address. NEAR does not consider recovery requests for mistakes under $300. At $300 or more, recovery is still not guaranteed.</string>
 +    <string name="swap_refund_warning_message_pay">Check the recipient, asset and network. NEAR does not consider recovery requests for mistakes under $300. At $300 or more, recovery is still not guaranteed.</string>
-@@ -938,0 +918 @@
+@@ -938,0 +920 @@
 +    <string name="private_original_payment">Original payment</string>
-@@ -948 +928 @@
+@@ -948 +930 @@
 -    <string name="depositFunds_bulletPoint1">Send the exact amount of the asset displayed. Sending less will result in a refund.</string>
 +    <string name="depositFunds_bulletPoint1">Send the exact amount shown using the specified asset and network. An incomplete deposit may delay or prevent the swap.</string>
-@@ -953,3 +933,8 @@
+@@ -953,3 +935,8 @@
 -    <string name="taxExport_title">Data Export</string>
 -    <string name="taxExport_desc">Download your <xliff:g example="Zodl" id="account_name">%s</xliff:g> transaction history from the previous calendar year in a .csv format.</string>
 -    <string name="taxExport_download">Download</string>
@@ -46969,38 +46976,38 @@ index f41234151..ea0e1454f 100644
 +    <string name="taxExport_incomplete">Some payments are missing details. Amounts or fees may be wrong. Try Share CSV again later, or share the incomplete file now.</string>
 +    <string name="taxExport_partial">Share incomplete CSV</string>
 +    <string name="taxExport_download">Share CSV</string>
-@@ -964,2 +949,2 @@
+@@ -964,2 +951,2 @@
 -    <string name="texKeystone_step1_title">Send to Zodl first</string>
 -    <string name="texKeystone_step1_desc">Transfer ZEC to your Zodl shielded address</string>
 +    <string name="texKeystone_step1_title">Send to ZEC Private first</string>
 +    <string name="texKeystone_step1_desc">Transfer ZEC to your ZEC Private shielded address</string>
-@@ -967,2 +952,2 @@
+@@ -967,2 +954,2 @@
 -    <string name="texKeystone_step2_title">Send from Zodl to TEX address</string>
 -    <string name="texKeystone_step2_desc">Once received in Zodl, send the tokens to your final TEX destination address</string>
 +    <string name="texKeystone_step2_title">Send from ZEC Private to TEX address</string>
 +    <string name="texKeystone_step2_desc">Once received in ZEC Private, send the tokens to your final TEX destination address</string>
-@@ -972,3 +957 @@
+@@ -972,3 +959 @@
 -    <string name="tor_settings_subtitle">Tor provides additional protections for your IP address. This feature uses
 -        Tor network to fetch exchange rates, send transactions, retrieve transaction data, and connect to third party
 -        APIs.\n\nIf Tor is permitted in your region, we recommend enabling it.</string>
 +    <string name="tor_settings_subtitle">Tor hides your IP address from wallet servers and swap providers. Sync can take longer. Use Tor only where permitted.\n\nTo apply a change, you’ll need to force stop ZEC Private in Android Settings and reopen it.</string>
-@@ -976,3 +959 @@
+@@ -976,3 +961 @@
 -    <string name="torSetup_disableDesc">Don’t connect over Tor.</string>
 -    <string name="torSetup_option1_title">Currency Conversion</string>
 -    <string name="torSetup_option1_desc">Fetch exchange rates from third-party servers without revealing your IP address. (Only available with Tor enabled.)</string>
 +    <string name="tor_conversion_exception">Currency Conversion still uses Tor when enabled. To stop these price checks, disable Currency Conversion in Settings.</string>
-@@ -981 +962 @@
+@@ -981 +964 @@
 -    <string name="torSetup_option3_desc">Access third-party APIs (e.g. NEAR) over Tor for added privacy.</string>
 +    <string name="torSetup_option3_desc">Request quotes and check swap status through Tor.</string>
-@@ -984,0 +966,4 @@
+@@ -984,0 +968,4 @@
 +    <string name="taxExport_missingFee">A transaction fee is missing. No file was shared.</string>
 +    <string name="taxExport_emptyYear">This account has no transactions to export for that year. Choose another year.</string>
 +    <string name="taxExport_missingDate">A mined transaction has no date. Wait for its details to load and try again. No file was shared.</string>
 +    <string name="transaction_detail_fee_unavailable">Unavailable</string>
-@@ -992,0 +978,2 @@
+@@ -992,0 +980,2 @@
 +    <string name="transaction_one_of_many">One of several recipients</string>
 +    <string name="transaction_wallet_address">Address in this wallet</string>
-@@ -1019,4 +1006,4 @@
+@@ -1019,4 +1008,4 @@
 -    <string name="swapAndPay_refundInfo">Your deposit was detected but the swap could not be completed. Your funds have been returned, minus transaction fees. If you haven\'t received them, contact the Zodl support team.</string>
 -    <string name="swapAndPay_refundTitle">Funds Returned</string>
 -    <string name="swapAndPay_processingMsg">Your swap has been delayed. Swaps typically complete in minutes but may take longer depending on market conditions.</string>
@@ -47009,24 +47016,24 @@ index f41234151..ea0e1454f 100644
 +    <string name="swapAndPay_refundTitle">Refund reported</string>
 +    <string name="swapAndPay_processingMsg">The provider has not updated this swap’s status for at least an hour.</string>
 +    <string name="swapAndPay_failedMsg">If you sent funds, tap Refresh status to see whether the provider reports a refund.</string>
-@@ -1024 +1011 @@
+@@ -1024 +1013 @@
 -    <string name="swapAndPay_expiredMsg">This swap expired after its 24-hour validity window. If you didn\'t send funds, no action is needed. If you did send funds, contact support so we can help.</string>
 +    <string name="swapAndPay_expiredMsg">If you sent funds, tap Refresh status to check what happened to your deposit. Otherwise, no action is needed.</string>
-@@ -1028 +1015,2 @@
+@@ -1028 +1017,2 @@
 -    <string name="reportSwap_msg">Tapping the button below will send details about this swap (like the deposit address and target asset) to the Zodl support team so they can help resolve your issue. The transaction info is included automatically.</string>
 +    <string name="private_swap_report_failed">Couldn’t open the share menu. Check that this swap belongs to the current account and try again. No report was sent.</string>
 +    <string name="reportSwap_msg">Export details of this swap, including its deposit address and target asset. Choose the recipient yourself and review the contents before sharing. No report is sent automatically.</string>
-@@ -1033 +1021 @@
+@@ -1033 +1023 @@
 -    <string name="swap_mismatch_msg_2">We\’d appreciate you reporting this to us so we can investigate it with the swap provider.</string>
 +    <string name="swap_mismatch_msg_2">The report includes the deposit address if the provider returned one. Review it before sharing.</string>
-@@ -1036,2 +1024,2 @@
+@@ -1036,2 +1026,2 @@
 -    <string name="swap_mismatch_support_email_subject">Zodl Swap: API mismatch</string>
 -    <string name="swap_mismatch_support_email_body">Zodl detected the following error in the API response from the swap provider. Providing these details allows us to raise it with them to investigate. We won\’t relay your personal details to the swap provider. You can send this as-is, or include a note to us. Thanks in advance.\n\nSwap provider: %1$s\nSwap type: %2$s\nMismatch type: %3$s\nQuote ID: %4$s</string>
 +    <string name="swap_mismatch_support_email_subject">ZEC Private Swap: API mismatch</string>
 +    <string name="swap_mismatch_support_email_body">ZEC Private rejected a swap-provider response that did not match the request. Review these diagnostic details before sharing.\n\nSwap provider: %1$s\nSwap type: %2$s\nMismatch type: %3$s\nDeposit address: %4$s</string>
-@@ -1044,0 +1033 @@
+@@ -1044,0 +1035 @@
 +    <string name="swap_mismatch_type_fundingTerms">Deposit instructions or app fees</string>
-@@ -1067 +1056,6 @@
+@@ -1067 +1058,6 @@
 -    <string name="transaction_detail_info_incomplete_deposit_message">Deposit an additional %1$s to complete this swap before %2$s, or your deposit will be refunded.</string>
 +    <string name="private_payout_unconfirmed">Payout unconfirmed</string>
 +    <string name="private_payout_short">The provider marked this swap complete and reported %1$s. The minimum was %2$s. Tap Refresh status. Avoid paying twice.</string>
@@ -47034,27 +47041,27 @@ index f41234151..ea0e1454f 100644
 +    <string name="incomplete_deposit_check_status">Tap Refresh status to check the deposit. A refund is not guaranteed.</string>
 +    <string name="private_deposit_unverified">The last update failed. Tap Refresh status before sending more. A refund is not guaranteed.</string>
 +    <string name="transaction_detail_info_incomplete_deposit_message">The provider reported a deposit of %1$s, short of the minimum by %2$s. Tap Refresh status for an update. A refund is not guaranteed.</string>
-@@ -1072,0 +1067,4 @@
+@@ -1072,0 +1069,4 @@
 +    <string name="transaction_details_delayed">Payment details are taking longer than expected.</string>
 +    <string name="transaction_records_missing">Some wallet records couldn’t be read. This payment may have gone to a one-time swap address.</string>
 +    <string name="transaction_retry_details">Reload details</string>
 +    <string name="transaction_retry_memo">Try loading the memo again</string>
-@@ -1080,0 +1079 @@
+@@ -1080,0 +1081 @@
 +    <string name="transaction_history_shielded_outputs">Shielded outputs</string>
-@@ -1086,0 +1086 @@
+@@ -1086,0 +1088 @@
 +    <string name="activity_date_unknown">Date unavailable</string>
-@@ -1106,0 +1107 @@
+@@ -1106,0 +1109 @@
 +    <string name="private_payment_unverified">Unverified</string>
-@@ -1122 +1123 @@
+@@ -1122 +1125 @@
 -    <string name="update_title_available">Zodl here.</string>
 +    <string name="update_title_available">ZEC Private here.</string>
-@@ -1125 +1126 @@
+@@ -1125 +1128 @@
 -        There is a required update\nfor Zodl that makes major improvements to\nperformance and/or security.
 +        There is a required update\nfor ZEC Private that makes major improvements to\nperformance and/or security.
-@@ -1128 +1129 @@
+@@ -1128 +1131 @@
 -        There is a new version of Zodl that makes minor updates to
 +        There is a new version of ZEC Private that makes minor updates to
-@@ -1138,215 +1138,0 @@
+@@ -1138,215 +1140,0 @@
 -    <!-- ===== voting ===== -->
 -    <string name="coinVote_common_screenTitle" tools:ignore="MissingTranslation">Coinholder Polling</string>
 -    <string name="coinVote_common_continue" tools:ignore="MissingTranslation">Continue</string>
@@ -47270,47 +47277,47 @@ index f41234151..ea0e1454f 100644
 -    <string name="vote_wallet_syncing_status_complete" tools:ignore="MissingTranslation">Sync complete</string>
 -    <string name="vote_wallet_syncing_status_progress" tools:ignore="MissingTranslation">%1$d%% - block %2$d of %3$d</string>
 -
-@@ -1355 +1141 @@ Your vote can no longer be submitted.</string>
+@@ -1355 +1143 @@ Your vote can no longer be submitted.</string>
 -    <string name="notEnoughFreeSpace_messagePre">Zodl requires <xliff:g example="1" id="required_gigabytes">%1$d</xliff:g> GB of space to synchronize the Zcash blockchain but there is only</string>
 +    <string name="notEnoughFreeSpace_messagePre">ZEC Private requires <xliff:g example="1" id="required_gigabytes">%1$d</xliff:g> GB of space to synchronize the Zcash blockchain but there is only</string>
-@@ -1370 +1156 @@ Your vote can no longer be submitted.</string>
+@@ -1370 +1158 @@ Your vote can no longer be submitted.</string>
 -    <string name="migration_notification_transferComplete">Transfer %1$d of %2$d complete</string>
 +    <string name="migration_notification_transferSent">Sent %1$d of %2$d transfers</string>
-@@ -1377 +1163 @@ Your vote can no longer be submitted.</string>
+@@ -1377 +1165 @@ Your vote can no longer be submitted.</string>
 -    <string name="migration_notification_torFailureText">A scheduled transfer couldn\'t send over Tor. Open Zodl to resolve.</string>
 +    <string name="migration_notification_torFailureText">A scheduled transfer couldn\'t send over Tor. Open ZEC Private to resolve.</string>
-@@ -1379,2 +1165,2 @@ Your vote can no longer be submitted.</string>
+@@ -1379,2 +1167,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migration_notification_planInvalidText">Migration plan needs update. Open Zodl to review the details.</string>
 -    <string name="migration_notification_transferExpiredText">A transfer expired. Open Zodl to continue your migration.</string>
 +    <string name="migration_notification_planInvalidText">Migration plan needs update. Open ZEC Private to review the details.</string>
 +    <string name="migration_notification_transferExpiredText">A transfer expired. Open ZEC Private to continue your migration.</string>
-@@ -1382 +1168 @@ Your vote can no longer be submitted.</string>
+@@ -1382 +1170 @@ Your vote can no longer be submitted.</string>
 -    <string name="migration_notification_completeText">All your funds have been migrated to Ironwood.</string>
 +    <string name="migration_notification_completeText">Scheduled transfers to Ironwood are complete. Check your remaining Orchard balance.</string>
-@@ -1387,2 +1173,2 @@ Your vote can no longer be submitted.</string>
+@@ -1387,2 +1175,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="restartMigration_body">If your migration looks stuck, you can restart it safely. This creates a new plan for your remaining funds. Completed transfers are not affected.</string>
 -    <string name="restartMigration_summaryMigratedLabel">Migrated</string>
 +    <string name="restartMigration_body">Cancel the current plan, then review a new plan for your available Orchard funds. Sent transfers may still be waiting for confirmation.</string>
 +    <string name="restartMigration_summaryMigratedLabel">Sent</string>
-@@ -1390 +1176 @@ Your vote can no longer be submitted.</string>
+@@ -1390 +1178 @@ Your vote can no longer be submitted.</string>
 -    <string name="restartMigration_summaryRemainingLabel">Remaining balance</string>
 +    <string name="restartMigration_summaryRemainingLabel">Available in Orchard</string>
-@@ -1392 +1178,3 @@ Your vote can no longer be submitted.</string>
+@@ -1392 +1180,3 @@ Your vote can no longer be submitted.</string>
 -    <string name="restartMigration_support">If restarting doesn\'t resolve the issue, please reach out to Zodl Support via Send Feedback.</string>
 +    <string name="restartMigration_support">If restarting does not resolve the issue, preserve your recovery information and export diagnostics from the error screen. Never share your recovery phrase.</string>
 +    <string name="restartMigration_cancelled">Plan cancelled. You can now review a new migration plan.</string>
 +    <string name="restartMigration_expired">The plan or account changed. Go back and review the current migration.</string>
-@@ -1395 +1183 @@ Your vote can no longer be submitted.</string>
+@@ -1395 +1185 @@ Your vote can no longer be submitted.</string>
 -    <string name="restartMigration_confirmMessage">A new plan will be created for your remaining %1$s. The %2$d transfers already completed stay as they are and won\'t be repeated.</string>
 +    <string name="restartMigration_confirmMessage">Cancel this plan? You can then review a new plan for the available %1$s. Transfers already sent (%2$d) cannot be recalled.</string>
-@@ -1425 +1213,5 @@ Your vote can no longer be submitted.</string>
+@@ -1425 +1215,5 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationPrivacy_bodyImmediate">If Tor is available in your region, we strongly recommend enabling it to prevent linking your balance to your IP address. You can also use a trusted VPN if Tor is unavailable in your region.</string>
 +    <string name="migrationReview_planUnavailable">This wallet already has a migration plan. Check its progress and Tor setting. To cancel the plan, use Restart Migration in Advanced Settings.</string>
 +    <string name="migrationReview_reviewAgain">This review is no longer current. Go back and review the migration again.</string>
 +    <string name="migrationReview_privateSplitUnavailable">This plan needs a preparation transaction that can only be sent without Tor. To use Tor, choose immediate migration and keep Tor enabled for the transfer.</string>
 +    <string name="migrationPrivacy_bodyImmediate">Use Tor to send this transfer and retry it if needed. If Tor is unavailable, the wallet won’t send it directly. Your other wallet connections stay the same.</string>
 +    <string name="migrationPrivacy_bodyImmediateOff">This transfer will use your usual wallet connection. Without Tor, your server or relay can see your IP address.</string>
-@@ -1436,7 +1228 @@ Your vote can no longer be submitted.</string>
+@@ -1436,7 +1230 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationSending_title">Sending...</string>
 -    <string name="migrationSending_subtitle">Your ZEC is being migrated to\nIronwood...</string>
 -
@@ -47319,73 +47326,73 @@ index f41234151..ea0e1454f 100644
 -    <string name="migrationProgress_subtitleInProgressRemaining">Your balance splits into %1$d transfers. About %2$s remaining. There are %3$d remaining transfers.</string>
 -    <string name="migrationProgress_subtitleInProgressLate">Your balance splits into %1$d transfers. Finishing up… There are %2$d remaining transfers.</string>
 +    <string name="migrationProgress_subtitleComplete">All transfers confirmed (%1$d)</string>
-@@ -1453,3 +1239,3 @@ Your vote can no longer be submitted.</string>
+@@ -1453,3 +1241,3 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s stayed in Orchard. An amount this specific can identify you on the network. To protect your privacy, we recommend locking this balance rather than migrating it.</string>
 -    <string name="migrationComplete_migrateAnyway">Migrate anyway</string>
 -    <string name="migrationComplete_migrating">Migrating…</string>
 +    <string name="migrationComplete_orchardBalanceRemainingBody">%1$s stayed in Orchard. An amount this specific can identify you on the network. You can leave this balance in Orchard. New balance locks are temporarily unavailable.</string>
 +    <string name="migrationComplete_expired">The wallet or account changed. Return home to check your current balance.</string>
 +    <string name="migrationComplete_reviewRemainder">Review remaining balance</string>
-@@ -1458,2 +1244,2 @@ Your vote can no longer be submitted.</string>
+@@ -1458,2 +1246,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationComplete_orchardBalanceLockedTitle">Orchard balance locked</string>
 -    <string name="migrationComplete_orchardBalanceLockedBody">%1$s is now locked in Orchard. Locking keeps this amount unspendable to protect your privacy.</string>
 +    <string name="migrationComplete_orchardBalanceLockedTitle">Previous Orchard lock</string>
 +    <string name="migrationComplete_orchardBalanceLockedBody">Your wallet reports %1$s available in Orchard. The old lock record does not identify which funds were locked.</string>
-@@ -1461,4 +1246,0 @@ Your vote can no longer be submitted.</string>
+@@ -1461,4 +1248,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationComplete_migrateAnywayFailureNetworkError">Couldn\'t reach the network. Check your connection and try again.</string>
 -    <string name="migrationComplete_migrateAnywayFailureRejected">The network rejected this transaction. Please contact support.</string>
 -    <string name="migrationComplete_migrateAnywayFailureError">Something went wrong while sending. Please contact support.</string>
 -    <string name="migrationComplete_migrateAnywayFailurePartial">Some but not all of this transaction\'s parts were sent. Please contact support.</string>
-@@ -1469 +1251 @@ Your vote can no longer be submitted.</string>
+@@ -1469 +1253 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationComplete_residueRecommendationBody">%1$s is still in Orchard. Moving an amount this specific would link your Ironwood funds back to your Orchard history. We recommend locking it instead.</string>
 +    <string name="migrationComplete_residueRecommendationBody">%1$s is still in Orchard. Moving an amount this specific could link your Ironwood funds to your Orchard history. You can leave it in Orchard. New balance locks are temporarily unavailable.</string>
-@@ -1472 +1254 @@ Your vote can no longer be submitted.</string>
+@@ -1472 +1256 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationNotifPermission_subtitle">If a scheduled transfer is missed or a background submission fails, we can send you a local notification and prompt you to open Zodl. Get notified about:</string>
 +    <string name="migrationNotifPermission_subtitle">If a scheduled transfer is missed or a background submission fails, we can send you a local notification and prompt you to open ZEC Private. Get notified about:</string>
-@@ -1479 +1261 @@ Your vote can no longer be submitted.</string>
+@@ -1479 +1263 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationNotifPermission_warningHint">Without notifications, the migration can\'t continue on its own. You\'ll be responsible for opening Zodl at every step to send each transfer.</string>
 +    <string name="migrationNotifPermission_warningHint">Without notifications, the migration can\'t continue on its own. You\'ll be responsible for opening ZEC Private at every step to send each transfer.</string>
-@@ -1488,3 +1270 @@ Your vote can no longer be submitted.</string>
+@@ -1488,3 +1272 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationTorFailure_title">Couldn\'t Connect to Tor</string>
 -    <string name="migrationTorFailure_body">We couldn\'t establish a Tor connection. You can proceed without Tor protection, or cancel and try again.</string>
 -    <string name="migrationTorFailure_riskBody">Without Tor, your IP address is exposed to the server and could be linked to the migration amounts.</string>
 +    <string name="migrationProgress_retryOverTor">Retry over Tor</string>
-@@ -1507,2 +1287,2 @@ Your vote can no longer be submitted.</string>
+@@ -1507,2 +1289,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationTipUnavailable_title">Zodl is still syncing</string>
 -    <string name="migrationTipUnavailable_message">Zodl needs to finish syncing before it can plan a migration. Please try again in a moment.</string>
 +    <string name="migrationTipUnavailable_title">ZEC Private is still syncing</string>
 +    <string name="migrationTipUnavailable_message">ZEC Private needs to finish syncing before it can plan a migration. Please try again in a moment.</string>
-@@ -1514 +1294 @@ Your vote can no longer be submitted.</string>
+@@ -1514 +1296 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationLockExplainer_bullet2Bold">The lock lives on this Zodl/Keystone instance only.</string>
 +    <string name="migrationLockExplainer_bullet2Bold">The lock lives on this ZEC Private/Keystone instance only.</string>
-@@ -1518,0 +1299 @@ Your vote can no longer be submitted.</string>
+@@ -1518,0 +1301 @@ Your vote can no longer be submitted.</string>
 +    <string name="migrationKeystoneSign_stopped">Keystone signing stopped</string>
-@@ -1519,0 +1301 @@ Your vote can no longer be submitted.</string>
+@@ -1519,0 +1303 @@ Your vote can no longer be submitted.</string>
 +    <string name="private_migration_check_status">We couldn’t confirm this step. Check your migration status before starting a new plan.</string>
-@@ -1523 +1304,0 @@ Your vote can no longer be submitted.</string>
+@@ -1523 +1306,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationSending_notReady">This transfer isn\'t ready to send yet. Please try again in a moment.</string>
-@@ -1531,2 +1312,2 @@ Your vote can no longer be submitted.</string>
+@@ -1531,2 +1314,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationTransferInvalid_planUpdateBody">Some Orchard notes were spent outside the migration flow, which invalidated the pre-signed transfer plan. The plan needs to be re-created for the remaining balance. No funds are lost — only the pre-signed transactions are discarded.</string>
 -    <string name="migrationTransferInvalid_planUpdateFirstStep">The invalidated transfer is discarded</string>
 +    <string name="migrationTransferInvalid_planUpdateBody">The current plan can no longer be used. Review a new plan for the remaining Orchard balance before signing.</string>
 +    <string name="migrationTransferInvalid_planUpdateFirstStep">The old plan is set aside</string>
-@@ -1534,2 +1315,2 @@ Your vote can no longer be submitted.</string>
+@@ -1534,2 +1317,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationTransferInvalid_transferExpiredBodyPlural">Transfer %1$s expired without being sent — the app wasn\'t opened in time to broadcast them. The migration plan needs to be re-created for the remaining balance. No funds are lost — only the pre-signed transactions are discarded.</string>
 -    <string name="migrationTransferInvalid_transferExpiredBodySingular">Transfer %1$s expired without being sent — the app wasn\'t opened in time to broadcast it. The migration plan needs to be re-created for the remaining balance. No funds are lost — only the pre-signed transactions are discarded.</string>
 +    <string name="migrationTransferInvalid_transferExpiredBodyPlural">Transfers %1$s expired. Review a new plan for the remaining Orchard balance before signing.</string>
 +    <string name="migrationTransferInvalid_transferExpiredBodySingular">Transfer %1$s expired. Review a new plan for the remaining Orchard balance before signing.</string>
-@@ -1540 +1321 @@ Your vote can no longer be submitted.</string>
+@@ -1540 +1323 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationTransferInvalid_transfersDoneProgress">%1$d of %2$d transfers done; migration will continue.</string>
 +    <string name="migrationTransferInvalid_transfersDoneProgress">Sent %1$d of %2$d transfers.</string>
-@@ -1546,2 +1327,2 @@ Your vote can no longer be submitted.</string>
+@@ -1546,2 +1329,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationHowItWorks_approveOnceTitle">Approve once</string>
 -    <string name="migrationHowItWorks_approveOnceDescription">Zodl handles the rest, sending each transfer automatically in its scheduled window while the app runs in the background.</string>
 +    <string name="migrationHowItWorks_approvePlanTitle">Approve the plan</string>
 +    <string name="migrationHowItWorks_approvePlanDescription">Keystone may need several QR signing rounds. Keep the app running in the background to send each scheduled transfer.</string>
-@@ -1555 +1336 @@ Your vote can no longer be submitted.</string>
+@@ -1555 +1338 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationReview_immediateBody">Your full Orchard balance will be transferred to Ironwood in a single on-chain transfer. Once confirmed, this transfer cannot be cancelled.</string>
 +    <string name="migrationReview_immediateBody">The amount shown will move from Orchard to Ironwood in one transaction. The network fee is listed separately. Once confirmed, this transfer cannot be cancelled.</string>
-@@ -1561 +1342,28 @@ Your vote can no longer be submitted.</string>
+@@ -1561 +1344,28 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationReview_privacyBody">Your balance splits into %1$d transfers over %2$s. Approve once and we\'ll handle the rest — just keep the app running in the background. Amounts are randomized for privacy. If we miss a window, Zodl will prompt you on next open.</string>
 +    <string name="migrationTimeline_ready">Ready now</string>
 +    <string name="migrationTimeline_done">Done</string>
@@ -47415,28 +47422,28 @@ index f41234151..ea0e1454f 100644
 +    <string name="migrationReview_resume">Resume migration</string>
 +    <string name="migrationReview_keystoneBody">%1$d transfers over %2$s. Sign with Keystone in one or more QR rounds. Keep the app running for scheduled transfers.</string>
 +    <string name="migrationReview_privacyBody">Your balance splits into %1$d transfers over %2$s. Approve once and we\'ll handle the rest — just keep the app running in the background. Amounts are randomized for privacy. If we miss a window, ZEC Private will prompt you on next open.</string>
-@@ -1576 +1384 @@ Your vote can no longer be submitted.</string>
+@@ -1576 +1386 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationBattery_body">To send migration transfers at their scheduled times, Zodl needs to keep running in the background. Allow background activity for Zodl in your device settings.</string>
 +    <string name="migrationBattery_body">To send migration transfers at their scheduled times, ZEC Private needs to keep running in the background. Allow background activity for ZEC Private in your device settings.</string>
-@@ -1578 +1386 @@ Your vote can no longer be submitted.</string>
+@@ -1578 +1388 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationBattery_scheduledWindowsBody">Zodl wakes up and sends each transfer at its scheduled time — no action needed.</string>
 +    <string name="migrationBattery_scheduledWindowsBody">ZEC Private wakes up and sends each transfer at its scheduled time — no action needed.</string>
-@@ -1582,2 +1390,2 @@ Your vote can no longer be submitted.</string>
+@@ -1582,2 +1392,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationBattery_fixedScheduleBody">Transfers go out at set network-wide times, so they\'re not linked to when you open Zodl.</string>
 -    <string name="migrationBattery_withoutPermissionHint">Without this permission, you\'ll need to open Zodl manually at each scheduled time to send.</string>
 +    <string name="migrationBattery_fixedScheduleBody">Transfers go out at set network-wide times, so they\'re not linked to when you open ZEC Private.</string>
 +    <string name="migrationBattery_withoutPermissionHint">Without this permission, you\'ll need to open ZEC Private manually at each scheduled time to send.</string>
-@@ -1584,0 +1393,4 @@ Your vote can no longer be submitted.</string>
+@@ -1584,0 +1395,4 @@ Your vote can no longer be submitted.</string>
 +    <string name="migrationScheduled_summaryUnavailable">Couldn’t load your migration plan</string>
 +    <string name="migrationScheduled_reload">Tap Try again to reload the summary. This won’t schedule another transfer.</string>
 +    <string name="migrationScheduled_signatureTitle">Migration needs a signature</string>
 +    <string name="migrationScheduled_signatureBody">Tap Close, then open Advanced Settings → Restart Migration to review your options. Confirming a restart cancels the current plan. “Try again” only checks the status.</string>
-@@ -1597,0 +1410,4 @@ Your vote can no longer be submitted.</string>
+@@ -1597,0 +1412,4 @@ Your vote can no longer be submitted.</string>
 +    <string name="migrationHome_details">Tap to review the details</string>
 +    <string name="migrationHome_expiredRange">Transfer %1$s expired</string>
 +    <string name="migrationHome_expired">A migration plan needs review</string>
 +    <string name="migrationHome_ready">Transfer %1$d is ready to send</string>
-@@ -1629,0 +1446,36 @@ Your vote can no longer be submitted.</string>
+@@ -1629,0 +1448,36 @@ Your vote can no longer be submitted.</string>
 +    <string name="private_refresh_swap">Refresh status</string>
 +    <string name="private_original_deposit_deadline">Original deposit deadline</string>
 +    <string name="private_original_minimum">Original minimum deposit</string>
@@ -75646,27 +75653,89 @@ index 49ebde691..103255ff1 100644
 +        saveFailed = auth.lockSaveFailed.collectAsStateWithLifecycle().value,
 +    )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVM.kt
-index 0da7f0d5e..e899113f5 100644
+index 0da7f0d5e..852353187 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVM.kt
-@@ -18 +17,0 @@ import co.electriccoin.zcash.ui.common.usecase.GetWalletRestoringStateUseCase
+@@ -5,0 +6 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
++import cash.z.ecc.sdk.model.WalletRelay
+@@ -15,0 +17 @@ import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
++import co.electriccoin.zcash.ui.common.usecase.GetSelectedEndpointUseCase
+@@ -18 +20,2 @@ import co.electriccoin.zcash.ui.common.usecase.GetWalletRestoringStateUseCase
 -import co.electriccoin.zcash.ui.common.usecase.NavigateToExportPrivateDataUseCase
-@@ -20 +19 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToResetWalletUseCase
++import co.electriccoin.zcash.ui.common.usecase.IsServerAutomaticUseCase
++import co.electriccoin.zcash.ui.common.usecase.IsTorEnabledUseCase
+@@ -20 +22,0 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToResetWalletUseCase
 -import co.electriccoin.zcash.ui.common.usecase.NavigateToTaxExportUseCase
+@@ -23,0 +26 @@ import co.electriccoin.zcash.ui.design.component.listitem.ListItemState
++import co.electriccoin.zcash.ui.design.util.StringResource
+@@ -28,0 +32 @@ import co.electriccoin.zcash.ui.screen.exportvk.ExportVKArgs
 +import co.electriccoin.zcash.ui.screen.taxexport.TaxExport
-@@ -43 +41,0 @@ class AdvancedSettingsVM(
+@@ -29,0 +34 @@ import co.electriccoin.zcash.ui.screen.tor.settings.TorSettingsArgs
++import kotlinx.coroutines.flow.Flow
+@@ -33,0 +39 @@ import kotlinx.coroutines.flow.WhileSubscribed
++import kotlinx.coroutines.flow.catch
+@@ -34,0 +41,2 @@ import kotlinx.coroutines.flow.combine
++import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.flow.onStart
+@@ -43 +50,0 @@ class AdvancedSettingsVM(
 -    private val navigateToTaxExport: NavigateToTaxExportUseCase,
-@@ -47 +44,0 @@ class AdvancedSettingsVM(
+@@ -47 +53,0 @@ class AdvancedSettingsVM(
 -    private val navigateToExportPrivateData: NavigateToExportPrivateDataUseCase,
-@@ -102 +99 @@ class AdvancedSettingsVM(
+@@ -49,0 +56,3 @@ class AdvancedSettingsVM(
++    getSelectedEndpoint: GetSelectedEndpointUseCase,
++    isServerAutomatic: IsServerAutomaticUseCase,
++    isTorEnabled: IsTorEnabledUseCase,
+@@ -58,0 +68,13 @@ class AdvancedSettingsVM(
++    private val serverMode = combine(getSelectedEndpoint.observe(), isServerAutomatic.observe()) { endpoint, auto ->
++        when {
++            endpoint == null -> null
++            WalletRelay.isRelay(endpoint) -> stringRes(R.string.choose_server_relay)
++            auto -> stringRes(R.string.serverSetup_automatic)
++            else -> stringRes(R.string.serverSetup_manual)
++        }
++    }
++
++    private val torPreference = isTorEnabled.observe().map { enabled ->
++        stringRes(if (enabled) R.string.settings_tor_on else R.string.settings_tor_off)
++    }
++
+@@ -64,2 +86,4 @@ class AdvancedSettingsVM(
+-        ) { walletState, accounts, isRestartAvailable ->
+-            createState(walletState, accounts, isRestartAvailable)
++            serverMode.optionalSubtitle(),
++            torPreference.optionalSubtitle(),
++        ) { walletState, accounts, isRestartAvailable, server, tor ->
++            createState(walletState, accounts, isRestartAvailable, server, tor)
+@@ -85,0 +110,2 @@ class AdvancedSettingsVM(
++        server: StringResource? = null,
++        tor: StringResource? = null,
+@@ -102 +128 @@ class AdvancedSettingsVM(
 -                    ).takeIf { selectedAccount?.isSpendable != false },
 +                    ).takeIf { selectedAccount?.isSpendable == true },
-@@ -170 +167 @@ class AdvancedSettingsVM(
+@@ -122,0 +149 @@ class AdvancedSettingsVM(
++                        subtitle = server,
+@@ -126,6 +152,0 @@ class AdvancedSettingsVM(
+-                    // ListItemState(
+-                    //     title = stringRes(R.string.resyncWallet_title),
+-                    //     bigIcon = imageRes(R.drawable.ic_advanced_settings_resync),
+-                    //     isEnabled = !restoring,
+-                    //     onClick = ::onResyncWalletClick,
+-                    // ),
+@@ -133,0 +155 @@ class AdvancedSettingsVM(
++                        subtitle = tor,
+@@ -170 +192 @@ class AdvancedSettingsVM(
 -    private fun onTaxExportClick() = viewModelScope.launch { navigateToTaxExport() }
 +    private fun onTaxExportClick() = navigationRouter.forward(TaxExport)
-@@ -177 +174 @@ class AdvancedSettingsVM(
+@@ -177 +199 @@ class AdvancedSettingsVM(
 -    private fun onExportPrivateDataClick() = viewModelScope.launch { navigateToExportPrivateData() }
 +    private fun onExportPrivateDataClick() = navigationRouter.forward(NavigationTargets.EXPORT_PRIVATE_DATA)
+@@ -186,0 +209,6 @@ class AdvancedSettingsVM(
++
++// An unreadable preference must not prevent access to backup or recovery.
++private fun Flow<StringResource?>.optionalSubtitle() = onStart { emit(null) }.catch { cause ->
++    if (cause !is Exception || cause is kotlinx.coroutines.CancellationException) throw cause
++    emit(null)
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsView.kt
 index 5debe7da6..f8e23b448 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsView.kt
@@ -140049,25 +140118,66 @@ index 000000000..dee0bcb77
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVMTest.kt
-index db3854016..e81568777 100644
+index db3854016..2cde0dcc3 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVMTest.kt
-@@ -10,0 +11 @@ import co.electriccoin.zcash.ui.common.model.WalletRestoringState
+@@ -3,0 +4 @@ import androidx.navigation.NavBackStackEntry
++import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
+@@ -10,0 +12 @@ import co.electriccoin.zcash.ui.common.model.WalletRestoringState
 +import co.electriccoin.zcash.ui.common.model.ZodlAccount
-@@ -108,0 +110,4 @@ class AdvancedSettingsVMTest {
+@@ -94,0 +97,32 @@ class AdvancedSettingsVMTest {
++    @Test
++    fun connectionChoicesFollowSavedChangesWithoutShowingHosts() = runTest(dispatcher) {
++        val vm = startedVm()
++        fun subtitle(id: Int) = vm.state.value.items.single { it.title == stringRes(id) }.subtitle
++        assertEquals(stringRes(R.string.serverSetup_automatic), subtitle(R.string.settings_chooseServer))
++        assertEquals(stringRes(R.string.settings_tor_off), subtitle(R.string.settings_private))
++        automatic.value = false
++        tor.value = true
++        advanceUntilIdle()
++        assertEquals(stringRes(R.string.serverSetup_manual), subtitle(R.string.settings_chooseServer))
++        assertEquals(stringRes(R.string.settings_tor_on), subtitle(R.string.settings_private))
++        endpoint.value = LightWalletEndpoint("ohttp.zec-private.invalid", 443, true)
++        advanceUntilIdle()
++        assertEquals(stringRes(R.string.choose_server_relay), subtitle(R.string.settings_chooseServer))
++        endpoint.value = null
++        advanceUntilIdle()
++        assertEquals(null, subtitle(R.string.settings_chooseServer))
++    }
++
++    @Test
++    fun unreadableTorChoiceLeavesOtherSettingsAvailable() = runTest(dispatcher) {
++        val vm = startedVm(torChoice = kotlinx.coroutines.flow.flow { throw java.io.IOException() })
++        val items = vm.state.value.items
++        assertEquals(null, items.single { it.title == stringRes(R.string.settings_private) }.subtitle)
++        assertTrue(items.single { it.title == stringRes(R.string.settings_recoveryPhrase) }.isEnabled)
++        assertTrue(vm.taxFileRow().isEnabled)
++    }
++
++    private val automatic = MutableStateFlow(true)
++    private val tor = MutableStateFlow(false)
++    private val endpoint = MutableStateFlow<LightWalletEndpoint?>(LightWalletEndpoint("server.example", 443, true))
++
+@@ -103,0 +138 @@ class AdvancedSettingsVMTest {
++        torChoice: Flow<Boolean> = tor,
+@@ -108,0 +144,4 @@ class AdvancedSettingsVMTest {
 +        val account = mockk<ZodlAccount> {
 +            every { isSelected } returns true
 +            every { isSpendable } returns true
 +        }
-@@ -111 +116 @@ class AdvancedSettingsVMTest {
+@@ -111 +150 @@ class AdvancedSettingsVMTest {
 -                every { observe() } returns MutableStateFlow<List<WalletAccount>?>(emptyList())
 +                every { observe() } returns MutableStateFlow<List<WalletAccount>?>(listOf(account))
-@@ -122 +126,0 @@ class AdvancedSettingsVMTest {
+@@ -122 +160,0 @@ class AdvancedSettingsVMTest {
 -                navigateToTaxExport = mockk(relaxed = true),
-@@ -126 +129,0 @@ class AdvancedSettingsVMTest {
+@@ -126 +163,0 @@ class AdvancedSettingsVMTest {
 -                navigateToExportPrivateData = mockk(relaxed = true),
+@@ -128,0 +166,3 @@ class AdvancedSettingsVMTest {
++                isServerAutomatic = mockk { every { observe() } returns automatic },
++                getSelectedEndpoint = mockk { every { observe() } returns endpoint },
++                isTorEnabled = mockk { every { observe() } returns torChoice },
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsViewOnlyVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsViewOnlyVMTest.kt
-index 1f92edd40..fbf9e1b10 100644
+index 1f92edd40..437b5a1c2 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsViewOnlyVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsViewOnlyVMTest.kt
 @@ -64,0 +65,8 @@ class AdvancedSettingsViewOnlyVMTest {
@@ -140083,6 +140193,10 @@ index 1f92edd40..fbf9e1b10 100644
 -            navigateToTaxExport = mockk(relaxed = true),
 @@ -101 +107,0 @@ class AdvancedSettingsViewOnlyVMTest {
 -            navigateToExportPrivateData = mockk(relaxed = true),
+@@ -106,0 +113,3 @@ class AdvancedSettingsViewOnlyVMTest {
++            isServerAutomatic = mockk { every { observe() } returns MutableStateFlow(true) },
++            getSelectedEndpoint = mockk { every { observe() } returns MutableStateFlow(null) },
++            isTorEnabled = mockk { every { observe() } returns MutableStateFlow(false) },
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/authentication/view/UnlockGuidanceTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/authentication/view/UnlockGuidanceTest.kt
 new file mode 100644
 index 000000000..a07110a65

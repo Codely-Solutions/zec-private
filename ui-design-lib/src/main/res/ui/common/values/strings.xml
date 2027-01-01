@@ -129,6 +129,8 @@
     <string name="settings_recoveryPhrase">ZEC Private Recovery Phrase</string>
     <string name="settings_exportPrivateData">Export wallet database</string>
     <string name="settings_chooseServer">Choose a Server</string>
+    <string name="settings_tor_on">Saved preference · On</string>
+    <string name="settings_tor_off">Saved preference · Off</string>
     <string name="settings_private">Tor Protection</string>
     <string name="currency_conversion_save_failed">Couldn’t save currency conversion settings. Try again.</string>
     <string name="currencyConversion_title">Currency Conversion</string>

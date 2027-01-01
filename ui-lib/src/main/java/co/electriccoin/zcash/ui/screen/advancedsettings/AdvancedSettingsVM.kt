@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.screen.advancedsettings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+import cash.z.ecc.sdk.model.WalletRelay
 import co.electriccoin.zcash.ui.BuildConfig
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.NavigationTargets
@@ -13,24 +14,32 @@ import co.electriccoin.zcash.ui.common.model.DistributionDimension
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.WalletRestoringState
 import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
+import co.electriccoin.zcash.ui.common.usecase.GetSelectedEndpointUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetWalletRestoringStateUseCase
+import co.electriccoin.zcash.ui.common.usecase.IsServerAutomaticUseCase
+import co.electriccoin.zcash.ui.common.usecase.IsTorEnabledUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToResetWalletUseCase
-import co.electriccoin.zcash.ui.screen.taxexport.TaxExport
 import co.electriccoin.zcash.ui.common.usecase.NavigateToWalletBackupUseCase
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.listitem.ListItemState
+import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.advancedsettings.debug.DebugArgs
 import co.electriccoin.zcash.ui.screen.chooseserver.ChooseServerArgs
 import co.electriccoin.zcash.ui.screen.exportvk.ExportVKArgs
+import co.electriccoin.zcash.ui.screen.taxexport.TaxExport
 import co.electriccoin.zcash.ui.screen.tor.settings.TorSettingsArgs
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -44,6 +53,9 @@ class AdvancedSettingsVM(
     private val navigateToResetWallet: NavigateToResetWalletUseCase,
     private val migrationGate: MigrationGate,
     private val migrationNavigator: MigrationNavigator,
+    getSelectedEndpoint: GetSelectedEndpointUseCase,
+    isServerAutomatic: IsServerAutomaticUseCase,
+    isTorEnabled: IsTorEnabledUseCase,
 ) : ViewModel() {
     private val versionInfo by lazy { getVersionInfo() }
 
@@ -53,13 +65,28 @@ class AdvancedSettingsVM(
         viewModelScope.launch { restartAvailable.value = migrationGate.isRestartAvailable() }
     }
 
+    private val serverMode = combine(getSelectedEndpoint.observe(), isServerAutomatic.observe()) { endpoint, auto ->
+        when {
+            endpoint == null -> null
+            WalletRelay.isRelay(endpoint) -> stringRes(R.string.choose_server_relay)
+            auto -> stringRes(R.string.serverSetup_automatic)
+            else -> stringRes(R.string.serverSetup_manual)
+        }
+    }
+
+    private val torPreference = isTorEnabled.observe().map { enabled ->
+        stringRes(if (enabled) R.string.settings_tor_on else R.string.settings_tor_off)
+    }
+
     val state: StateFlow<AdvancedSettingsState> =
         combine(
             getWalletRestoringState.observe(),
             getWalletAccounts.observe(),
             restartAvailable,
-        ) { walletState, accounts, isRestartAvailable ->
-            createState(walletState, accounts, isRestartAvailable)
+            serverMode.optionalSubtitle(),
+            torPreference.optionalSubtitle(),
+        ) { walletState, accounts, isRestartAvailable, server, tor ->
+            createState(walletState, accounts, isRestartAvailable, server, tor)
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
@@ -80,6 +107,8 @@ class AdvancedSettingsVM(
         walletRestoringState: WalletRestoringState,
         accounts: List<WalletAccount>?,
         isRestartAvailable: Boolean,
+        server: StringResource? = null,
+        tor: StringResource? = null,
     ): AdvancedSettingsState {
         val selectedAccount = accounts.orEmpty().firstOrNull { it.isSelected }
         val restoring = walletRestoringState == WalletRestoringState.RESTORING
@@ -117,17 +146,13 @@ class AdvancedSettingsVM(
                     ),
                     ListItemState(
                         title = stringRes(R.string.settings_chooseServer),
+                        subtitle = server,
                         bigIcon = imageRes(R.drawable.ic_advanced_settings_choose_server),
                         onClick = ::onChooseServerClick
                     ),
-                    // ListItemState(
-                    //     title = stringRes(R.string.resyncWallet_title),
-                    //     bigIcon = imageRes(R.drawable.ic_advanced_settings_resync),
-                    //     isEnabled = !restoring,
-                    //     onClick = ::onResyncWalletClick,
-                    // ),
                     ListItemState(
                         title = stringRes(R.string.settings_private),
+                        subtitle = tor,
                         bigIcon = imageRes(R.drawable.ic_advanced_settings_privacy),
                         onClick = ::onPrivacyClick
                     ),
@@ -180,4 +205,10 @@ class AdvancedSettingsVM(
     private fun onRestartMigrationClick() = migrationNavigator.forwardToRestartMigration()
 
     // private fun onResyncWalletClick() = navigationRouter.forward(ResyncConfirmArgs)
+}
+
+// An unreadable preference must not prevent access to backup or recovery.
+private fun Flow<StringResource?>.optionalSubtitle() = onStart { emit(null) }.catch { cause ->
+    if (cause !is Exception || cause is kotlinx.coroutines.CancellationException) throw cause
+    emit(null)
 }
