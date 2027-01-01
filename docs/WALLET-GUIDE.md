@@ -54,6 +54,8 @@ Choose the asset, network, amount and refund address. **Minimum deposit** tells 
 
 Follow the instructions on the deposit screen. If you close it before sending, get a fresh quote. Never reuse a saved address or QR code.
 
+**Find a swap by address.** In **Activity**, search for the deposit address. With balances visible, you can also paste the full recipient address or, for a swap into ZEC, the refund address. Match the original capitalization. Older swaps may lack this information.
+
 **Already sent funds?** Open **Activity** in the original account and tap the swap. For an incomplete deposit, look under **Filter → Pending**. For incomplete, failed, expired or refunded swaps, tap **Refresh status** to ask the provider for an update without sending money. If the check fails, tap **Try again** when available or reopen the swap later.
 
 **Incomplete deposit** means the provider hasn’t confirmed enough funds. When the amounts are available, reveal balances to see what arrived and how much was missing. The shortfall is not a request for another payment. Check the original minimum and deadline if shown on the receipt. **Saved status** is the last result the wallet kept.

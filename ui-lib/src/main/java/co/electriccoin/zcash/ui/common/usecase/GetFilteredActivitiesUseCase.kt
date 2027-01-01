@@ -17,6 +17,7 @@ import co.electriccoin.zcash.ui.common.repository.TransactionFilterRepository
 import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 import co.electriccoin.zcash.ui.common.repository.isPending
+import co.electriccoin.zcash.ui.common.repository.paymentRecipientHash
 import co.electriccoin.zcash.ui.design.util.getString
 import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
 import java.time.Instant
@@ -158,17 +159,23 @@ class GetFilteredActivitiesUseCase(
             }
         }
 
-    private fun TransactionSwapMetadata.matchesSwap(query: String, funding: SendTransaction? = null): Boolean {
+    private fun TransactionSwapMetadata.matchesSwap(
+        search: ActivitySearch,
+        hidden: Boolean,
+        funding: SendTransaction? = null
+    ): Boolean {
+        val query = search.query
         if (depositAddress.contains(query, true) || destination.tokenTicker.equals(query, true)) return true
         val displayed = if (funding == null) status else outgoingStatus(funding)
-        return origin.tokenTicker.equals(query, true) ||
+        return (!hidden && search.matchesApprovedAddress(this)) ||
+            origin.tokenTicker.equals(query, true) ||
             activityTitle(displayed).getString(context).contains(query, true)
     }
 
     private fun matchesSearch(row: ActivityData, search: ActivitySearch, hidden: Boolean): Boolean {
         val text = search.query
         val matches = when (row) {
-            is ActivityData.BySwap -> row.swap.matchesSwap(text)
+            is ActivityData.BySwap -> row.swap.matchesSwap(search, hidden)
             is ActivityData.ByTransaction -> {
                 val address = row.transaction.recipient
                 row.transaction.id in search.memos.orEmpty() ||
@@ -176,7 +183,7 @@ class GetFilteredActivitiesUseCase(
                     address?.contains(text, true) == true ||
                     address?.let { search.names?.get(it) }?.contains(text, true) == true ||
                     row.metadata.note?.contains(text, true) == true ||
-                    row.metadata.swapMetadata?.matchesSwap(text, row.transaction as? SendTransaction) == true
+                    row.metadata.swapMetadata?.matchesSwap(search, hidden, row.transaction as? SendTransaction) == true
             }
         }
         return matches || row.matchesDisplayedAmount(text, hidden)
@@ -206,6 +213,11 @@ private data class ActivitySearch(
     val names: Map<String, String>?,
     val retry: (() -> Unit)?,
 ) {
+    private val addressHash by lazy { paymentRecipientHash(query) }
+
+    fun matchesApprovedAddress(swap: TransactionSwapMetadata) =
+        addressHash == swap.approvedRecipientHash || addressHash == swap.approvedRefundHash
+
     val possibleId = query.length >= MIN_ID_FRAGMENT && query.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
 }
 

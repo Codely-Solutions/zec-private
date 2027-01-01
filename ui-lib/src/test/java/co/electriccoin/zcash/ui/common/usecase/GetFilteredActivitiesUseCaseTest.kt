@@ -17,6 +17,7 @@ import co.electriccoin.zcash.ui.common.repository.TransactionFilterRepositoryImp
 import co.electriccoin.zcash.ui.common.repository.TransactionMetadata
 import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
+import co.electriccoin.zcash.ui.common.repository.paymentRecipientHash
 import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -57,6 +58,8 @@ class GetFilteredActivitiesUseCaseTest {
                 every { outgoingStatus(any(), null) } returns SwapStatus.SUCCESS
                 every { lastUpdated } returns Instant.EPOCH
                 every { depositAddress } returns "synthetic-deposit"
+                every { approvedRecipientHash } returns null
+                every { approvedRefundHash } returns null
                 every { amountOutFormatted } returns BigDecimal("1.23456789")
                 every { totalFeesUsd } returns BigDecimal.ZERO
             }
@@ -292,6 +295,17 @@ class GetFilteredActivitiesUseCaseTest {
     }
 
     @Test
+    fun swapAddressSearchNeedsAnExactSavedMatchAndVisibleBalances() = runTest {
+        val refund = "ExampleRefundAddress"
+        assertTrue(filteredActivities(refund).isEmpty())
+        every { activity.swap.approvedRefundHash } returns paymentRecipientHash(refund)
+        assertEquals(listOf(activity), filteredActivities(" $refund "))
+        assertTrue(filteredActivities(refund.lowercase()).isEmpty())
+        assertTrue(filteredActivities(refund.dropLast(1)).isEmpty())
+        assertTrue(filteredActivities(refund, hidden = true).isEmpty())
+    }
+
+    @Test
     fun fundedSwapsRemainSearchableByDepositAndDestinationAfterLinking() = runTest {
         val linked = ActivityData.ByTransaction(
             mockk<SendTransaction.Success> {
@@ -304,7 +318,9 @@ class GetFilteredActivitiesUseCaseTest {
             },
             TransactionMetadata(false, true, null, activity.swap),
         )
-        for (query in listOf("synthetic-deposit", "bTc", "1234.56", "1,234.56")) {
+        val recipient = "ExamplePayoutAddress"
+        every { activity.swap.approvedRecipientHash } returns paymentRecipientHash(recipient)
+        for (query in listOf("synthetic-deposit", "bTc", "1234.56", "1,234.56", recipient)) {
             assertEquals(listOf(linked), filteredActivities(query, linked))
         }
         assertTrue(filteredActivities("1.23456789", linked).isEmpty())
