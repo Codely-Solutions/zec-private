@@ -104977,7 +104977,7 @@ index 553c98db2..b0ea0afb4 100644
 @@ -83,0 +90 @@ data class TransactionDetailMemosState(
 +    val onRetry: (() -> Unit)? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/infoitems/TransactionDetailInfoMemo.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/infoitems/TransactionDetailInfoMemo.kt
-index 51e635541..f2a61262f 100644
+index 51e635541..8ed647318 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/infoitems/TransactionDetailInfoMemo.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/infoitems/TransactionDetailInfoMemo.kt
 @@ -27,0 +28 @@ import androidx.compose.ui.res.painterResource
@@ -104993,6 +104993,31 @@ index 51e635541..f2a61262f 100644
 +                modifier = Modifier.fillMaxWidth(),
 +            )
 +
+@@ -90 +100 @@ private fun ExpandableMemo(state: TransactionDetailMemoState) {
+-    AnimatedContent(isExpanded, label = "") {
++    AnimatedContent(isExpanded, label = "") { expanded ->
+@@ -96 +106 @@ private fun ExpandableMemo(state: TransactionDetailMemoState) {
+-                        if (it) {
++                        if (expanded) {
+@@ -104 +114 @@ private fun ExpandableMemo(state: TransactionDetailMemoState) {
+-                                if (it) {
++                                if (expanded) {
+@@ -110 +120 @@ private fun ExpandableMemo(state: TransactionDetailMemoState) {
+-                                if (it) {
++                                if (expanded) {
+@@ -115 +125 @@ private fun ExpandableMemo(state: TransactionDetailMemoState) {
+-                            onClick = { isExpanded = !isExpanded }
++                            onClick = { isExpanded = !expanded }
+@@ -117 +127,2 @@ private fun ExpandableMemo(state: TransactionDetailMemoState) {
+-                    onClick = state.onClick
++                    preview = !expanded,
++                    onClick = if (expanded) state.onClick else ({ isExpanded = true })
+@@ -194,0 +206,3 @@ private fun TransactionDetailInfoMemo(
++                    onClickLabel = stringResource(
++                        if (state.preview) R.string.transactionHistory_viewMore else R.string.receive_copy
++                    ),
+@@ -259,0 +274 @@ private data class TransactionDetailInfoMemoState(
++    val preview: Boolean = false,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/infoitems/TransactionDetailInfoRow.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/infoitems/TransactionDetailInfoRow.kt
 index d9b22b066..f9ddcb7e6 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/infoitems/TransactionDetailInfoRow.kt
@@ -159270,6 +159295,58 @@ index 000000000..ba4399e4a
 +        compose.setContent {
 +            ZcashTheme(appearanceMode = AppearanceMode.DARK) { SendSwap(state) }
 +        }
++    }
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailMemoTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailMemoTest.kt
+new file mode 100644
+index 000000000..04dbcb8de
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailMemoTest.kt
+@@ -0,0 +1,46 @@
++package co.electriccoin.zcash.ui.screen.transactiondetail
++
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.screen.transactiondetail.info.TransactionDetailMemoState
++import co.electriccoin.zcash.ui.screen.transactiondetail.info.TransactionDetailMemosState
++import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailMemo
++import org.junit.Rule
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.GraphicsMode
++import kotlin.test.Test
++import kotlin.test.assertEquals
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34], qualifiers = "w411dp-h891dp")
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++class TransactionDetailMemoTest {
++    @get:Rule
++    val compose = createComposeRule()
++
++    @Test
++    fun previewExpandsBeforeCopyAndOtherMessagesKeepTheirOwnActions() {
++        val copied = mutableListOf<String>()
++        val prefix = "Reference ".repeat(13)
++        val long = prefix + "different address"
++        val short = "Thank you"
++        val messages = listOf(long, short).map { text ->
++            TransactionDetailMemoState(stringRes(text)) { copied.add(text) }
++        }
++        compose.setContent { ZcashTheme { TransactionDetailMemo(TransactionDetailMemosState(messages)) } }
++
++        compose.onNodeWithText(long).assertDoesNotExist()
++        compose.onNodeWithText("$prefix...").performClick()
++        compose.runOnIdle { assertEquals(emptyList(), copied) }
++        compose.onNodeWithText(long).performClick()
++        compose.onNodeWithText("View less").performClick()
++        compose.onNodeWithText("$prefix...").performClick()
++        compose.onNodeWithText(short).performClick()
++        compose.runOnIdle { assertEquals(listOf(long, short), copied) }
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailRowLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailRowLayoutTest.kt

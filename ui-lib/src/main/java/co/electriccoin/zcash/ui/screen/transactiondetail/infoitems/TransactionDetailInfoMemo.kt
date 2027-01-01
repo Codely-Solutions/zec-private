@@ -97,13 +97,13 @@ fun TransactionDetailMemo(
 @Composable
 private fun ExpandableMemo(state: TransactionDetailMemoState) {
     var isExpanded by rememberSaveable { mutableStateOf(false) }
-    AnimatedContent(isExpanded, label = "") {
+    AnimatedContent(isExpanded, label = "") { expanded ->
         TransactionDetailInfoMemo(
             modifier = Modifier.fillMaxWidth(),
             state =
                 TransactionDetailInfoMemoState(
                     content =
-                        if (it) {
+                        if (expanded) {
                             state.content
                         } else {
                             stringRes("${state.content.getValue().take(MAX_MEMO_LENGTH)}...")
@@ -111,20 +111,21 @@ private fun ExpandableMemo(state: TransactionDetailMemoState) {
                     bottomButton =
                         ButtonState(
                             text =
-                                if (it) {
+                                if (expanded) {
                                     stringRes(R.string.transactionHistory_viewLess)
                                 } else {
                                     stringRes(R.string.transactionHistory_viewMore)
                                 },
                             trailingIcon =
-                                if (it) {
+                                if (expanded) {
                                     co.electriccoin.zcash.ui.design.R.drawable.ic_chevron_up_small
                                 } else {
                                     co.electriccoin.zcash.ui.design.R.drawable.ic_chevron_down_small
                                 },
-                            onClick = { isExpanded = !isExpanded }
+                            onClick = { isExpanded = !expanded }
                         ),
-                    onClick = state.onClick
+                    preview = !expanded,
+                    onClick = if (expanded) state.onClick else ({ isExpanded = true })
                 )
         )
     }
@@ -202,6 +203,9 @@ private fun TransactionDetailInfoMemo(
                     indication = ripple(),
                     interactionSource = interactionSource,
                     onClick = state.onClick,
+                    onClickLabel = stringResource(
+                        if (state.preview) R.string.transactionHistory_viewMore else R.string.receive_copy
+                    ),
                     role = Role.Button,
                 ),
         shape = RoundedCornerShape(12.dp),
@@ -267,6 +271,7 @@ private data class TransactionDetailInfoMemoState(
     val content: StringResource,
     val bottomButton: ButtonState?,
     val onClick: () -> Unit,
+    val preview: Boolean = false,
 )
 
 private const val MAX_MEMO_LENGTH = 130
