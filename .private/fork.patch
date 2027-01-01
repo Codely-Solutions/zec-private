@@ -126079,7 +126079,7 @@ index 37317f918..eb7ea0377 100644
 -    private fun asset(id: String): SimpleSwapAsset = assets.getOrPut(id) { mockk(name = id) }
 +    private fun asset(id: String): SimpleSwapAsset = assets.getValue(id)
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt
-index 918c80169..596d32f2d 100644
+index 918c80169..94660093f 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt
 @@ -3 +3,3 @@ package co.electriccoin.zcash.ui.common.repository
@@ -126202,7 +126202,7 @@ index 918c80169..596d32f2d 100644
 @@ -81 +122 @@ class MetadataRepositoryUpdateTest {
 -            assertFalse(repository.createOrUpdateTxNote("tx1", "note"))
 +            assertFalse(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, access.token(), null))
-@@ -84,12 +125,141 @@ class MetadataRepositoryUpdateTest {
+@@ -84,12 +125,145 @@ class MetadataRepositoryUpdateTest {
 -    private suspend fun markSwap() =
 -        repository.markTxAsSwap(
 -            depositAddress = "deposit",
@@ -126304,7 +126304,8 @@ index 918c80169..596d32f2d 100644
 +    @Test
 +    fun committedRefundReachesOnlyCurrentObserversEvenWhenItsWriterLeaves() = runTest {
 +        val saved = mockk<TransactionSwapMetadata> { every { depositAddress } returns "deposit" }
-+        val tracked = TrackedSwap(saved, owner, access.token()) { true }
++        val version = access.token()
++        val tracked = TrackedSwap(saved, owner, version) { access.permits(version) }
 +        val remote = mockk<SwapQuoteStatus>(relaxed = true) {
 +            every { statusUpdatedAt } returns null
 +            every { status } returns SwapStatus.REFUNDED
@@ -126350,6 +126351,9 @@ index 918c80169..596d32f2d 100644
 +        assertEquals(listOf(remote), delivered)
 +        access.beginReset()
 +        repository.updateSwap(tracked, remote)
++        // A late observer may still claim ownership. The write gate must reject its stale generation too.
++        val stale = TrackedSwap(saved, owner, version) { true }
++        assertFailsWith<IllegalStateException> { repository.updateSwap(stale, remote) }
 +        coVerify(exactly = 1) {
 +            metadataDataSource.updateSwap(
 +                "deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN, false, null, any()

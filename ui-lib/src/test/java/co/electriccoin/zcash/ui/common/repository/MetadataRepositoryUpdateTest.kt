@@ -211,7 +211,8 @@ class MetadataRepositoryUpdateTest {
     @Test
     fun committedRefundReachesOnlyCurrentObserversEvenWhenItsWriterLeaves() = runTest {
         val saved = mockk<TransactionSwapMetadata> { every { depositAddress } returns "deposit" }
-        val tracked = TrackedSwap(saved, owner, access.token()) { true }
+        val version = access.token()
+        val tracked = TrackedSwap(saved, owner, version) { access.permits(version) }
         val remote = mockk<SwapQuoteStatus>(relaxed = true) {
             every { statusUpdatedAt } returns null
             every { status } returns SwapStatus.REFUNDED
@@ -257,6 +258,9 @@ class MetadataRepositoryUpdateTest {
         assertEquals(listOf(remote), delivered)
         access.beginReset()
         repository.updateSwap(tracked, remote)
+        // A late observer may still claim ownership. The write gate must reject its stale generation too.
+        val stale = TrackedSwap(saved, owner, version) { true }
+        assertFailsWith<IllegalStateException> { repository.updateSwap(stale, remote) }
         coVerify(exactly = 1) {
             metadataDataSource.updateSwap(
                 "deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN, false, null, any()
