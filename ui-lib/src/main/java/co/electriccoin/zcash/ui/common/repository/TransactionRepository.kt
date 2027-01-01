@@ -32,7 +32,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.Flow
@@ -55,6 +55,8 @@ import kotlinx.coroutines.withContext
 import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
 
+data class MemoMatches(val ids: Set<TransactionId>? = null, val retry: (() -> Unit)? = null)
+
 interface TransactionRepository {
     val transactions: Flow<List<Transaction>?>
 
@@ -62,7 +64,7 @@ interface TransactionRepository {
 
     fun observeTransaction(txId: String): Flow<Transaction?>
 
-    fun observeTransactionsByMemo(memo: String): Flow<List<TransactionId>?>
+    fun observeTransactionsByMemo(memo: String): Flow<MemoMatches>
 
     fun stillContains(payment: Transaction): Boolean
 
@@ -398,21 +400,26 @@ class TransactionRepositoryImpl(
             }
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    override fun observeTransactionsByMemo(memo: String): Flow<List<TransactionId>?> =
+    override fun observeTransactionsByMemo(memo: String): Flow<MemoMatches> =
         synchronizerProvider
             .synchronizer
             .flatMapLatest { synchronizer ->
-                if (synchronizer == null) return@flatMapLatest flowOf(null)
-                flow<List<TransactionId>?> {
+                if (synchronizer == null) return@flatMapLatest flowOf(MemoMatches())
+                flow {
                     emitAll(synchronizer.getTransactionsByMemoSubstring(memo))
-                }.onEmpty { emit(emptyList()) }.onStart {
+                }.map { MemoMatches(it.toSet()) }.onEmpty {
+                    emit(MemoMatches(emptySet()))
+                }.onStart {
                     // StateFlow can skip the disconnected state between two engines.
-                    emit(null)
-                }.catch { failure ->
-                    // A cancelled child of flatMapLatest can otherwise leave the search waiting forever.
-                    if (failure !is CancellationException) throw failure
+                    emit(MemoMatches())
+                }.retryWhen { cause, _ ->
+                    // Keep retry local so a replacement engine can start without waiting for a tap.
                     currentCoroutineContext().ensureActive()
-                    throw IllegalStateException("Memo lookup interrupted", failure)
+                    if (cause is Error) throw cause
+                    val retry = CompletableDeferred<Unit>()
+                    emit(MemoMatches(emptySet()) { retry.complete(Unit) })
+                    retry.await()
+                    true
                 }
             }.distinctUntilChanged()
 

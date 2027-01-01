@@ -9,6 +9,7 @@ import co.electriccoin.zcash.ui.common.mapper.activityTicker
 import co.electriccoin.zcash.ui.common.mapper.activityTitle
 import co.electriccoin.zcash.ui.common.model.SwapStatus
 import co.electriccoin.zcash.ui.common.model.isZcashContact
+import co.electriccoin.zcash.ui.common.repository.MemoMatches
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
 import co.electriccoin.zcash.ui.common.repository.SendTransaction
@@ -21,9 +22,6 @@ import co.electriccoin.zcash.ui.common.repository.paymentRecipientHash
 import co.electriccoin.zcash.ui.design.util.getString
 import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
 import java.time.Instant
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -37,7 +35,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.transformLatest
 
 class GetFilteredActivitiesUseCase(
@@ -58,7 +55,7 @@ class GetFilteredActivitiesUseCase(
                 flowOf<ActivitySearch?>(null)
             } else {
                 combine(
-                    memoMatches(query),
+                    transactionRepository.observeTransactionsByMemo(query).onStart { emit(MemoMatches()) },
                     addressBookRepository.contacts.onStart { emit(null) }
                 ) { memo, contacts ->
                     val names = contacts?.filter { it.contact.isZcashContact }
@@ -69,18 +66,6 @@ class GetFilteredActivitiesUseCase(
                 }
             }
         }
-
-    private fun memoMatches(query: String) = flow {
-        emit(MemoMatches())
-        transactionRepository.observeTransactionsByMemo(query).collect { emit(MemoMatches(it?.toSet())) }
-    }.retryWhen { cause, _ ->
-        currentCoroutineContext().ensureActive()
-        if (cause is Error) throw cause
-        val retry = CompletableDeferred<Unit>()
-        emit(MemoMatches(emptySet()) { retry.complete(Unit) })
-        retry.await()
-        true
-    }
 
     private val filtered = combine(getActivities.observe(), transactionFilterRepository.filters) { result, filters ->
         val rows = result.rows
@@ -208,7 +193,6 @@ data class ActivityResults(
     val retryHistory: (() -> Unit)? = null,
 )
 
-private data class MemoMatches(val ids: Set<TransactionId>? = null, val retry: (() -> Unit)? = null)
 
 private data class ActivitySearch(
     val query: String,

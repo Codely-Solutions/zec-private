@@ -9,6 +9,7 @@ import co.electriccoin.zcash.ui.common.datasource.RestoreTimestampDataSource
 import co.electriccoin.zcash.ui.common.model.DynamicSimpleSwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapStatus
 import co.electriccoin.zcash.ui.common.model.ZecSimpleSwapAsset
+import co.electriccoin.zcash.ui.common.repository.MemoMatches
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.repository.SendTransaction
@@ -155,8 +156,8 @@ class GetFilteredActivitiesUseCaseTest {
         val filters = TransactionFilterRepositoryImpl()
         val id = row.transaction.id
         val repo = mockk<TransactionRepository> {
-            every { observeTransactionsByMemo(any()) } returns flowOf(emptyList())
-            every { observeTransactionsByMemo("memo") } returns flowOf(listOf(id))
+            every { observeTransactionsByMemo(any()) } returns flowOf(MemoMatches(emptySet()))
+            every { observeTransactionsByMemo("memo") } returns flowOf(MemoMatches(setOf(id)))
         }
         var retries = 0
         val partial = ActivityResults(listOf(row), retryHistory = { retries++ })
@@ -249,7 +250,8 @@ class GetFilteredActivitiesUseCaseTest {
         val memos = kotlinx.coroutines.flow.MutableSharedFlow<List<TransactionId>>(replay = 1)
         val useCase = GetFilteredActivitiesUseCase(
             mockk { every { observe() } returns flowOf(ActivityResults(listOf(row, activity))) },
-            filters, mockk { every { observeTransactionsByMemo(any()) } returns memos },
+            filters,
+            mockk { every { observeTransactionsByMemo(any()) } returns memos.map { MemoMatches(it.toSet()) } },
             mockk(), mockk { every { contacts } returns flowOf(emptyList()) },
             RuntimeEnvironment.getApplication(), preferences()
         )
@@ -285,7 +287,7 @@ class GetFilteredActivitiesUseCaseTest {
         val book = MutableStateFlow<List<EnhancedABContact>?>(null)
         val contacts = mockk<AddressBookRepository> { every { this@mockk.contacts } returns book }
         val transactions = mockk<TransactionRepository> {
-            every { observeTransactionsByMemo("ali") } returns flowOf(emptyList())
+            every { observeTransactionsByMemo("ali") } returns flowOf(MemoMatches(emptySet()))
         }
         val useCase = GetFilteredActivitiesUseCase(
             mockk { every { observe() } returns flowOf(ActivityResults(rows + activity)) },
@@ -387,7 +389,7 @@ class GetFilteredActivitiesUseCaseTest {
         val filters = TransactionFilterRepositoryImpl().apply { applyFulltext("1.23456789") }
         val results = GetFilteredActivitiesUseCase(
             mockk { every { observe() } returns flowOf(ActivityResults(listOf(activity))) },
-            filters, mockk { every { observeTransactionsByMemo(any()) } returns flowOf(emptyList()) },
+            filters, mockk { every { observeTransactionsByMemo(any()) } returns flowOf(MemoMatches(emptySet())) },
             mockk(), mockk { every { contacts } returns flowOf(emptyList()) },
             RuntimeEnvironment.getApplication(), preferences(hidden),
         ).observeRows().produceIn(backgroundScope)
@@ -447,7 +449,7 @@ class GetFilteredActivitiesUseCaseTest {
             }
         val transactionRepository =
             mockk<TransactionRepository> {
-                every { observeTransactionsByMemo(any()) } returns flowOf(emptyList())
+                every { observeTransactionsByMemo(any()) } returns flowOf(MemoMatches(emptySet()))
             }
         val restoreTimestamp =
             mockk<RestoreTimestampDataSource> {

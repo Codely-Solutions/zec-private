@@ -23,6 +23,31 @@ import kotlin.test.assertFailsWith
 
 class TransactionRepositoryAccountTest {
     @Test
+    fun interruptedSearchDoesNotBlockTheNextWalletOrRetryThePreviousOne() = runTest {
+        val old = mockk<Synchronizer> {
+            coEvery { getTransactionsByMemoSubstring("memo") } returns flow {
+                throw kotlinx.coroutines.CancellationException("interrupted")
+            }
+        }
+        val current = MutableStateFlow<Synchronizer?>(old)
+        val repository = TransactionRepositoryImpl(
+            mockk { every { selectedAccount } returns flowOf(null) },
+            mockk { every { synchronizer } returns current },
+        )
+        val results = repository.observeTransactionsByMemo("memo").produceIn(backgroundScope)
+        assertEquals(MemoMatches(), results.receive())
+        val oldRetry = checkNotNull(results.receive().retry)
+        val hits = listOf(TransactionId.new(ByteArray(32)))
+        current.value = mockk<Synchronizer> {
+            coEvery { getTransactionsByMemoSubstring("memo") } returns flowOf(hits)
+        }
+        assertEquals(MemoMatches(), results.receive())
+        assertEquals(MemoMatches(hits.toSet()), results.receive())
+        oldRetry()
+        coVerify(exactly = 1) { old.getTransactionsByMemoSubstring("memo") }
+    }
+
+    @Test
     fun directReplacementClearsMemoHitsBeforeNewSearchCompletes() = runTest {
         val hits = listOf(TransactionId.new(ByteArray(32)))
         val current = MutableStateFlow<Synchronizer?>(mockk<Synchronizer> {
@@ -33,13 +58,13 @@ class TransactionRepositoryAccountTest {
             mockk { every { synchronizer } returns current },
         )
         val results = repository.observeTransactionsByMemo("memo").produceIn(backgroundScope)
-        assertEquals(null, results.receive())
-        assertEquals(hits, results.receive())
+        assertEquals(MemoMatches(), results.receive())
+        assertEquals(MemoMatches(hits.toSet()), results.receive())
         current.value = mockk<Synchronizer> {
             coEvery { getTransactionsByMemoSubstring("memo") } returns flowOf(emptyList())
         }
-        assertEquals(null, results.receive())
-        assertEquals(emptyList(), results.receive())
+        assertEquals(MemoMatches(), results.receive())
+        assertEquals(MemoMatches(emptySet()), results.receive())
     }
 
     @Test
@@ -65,11 +90,11 @@ class TransactionRepositoryAccountTest {
         started.await()
         current.value = null
         stopped.await()
-        assertEquals(null, results.receive())
+        assertEquals(MemoMatches(), results.receive())
         current.value = mockk<Synchronizer> {
             coEvery { getTransactionsByMemoSubstring("memo") } returns flowOf(emptyList())
         }
-        assertEquals(0, results.receive()?.size)
+        assertEquals(0, results.receive().ids?.size)
     }
 
     @Test
