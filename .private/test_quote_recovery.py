@@ -175,13 +175,17 @@ class QuoteRecoveryTests(unittest.TestCase):
                 self.assertFalse(proved_no_post(log(altered), incident=incident))
 
     def test_quote_route_uses_saved_tor_settings_and_leaves_opposite_unsaved(self):
-        for initial, requested in ((False, False), (False, True), (True, False), (True, True)):
+        for initial, requested in ((None, False), (None, True), (False, False), (False, True), (True, False), (True, True)):
             with self.subTest(initial=initial, requested=requested):
                 saved, selection = initial, initial
-                opened, writes = [], []
+                opened, writes, restarts = [], [], []
+                restart = bool(initial) != requested
 
                 def action(kind, *, text=None):
                     nonlocal selection
+                    if kind == 'restart_for_tor':
+                        restarts.append(saved)
+                        return {}
                     if kind == 'inspect_tor_save':
                         self.assertIsNone(text)
                         return {'torSaveEnabled': selection != saved}
@@ -197,8 +201,11 @@ class QuoteRecoveryTests(unittest.TestCase):
                     nonlocal saved, selection
                     if text == 'Advanced Settings':
                         self.assertEqual(next_text, 'Choose a Server')
+                    elif text == 'More':
+                        self.assertEqual(restarts, [requested])
+                        self.assertEqual(next_text, 'Address Book')
                     elif text == 'Save changes':
-                        self.assertEqual(next_text, 'Advanced Settings')
+                        self.assertIsNone(next_text)
                         self.assertNotEqual(selection, saved)
                         saved = selection
                         writes.append(saved)
@@ -206,12 +213,25 @@ class QuoteRecoveryTests(unittest.TestCase):
                         self.fail(f'Unexpected ordinary click: {text}')
 
                 back = Mock()
-                self.assertIs(set_quote_tor_mode(requested, action, click, Mock(), back), requested)
+                label = 'Reopen to apply Tor setting' if restart else 'Advanced Settings'
+                wait = Mock(return_value={'nodes': [{'text': label}]})
+                self.assertIs(set_quote_tor_mode(requested, action, click, wait, back), requested)
+                self.assertEqual(restarts, [requested] if restart else [])
                 self.assertEqual(opened, [initial, requested] if initial != requested else [initial])
                 self.assertEqual(writes, [requested] if initial != requested else [])
                 self.assertIs(saved, requested)
                 self.assertIs(selection, requested)
                 self.assertEqual([call.args[0] for call in back.call_args_list], ['Advanced Settings', 'Address Book'])
+
+    def test_tor_restart_only_before_quotes_in_the_isolated_scenario(self):
+        from tor_resident_ui_driver import require_tor_restart
+        fixture = dict(phase1Scenario=True, sizeWorkflowScenario=True)
+        prompt = dict(nodes=[dict(text='Reopen to apply Tor setting')])
+        require_tor_restart(fixture, prompt, 0)
+        for case in ((fixture, prompt, 1), (fixture, {}, 0), ({}, prompt, 0),
+                     (fixture, dict(prompt, error='unavailable'), 0)):
+            with self.assertRaises(ValueError):
+                require_tor_restart(*case)
 
     def test_already_selected_tor_radio_still_requires_both_route_transitions(self):
         for requested in (True, False):

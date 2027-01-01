@@ -15,6 +15,14 @@ def quote_stage_records(adb):
     return records
 
 
+def require_tor_restart(manifest, state, quote_requests):
+    from size_workflow_ui_scenario import TOR_RESTART
+    if (manifest.get('phase1Scenario') is not True or manifest.get('sizeWorkflowScenario') is not True or
+            quote_requests or state.get('error') or
+            not any(n.get('text') == TOR_RESTART for n in state.get('nodes', []))):
+        raise ValueError('Expected the Tor restart prompt before requesting any quote')
+
+
 def run(adb, root, apks, manifest):
     if manifest['package']!='com.personal.zecprivate.foss.debug':
         raise ValueError('Only the isolated debug wallet package is supported')
@@ -127,6 +135,26 @@ def run(adb, root, apks, manifest):
                                   ('quoteReviewsVerified','quoteRequests','dismissals','torOptInVerified')}),flush=True)
                             raise RuntimeError('Required Tor and quote UI assertions were not completed')
                         return
+                    if action == 'restart_for_tor':
+                        require_tor_restart(manifest, request({'action': 'snapshot'}), quote_requests)
+                        request({'action': 'finish'})
+                        watcher.wait(timeout=20)
+                        adb('shell', 'am', 'force-stop', manifest['package'], timeout=15)
+                        watcher = start_watcher()
+                        ready = time.monotonic() + 75
+                        while True:
+                            try:
+                                home = request({'action': 'snapshot'})
+                                if not home.get('error') and any(n.get('text') == 'More' for n in home.get('nodes', [])):
+                                    capture({'action': 'snapshot'})
+                                    break
+                            except (OSError, ValueError):
+                                pass
+                            if time.monotonic() > ready:
+                                raise RuntimeError('Wallet did not reopen after Tor restart')
+                            time.sleep(1)
+                        trace.append({'sequence': last, 'action': action, 'versionCode': version})
+                        continue
                     if action=='upgrade_candidate':
                         if not baseline or upgrade is not None:raise ValueError('Upgrade is available exactly once')
                         if not tor_opted_in:raise ValueError('Enable Tor in the baseline wallet before upgrade')

@@ -4,6 +4,8 @@ import re
 import time
 from quote_recovery import TRANSIENT_FAILURE
 
+TOR_RESTART = 'Reopen to apply Tor setting'
+
 
 def tor_http_failure(before, records):
     latest_request = next((stage for key, stage in reversed(records.items())
@@ -162,7 +164,12 @@ def set_quote_tor_mode(use_tor, action, click, wait, back):
     open_tor()
     select(desired)
     if save_enabled():
-        click('Save changes', 'Advanced Settings')
+        click('Save changes')
+        result = wait('Advanced Settings', alternative=TOR_RESTART)
+        if any(node.get('text') == TOR_RESTART for node in result['nodes']):
+            action('restart_for_tor')
+            click('More', 'Address Book')
+            click('Advanced Settings', 'Choose a Server')
         open_tor()
     select(opposite)
     if not save_enabled():
@@ -199,7 +206,7 @@ def run(root, stop, quote_stage_records, *, use_tor=True):
             except PermissionError:
                 if attempt==9:raise
                 if stop.wait(.05):raise InterruptedError('UI driver stopped')
-        deadline=time.monotonic()+60
+        deadline=time.monotonic()+(120 if kind == 'restart_for_tor' else 60)
         while time.monotonic()<deadline:
             if stop.wait(.15):raise InterruptedError('UI driver stopped')
             state=read_state()
@@ -248,11 +255,12 @@ def run(root, stop, quote_stage_records, *, use_tor=True):
                            '; footer: ' + (footer['text'].casefold() if footer and
                                            footer['text'].casefold() in known else 'not identified'))
 
-    def wait(text,timeout=240):
+    def wait(text, timeout=240, *, alternative=None):
+        expected = {value.casefold() for value in (text, alternative) if value}
         deadline=time.monotonic()+timeout
         while time.monotonic()<deadline:
             state=action('snapshot')
-            if text.casefold() in labels(state):return state
+            if expected & labels(state):return state
             if stop.wait(.5):raise InterruptedError('UI driver stopped')
         raise RuntimeError('UI label timed out: '+text)
 
