@@ -46,6 +46,7 @@ class ErrorMapperUseCase(
         error: LceContent.Error,
         title: StringResource? = null,
         message: StringResource? = null,
+        primaryText: StringResource = stringRes(co.electriccoin.zcash.ui.design.R.string.disconnectHWWallet_tryAgain),
         primaryStyle: ButtonStyle? = null,
         secondaryStyle: ButtonStyle? = null,
         isSupportFirst: Boolean = false,
@@ -94,6 +95,7 @@ class ErrorMapperUseCase(
                             ?: stringRes(co.electriccoin.zcash.ui.design.R.string.swapAndPay_failure_laterDesc)
                     }
                 },
+            primaryText = primaryText,
             primaryStyle = primaryStyle,
             secondaryStyle = secondaryStyle,
             isSupportFirst = isSupportFirst,
@@ -106,6 +108,7 @@ class ErrorMapperUseCase(
         error: LceContent.Error,
         title: StringResource,
         message: StringResource,
+        primaryText: StringResource,
         primaryStyle: ButtonStyle?,
         secondaryStyle: ButtonStyle?,
         isSupportFirst: Boolean,
@@ -120,6 +123,7 @@ class ErrorMapperUseCase(
         ZashiConfirmationState.error(
             title = title,
             message = message,
+            primaryText = primaryText,
             primaryStyle = primaryStyle ?: if (local) ButtonStyle.PRIMARY else ButtonStyle.TERTIARY,
             secondaryStyle = secondaryStyle ?: if (local) ButtonStyle.TERTIARY else ButtonStyle.PRIMARY,
             secondaryText = stringRes(

@@ -104,7 +104,11 @@ class MigrationRestartVM(
         return LceState(
             content = null,
             isLoading = false,
-            error = errorStateMapper.mapToState(error, message = stringRes(DesignR.string.restartMigration_expired)),
+            error = errorStateMapper.mapToState(
+                error,
+                message = stringRes(DesignR.string.restartMigration_expired),
+                primaryText = stringRes(DesignR.string.general_back),
+            ),
         )
     }
 

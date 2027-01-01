@@ -297,6 +297,6 @@ class MigrationKoinGraphSmokeTest {
 
     @Test
     fun migrationTransferInvalidVM_resolvesFromKoin() {
-        koin.koin.get<MigrationTransferInvalidVM>()
+        koin.koin.get<MigrationTransferInvalidVM> { parametersOf("recovery") }
     }
 }

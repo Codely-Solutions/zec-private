@@ -1,6 +1,9 @@
 package co.electriccoin.zcash.ui.screen.migration.invalid
 
 import androidx.navigation.NavBackStackEntry
+import co.electriccoin.zcash.ui.common.model.LceError
+import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.design.R as DesignR
 import cash.z.ecc.android.sdk.AttentionReason
 import co.electriccoin.zcash.ui.common.model.migration.MigrationTransferBlocker
 import cash.z.ecc.android.sdk.MigrationRestartOutcome
@@ -14,6 +17,8 @@ import cash.z.ecc.android.sdk.fixture.AccountFixture
 import co.electriccoin.zcash.ui.BaseNavigationCommand
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.NavigationOrigin
+import co.electriccoin.zcash.ui.NavigationOrigins
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
@@ -270,7 +275,8 @@ class MigrationTransferInvalidVMTest {
             coEvery { restartCurrentMigrationStep() } returns
                 MigrationRestartOutcome.CancelledUntilNetworkUpgrade(2_000L)
         }
-        val vm = vm(expiredPlan(), mockk { coEvery { this@mockk() } returns sdk })
+        val router = FakeNavigationRouter()
+        val vm = vm(expiredPlan(), mockk { coEvery { this@mockk() } returns sdk }, router = router)
         val observer = launch { vm.state.collect {} }
         advanceUntilIdle()
         if (resolved) {
@@ -283,7 +289,10 @@ class MigrationTransferInvalidVMTest {
         advanceUntilIdle()
         coVerify(exactly = 0) { sdk.restartCurrentMigrationStep() }
         kotlin.test.assertNull(vm.state.value.content)
-        kotlin.test.assertNotNull(vm.state.value.error)
+        val sheet = kotlin.test.assertIs<LceError.BottomSheet>(vm.state.value.error).state
+        assertEquals(stringRes(DesignR.string.general_back), sheet.primaryAction.text)
+        sheet.primaryAction.onClick()
+        assertEquals(1, router.backCount)
         observer.cancel()
     }
 
@@ -360,6 +369,42 @@ class MigrationTransferInvalidVMTest {
 
     private fun invokeOnContinue(vm: MigrationTransferInvalidVM) {
         checkNotNull(vm.state.value.content).onContinue()
+    }
+
+    @Test
+    fun backDuringRouteLookupKeepsThePreviousScreen() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val sdk = mockk<OrchardMigrationSdk> {
+            coEvery { getMigrationStateUnreconciled() } returns
+                MigrationState.RequiresAttention(AttentionReason.TransferExpired)
+            coEvery { getMigrationTransferStates() } returns livePlan()
+            coEvery { restartCurrentMigrationStep() } returns MigrationRestartOutcome.Replanned(mockk())
+        }
+        val transport = mockk<GetMigrationPrivacyOrReviewDestinationUseCase> {
+            coEvery { this@mockk(any(), any(), any()) } coAnswers {
+                gate.await()
+                Any()
+            }
+        }
+        val router = FakeNavigationRouter()
+        val vm = vm(
+            expiredPlan(),
+            mockk { coEvery { this@mockk() } returns sdk },
+            router = router,
+            transport = transport,
+        )
+        val observer = launch { vm.state.collect {} }
+        runCurrent()
+        val screen = checkNotNull(vm.state.value.content)
+        screen.onContinue()
+        runCurrent()
+        coVerify(exactly = 1) { transport(any(), any(), any()) }
+        screen.onBack()
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(1, router.backCount)
+        assertEquals(emptyList(), router.replacedRoutes)
+        observer.cancel()
     }
 
     @Test
@@ -480,6 +525,7 @@ class MigrationTransferInvalidVMTest {
             }
         }
         return MigrationTransferInvalidVM(
+            entryId = "recovery",
             chooseTransport = transport,
             getOrchardMigrationSdk = sdkLookup,
             writes = MigrationWalletWrites(accountDataSource, sdkLookup, walletWrites, drive),
@@ -489,7 +535,7 @@ class MigrationTransferInvalidVMTest {
                 },
             restartMigrationScheduleRepository = restartMigrationScheduleRepository,
             navigationRouter = router,
-            errorStateMapper = mockk<ErrorMapperUseCase>(relaxed = true),
+            errorStateMapper = ErrorMapperUseCase(mockk(), mockk()),
         )
     }
 
@@ -506,11 +552,26 @@ class MigrationTransferInvalidVMTest {
 
         override fun replaceFrom(route: KClass<*>, vararg routes: Any) = Unit
 
-        override fun back() = Unit
+        var backCount = 0
+        override fun back() {
+            backCount++
+        }
 
         override fun backTo(route: KClass<*>) = Unit
 
-        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
+        override val origins = mockk<NavigationOrigins> {
+            every { captureVisit("recovery") } answers { NavigationOrigin("recovery") { backCount == 0 } }
+        }
+
+        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
+            val entry = mockk<NavBackStackEntry> { every { id } returns "recovery" }
+            val pending = block(entry) as? NavigationCommand.FromEntry ?: return
+            when (val command = pending.resolve(entry)) {
+                NavigationCommand.Back -> back()
+                is NavigationCommand.Replace -> replacedRoutes.addAll(command.routes)
+                else -> error("Unexpected command")
+            }
+        }
 
         override fun backToRoot() = Unit
 

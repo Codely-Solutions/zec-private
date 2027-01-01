@@ -322,7 +322,13 @@ class MigrationReviewVM(
                         stringRes(DesignR.string.migrationReview_privateSplitUnavailable)
                     else -> null
                 }
-                errorStateMapper.mapToState(it, message = message)
+                if (it === expired) {
+                    val exitLabel =
+                        if (args.restartId == null) DesignR.string.general_back else DesignR.string.migrationReview_home
+                    errorStateMapper.mapToState(it, message = message, primaryText = stringRes(exitLabel))
+                } else {
+                    errorStateMapper.mapToState(it, message = message)
+                }
             })
         }.stateIn(this)
 

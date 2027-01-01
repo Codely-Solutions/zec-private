@@ -1,6 +1,8 @@
 package co.electriccoin.zcash.ui.screen.migration.invalid
 
 import androidx.lifecycle.ViewModel
+import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.navigateFromVisit
 import cash.z.ecc.android.sdk.AttentionReason
 import cash.z.ecc.android.sdk.MigrationRestartOutcome
 import cash.z.ecc.android.sdk.MigrationState
@@ -38,6 +40,7 @@ import co.electriccoin.zcash.ui.design.R as DesignR
 import kotlin.time.Clock
 
 class MigrationTransferInvalidVM(
+    private val entryId: String,
     private val chooseTransport: GetMigrationPrivacyOrReviewDestinationUseCase,
     private val getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
     private val writes: MigrationWalletWrites,
@@ -100,7 +103,11 @@ class MigrationTransferInvalidVM(
         return LceState(
             content = null,
             isLoading = false,
-            error = errorStateMapper.mapToState(error, message = stringRes(DesignR.string.restartMigration_expired)),
+            error = errorStateMapper.mapToState(
+                error,
+                message = stringRes(DesignR.string.restartMigration_expired),
+                primaryText = stringRes(DesignR.string.general_back),
+            ),
         )
     }
 
@@ -118,14 +125,16 @@ class MigrationTransferInvalidVM(
 
     private fun onContinue(info: RecoveryInfo) =
         restartLce.execute {
+            val visit = navigationRouter.origins?.captureVisit(entryId) ?: return@execute
             val owner = info.owner
+            val active = { visit.isCurrent() && writes.currentAccount(owner) != null }
             val reason = info.reason
             if (retired.value || info !== recoveryInfo.value) return@execute
             // The SDK has already replaced the failed plan. Retry only its route lookup.
-            if (awaitingTransport?.owner == owner) return@execute openReplannedSchedule(owner)
+            if (awaitingTransport?.owner == owner) return@execute openReplannedSchedule(owner, active)
             val outcome = writes.mutate(owner, prepare = { sdk ->
                 val currentReason = (sdk.getMigrationStateUnreconciled() as? MigrationState.RequiresAttention)?.reason
-                Unit.takeIf { reason == currentReason && sdk.matchesReviewedPlan(info.snapshot) }
+                Unit.takeIf { reason == currentReason && sdk.matchesReviewedPlan(info.snapshot) && visit.isCurrent() }
             }) { sdk, _ ->
                 val restarted = sdk.restartCurrentMigrationStep()
                 if (restarted is MigrationRestartOutcome.Replanned && writes.currentAccount(owner) != null) {
@@ -137,23 +146,27 @@ class MigrationTransferInvalidVM(
                 retired.value = true
                 return@execute
             }
-            if (writes.currentAccount(owner) == null) return@execute
+            if (!active()) return@execute
             // Review the replacement returned by the SDK before signing.
             when (outcome) {
-                is MigrationRestartOutcome.Replanned -> openReplannedSchedule(owner)
+                is MigrationRestartOutcome.Replanned -> openReplannedSchedule(owner, active)
 
                 is MigrationRestartOutcome.CancelledUntilNetworkUpgrade -> {
-                    navigationRouter.replace(MigrationSetupArgs)
+                    navigationRouter.navigateFromVisit(entryId, active) {
+                        NavigationCommand.Replace(listOf(MigrationSetupArgs))
+                    }
                 }
             }
         }
 
-    private suspend fun openReplannedSchedule(owner: MigrationWriteOwner) {
+    private suspend fun openReplannedSchedule(owner: MigrationWriteOwner, active: () -> Boolean) {
         val plan = awaitingTransport ?: return
-        if (plan.owner != owner || writes.currentAccount(owner) == null) return
+        if (plan.owner != owner || !active()) return
         val next = chooseTransport(MigrationMode.AUTOMATIC, owner.accountKey, plan.id)
-        if (awaitingTransport === plan && writes.currentAccount(owner) != null) navigationRouter.replace(next)
+        navigationRouter.navigateFromVisit(entryId, { awaitingTransport === plan && active() }) {
+            NavigationCommand.Replace(listOf(next))
+        }
     }
 
-    private fun onBack() = navigationRouter.back()
+    private fun onBack() = navigationRouter.navigateFromVisit(entryId, { true }) { NavigationCommand.Back }
 }

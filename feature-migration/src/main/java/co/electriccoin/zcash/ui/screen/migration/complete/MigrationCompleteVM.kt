@@ -142,7 +142,11 @@ class MigrationCompleteVM(
         return LceState(
             content = null,
             isLoading = false,
-            error = errorStateMapper.mapToState(error, message = stringRes(DesignR.string.migrationComplete_expired)),
+            error = errorStateMapper.mapToState(
+                error,
+                message = stringRes(DesignR.string.migrationComplete_expired),
+                primaryText = stringRes(DesignR.string.migrationReview_home),
+            ),
         )
     }
 

@@ -44,14 +44,15 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.common.LceRenderer
 import kotlinx.serialization.Serializable
 import org.koin.androidx.compose.koinViewModel
+import org.koin.core.parameter.parametersOf
 import co.electriccoin.zcash.ui.design.R as DesignR
 
 @Serializable
 data object MigrationTransferInvalidArgs
 
 @Composable
-fun MigrationTransferInvalidScreen() {
-    val vm = koinViewModel<MigrationTransferInvalidVM>()
+fun MigrationTransferInvalidScreen(entryId: String) {
+    val vm = koinViewModel<MigrationTransferInvalidVM> { parametersOf(entryId) }
     val state by vm.state.collectAsStateWithLifecycle()
     LceRenderer(
         state = state,

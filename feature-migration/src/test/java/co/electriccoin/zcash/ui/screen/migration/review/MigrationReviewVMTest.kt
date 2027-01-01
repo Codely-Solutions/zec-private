@@ -268,6 +268,7 @@ class MigrationReviewVMTest : MigrationReviewTestScope() {
         assertEquals(null, vm.state.value.content)
         val sheet = assertIs<LceError.BottomSheet>(vm.state.value.error).state
         assertEquals(stringRes(DesignR.string.migrationReview_reviewAgain), sheet.message)
+        assertEquals(stringRes(DesignR.string.general_back), sheet.primaryAction.text)
         rates.value = ExchangeRateState.OptIn
         advanceUntilIdle()
         kotlin.test.assertSame(sheet, assertIs<LceError.BottomSheet>(vm.state.value.error).state)
