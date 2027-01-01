@@ -2224,7 +2224,7 @@ index 000000000..f7accb18e
 +Foundation runtime changes invalidate both real wallet and quote evidence. Fingerprints remain conservative across the complete runtime graph. Unit tests cover precision, flow incompatibility, stale publication, fee calculations and synthetic legacy persistence. Required real testnet and unfunded production quote acceptance remain separate. Production artifacts are promoted after acceptance without rebuilding; signing secrets remain outside build jobs.
 diff --git a/docs/PRIVACY.md b/docs/PRIVACY.md
 new file mode 100644
-index 000000000..bb1fc20e4
+index 000000000..667b8345c
 --- /dev/null
 +++ b/docs/PRIVACY.md
 @@ -0,0 +1,27 @@
@@ -2246,7 +2246,7 @@ index 000000000..bb1fc20e4
 +
 +**Currency Conversion** checks the ZEC price over Tor even when Tor Protection is off. The standard build uses the wallet SDK for USD prices. Builds configured with CoinMarketCap also query it over Tor. Enabling conversion leaves the route for other wallet traffic unchanged.
 +
-+While the wallet is open, it checks GitHub for updates up to once a day. You can also check from **About**. The request identifies ZEC Private and follows your Tor setting. On a direct connection, GitHub can see your IP address.
++Home and About check GitHub for updates. After a check finishes, the wallet normally waits 24 hours before the next automatic check. An interrupted check can retry when you return. The request identifies ZEC Private and follows your Tor setting. On a direct connection, GitHub can see your IP address.
 +
 +When you open a transaction in a block explorer, your browser sends the transaction ID to that site. The browser uses its own connection settings. Apps you share data with can keep a copy.
 +
@@ -2293,7 +2293,7 @@ index 000000000..3a82cb929
 +See the [wallet guide](WALLET-GUIDE.md) for instructions and [privacy](PRIVACY.md) before sharing diagnostics.
 diff --git a/docs/WALLET-GUIDE.md b/docs/WALLET-GUIDE.md
 new file mode 100644
-index 000000000..f2d25688e
+index 000000000..20efe3b0e
 --- /dev/null
 +++ b/docs/WALLET-GUIDE.md
 @@ -0,0 +1,134 @@
@@ -2305,7 +2305,7 @@ index 000000000..f2d25688e
 +
 +Releases 17–18 may fail their in-app update check after the repository moved to Codely-Solutions. Use Obtainium or the Releases link above for the next update; install it over the existing app.
 +
-+Check the APK against `SHA256SUMS`. To verify the signer, run Android SDK `apksigner verify --print-certs` and compare its certificate SHA-256 with:
++Check the APK against `SHA256SUMS`. To verify the signer, run Android SDK `apksigner verify --print-certs zec-private-latest.apk` and compare its certificate SHA-256 with:
 +
 +```text
 +41:01:74:E0:D6:80:63:8D:19:64:7F:46:E0:E4:B4:1E:A6:25:3C:23:51:AD:FA:84:C5:D9:B1:78:8D:2D:A1:68
@@ -2317,7 +2317,7 @@ index 000000000..f2d25688e
 +
 +[Obtainium](https://obtainium.imranr.dev/) can check GitHub and install new releases. [Add ZEC Private to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%2F%257B%2522id%2522%253A%2522com.personal.zecprivate.foss%2522%252C%2522url%2522%253A%2522https%253A%252F%252Fgithub.com%252FCodely-Solutions%252Fzec-private%2522%252C%2522author%2522%253A%2522Codely-Solutions%2522%252C%2522name%2522%253A%2522ZEC%2520Private%2522%252C%2522additionalSettings%2522%253A%2522%257B%255C%2522includePrereleases%255C%2522%253Afalse%252C%255C%2522includeDrafts%255C%2522%253Afalse%252C%255C%2522fallbackToOlderReleases%255C%2522%253Afalse%252C%255C%2522apkFilterRegEx%255C%2522%253A%255C%2522%255Ezec-private-latest%255B.%255Dapk%2524%255C%2522%252C%255C%2522autoApkFilterByArch%255C%2522%253Atrue%252C%255C%2522trackOnly%255C%2522%253Afalse%257D%2522%257D). Drafts, prereleases and non-production assets are excluded. Enable background updates in Obtainium; Android may require installation permission or confirmation.
 +
-+The wallet also checks for updates while open, at most once a day. Use **About → Check for updates** to check sooner. If the check fails, retry there to see a current update offer. Dismissing a home notice hides that version. Update links open Obtainium or your browser; those apps use their own connection settings. Install over the existing wallet to preserve its data.
++Use **About → Check for updates** to check now or retry a failed check. Dismissing a Home notice hides that version on Home. See [network connections](PRIVACY.md#network-connections) for automatic checks and retries. Obtainium and your browser use their own connection settings.
 +
 +## Moving public ZEC into your shielded balance
 +
