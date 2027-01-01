@@ -143,6 +143,10 @@ class MigrationReviewRecoveryTest : MigrationReviewTestScope() {
             )
             coVerify(exactly = 0) { sdk.proposeMigrationTransfers(any()) }
             coVerify(exactly = 1) { restartRepo.consume("reviewed-account", "recovery") }
+            vm.navigateBack()
+            advanceUntilIdle()
+            assertEquals(1, router.homeCount)
+            assertEquals(0, router.backCount)
             collectJob.cancel()
         }
 
@@ -154,10 +158,12 @@ class MigrationReviewRecoveryTest : MigrationReviewTestScope() {
 
     @Test
     fun missingRecoveryNeverSubstitutesANewProposal() = runTest {
+        val router = FakeNavigationRouter()
         val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
         val vm = vm(
-            router = FakeNavigationRouter(),
+            router = router,
             mode = MigrationMode.AUTOMATIC,
+            mapper = ErrorMapperUseCase(mockk(), mockk()),
             restartId = "gone",
             getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
             restartMigrationScheduleRepository = RestartMigrationScheduleRepositoryImpl(WalletWriteAccess()),
@@ -166,6 +172,13 @@ class MigrationReviewRecoveryTest : MigrationReviewTestScope() {
         advanceUntilIdle()
         kotlin.test.assertNull(vm.state.value.content)
         coVerify(exactly = 1) { sdk.getMigrationStateUnreconciled() }
+        val sheet = assertIs<LceError.BottomSheet>(vm.state.value.error).state
+        sheet.primaryAction.onClick()
+        advanceUntilIdle()
+        assertEquals(stringRes(DesignR.string.migrationReview_lostMessage), sheet.message)
+        assertEquals(stringRes(DesignR.string.migrationReview_home), sheet.primaryAction.text)
+        kotlin.test.assertNull(sheet.secondaryAction)
+        assertEquals(1, router.homeCount)
         coVerify(exactly = 0) { sdk.proposeMigrationTransfers(any()) }
         observer.cancel()
     }
@@ -950,6 +963,7 @@ private fun vm(
 ).also { it.beginVisit() }
 
 private class FakeNavigationRouter : NavigationRouter {
+    var homeCount = 0
     var backCount = 0
     var busy = false
     var delayed: (() -> NavigationCommand?)? = null
@@ -978,6 +992,7 @@ private class FakeNavigationRouter : NavigationRouter {
         }
         when (val action = command.resolve(entry)) {
             NavigationCommand.Back -> backCount++
+            NavigationCommand.BackToRoot -> homeCount++
             is NavigationCommand.Forward -> forwardedRoutes.addAll(action.routes)
             else -> error("Unexpected navigation")
         }

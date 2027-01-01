@@ -20,6 +20,8 @@ sealed interface LceError {
         private val share: suspend (() -> Boolean) -> Boolean,
         build: (() -> Unit, () -> Unit) -> ZashiConfirmationState,
     ) : LceError {
+        constructor(state: ZashiConfirmationState) : this({ false }, { _, _ -> state })
+
         private var scope: CoroutineScope? = null
         private var report: Job? = null
         val state: ZashiConfirmationState = build(::contactSupport) { report?.cancel() }

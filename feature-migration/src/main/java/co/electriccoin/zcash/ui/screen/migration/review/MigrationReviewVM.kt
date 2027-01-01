@@ -25,6 +25,10 @@ import co.electriccoin.zcash.ui.common.model.AccountOperationUnsupportedExceptio
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.screen.migration.MigrationErrorSheet
 import co.electriccoin.zcash.ui.common.model.LceContent
+import co.electriccoin.zcash.ui.common.model.LceError
+import co.electriccoin.zcash.ui.common.component.error
+import co.electriccoin.zcash.ui.design.component.ButtonStyle
+import co.electriccoin.zcash.ui.design.component.ZashiConfirmationState
 import co.electriccoin.zcash.ui.common.model.LceState
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.guardLoading
@@ -268,6 +272,19 @@ class MigrationReviewVM(
         }
     }
 
+    private class LostRecovery : IllegalStateException("Migration replacement unavailable")
+
+    private fun lostRecoverySheet() = LceError.BottomSheet(
+        ZashiConfirmationState.error(
+            title = stringRes(DesignR.string.migrationReview_lostTitle),
+            message = stringRes(DesignR.string.migrationReview_lostMessage),
+            primaryText = stringRes(DesignR.string.migrationReview_home),
+            primaryStyle = ButtonStyle.PRIMARY,
+            onPrimary = ::navigateBack,
+            onBack = ::navigateBack,
+        )
+    )
+
     private val errors = MigrationErrorSheet(migrationWrites, proposeLce, ::navigateBack)
     private val expired =
         LceContent.Error(IllegalStateException("Migration review expired"), ::navigateBack, ::navigateBack)
@@ -297,6 +314,7 @@ class MigrationReviewVM(
                 createState(proposal, confirmState.loading, rate, selected is KeystoneAccount, f)
             }
             LceState(content, lce.loading || confirmState.loading, errors.render(error) {
+                if (it.cause is LostRecovery) return@render lostRecoverySheet()
                 val message = when {
                     stale || expiredPlan -> stringRes(DesignR.string.migrationReview_reviewAgain)
                     it.cause is MigrationPlanUnavailable -> stringRes(DesignR.string.migrationReview_planUnavailable)
@@ -445,7 +463,7 @@ class MigrationReviewVM(
 
         // An expired recovery screen must never substitute a different proposal.
         val reused = args.restartId?.let { id ->
-            restartMigrationScheduleRepository.consume(key, id) ?: throw MigrationPlanUnavailable()
+            restartMigrationScheduleRepository.consume(key, id) ?: throw LostRecovery()
         }
         val allowSplit = reused == null && (keystone || args.useTor == false)
         val split = if (allowSplit && sdk.isNoteSplitNeeded()) sdk.prepareNoteSplit() else null
@@ -634,7 +652,8 @@ class MigrationReviewVM(
         closing = active
         val exit = navigationRouter.queueFromVisit(viewModelScope, entryId, { closing === active }) {
             closing = null
-            NavigationCommand.Back
+            // Returning to the permission screens would replay a one-use replacement.
+            if (args.restartId != null) NavigationCommand.BackToRoot else NavigationCommand.Back
         }
         viewModelScope.launch {
             exit.join()
