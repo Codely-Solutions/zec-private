@@ -22,6 +22,7 @@ import co.electriccoin.zcash.ui.common.repository.TransactionRepositoryImpl
 import cash.z.ecc.android.sdk.Synchronizer
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 import co.electriccoin.zcash.ui.common.repository.paymentRecipientHash
+import co.electriccoin.zcash.ui.common.repository.reportedTransactionHashes
 import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -66,6 +67,7 @@ class GetFilteredActivitiesUseCaseTest {
                 every { depositAddress } returns "synthetic-deposit"
                 every { approvedRecipientHash } returns null
                 every { approvedRefundHash } returns null
+                every { reportedIdHashes } returns emptyList()
                 every { amountOutFormatted } returns BigDecimal("1.23456789")
                 every { totalFeesUsd } returns BigDecimal.ZERO
             }
@@ -436,6 +438,27 @@ class GetFilteredActivitiesUseCaseTest {
         every { activity.swap.origin.tokenTicker } returns "WBTC"
         assertEquals(listOf(activity), filteredActivities("wbt", hidden = true))
         assertTrue(filteredActivities("usd", hidden = true).isEmpty())
+    }
+
+    @Test
+    fun findReportedSwapTransactionsByFullIdOnlyWithBalancesVisible() = runTest {
+        val deposit = "ab".repeat(32)
+        val payout = "Ab".repeat(44)
+        val report = mockk<co.electriccoin.zcash.ui.common.model.SwapQuoteStatus> {
+            every { originAsset.chainTicker } returns "btc"
+            every { destinationAsset.chainTicker } returns "sol"
+            every { originTransactionIds } returns listOf(deposit, deposit, "https://example.org/$deposit")
+            every { destinationTransactionIds } returns listOf(payout)
+        }
+        assertTrue(filteredActivities(deposit).isEmpty())
+        val hashes = report.reportedTransactionHashes()
+        assertEquals(2, hashes.size)
+        every { activity.swap.reportedIdHashes } returns hashes
+        assertEquals(listOf(activity), filteredActivities(" ${deposit.uppercase()} "))
+        assertEquals(listOf(activity), filteredActivities(payout))
+        assertTrue(filteredActivities(payout.lowercase()).isEmpty())
+        assertTrue(filteredActivities(deposit.take(32)).isEmpty())
+        assertTrue(filteredActivities(deposit, hidden = true).isEmpty())
     }
 
     private suspend fun filteredActivities(

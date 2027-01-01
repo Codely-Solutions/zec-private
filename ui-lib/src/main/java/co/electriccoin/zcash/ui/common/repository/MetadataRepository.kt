@@ -348,6 +348,7 @@ class MetadataRepositoryImpl(
                     refund = result.refundedFormatted,
                     payoutUnconfirmed = result is UnconfirmedPayout,
                     statusUpdatedAt = result.statusUpdatedAt,
+                    reportedIdHashes = result.reportedTransactionHashes(),
                 ) { refund ->
                     if (result.status.isSettlement || result is UnconfirmedPayout) {
                         tracked.settlements.publish(tracked, result, refund)
@@ -616,6 +617,7 @@ data class TransactionSwapMetadata(
     val unverifiedPayment: Boolean = false,
     val payoutUnconfirmed: Boolean = false,
     val lastDatedReport: Instant? = null,
+    val reportedIdHashes: List<String> = emptyList(),
 ) {
     // Recheck a legacy report only when the user opens its details.
     internal val needsBackgroundRefresh get() = !unverifiedPayment && !status.isTerminal
@@ -664,6 +666,7 @@ internal fun SwapMetadataV3.toBusinessObject(
         unverifiedPayment = unchecked,
         payoutUnconfirmed = payoutUnconfirmed && status == SwapStatus.PROCESSING,
         lastDatedReport = lastDatedReport,
+        reportedIdHashes = reportedIdHashes,
         amountOutFormatted = amountOutFormatted ?: BigDecimal(0),
         provider = provider,
         totalFees = totalFees,

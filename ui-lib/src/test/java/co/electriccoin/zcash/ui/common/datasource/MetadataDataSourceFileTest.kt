@@ -486,6 +486,30 @@ class MetadataDataSourceFileTest {
         assertEquals("synthetic-hash", record.approvedRefundHash)
     }
 
+    @Test
+    fun onlyTheLatestAcceptedReportSuppliesTransactionSearchMatchesAfterReopen() = runTest {
+        val source = dataSource()
+        markSwap(source, "near", SwapMode.EXACT_INPUT)
+        val at = storedSwaps().swapIds.single().lastUpdated
+        suspend fun report(time: Instant, ids: List<String>) = dataSource().updateSwap(
+            depositAddress = "deposit",
+            amountOutFormatted = BigDecimal.ONE,
+            status = SwapStatus.PROCESSING,
+            mode = SwapMode.EXACT_INPUT,
+            origin = swapAsset("zec", "zec"),
+            destination = swapAsset("usdc", "near"),
+            key = key,
+            statusUpdatedAt = time,
+            reportedIdHashes = ids,
+        )
+        assertTrue(storedSwaps().swapIds.single().reportedIdHashes.isEmpty())
+        assertTrue(report(at, listOf("current")))
+        assertFalse(report(at.minusSeconds(1), listOf("older")))
+        assertEquals(listOf("current"), storedSwaps().swapIds.single().reportedIdHashes)
+        assertTrue(report(at.plusSeconds(1), listOf("correction")))
+        assertEquals(listOf("correction"), storedSwaps().swapIds.single().reportedIdHashes)
+    }
+
     private suspend fun markSwap(
         dataSource: MetadataDataSourceImpl,
         provider: String,

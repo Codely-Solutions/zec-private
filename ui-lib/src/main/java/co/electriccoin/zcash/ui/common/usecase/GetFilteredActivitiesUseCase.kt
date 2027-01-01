@@ -19,6 +19,7 @@ import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 import co.electriccoin.zcash.ui.common.repository.isPending
 import co.electriccoin.zcash.ui.common.repository.paymentRecipientHash
+import co.electriccoin.zcash.ui.common.repository.swapTransactionHash
 import co.electriccoin.zcash.ui.design.util.getString
 import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
 import java.time.Instant
@@ -154,7 +155,7 @@ class GetFilteredActivitiesUseCase(
         val query = search.query
         if (depositAddress.contains(query, true) || destination.tokenTicker.equals(query, true)) return true
         val displayed = if (funding == null) status else outgoingStatus(funding)
-        return (!hidden && search.matchesApprovedAddress(this)) ||
+        return (!hidden && search.matchesSwapReference(this)) ||
             origin.tokenTicker.equals(query, true) ||
             activityTitle(displayed).getString(context).contains(query, true)
     }
@@ -202,8 +203,11 @@ private data class ActivitySearch(
 ) {
     private val addressHash by lazy { paymentRecipientHash(query) }
 
-    fun matchesApprovedAddress(swap: TransactionSwapMetadata) =
-        addressHash == swap.approvedRecipientHash || addressHash == swap.approvedRefundHash
+    private val transactionHash by lazy { swapTransactionHash(query) }
+
+    fun matchesSwapReference(swap: TransactionSwapMetadata) =
+        addressHash == swap.approvedRecipientHash || addressHash == swap.approvedRefundHash ||
+            transactionHash in swap.reportedIdHashes
 
     val possibleId = query.length >= MIN_ID_FRAGMENT && query.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
 }

@@ -80,6 +80,7 @@ interface MetadataDataSource {
         refund: BigDecimal? = null,
         payoutUnconfirmed: Boolean = false,
         statusUpdatedAt: Instant? = null,
+        reportedIdHashes: List<String> = emptyList(),
         onSaved: (BigDecimal?) -> Unit = {},
     ): Boolean
 
@@ -248,6 +249,7 @@ class MetadataDataSourceImpl(
         refund: BigDecimal?,
         payoutUnconfirmed: Boolean,
         statusUpdatedAt: Instant?,
+        reportedIdHashes: List<String>,
         onSaved: (BigDecimal?) -> Unit,
     ): Boolean =
         mutex.withLock {
@@ -276,6 +278,7 @@ class MetadataDataSourceImpl(
                                                 outputVerified = status == SwapStatus.SUCCESS &&
                                                     mode == SwapMode.EXACT_OUTPUT,
                                                 refund = effectiveRefund,
+                                                reportedIdHashes = reportedIdHashes,
                                                 providerUpdate = statusUpdatedAt?.toString() ?: it.providerUpdate,
                                                 amountOutFormatted = amountOutFormatted,
                                                 exactInput = if (

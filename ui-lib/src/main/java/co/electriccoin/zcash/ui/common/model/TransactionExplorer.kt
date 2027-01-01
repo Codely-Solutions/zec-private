@@ -29,6 +29,12 @@ object TransactionExplorer {
         else -> false
     }
 
+    internal fun isTransactionId(chain: String, id: String) =
+        explorers[chain.lowercase()]?.idPattern?.matches(id) == true || canCopy(chain, id)
+
+    internal fun normalizeId(id: String) =
+        if (hex.matches(id) || evm.matches(id)) id.lowercase() else id
+
     fun url(chain: String, id: String, testnet: Boolean = false): String? {
         val explorer = explorers[chain.lowercase()] ?: return null
         val prefix = if (testnet) explorer.testnetPrefix else explorer.prefix
