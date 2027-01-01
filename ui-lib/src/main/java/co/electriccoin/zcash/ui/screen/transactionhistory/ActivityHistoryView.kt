@@ -245,6 +245,7 @@ private fun EmptyActivity(state: ActivityHistoryState.Empty, query: String, modi
                 state.retryHistory != null -> R.string.activity_missing_details
                 state.searchPending -> R.string.activity_search_pending
                 state.retryMemoSearch != null -> R.string.activity_memos_unavailable
+                searched && state.searchRestricted -> R.string.activity_search_hidden
                 searched -> R.string.activity_search_hint
                 filtered -> R.string.activity_no_matches
                 else -> R.string.activity_empty_hint

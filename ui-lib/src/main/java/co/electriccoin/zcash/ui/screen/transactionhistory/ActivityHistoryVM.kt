@@ -98,6 +98,7 @@ class ActivityHistoryVM(
                         onBack = ::onBack,
                         filterButton = filterButton(filters.size),
                         onClear = resetTransactionFilters::invoke,
+                        searchRestricted = result.searchRestricted,
                         searchPending = result.searchPending,
                         retryMemoSearch = result.retryMemoSearch,
                         retryHistory = result.retryHistory,

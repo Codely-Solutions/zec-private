@@ -142,6 +142,7 @@ class ActivitySearchRecoveryTest {
     fun resetClearsSearchAndFiltersAndShowsTheUnfilteredEmptyState() {
         val repository = TransactionFilterRepositoryImpl()
         repository.apply(listOf(TransactionFilter.SWAP))
+        val restricted = mutableStateOf(false)
         repository.applyFulltext(" BT ")
         val reset = ResetTransactionFiltersUseCase(repository)
         compose.setContent {
@@ -154,7 +155,9 @@ class ActivitySearchRecoveryTest {
             )
             ZcashTheme {
                 ActivityHistoryView(
-                    state = ActivityHistoryState.Empty({}, button, reset::invoke, searchPending = query == "BTC"),
+                    state = ActivityHistoryState.Empty(
+                        {}, button, reset::invoke, searchPending = query == "BTC", searchRestricted = restricted.value
+                    ),
                     search = TextFieldState(stringRes(query.orEmpty()), onValueChange = repository::applyFulltext),
                     mainAppBarState = null,
                 )
@@ -178,7 +181,12 @@ class ActivitySearchRecoveryTest {
         assertTrue(repository.filters.value.isEmpty())
         compose.runOnIdle { repository.applyFulltext("memo") }
         compose.onNodeWithText("deposit address", substring = true).assertExists()
-        compose.onNodeWithText("balances are visible", substring = true).assertExists()
+        compose.onNodeWithText("full transaction ID", substring = true).assertExists()
+        compose.onNodeWithText("With balances hidden", substring = true).assertDoesNotExist()
+        compose.runOnIdle { restricted.value = true }
+        compose.onNodeWithText("search skips amounts", substring = true).assertExists()
+        compose.onNodeWithText("refund addresses", substring = true).assertExists()
+        compose.onNodeWithText("full transaction ID", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Clear search and filters").assertExists()
     }
 }

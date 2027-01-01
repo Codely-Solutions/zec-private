@@ -394,18 +394,28 @@ class GetFilteredActivitiesUseCaseTest {
             filters, mockk { every { observeTransactionsByMemo(any()) } returns flowOf(MemoMatches(emptySet())) },
             mockk(), mockk { every { contacts } returns flowOf(emptyList()) },
             RuntimeEnvironment.getApplication(), preferences(hidden),
-        ).observeRows().produceIn(backgroundScope)
-        assertEquals(emptyList<ActivityData>(), results.receive())
+        ).observe().produceIn(backgroundScope)
+        val empty = results.receive()
+        assertEquals(emptyList<ActivityData>(), empty.rows)
+        assertTrue(empty.searchRestricted)
         hidden.value = false
-        assertEquals(listOf(activity), results.receive())
+        assertEquals(listOf(activity), results.receive().rows)
         hidden.value = true
-        assertEquals(emptyList<ActivityData>(), results.receive())
+        assertEquals(emptyList<ActivityData>(), results.receive().rows)
         filters.applyFulltext("BTC")
-        assertEquals(listOf(activity), results.receive())
+        assertEquals(listOf(activity), results.receive().rows)
         filters.applyFulltext("1.23456789")
-        assertEquals(emptyList<ActivityData>(), results.receive())
+        assertEquals(emptyList<ActivityData>(), results.receive().rows)
         filters.applyFulltext("swapped")
-        assertEquals(listOf(activity), results.receive())
+        assertEquals(listOf(activity), results.receive().rows)
+        filters.applyFulltext("unmatched-query")
+        assertTrue(results.receive().searchRestricted)
+        hidden.value = false
+        val visible = results.receive()
+        assertEquals(emptyList<ActivityData>(), visible.rows)
+        assertEquals(false, visible.searchRestricted)
+        filters.applyFulltext("1.23456789")
+        assertEquals(listOf(activity), results.receive().rows)
     }
 
     private fun preferences(hidden: MutableStateFlow<Boolean> = MutableStateFlow(false)): StandardPreferenceProvider {

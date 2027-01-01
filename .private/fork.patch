@@ -46480,7 +46480,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..2518bcf19 100644
+index 7b9af8bf7..6c1ae3afa 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -13 +13 @@
@@ -47353,7 +47353,7 @@ index 7b9af8bf7..2518bcf19 100644
 -    <string name="migrationTipUnavailable_message">Zodl debe terminar de sincronizar antes de planificar una migración. Inténtalo de nuevo en un momento.</string>
 +    <string name="migrationTipUnavailable_title">ZEC Private sigue sincronizando</string>
 +    <string name="migrationTipUnavailable_message">ZEC Private debe terminar de sincronizar antes de planificar una migración. Inténtalo de nuevo en un momento.</string>
-@@ -1337,0 +1423,33 @@
+@@ -1337,0 +1423,34 @@
 +    <string name="rejected_expired">Transacción rechazada: caducada</string>
 +    <string name="rejected_too_large">Transacción rechazada: demasiado grande</string>
 +    <string name="rejected_invalid">Transacción rechazada: no válida</string>
@@ -47365,7 +47365,8 @@ index 7b9af8bf7..2518bcf19 100644
 +    <string name="receive_unavailable_message">No se pudo cargar esta dirección para la cuenta seleccionada. Vuelve atrás y elige otra dirección.</string>
 +    <string name="activity_empty">Aún no hay actividad</string>
 +    <string name="activity_empty_hint">Los pagos e intercambios aparecerán aquí al sincronizar tu billetera.</string>
-+    <string name="activity_search_hint">Revisa la cuenta y los filtros. Busca la dirección de depósito o el ID completo de la transacción. Los ID de otras redes solo aparecen con los saldos visibles.</string>
++    <string name="activity_search_hint">Revisa la cuenta y los filtros. Prueba con la dirección de depósito o el ID completo de la transacción.</string>
++    <string name="activity_search_hidden">Con los saldos ocultos, la búsqueda omite importes, ID de otras redes y direcciones de destino o reembolso de intercambios. Prueba con la dirección de depósito.</string>
 +    <string name="activity_no_matches">Prueba otra búsqueda o cambia los filtros.</string>
 +    <string name="activity_reload_history">Historial incompleto · Recargar</string>
 +    <string name="activity_missing_history">Falta parte de la actividad</string>
@@ -47427,7 +47428,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..41a594e48 100644
+index f41234151..9b2aaea04 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -14 +14 @@
@@ -48564,7 +48565,7 @@ index f41234151..41a594e48 100644
 +    <string name="migrationHome_expiredRange">Transfer %1$s expired</string>
 +    <string name="migrationHome_expired">A migration plan needs review</string>
 +    <string name="migrationHome_ready">Transfer %1$d is ready to send</string>
-@@ -1629,0 +1450,37 @@ Your vote can no longer be submitted.</string>
+@@ -1629,0 +1450,38 @@ Your vote can no longer be submitted.</string>
 +    <string name="private_refresh_swap">Refresh status</string>
 +    <string name="private_original_deposit_deadline">Original deposit deadline</string>
 +    <string name="private_original_minimum">Original minimum deposit</string>
@@ -48590,7 +48591,8 @@ index f41234151..41a594e48 100644
 +    <string name="receive_unavailable_message">We couldn’t load this address for the selected account. Go back and choose another address.</string>
 +    <string name="activity_empty">No activity yet</string>
 +    <string name="activity_empty_hint">Payments and swaps will appear here as your wallet syncs.</string>
-+    <string name="activity_search_hint">Check the account and filters. Try the swap deposit address or full transaction ID. IDs from other networks only match when balances are visible.</string>
++    <string name="activity_search_hint">Check the account and filters. Try the swap deposit address or full transaction ID.</string>
++    <string name="activity_search_hidden">With balances hidden, search skips amounts, transaction IDs from other networks and swap recipient or refund addresses. Try the swap deposit address.</string>
 +    <string name="activity_no_matches">Try a different search or change your filters.</string>
 +    <string name="activity_reload_history">History incomplete · Reload</string>
 +    <string name="activity_missing_history">Some activity couldn’t load</string>
@@ -67415,7 +67417,7 @@ index adf8626c5..000000000
 -    suspend operator fun invoke() = exchangeRateRepository.state.first()
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
-index 48c238fb1..970df5e43 100644
+index 48c238fb1..bb90497f2 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
 @@ -4,0 +5 @@ import cash.z.ecc.android.sdk.model.TransactionId
@@ -67600,7 +67602,7 @@ index 48c238fb1..970df5e43 100644
 +            if (!matched && !pending && row is ActivityData.ByTransaction) {
 +                pending = (criteria.names == null && row.transaction.recipient != null) ||
 +                    (criteria.memos == null && row.transaction.memoCount > 0)
-@@ -154,5 +93,15 @@ class GetFilteredActivitiesUseCase(
+@@ -154,5 +93,20 @@ class GetFilteredActivitiesUseCase(
 -            awaitClose {
 -                // do nothing
 -            }
@@ -67612,7 +67614,12 @@ index 48c238fb1..970df5e43 100644
 +            rows.any { it is ActivityData.ByTransaction && it.transaction.memoCount > 0 }
 +        }
 +        // A stopped memo lookup needs an explicit retry, even when contacts are still loading.
-+        result.copy(rows = matches, searchPending = pending && retry == null, retryMemoSearch = retry)
++        result.copy(
++            rows = matches,
++            searchPending = pending && retry == null,
++            retryMemoSearch = retry,
++            searchRestricted = hidden && matches.isEmpty(),
++        )
 +    }.distinctUntilChanged().flowOn(Dispatchers.Default).transformLatest { result ->
 +        if (result.searchPending) {
 +            // Keep known matches visible while slower lookups finish.
@@ -67621,7 +67628,7 @@ index 48c238fb1..970df5e43 100644
 +        }
 +        emit(result)
 +    }
-@@ -160 +109,15 @@ class GetFilteredActivitiesUseCase(
+@@ -160 +114,15 @@ class GetFilteredActivitiesUseCase(
 -    fun observe(): Flow<List<ActivityData>?> = result
 +    fun observe(): Flow<ActivityResults> = result
 +
@@ -67638,7 +67645,7 @@ index 48c238fb1..970df5e43 100644
 +            }
 +        }
 +    }
-@@ -162,11 +125,6 @@ class GetFilteredActivitiesUseCase(
+@@ -162,11 +130,6 @@ class GetFilteredActivitiesUseCase(
 -    private fun filterByGeneralFilters(
 -        filters: List<TransactionFilter>,
 -        activity: InternalState,
@@ -67656,16 +67663,16 @@ index 48c238fb1..970df5e43 100644
 +            val swap = metadata.swapMetadata
 +            if (swap != null && transaction is SendTransaction) {
 +                swap.isOpen(swap.outgoingStatus(transaction))
-@@ -174 +132 @@ class GetFilteredActivitiesUseCase(
+@@ -174 +137 @@ class GetFilteredActivitiesUseCase(
 -                true
 +                transaction.isPending
-@@ -176,4 +134 @@ class GetFilteredActivitiesUseCase(
+@@ -176,4 +139 @@ class GetFilteredActivitiesUseCase(
 -        val unreadPass = if (filters.contains(TransactionFilter.UNREAD)) isUnread(activity, restoreTimestamp) else true
 -        val bookmarkPass = if (filters.contains(TransactionFilter.BOOKMARKED)) isBookmark(activity) else true
 -        val notesPass = if (filters.contains(TransactionFilter.NOTES)) hasNotes(activity) else true
 -        return memoPass && unreadPass && bookmarkPass && notesPass
 +        }
-@@ -182,27 +137,2 @@ class GetFilteredActivitiesUseCase(
+@@ -182,27 +142,2 @@ class GetFilteredActivitiesUseCase(
 -    @Suppress("CyclomaticComplexMethod")
 -    private fun filterBySentReceivedSwap(
 -        filters: List<TransactionFilter>,
@@ -67695,14 +67702,14 @@ index 48c238fb1..970df5e43 100644
 -                    } -> true
 +    private fun TransactionSwapMetadata.isOpen(displayed: SwapStatus) =
 +        !displayed.isTerminal && !(displayed == SwapStatus.PENDING && fundingNotSubmitted)
-@@ -209,0 +140,6 @@ class GetFilteredActivitiesUseCase(
+@@ -209,0 +145,6 @@ class GetFilteredActivitiesUseCase(
 +    private fun matchesType(tx: ActivityData.ByTransaction?, filters: List<TransactionFilter>): Boolean =
 +        filters.none { it in TRANSACTION_TYPES } || filters.any {
 +            when (it) {
 +                TransactionFilter.SENT -> tx?.transaction is SendTransaction
 +                TransactionFilter.RECEIVED -> tx?.transaction is ReceiveTransaction
 +                TransactionFilter.SWAP -> tx == null || tx.metadata.swapMetadata != null
-@@ -212,22 +147,0 @@ class GetFilteredActivitiesUseCase(
+@@ -212,22 +152,0 @@ class GetFilteredActivitiesUseCase(
 -        } else {
 -            true
 -        }
@@ -67725,12 +67732,12 @@ index 48c238fb1..970df5e43 100644
 -            val transactionMetadata = activity.activity.metadata
 -
 -            hasMemo && transactionMetadata.isRead.not()
-@@ -235,4 +148,0 @@ class GetFilteredActivitiesUseCase(
+@@ -235,4 +153,0 @@ class GetFilteredActivitiesUseCase(
 -    }
 -
 -    private fun isBookmark(activity: InternalState): Boolean =
 -        activity is InternalState.ByTransaction && activity.activity.metadata.isBookmarked
-@@ -240,6 +150,4 @@ class GetFilteredActivitiesUseCase(
+@@ -240,6 +155,4 @@ class GetFilteredActivitiesUseCase(
 -    private fun hasNotes(activity: InternalState): Boolean =
 -        activity is InternalState.ByTransaction && activity.activity.metadata.note != null
 -
@@ -67741,7 +67748,7 @@ index 48c238fb1..970df5e43 100644
 +        search: ActivitySearch,
 +        hidden: Boolean,
 +        funding: SendTransaction? = null
-@@ -247,8 +155,6 @@ class GetFilteredActivitiesUseCase(
+@@ -247,8 +160,6 @@ class GetFilteredActivitiesUseCase(
 -        if (activity !is InternalState.ByTransaction) return false
 -
 -        return activity.activity.metadata.note
@@ -67756,7 +67763,7 @@ index 48c238fb1..970df5e43 100644
 +        return (!hidden && search.matchesSwapReference(this)) ||
 +            origin.tokenTicker.equals(query, true) ||
 +            activityTitle(displayed).getString(context).contains(query, true)
-@@ -257,40 +163,13 @@ class GetFilteredActivitiesUseCase(
+@@ -257,40 +168,13 @@ class GetFilteredActivitiesUseCase(
 -    private fun hasAmountWithFulltext(activity: InternalState, fulltextFilter: String): Boolean =
 -        when (activity) {
 -            is InternalState.BySwap -> {
@@ -67810,13 +67817,13 @@ index 48c238fb1..970df5e43 100644
 +                    row.metadata.note?.contains(text, true) == true ||
 +                    (row.metadata.swapMetadata?.matchesSwap(search, hidden, row.transaction as? SendTransaction)
 +                        ?: row.activityTitle().getString(context).contains(text, true))
-@@ -299,4 +178 @@ class GetFilteredActivitiesUseCase(
+@@ -299,4 +183 @@ class GetFilteredActivitiesUseCase(
 -
 -    private fun hasContactInAddressBookWithFulltext(activity: InternalState, fulltextFilter: String): Boolean {
 -        if (activity !is InternalState.ByTransaction) return false
 -        return activity.contact?.name?.contains(fulltextFilter, ignoreCase = true) ?: false
 +        return matches || row.matchesDisplayedAmount(text, hidden)
-@@ -305,3 +181,4 @@ class GetFilteredActivitiesUseCase(
+@@ -305,3 +186,4 @@ class GetFilteredActivitiesUseCase(
 -    private fun hasMemoInFilteredIds(memoTxIds: List<TransactionId>?, activity: InternalState): Boolean {
 -        if (activity !is InternalState.ByTransaction) return false
 -        return memoTxIds?.contains(activity.activity.transaction.id) ?: false
@@ -67824,7 +67831,7 @@ index 48c238fb1..970df5e43 100644
 +        if (hidden) return activityTicker().contains(text, true)
 +        val amount = activityAmount().getString(context)
 +        return amount.contains(text, true) || (',' in amount && amount.replace(",", "").contains(text, true))
-@@ -311,2 +188,19 @@ class GetFilteredActivitiesUseCase(
+@@ -311,2 +193,20 @@ class GetFilteredActivitiesUseCase(
 -private sealed interface InternalState {
 -    val activity: ActivityData
 +private val TRANSACTION_TYPES = setOf(TransactionFilter.SENT, TransactionFilter.RECEIVED, TransactionFilter.SWAP)
@@ -67834,6 +67841,7 @@ index 48c238fb1..970df5e43 100644
 +    val retryMemoSearch: (() -> Unit)? = null,
 +    val searchPending: Boolean = false,
 +    val retryHistory: (() -> Unit)? = null,
++    val searchRestricted: Boolean = false,
 +)
 +
 +
@@ -67846,7 +67854,7 @@ index 48c238fb1..970df5e43 100644
 +    private val addressHash by lazy { paymentRecipientHash(query) }
 +
 +    private val transactionHash by lazy { swapTransactionHash(query) }
-@@ -314,4 +208,3 @@ private sealed interface InternalState {
+@@ -314,4 +214,3 @@ private sealed interface InternalState {
 -    data class ByTransaction(
 -        override val activity: ActivityData.ByTransaction,
 -        val contact: EnhancedABContact?,
@@ -67854,12 +67862,12 @@ index 48c238fb1..970df5e43 100644
 +    fun matchesSwapReference(swap: TransactionSwapMetadata) =
 +        addressHash == swap.approvedRecipientHash || addressHash == swap.approvedRefundHash ||
 +            transactionHash in swap.reportedIdHashes
-@@ -319,3 +212 @@ private sealed interface InternalState {
+@@ -319,3 +218 @@ private sealed interface InternalState {
 -    data class BySwap(
 -        override val activity: ActivityData.BySwap
 -    ) : InternalState
 +    val possibleId = query.length >= MIN_ID_FRAGMENT && query.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
-@@ -323,0 +215,2 @@ private sealed interface InternalState {
+@@ -323,0 +221,2 @@ private sealed interface InternalState {
 +private const val SEARCH_PROGRESS_DELAY_MS = 2_000L
 +private const val MIN_ID_FRAGMENT = 8
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFlexaStatusUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFlexaStatusUseCase.kt
@@ -107150,27 +107158,28 @@ index b2b1c6708..f53ba05e5 100644
 +    val refreshDeposit: String? = null,
 +    val onDisplayed: suspend () -> Unit
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryState.kt
-index 5e542e4a1..3c8e676ec 100644
+index 5e542e4a1..a7a5c75a4 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryState.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryState.kt
 @@ -10,0 +11,2 @@ sealed interface ActivityHistoryState {
 +    val retryMemoSearch: (() -> Unit)? get() = null
 +    val retryHistory: (() -> Unit)? get() = null
-@@ -19 +21,5 @@ sealed interface ActivityHistoryState {
+@@ -19 +21,6 @@ sealed interface ActivityHistoryState {
 -        override val filterButton: IconButtonState
 +        override val filterButton: IconButtonState,
 +        val onClear: () -> Unit,
 +        val searchPending: Boolean = false,
++        val searchRestricted: Boolean = false,
 +        override val retryMemoSearch: (() -> Unit)? = null,
 +        override val retryHistory: (() -> Unit)? = null,
-@@ -26 +32,4 @@ sealed interface ActivityHistoryState {
+@@ -26 +33,4 @@ sealed interface ActivityHistoryState {
 -        val filtersId: String = UUID.randomUUID().toString()
 +        val filtersId: String = UUID.randomUUID().toString(),
 +        val searchPending: Boolean = false,
 +        override val retryMemoSearch: (() -> Unit)? = null,
 +        override val retryHistory: (() -> Unit)? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryVM.kt
-index bda79395f..5520d03b1 100644
+index bda79395f..26fc5a5b1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryVM.kt
 @@ -20,0 +21 @@ import co.electriccoin.zcash.ui.design.component.TextFieldState
@@ -107186,37 +107195,38 @@ index bda79395f..5520d03b1 100644
 @@ -93 +93 @@ class ActivityHistoryVM(
 -                    createLoadingState(filtersSize = filters.size)
 +                    ActivityHistoryState.Loading(::onBack, filterButton(filters.size))
-@@ -97 +97,8 @@ class ActivityHistoryVM(
+@@ -97 +97,9 @@ class ActivityHistoryVM(
 -                    createEmptyState(filtersSize = filters.size)
 +                    ActivityHistoryState.Empty(
 +                        onBack = ::onBack,
 +                        filterButton = filterButton(filters.size),
 +                        onClear = resetTransactionFilters::invoke,
++                        searchRestricted = result.searchRestricted,
 +                        searchPending = result.searchPending,
 +                        retryMemoSearch = result.retryMemoSearch,
 +                        retryHistory = result.retryHistory,
 +                    )
-@@ -105,2 +112,4 @@ class ActivityHistoryVM(
+@@ -105,2 +113,4 @@ class ActivityHistoryVM(
 -                        searchHash = searchHash
 -                    )
 +                        searchHash = searchHash,
 +                        retryMemoSearch = result.retryMemoSearch,
 +                        retryHistory = result.retryHistory,
 +                    ).copy(searchPending = result.searchPending)
-@@ -112,2 +121,2 @@ class ActivityHistoryVM(
+@@ -112,2 +122,2 @@ class ActivityHistoryVM(
 -                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 -                initialValue = createLoadingState(filtersSize = 0)
 +                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, kotlin.time.Duration.ZERO),
 +                initialValue = ActivityHistoryState.Loading(::onBack, filterButton(0))
-@@ -125 +134,3 @@ class ActivityHistoryVM(
+@@ -125 +135,3 @@ class ActivityHistoryVM(
 -        searchHash: String
 +        searchHash: String,
 +        retryMemoSearch: (() -> Unit)?,
 +        retryHistory: (() -> Unit)?,
-@@ -127 +138 @@ class ActivityHistoryVM(
+@@ -127 +139 @@ class ActivityHistoryVM(
 -        val now = ZonedDateTime.now().toLocalDate()
 +        val now = ZonedDateTime.now()
-@@ -130,28 +141 @@ class ActivityHistoryVM(
+@@ -130,28 +142 @@ class ActivityHistoryVM(
 -                .groupBy {
 -                    val other =
 -                        it.timestamp
@@ -107246,11 +107256,11 @@ index bda79395f..5520d03b1 100644
 -                    }
 -                }.map { (entry, transactions) ->
 +                .groupBy { activityDateGroup(it.timestamp, now) }.map { (entry, transactions) ->
-@@ -173 +157,2 @@ class ActivityHistoryVM(
+@@ -173 +158,2 @@ class ActivityHistoryVM(
 -                                        onDisplayed = ::onActivityDisplayed
 +                                        onDisplayed = ::onActivityDisplayed,
 +                                        now = now
-@@ -182,12 +167,4 @@ class ActivityHistoryVM(
+@@ -182,12 +168,4 @@ class ActivityHistoryVM(
 -            filterButton =
 -                IconButtonState(
 -                    icon =
@@ -107267,10 +107277,10 @@ index bda79395f..5520d03b1 100644
 +            filtersId = searchHash,
 +            retryMemoSearch = retryMemoSearch,
 +            retryHistory = retryHistory,
-@@ -197 +174 @@ class ActivityHistoryVM(
+@@ -197 +175 @@ class ActivityHistoryVM(
 -    private fun onActivityDisplayed(activity: ActivityData) = updateSwapActivityMetadata(activity)
 +    private suspend fun onActivityDisplayed(activity: ActivityData) = updateSwapActivityMetadata(activity)
-@@ -203,32 +180,6 @@ class ActivityHistoryVM(
+@@ -203,32 +181,6 @@ class ActivityHistoryVM(
 -    private fun createLoadingState(filtersSize: Int) =
 -        ActivityHistoryState.Loading(
 -            onBack = ::onBack,
@@ -107309,7 +107319,7 @@ index bda79395f..5520d03b1 100644
 +            badge = stringRes(count.toString()).takeIf { count > 0 },
 +            contentDescription = stringRes(R.string.filter_title),
 +            onClick = ::onTransactionFiltersClicked,
-@@ -249,0 +201,14 @@ class ActivityHistoryVM(
+@@ -249,0 +202,14 @@ class ActivityHistoryVM(
 +internal fun activityDateGroup(timestamp: Instant?, now: ZonedDateTime): Pair<StringResource, String> {
 +    val date = timestamp?.atZone(now.zone)?.toLocalDate()
 +        ?: return stringRes(R.string.activity_date_unknown) to "undated"
@@ -107325,7 +107335,7 @@ index bda79395f..5520d03b1 100644
 +}
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryView.kt
-index 28cc9adce..6c499368e 100644
+index 28cc9adce..4bad2abc0 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryView.kt
 @@ -27,0 +28 @@ import androidx.compose.foundation.shape.CircleShape
@@ -107435,7 +107445,7 @@ index 28cc9adce..6c499368e 100644
 -                                .padding(top = paddingValues.calculateTopPadding())
 -                    )
 +                    EmptyActivity(state, query, Modifier.fillMaxSize().padding(paddingValues))
-@@ -185,0 +228,40 @@ fun ActivityHistoryView(
+@@ -185,0 +228,41 @@ fun ActivityHistoryView(
 +@Composable
 +private fun EmptyActivity(state: ActivityHistoryState.Empty, query: String, modifier: Modifier) {
 +    val searched = query.trim().length >= MIN_TEXT_FILTER_LENGTH
@@ -107456,6 +107466,7 @@ index 28cc9adce..6c499368e 100644
 +                state.retryHistory != null -> R.string.activity_missing_details
 +                state.searchPending -> R.string.activity_search_pending
 +                state.retryMemoSearch != null -> R.string.activity_memos_unavailable
++                searched && state.searchRestricted -> R.string.activity_search_hidden
 +                searched -> R.string.activity_search_hint
 +                filtered -> R.string.activity_no_matches
 +                else -> R.string.activity_empty_hint
@@ -107476,7 +107487,7 @@ index 28cc9adce..6c499368e 100644
 +    }
 +}
 +
-@@ -477,0 +560 @@ private fun EmptyPreview() =
+@@ -477,0 +561 @@ private fun EmptyPreview() =
 +                    onClear = {},
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityStateFixture.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityStateFixture.kt
 index b1f6403cd..30ee1cd5d 100644
@@ -133237,10 +133248,10 @@ index 8d1810539..10803291c 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt
 new file mode 100644
-index 000000000..9113def07
+index 000000000..8e1a49d4e
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt
-@@ -0,0 +1,494 @@
+@@ -0,0 +1,504 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.model.TransactionId
@@ -133637,18 +133648,28 @@ index 000000000..9113def07
 +            filters, mockk { every { observeTransactionsByMemo(any()) } returns flowOf(MemoMatches(emptySet())) },
 +            mockk(), mockk { every { contacts } returns flowOf(emptyList()) },
 +            RuntimeEnvironment.getApplication(), preferences(hidden),
-+        ).observeRows().produceIn(backgroundScope)
-+        assertEquals(emptyList<ActivityData>(), results.receive())
++        ).observe().produceIn(backgroundScope)
++        val empty = results.receive()
++        assertEquals(emptyList<ActivityData>(), empty.rows)
++        assertTrue(empty.searchRestricted)
 +        hidden.value = false
-+        assertEquals(listOf(activity), results.receive())
++        assertEquals(listOf(activity), results.receive().rows)
 +        hidden.value = true
-+        assertEquals(emptyList<ActivityData>(), results.receive())
++        assertEquals(emptyList<ActivityData>(), results.receive().rows)
 +        filters.applyFulltext("BTC")
-+        assertEquals(listOf(activity), results.receive())
++        assertEquals(listOf(activity), results.receive().rows)
 +        filters.applyFulltext("1.23456789")
-+        assertEquals(emptyList<ActivityData>(), results.receive())
++        assertEquals(emptyList<ActivityData>(), results.receive().rows)
 +        filters.applyFulltext("swapped")
-+        assertEquals(listOf(activity), results.receive())
++        assertEquals(listOf(activity), results.receive().rows)
++        filters.applyFulltext("unmatched-query")
++        assertTrue(results.receive().searchRestricted)
++        hidden.value = false
++        val visible = results.receive()
++        assertEquals(emptyList<ActivityData>(), visible.rows)
++        assertEquals(false, visible.searchRestricted)
++        filters.applyFulltext("1.23456789")
++        assertEquals(listOf(activity), results.receive().rows)
 +    }
 +
 +    private fun preferences(hidden: MutableStateFlow<Boolean> = MutableStateFlow(false)): StandardPreferenceProvider {
@@ -163068,10 +163089,10 @@ index 000000000..41bb8987f
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivitySearchRecoveryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivitySearchRecoveryTest.kt
 new file mode 100644
-index 000000000..9f85fe0ec
+index 000000000..2a18e1b95
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivitySearchRecoveryTest.kt
-@@ -0,0 +1,184 @@
+@@ -0,0 +1,192 @@
 +package co.electriccoin.zcash.ui.screen.transactionhistory
 +
 +import androidx.compose.foundation.lazy.LazyColumn
@@ -163216,6 +163237,7 @@ index 000000000..9f85fe0ec
 +    fun resetClearsSearchAndFiltersAndShowsTheUnfilteredEmptyState() {
 +        val repository = TransactionFilterRepositoryImpl()
 +        repository.apply(listOf(TransactionFilter.SWAP))
++        val restricted = mutableStateOf(false)
 +        repository.applyFulltext(" BT ")
 +        val reset = ResetTransactionFiltersUseCase(repository)
 +        compose.setContent {
@@ -163228,7 +163250,9 @@ index 000000000..9f85fe0ec
 +            )
 +            ZcashTheme {
 +                ActivityHistoryView(
-+                    state = ActivityHistoryState.Empty({}, button, reset::invoke, searchPending = query == "BTC"),
++                    state = ActivityHistoryState.Empty(
++                        {}, button, reset::invoke, searchPending = query == "BTC", searchRestricted = restricted.value
++                    ),
 +                    search = TextFieldState(stringRes(query.orEmpty()), onValueChange = repository::applyFulltext),
 +                    mainAppBarState = null,
 +                )
@@ -163252,7 +163276,12 @@ index 000000000..9f85fe0ec
 +        assertTrue(repository.filters.value.isEmpty())
 +        compose.runOnIdle { repository.applyFulltext("memo") }
 +        compose.onNodeWithText("deposit address", substring = true).assertExists()
-+        compose.onNodeWithText("balances are visible", substring = true).assertExists()
++        compose.onNodeWithText("full transaction ID", substring = true).assertExists()
++        compose.onNodeWithText("With balances hidden", substring = true).assertDoesNotExist()
++        compose.runOnIdle { restricted.value = true }
++        compose.onNodeWithText("search skips amounts", substring = true).assertExists()
++        compose.onNodeWithText("refund addresses", substring = true).assertExists()
++        compose.onNodeWithText("full transaction ID", substring = true).assertDoesNotExist()
 +        compose.onNodeWithText("Clear search and filters").assertExists()
 +    }
 +}
