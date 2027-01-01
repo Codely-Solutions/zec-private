@@ -1003,6 +1003,8 @@
     <string name="swapAndPay_maxSlippageTitle">Max slippage</string>
     <string name="transactionHistory_timestamp">Timestamp</string>
     <string name="swapAndPay_refundInfo">The provider reports a refund. Check the wallet that owns your refund address. Fees may reduce the amount.</string>
+    <string name="private_refund_conflict">Refund address mismatch</string>
+    <string name="private_refund_conflict_details">The provider lists a different address from the one you approved. Check your refund wallet. If the funds are missing, contact support with the deposit address.</string>
     <string name="swapAndPay_refundTitle">Refund reported</string>
     <string name="swapAndPay_processingMsg">The provider has not updated this swap’s status for at least an hour.</string>
     <string name="swapAndPay_failedMsg">If you sent funds, tap Refresh status to see whether the provider reports a refund.</string>

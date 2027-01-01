@@ -47,6 +47,16 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
 
+data class SwapReportReferences(
+    val transactionHashes: List<String> = emptyList(),
+    val refundAddressHash: String? = null,
+) {
+    internal fun conflictsWith(saved: SwapMetadataV3): Boolean {
+        val approved = saved.approvedRefundHash ?: return false
+        return refundAddressHash?.let { it != approved } ?: saved.refundAddressConflict
+    }
+}
+
 /**
  * Every update returns whether the change was written to disk. A false result means the edit was
  * not saved, because the storage is read-only for this read or the write failed.
@@ -80,7 +90,7 @@ interface MetadataDataSource {
         refund: BigDecimal? = null,
         payoutUnconfirmed: Boolean = false,
         statusUpdatedAt: Instant? = null,
-        reportedIdHashes: List<String> = emptyList(),
+        references: SwapReportReferences = SwapReportReferences(),
         onSaved: (BigDecimal?) -> Unit = {},
     ): Boolean
 
@@ -249,7 +259,7 @@ class MetadataDataSourceImpl(
         refund: BigDecimal?,
         payoutUnconfirmed: Boolean,
         statusUpdatedAt: Instant?,
-        reportedIdHashes: List<String>,
+        references: SwapReportReferences,
         onSaved: (BigDecimal?) -> Unit,
     ): Boolean =
         mutex.withLock {
@@ -278,7 +288,8 @@ class MetadataDataSourceImpl(
                                                 outputVerified = status == SwapStatus.SUCCESS &&
                                                     mode == SwapMode.EXACT_OUTPUT,
                                                 refund = effectiveRefund,
-                                                reportedIdHashes = reportedIdHashes,
+                                                reportedIdHashes = references.transactionHashes,
+                                                refundAddressConflict = references.conflictsWith(it),
                                                 providerUpdate = statusUpdatedAt?.toString() ?: it.providerUpdate,
                                                 amountOutFormatted = amountOutFormatted,
                                                 exactInput = if (

@@ -10,6 +10,7 @@ import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 import co.electriccoin.zcash.ui.common.repository.paymentRecipientHash
+import co.electriccoin.zcash.ui.common.repository.refundHash
 import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
 import co.electriccoin.zcash.ui.common.mapper.payoutFeedback
 import co.electriccoin.zcash.ui.common.model.SwapStatus.EXPIRED
@@ -128,7 +129,9 @@ class SwapDetailVM(
                     outputDetail = createOutputDetail(swapData),
                     maxSlippage = createSlippageState(swapData),
                     timestamp = swapData.updateTimeRow(),
-                    message = getSwapMessage.getMessage(
+                    message = if (swapData.conflictingRefund(incoming)) {
+                        getSwapMessage.refundConflict()
+                    } else getSwapMessage.getMessage(
                         swapData.status,
                         refreshFailed = swapData.error != null,
                         originalMinimum = incoming?.originalMinimumDeposit,
@@ -346,6 +349,12 @@ class SwapDetailVM(
             if (viewModelScope.isActive && displayed) copyToClipboard(value)
         }
     }
+}
+
+private fun SwapData.conflictingRefund(incoming: TransactionSwapMetadata?): Boolean {
+    val approved = incoming?.approvedRefundHash ?: return false
+    val reported = status?.takeIf { it.depositAddress.address == incoming.depositAddress }?.refundHash()
+    return reported?.let { it != approved } ?: incoming.refundAddressConflict
 }
 
 private fun SwapData.verifiedRefund(incoming: TransactionSwapMetadata?): String? {

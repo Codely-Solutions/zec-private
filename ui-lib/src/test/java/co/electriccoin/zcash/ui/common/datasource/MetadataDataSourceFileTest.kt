@@ -484,6 +484,23 @@ class MetadataDataSourceFileTest {
         assertEquals(deadline, record.originalDepositDeadlineMillis)
         assertEquals(BigDecimal("0.12345678"), record.originalMinimumDeposit)
         assertEquals("synthetic-hash", record.approvedRefundHash)
+        suspend fun refund(hash: String?, seconds: Long) = dataSource().updateSwap(
+            depositAddress = "deposit",
+            amountOutFormatted = BigDecimal.ONE,
+            status = SwapStatus.REFUNDED,
+            mode = SwapMode.FLEX_INPUT,
+            origin = input,
+            destination = output,
+            key = key,
+            statusUpdatedAt = record.lastUpdated.plusSeconds(seconds),
+            references = SwapReportReferences(refundAddressHash = hash),
+        )
+        assertTrue(refund("different", 2))
+        assertFalse(refund("synthetic-hash", 1))
+        assertTrue(refund(null, 3))
+        assertTrue(storedSwaps().swapIds.single().refundAddressConflict)
+        assertTrue(refund("synthetic-hash", 4))
+        assertFalse(storedSwaps().swapIds.single().refundAddressConflict)
     }
 
     @Test
@@ -500,7 +517,7 @@ class MetadataDataSourceFileTest {
             destination = swapAsset("usdc", "near"),
             key = key,
             statusUpdatedAt = time,
-            reportedIdHashes = ids,
+            references = SwapReportReferences(ids),
         )
         assertTrue(storedSwaps().swapIds.single().reportedIdHashes.isEmpty())
         assertTrue(report(at, listOf("current")))

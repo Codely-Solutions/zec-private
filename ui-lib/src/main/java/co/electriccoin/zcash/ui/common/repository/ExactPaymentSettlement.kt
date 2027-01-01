@@ -45,3 +45,8 @@ private fun SwapQuoteStatus.withConfirmedOutput(target: java.math.BigDecimal): S
     // Keep polling for the missing payment or a refund without announcing success.
     return UnconfirmedPayout(this, target)
 }
+
+internal fun SwapQuoteStatus.refundHash(): String? =
+    if (status == SwapStatus.REFUNDED) {
+        refundAddress?.address?.takeIf { it.isNotBlank() }?.let(::paymentRecipientHash)
+    } else null

@@ -146,6 +146,35 @@ class SwapDetailVMTest {
     }
 
     @Test
+    fun conflictingRefundNeedsAttentionAndKeepsRefreshAndSupport() = runTest {
+        val approved = saved(SwapStatus.REFUNDED).copy(approvedRefundHash = paymentRecipientHash("expected"))
+        val report = status(SwapStatus.REFUNDED)
+        every { report.refundAddress } returns DynamicSwapAddress("different")
+        val live = SwapQuoteStatusData(isLoading = false, savedMetadata = approved, status = report)
+        val harness = harness(live)
+        assertNull(harness.state().refundAddress)
+        assertEquals(ZashiMessageState.Type.ERROR, assertNotNull(harness.state().message).type)
+        assertNotNull(harness.state().refresh).onClick()
+        assertEquals(1, harness.reloadRequests())
+        assertNotNull(harness.state().primaryButton)
+        val conflict = approved.copy(refundAddressConflict = true)
+        harness.emit(live.copy(status = null, savedMetadata = conflict, error = unavailable()))
+        runCurrent()
+        assertEquals(stringRes(R.string.private_refund_conflict), assertNotNull(harness.state().message).title)
+        assertNotNull(harness.state().primaryButton)
+        assertNotNull(harness.state().offlineSupport)
+        val corrected = status(SwapStatus.REFUNDED)
+        every { corrected.refundAddress } returns DynamicSwapAddress("expected")
+        harness.emit(live.copy(status = corrected, savedMetadata = conflict))
+        runCurrent()
+        assertEquals(ZashiMessageState.Type.WARNING, assertNotNull(harness.state().message).type)
+        assertNotNull(harness.state().refundAddress)
+        harness.emit(live.copy(savedMetadata = approved.copy(approvedRefundHash = null)))
+        runCurrent()
+        assertEquals(ZashiMessageState.Type.WARNING, assertNotNull(harness.state().message).type)
+    }
+
+    @Test
     fun refundAddressRequiresAMatchingApprovalAndCurrentReceipt() = runTest {
         val original = "synthetic-refund"
         val approved = saved(SwapStatus.REFUNDED).copy(approvedRefundHash = paymentRecipientHash(original))

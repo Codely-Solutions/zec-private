@@ -4,6 +4,7 @@ import co.electriccoin.zcash.ui.common.model.SwapQuote
 import co.electriccoin.zcash.ui.common.model.SwapAsset
 import co.electriccoin.zcash.ui.common.model.metadata.MetadataSimpleSwapAssetV3
 import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
+import co.electriccoin.zcash.ui.common.datasource.SwapReportReferences
 import androidx.compose.ui.graphics.Color
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.Zatoshi
@@ -348,7 +349,7 @@ class MetadataRepositoryImpl(
                     refund = result.refundedFormatted,
                     payoutUnconfirmed = result is UnconfirmedPayout,
                     statusUpdatedAt = result.statusUpdatedAt,
-                    reportedIdHashes = result.reportedTransactionHashes(),
+                    references = SwapReportReferences(result.reportedTransactionHashes(), result.refundHash()),
                 ) { refund ->
                     if (result.status.isSettlement || result is UnconfirmedPayout) {
                         tracked.settlements.publish(tracked, result, refund)
@@ -618,6 +619,7 @@ data class TransactionSwapMetadata(
     val payoutUnconfirmed: Boolean = false,
     val lastDatedReport: Instant? = null,
     val reportedIdHashes: List<String> = emptyList(),
+    val refundAddressConflict: Boolean = false,
 ) {
     // Recheck a legacy report only when the user opens its details.
     internal val needsBackgroundRefresh get() = !unverifiedPayment && !status.isTerminal
@@ -667,6 +669,7 @@ internal fun SwapMetadataV3.toBusinessObject(
         payoutUnconfirmed = payoutUnconfirmed && status == SwapStatus.PROCESSING,
         lastDatedReport = lastDatedReport,
         reportedIdHashes = reportedIdHashes,
+        refundAddressConflict = refundAddressConflict,
         amountOutFormatted = amountOutFormatted ?: BigDecimal(0),
         provider = provider,
         totalFees = totalFees,

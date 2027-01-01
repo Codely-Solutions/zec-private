@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.repository
 
 import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
+import co.electriccoin.zcash.ui.common.datasource.SwapReportReferences
 import co.electriccoin.zcash.ui.common.model.SwapQuote
 import cash.z.ecc.android.sdk.model.AccountUuid
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -204,7 +205,7 @@ class MetadataRepositoryUpdateTest {
         }
         coEvery {
             metadataDataSource.updateSwap(
-                "deposit", any(), any(), any(), any(), any(), key, null, false, null, emptyList(), any()
+                "deposit", any(), any(), any(), any(), any(), key, null, false, null, SwapReportReferences(), any()
             )
         } returns false
         assertFailsWith<IllegalStateException> { repository.updateSwap(tracked, remote) }
@@ -228,7 +229,8 @@ class MetadataRepositoryUpdateTest {
         every { remote.originAsset.chainTicker } returns "btc"
         every { remote.originTransactionIds } returns listOf(depositId)
         every { remote.destinationTransactionIds } returns emptyList()
-        val expectedIds = listOf(swapTransactionHash(depositId))
+        every { remote.refundAddress } returns co.electriccoin.zcash.ui.common.model.DynamicSwapAddress("refund")
+        val expectedIds = SwapReportReferences(listOf(swapTransactionHash(depositId)), paymentRecipientHash("refund"))
         val delivered = mutableListOf<SwapQuoteStatus>()
         val feed = tracked.settlements
         fun watch(account: WalletAccount, version: Long) =

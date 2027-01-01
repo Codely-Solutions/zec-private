@@ -173,6 +173,7 @@ data class SwapMetadataV3(
     // Keep provider precision. lastUpdated belongs to the original quote and metadata merge.
     val providerUpdate: String? = null,
     val reportedIdHashes: List<String> = emptyList(),
+    val refundAddressConflict: Boolean = false,
 ) {
     @Transient
     val totalFeesUsd: BigDecimal = checkNotNull(totalFeesUsdInternal ?: totalUSDFeesInternal)
