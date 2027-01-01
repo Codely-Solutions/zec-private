@@ -6,7 +6,7 @@ from apk_architecture import check_apk
 from acceptance_policy import validate_live_contract, input_fingerprint, validate_core, validate_quotes, validate_binding, verify_promotion_revision, validate_core_sources, CORE_BINDING
 from foundation_architecture import validate_graph_binding
 from release_changelog import changes_for, hosted_changes
-from release_metadata import MAX_SIGNED_APK, Metadata, wallet_release_versions
+from release_metadata import MAX_SIGNED_APK, Metadata, public_checksum, wallet_release_versions
 
 ROOT=Path(__file__).resolve().parents[1]
 REPO=os.environ['GITHUB_REPOSITORY']
@@ -269,7 +269,7 @@ def main():
         if fingerprint is None or fingerprint[1]!=CERT: raise RuntimeError('Signing certificate mismatch')
         run(str(tools/'zipalign'),'-c','-P','16','4',str(signed))
     digest=hashlib.sha256(signed.read_bytes()).hexdigest()
-    checksum=dist/'SHA256SUMS';checksum.write_text(digest+'  zec-private-latest.apk\n')
+    checksum=dist/'SHA256SUMS';checksum.write_bytes(public_checksum(digest))
     notes=dist/'release-notes.md'
     notes.write_text(notes_text, encoding='utf-8')
     if os.environ.get('SIMULATION')=='true':
@@ -314,7 +314,7 @@ def verify_distribution(dist, expected):
     with apk.open('rb') as stream:
         if hashlib.file_digest(stream, 'sha256').hexdigest() != expected:
             raise RuntimeError('Signed APK differs from publication attestation')
-    if (dist / 'SHA256SUMS').read_bytes() != f'{expected}  {apk.name}\n'.encode():
+    if (dist / 'SHA256SUMS').read_bytes() != public_checksum(expected):
         raise RuntimeError('Public checksum differs from publication attestation')
 
 

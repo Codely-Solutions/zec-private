@@ -16,10 +16,44 @@ publish=importlib.util.module_from_spec(spec)
 with patch_environment({'GITHUB_REPOSITORY':'example/zec-private'}):
     spec.loader.exec_module(publish)
     import integrate_release
+    import verify_public_release as public
     from integrate_release import state_commit
 
 
 class PublishMetadataTest(unittest.TestCase):
+    def test_public_metadata_matches_android_and_publisher(self):
+        tag = 'v1.2.0-private.64'
+        sha = hashlib.sha256(b'apk').hexdigest()
+        sums = f'{sha}  {public.APK}\n'.encode()
+        line = 'Android versionCode: 3234073'
+        proof = dict(release_tag=tag, versionCode=3234073)
+        evidence = dict(release_tag=tag, source_sha='b'*40, controller_sha='a'*40, apk_sha256=sha)
+        release = dict(draft=False, prerelease=False, id=1, assets=[dict(name=public.APK), dict(name=public.CHECKSUM)])
+        env = dict(VERIFY_RELEASE_TAG=tag, ATTESTATION_DIGEST='c'*64, RUNNER_TEMP='.',
+                   ATTESTATION_CONTROLLER='a'*40, ANDROID_HOME='.')
+
+        def verify(body, checksum):
+            with (patch_environment(env),
+                  patch.object(public, 'latest', return_value=(dict(release, body=body), 'test')),
+                  patch.object(public, 'published_asset', side_effect=[b'apk', checksum]),
+                  patch.object(public, 'read_attestation', return_value=evidence),
+                  patch.object(public, 'gh', return_value={'object': {'type': 'commit'}}),
+                  patch.object(public, 'release_tag_matches', return_value=True),
+                  patch.object(public, 'unsigned_proof', return_value=(b'apk', proof, 1)),
+                  patch.object(public, 'payload', return_value={}),
+                  patch.object(public.tempfile, 'TemporaryDirectory', side_effect=RuntimeError('Reached APK checks'))):
+                public.main()
+
+        for ending in ('\r', '\n', '\r\n'):
+            with self.subTest(ending=ending), self.assertRaisesRegex(RuntimeError, 'Reached APK checks'):
+                verify('Notes'+ending+line+ending, sums)
+        for body in (line+'\u2028More', line+'\n'+line, line+' '):
+            with self.subTest(body=body), self.assertRaisesRegex(ValueError, 'metadata'):
+                verify(body, sums)
+        for bad in (sums.rstrip(), sums[:-1]+b'\r\n', b' '+sums):
+            with self.subTest(checksum=bad), self.assertRaisesRegex(ValueError, 'checksum'):
+                verify(line, bad)
+
     @patch_environment({'SIMULATION': 'true'})
     @patch.object(publish, 'Metadata')
     def test_upgrade_simulation_has_no_public_archive(self, factory):
@@ -152,6 +186,9 @@ class PublishMetadataTest(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, reason):
                     publish.verify_distribution(root, digest)
             apk.write_bytes(b'apk')
+            checksum.write_bytes(f'{digest}  {apk.name}\r\n'.encode())
+            with self.assertRaisesRegex(RuntimeError, 'checksum'):
+                publish.verify_distribution(root, digest)
             checksum.write_bytes(b'bad')
             with self.assertRaisesRegex(RuntimeError, 'checksum'):
                 publish.verify_distribution(root, digest)

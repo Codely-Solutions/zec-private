@@ -15,7 +15,7 @@ import zipfile
 
 from apk_architecture import check_apk
 from published_history import release_tag_matches
-from release_metadata import MAX_PRODUCTION_ARCHIVE, MAX_SIGNED_APK
+from release_metadata import MAX_PRODUCTION_ARCHIVE, MAX_SIGNED_APK, matches_updater_code, public_checksum
 from publish import CERT, REPO, read_attestation
 
 
@@ -152,7 +152,7 @@ def main():
     signed = published_asset(tag, assets[APK], MAX_SIGNED_APK)
     sha = digest(signed)
     checksum = published_asset(tag, assets[CHECKSUM], 1024)
-    require(checksum.decode().strip() == f'{sha}  {APK}', 'Public checksum file mismatch')
+    require(checksum == public_checksum(sha), 'Public checksum file mismatch')
     attestation_digest = os.environ.get('ATTESTATION_DIGEST')
     if attestation_digest:
         evidence = read_attestation(Path(os.environ['RUNNER_TEMP']) / 'publication/release-attestation.json',
@@ -173,9 +173,7 @@ def main():
     unsigned, proof, artifact_id = unsigned_proof(evidence)
     require(proof['release_tag'] == tag and payload(signed) == payload(unsigned),
             'Public APK payload differs from the validated candidate')
-    version_lines = [line for line in (release['body'] or '').splitlines()
-                     if line.startswith('Android versionCode:')]
-    require(version_lines == [f'Android versionCode: {proof["versionCode"]}'],
+    require(matches_updater_code(release['body'], proof['versionCode']),
             'Latest-release metadata does not identify the validated version')
     tools = Path(os.environ['ANDROID_HOME']) / 'build-tools/36.0.0'
     with tempfile.TemporaryDirectory() as scratch:

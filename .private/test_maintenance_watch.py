@@ -400,6 +400,7 @@ class MaintenanceWatchTest(unittest.TestCase):
             self.assertIsNone(pending_recovery('repos/fork/wallet', directory))
             api.assert_called_once_with('repos/fork/wallet/releases/latest')
             for change in (dict(body=''), dict(body=line+'\n'+line), dict(body=line+' '), dict(body=line+'0'),
+                           dict(body=line+'\u2028Additional notes'), dict(body=line+'\x85More'),
                            dict(prerelease=True), dict(draft=True), dict(assets=[binary]), dict(assets=[binary, sums, sums]),
                            dict(assets=[binary, dict(sums, digest='sha256:'+digest)]),
                            dict(assets=[dict(binary, size=0), sums]), dict(assets=[dict(binary, digest=None), sums]),

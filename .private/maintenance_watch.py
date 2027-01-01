@@ -11,6 +11,7 @@ from urllib.error import URLError
 from urllib.request import urlopen
 
 from maintenance_cadence import window
+from release_metadata import matches_updater_code, public_checksum
 
 
 REPOSITORY = 'Codely-Solutions/zec-private'
@@ -133,13 +134,12 @@ def verify_recorded_release(latest, record):
             any(json.loads(path.read_bytes()).get('versionCode', 0) >= code
                 for path in record.parent.glob('v*-private.*.json') if path != record)):
         raise ValueError('Latest release does not match the newest integrated Android version')
-    lines = re.split(r'\r\n?|\n', latest.get('body') or '')
     if (latest.get('draft') is not False or latest.get('prerelease') is not False or
-            [line for line in lines if line.startswith('Android versionCode:')] != [f'Android versionCode: {code}']):
+            not matches_updater_code(latest.get('body'), code)):
         raise ValueError('Latest release is not discoverable by the Android updater')
     apk = 'zec-private-latest.apk'
     digest = evidence['apk_sha256']
-    checksum = f'{digest}  {apk}\n'.encode()
+    checksum = public_checksum(digest)
     expected = {apk: digest, 'SHA256SUMS': hashlib.sha256(checksum).hexdigest()}
     assets = {item['name']: item for item in latest['assets']}
     if len(latest['assets']) != 2 or assets.keys() != expected.keys():

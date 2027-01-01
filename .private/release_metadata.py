@@ -12,6 +12,16 @@ LAST_LEGACY_REVISION = 54
 PRODUCT_NAME = rb'^ZCASH_VERSION_NAME=([^\r\n]*)(?=\r?$)'
 
 
+def matches_updater_code(body, code):
+    # Kotlin lineSequence accepts CR, LF and CRLF only.
+    lines = re.split(r'\r\n?|\n', body or '')
+    return [line for line in lines if line.startswith('Android versionCode:')] == [f'Android versionCode: {code}']
+
+
+def public_checksum(digest):
+    return f'{digest}  zec-private-latest.apk\n'.encode('ascii')
+
+
 def product_version(properties):
     names = re.findall(PRODUCT_NAME, properties, re.M)
     require(len(names) == 1 and re.fullmatch(rb'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}', names[0]),
