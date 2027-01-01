@@ -13584,7 +13584,7 @@ index 585ec61b0..000000000
 -    private fun onBack() = navigationRouter.back()
 -}
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt
-index 79bb58513..8a05408ee 100644
+index 79bb58513..779d4b84e 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt
 @@ -13,0 +14 @@ import cash.z.ecc.android.sdk.TransferAttemptOutcome
@@ -13894,37 +13894,79 @@ index 79bb58513..8a05408ee 100644
 +                    migrationLog("MigrationDriveOnce: could not clear the completed Tor retry marker.")
 +                }
 +                followUp
-@@ -612 +671 @@ class MigrationDriveOnce(
+@@ -559,15 +618 @@ class MigrationDriveOnce(
+-                if (result.isTorFailure) {
+-                    // Persist a flag so app-open reconciliation (CheckMigrationRecoveryUseCase)
+-                    // routes back through the Sending screen instead of the generic
+-                    // manual-confirmation path, and surface a distinct notification.
+-                    pendingMigrationTorFailureStorageProvider.store(accountKeyId, true)
+-                    migrationNotifier.notifyMigrationTorFailure(accountKeyId)
+-                } else if (snapshotBefore?.nextPending != null) {
+-                    // Nothing else re-arms a future attempt for a non-retryable failure — the
+-                    // user must open the app and act, same as a missed/stalled window.
+-                    migrationNotifier.notifyManualConfirmationRequired(
+-                        accountKeyId,
+-                        snapshotBefore.nextPending!!.index + 1,
+-                        snapshotBefore.totalCount,
+-                    )
+-                }
++                notifyNetworkFailure(accountKeyId, result, snapshotBefore)
+@@ -610,0 +656,24 @@ class MigrationDriveOnce(
++    internal suspend fun notifyNetworkFailure(
++        accountKeyId: String,
++        failure: TransferResult.NetworkError,
++        snapshot: LiveMigrationSnapshot?,
++    ) {
++        if (failure.isTorFailure) {
++            try {
++                pendingMigrationTorFailureStorageProvider.store(accountKeyId, true)
++            } catch (_: IOException) {
++                // The marker helps reopen progress. The user still needs the Tor warning.
++                migrationLog("MigrationDriveOnce: could not save the Tor retry marker.")
++            }
++            migrationNotifier.notifyMigrationTorFailure(accountKeyId)
++        } else {
++            snapshot?.nextPending?.let { transfer ->
++                migrationNotifier.notifyManualConfirmationRequired(
++                    accountKeyId,
++                    transfer.index + 1,
++                    snapshot.totalCount,
++                )
++            }
++        }
++    }
++
+@@ -612 +681 @@ class MigrationDriveOnce(
 -     * The engine wants [transferId] rebuilt (expired today; unprovable-anchor too once the engine
 +     * The engine wants a transfer rebuilt (expired today; unprovable-anchor too once the engine
-@@ -617 +676 @@ class MigrationDriveOnce(
+@@ -617 +686 @@ class MigrationDriveOnce(
 -    private suspend fun rebuildRun(sdk: OrchardMigrationSdk, accountKeyId: String, transferId: Long) {
 +    private suspend fun rebuildRun(sdk: OrchardMigrationSdk, accountKeyId: String) {
-@@ -619 +678 @@ class MigrationDriveOnce(
+@@ -619 +688 @@ class MigrationDriveOnce(
 -        migrationLog("MigrationDriveOnce: engine requests Rebuild{$transferId} — user-driven reschedule required.")
 +        migrationLog("MigrationDriveOnce: engine requests Rebuild — user-driven reschedule required.")
-@@ -648 +707 @@ class MigrationDriveOnce(
+@@ -648 +717 @@ class MigrationDriveOnce(
 -     * The NU7 activation left the run with a transaction built for the old consensus branch, which
 +     * A network upgrade left the run with a transaction built for the old consensus branch, which
-@@ -657,2 +716,2 @@ class MigrationDriveOnce(
+@@ -657,2 +726,2 @@ class MigrationDriveOnce(
 -            "MigrationDriveOnce: the NU7 activation ($activationHeight) interrupted the run — cancelling it, " +
 -                "the user is offered a new migration. (account=$accountKeyId)"
 +            "MigrationDriveOnce: the network upgrade ($activationHeight) interrupted the run — cancelling it, " +
 +                "the user is offered a new migration."
-@@ -664,3 +723,3 @@ class MigrationDriveOnce(
+@@ -664,3 +733,3 @@ class MigrationDriveOnce(
 -    /** All transactions mined — nothing left to fold anywhere; just stop the chain. */
 -    private suspend fun completeRun(accountKeyId: String) {
 -        migrationLog("MigrationDriveOnce: migration complete — stopping the work chain. (account=$accountKeyId)")
 +    private fun completeRun(accountKeyId: String) {
 +        finishMigrationWake(applicationContext, accountKeyId, completionWake, migrationNotifier)
 +        migrationLog("MigrationDriveOnce: migration complete — stopping the work chain.")
-@@ -684 +743 @@ class MigrationDriveOnce(
+@@ -684 +753 @@ class MigrationDriveOnce(
 -        val stuck = states?.transfers?.firstOrNull { it.blocker == MigrationBlocker.UNPROVABLE_ANCHOR } ?: return
 +        if (states?.transfers?.any { it.blocker == MigrationBlocker.UNPROVABLE_ANCHOR } != true) return
-@@ -687 +746 @@ class MigrationDriveOnce(
+@@ -687 +756 @@ class MigrationDriveOnce(
 -            "MigrationDriveOnce: transfer ${stuck.id} blocked on an unprovable anchor — user-driven reschedule " +
 +            "MigrationDriveOnce: transfer blocked on an unprovable anchor — user-driven reschedule " +
-@@ -744,8 +802,0 @@ class MigrationDriveOnce(
+@@ -744,8 +812,0 @@ class MigrationDriveOnce(
 -        // The full "why" of the chosen wake, so timing is diagnosable from logs alone: the
 -        // engine's own peek, the tip estimate, and the floor.
 -        migrationLog(
@@ -13933,9 +13975,9 @@ index 79bb58513..8a05408ee 100644
 -                "estimatedTip=$est, floor=$floor" +
 -                if (delay == null) ", cadence fallback)" else ")"
 -        )
-@@ -757,0 +809 @@ class MigrationDriveOnce(
+@@ -757,0 +819 @@ class MigrationDriveOnce(
 +        private val dailyJob = AtomicReference<Job?>()
-@@ -817,5 +869,61 @@ internal fun migrationCadence(): Duration =
+@@ -817,5 +879,61 @@ internal fun migrationCadence(): Duration =
 -// Same attempt count (3) as MigrationSendingVM.sendOnce()'s foreground retry loop — but not the
 -// same retry trigger: sendOnce() retries while polling for readiness (result == null) and stops
 -// on any non-null result; this retries only on a retryable NetworkError and stops on null. Each
@@ -14002,9 +14044,9 @@ index 79bb58513..8a05408ee 100644
 +    }
 +}
 +
-@@ -961 +1068,0 @@ private suspend fun handleCompleteStep(
+@@ -961 +1078,0 @@ private suspend fun handleCompleteStep(
 -    accountKeyId: String,
-@@ -969 +1076 @@ private suspend fun handleCompleteStep(
+@@ -969 +1086 @@ private suspend fun handleCompleteStep(
 -                "actually Complete (superseded/failed) — not surfacing as complete. (account=$accountKeyId)"
 +                "actually Complete (superseded/failed) — not surfacing as complete."
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDueAlarmScheduler.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDueAlarmScheduler.kt
@@ -22144,13 +22186,18 @@ index 000000000..c2edcb0b3
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationBroadcastRoutingTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationBroadcastRoutingTest.kt
 new file mode 100644
-index 000000000..c520854c5
+index 000000000..48494e770
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationBroadcastRoutingTest.kt
-@@ -0,0 +1,103 @@
+@@ -0,0 +1,143 @@
 +package co.electriccoin.zcash.work
 +
 +import android.content.Context
++import cash.z.ecc.android.sdk.TransferAttemptOutcome
++import cash.z.ecc.android.sdk.TransferResult
++import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
++import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
++import java.io.IOException
 +import cash.z.ecc.android.sdk.NetworkPrivacyOptions
 +import cash.z.ecc.android.sdk.MigrationAdvanceStep
 +import co.electriccoin.zcash.ui.common.provider.LastNetworkActivityStorageProvider
@@ -22158,6 +22205,7 @@ index 000000000..c520854c5
 +import cash.z.ecc.android.sdk.Synchronizer
 +import co.electriccoin.zcash.ui.common.model.migration.sim.MigrationSimDriver
 +import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
++import io.mockk.confirmVerified
 +import io.mockk.coEvery
 +import io.mockk.coVerify
 +import io.mockk.every
@@ -22182,7 +22230,20 @@ index 000000000..c520854c5
 +    @Test
 +    fun syncDuringReservationDefersTheCrossing() = runBroadcast(true)
 +
-+    private fun runBroadcast(syncDuringReservation: Boolean) = runTest {
++    @Test
++    fun failedMarkerStillReportsTorFailure() =
++        runBroadcast(false, failure = TransferResult.NetworkError(retryable = false, isTorFailure = true))
++
++    @Test
++    fun expiredTransferStopsAndRequestsRecovery() = runBroadcast(false, failure = TransferResult.Expired)
++
++    @Test
++    fun uncertainRejectionRearmsWithoutAnAlert() = runBroadcast(false, failure = TransferResult.InvalidNote)
++
++    private fun runBroadcast(
++        syncDuringReservation: Boolean,
++        failure: TransferResult? = null,
++    ) = runTest {
 +        val owner = "migration-account"
 +        val transferId = 10L
 +        val next = 11L
@@ -22219,21 +22280,42 @@ index 000000000..c520854c5
 +            }
 +            override suspend fun get(): Instant? = listOfNotNull(stamp, latestSync).maxOrNull()
 +        }
++        val notifier = mockk<MigrationNotifier>(relaxed = true)
++        val markers = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true)
 +        fun newDrive() = MigrationDriveOnce(
 +            applicationContext = mockk<Context>(relaxed = true) {
 +                every { noBackupFilesDir } returns directory.root
 +            },
-+            migrationNotifier = mockk(relaxed = true),
++            migrationNotifier = notifier,
 +            isMigrationTorEnabledStorageProvider = mockk {
 +                coEvery { this@mockk.get(owner) } returns true
 +            },
-+            pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
++            pendingMigrationTorFailureStorageProvider = markers,
 +            synchronizerProvider = provider,
 +            lastNetworkActivity = activity,
 +            applicationStateProvider = mockk(relaxed = true),
 +            migrationUpgradeNotice = mockk(relaxed = true),
 +        )
 +
++        if (failure != null) {
++            coEvery { markers.store(owner, true) } throws IOException("disk full")
++            coEvery { sdk.executeNextPendingTransfer(any(), useEstimatedTip = true) } returns
++                TransferAttemptOutcome.Executed(failure)
++            val result = newDrive().run(sdk, owner, driveByLiveLoop = true)
++            if (failure == TransferResult.InvalidNote) {
++                assertIs<DriveOnceResult.ReArmed>(result)
++                confirmVerified(notifier)
++            } else {
++                assertIs<DriveOnceResult.Terminal>(result)
++                if (failure == TransferResult.Expired) {
++                    verify(exactly = 1) { notifier.notifyTransferExpired(owner) }
++                } else {
++                    verify(exactly = 1) { notifier.notifyMigrationTorFailure(owner) }
++                }
++                confirmVerified(notifier)
++            }
++            return@runTest
++        }
 +        assertIs<DriveOnceResult.ReArmed>(newDrive().run(sdk, owner, driveByLiveLoop = true))
 +        if (syncDuringReservation) {
 +            assertTrue(activity.latestSync != null)
@@ -22796,6 +22878,391 @@ index 000000000..afdf43f20
 +        }
 +    }
 +}
+diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationWorkerFailureRoutingTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationWorkerFailureRoutingTest.kt
+index 3058ae187..9c395f9b3 100644
+--- a/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationWorkerFailureRoutingTest.kt
++++ b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationWorkerFailureRoutingTest.kt
+@@ -3 +2,0 @@ package co.electriccoin.zcash.work
+-import cash.z.ecc.android.sdk.TransferAttemptOutcome
+@@ -7 +6,3 @@ import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationTransfer
+-import io.mockk.coJustRun
++import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
++import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
++import io.mockk.confirmVerified
+@@ -9,0 +11 @@ import io.mockk.mockk
++import io.mockk.verify
+@@ -12,113 +13,0 @@ import kotlin.test.Test
+-import kotlin.test.assertEquals
+-
+-/*
+- * Tests for Lane B failure routing — the `when (result)` dispatch inside `MigrationWorker.doWork()`
+- * that handles [TransferResult.InvalidNote], [TransferResult.Expired], and both
+- * [TransferResult.NetworkError] variants (Tor failure and non-Tor failure).
+- *
+- * ## Seam used: extracted local dispatch helper
+- *
+- * `MigrationWorker.doWork()` is a `CoroutineWorker` wired through Koin and WorkManager; it cannot
+- * be driven from a JVM unit test without Android infrastructure. `MigrationNotifier` is a concrete
+- * Android class (no interface) requiring a live `Context`, so it also cannot be mocked in a JVM
+- * test.
+- *
+- * Accordingly, the four failure-routing arms from the production worker's `handleExecuted` are
+- * re-expressed below as a single, self-contained [dispatchTransferResultForTest] helper that accepts
+- * the same dependency interfaces through parameters rather than Koin injection. The helper is a
+- * faithful transcription of the production dispatch logic — the tests exercise that logic contract
+- * and verify every side-effect call with `coVerify`.
+- *
+- * This is the same strategy the project already uses for `executeWithRetries` and
+- * `decideBroadcastPreflight` — extracted as top-level functions specifically because the worker
+- * itself is not unit-testable in a plain JVM test.
+- *
+- * If the production dispatch logic is ever extracted into its own top-level function (matching the
+- * pattern above), these tests should be updated to drive that function directly and the local
+- * helper removed.
+- */
+-
+-// ── Testable interfaces ────────────────────────────────────────────────────────────────────────
+-
+-/** Minimal interface extracted from the concrete [MigrationNotifier] for testing purposes. */
+-interface TestMigrationNotifier {
+-    suspend fun notifyMigrationPlanInvalid(accountKeyId: String)
+-
+-    suspend fun notifyTransferExpired(accountKeyId: String)
+-
+-    suspend fun notifyMigrationTorFailure(accountKeyId: String)
+-
+-    suspend fun notifyManualConfirmationRequired(accountKeyId: String, transferIndex: Int, total: Int)
+-}
+-
+-/** Minimal interface for the Tor-failure flag store. */
+-interface TestTorFailureStore {
+-    suspend fun store(accountKeyId: String, value: Boolean)
+-}
+-
+-// ── Return type mirroring WorkManager.Result ───────────────────────────────────────────────────
+-
+-enum class DispatchResult { SUCCESS, FAILURE }
+-
+-// ── Dispatch helper — faithful transcription of doWork()'s result dispatch ────────────────────
+-
+-/**
+- * Mirrors the [TransferResult] dispatch from `MigrationWorker.doWork()` using injectable
+- * dependencies instead of Koin / Android context. Returns [DispatchResult.SUCCESS] or
+- * [DispatchResult.FAILURE] matching the production `Result.success()` / `Result.failure()` arms.
+- *
+- * Production arms covered (terminal arms simply do not re-arm — there is no second lane left to
+- * cancel since the engine-adoption single-worker refactor):
+- * - [TransferResult.InvalidNote]  → withheld for reevaluation, NO notify, re-arms → SUCCESS (SDK
+- *   Task 9 / spec 2026-08-05-migration-engine-full-delegation-design.md §5: a genuinely-unknown
+- *   broadcast rejection is now reported via report_broadcast_failure — tag=4, AwaitingReevaluation
+- *   — instead of terminally failed, so this arm no longer notifies "plan invalid". This
+- *   transcription omits the re-arm call itself, same as it omits every other arm's re-arm/schedule
+- *   side effects — [DispatchResult] only mirrors the WorkManager `Result` outcome, not
+- *   `MigrationScheduler` scheduling.)
+- * - [TransferResult.Expired]      → notifyTransferExpired      → SUCCESS
+- * - [TransferResult.NetworkError] (isTorFailure=true)  → store tor-flag + notifyMigrationTorFailure → FAILURE
+- * - [TransferResult.NetworkError] (isTorFailure=false) → notifyManualConfirmationRequired          → FAILURE
+- */
+-private suspend fun dispatchTransferResultForTest(
+-    result: TransferResult,
+-    accountKeyId: String,
+-    plan: LiveMigrationSnapshot?,
+-    notifier: TestMigrationNotifier,
+-    torFailureStore: TestTorFailureStore,
+-): DispatchResult {
+-    val next = plan?.nextPending
+-    return when (result) {
+-        is TransferResult.NetworkError -> {
+-            if (result.isTorFailure) {
+-                torFailureStore.store(accountKeyId, true)
+-                notifier.notifyMigrationTorFailure(accountKeyId)
+-            } else if (next != null) {
+-                notifier.notifyManualConfirmationRequired(accountKeyId, next.index + 1, plan.totalCount)
+-            }
+-            DispatchResult.FAILURE
+-        }
+-
+-        TransferResult.InvalidNote -> {
+-            // No notify — see the doc comment above. Production re-arms here (DriveOnceResult.ReArmed);
+-            // MigrationWorker.doWork() maps both ReArmed and Terminal to Result.success(), so SUCCESS
+-            // still matches this transcription's WorkManager-result-only modeling.
+-            DispatchResult.SUCCESS
+-        }
+-
+-        TransferResult.Expired -> {
+-            notifier.notifyTransferExpired(accountKeyId)
+-            DispatchResult.SUCCESS
+-        }
+-
+-        // Success arm is intentionally omitted — it is covered by the "happy path" tests in
+-        // MigrationWorkerTest and is not the subject of this failure-routing test file.
+-        is TransferResult.Success -> {
+-            DispatchResult.SUCCESS
+-        }
+-    }
+-}
+-
+-// ── Test fixtures ──────────────────────────────────────────────────────────────────────────────
+-
+-private const val ACCOUNT_KEY_ID = "test-account-key-id"
+@@ -141,4 +30,12 @@ private fun liveTransfer(index: Int, isSent: Boolean) =
+-/** A live snapshot with two transfers where the first (index=0) is still unsent. */
+-private fun planWithPendingFirst(): LiveMigrationSnapshot =
+-    LiveMigrationSnapshot(
+-        transfers = listOf(liveTransfer(0, isSent = false), liveTransfer(1, isSent = false)),
++class MigrationWorkerFailureRoutingTest {
++    private val owner = "migration-account"
++    private val notifier = mockk<MigrationNotifier>(relaxed = true)
++    private val markers = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true)
++    private val drive = MigrationDriveOnce(
++        mockk(), notifier, mockk(), markers, mockk(), mockk(), mockk(), mockk(),
++    )
++    private val network = TransferResult.NetworkError(retryable = false, isTorFailure = false)
++    private val tor = TransferResult.NetworkError(retryable = false, isTorFailure = true)
++
++    private fun snapshot(firstSent: Boolean) = LiveMigrationSnapshot(
++        transfers = listOf(liveTransfer(0, isSent = firstSent), liveTransfer(1, isSent = false)),
+@@ -149,128 +45,0 @@ private fun planWithPendingFirst(): LiveMigrationSnapshot =
+-// ── InvalidNote arm ────────────────────────────────────────────────────────────────────────────
+-
+-class MigrationWorkerFailureRoutingTest {
+-    @Test
+-    fun `InvalidNote is withheld for reevaluation without notifying and returns success`() =
+-        runTest {
+-            // SDK Task 9: a genuinely-unknown rejection is now reported via report_broadcast_failure
+-            // (tag=4, AwaitingReevaluation) instead of terminally failed — no "plan invalid" notify.
+-            val notifier = mockk<TestMigrationNotifier>()
+-            val torStore = mockk<TestTorFailureStore>()
+-
+-            val result =
+-                dispatchTransferResultForTest(
+-                    result = TransferResult.InvalidNote,
+-                    accountKeyId = ACCOUNT_KEY_ID,
+-                    plan = planWithPendingFirst(),
+-                    notifier = notifier,
+-                    torFailureStore = torStore,
+-                )
+-
+-            assertEquals(DispatchResult.SUCCESS, result, "InvalidNote must return Result.success()")
+-            coVerify(exactly = 0) { notifier.notifyMigrationPlanInvalid(any()) }
+-            // Tor storage must NOT be touched — this is not a network failure.
+-            coVerify(exactly = 0) { torStore.store(any(), any()) }
+-            // Transfer-expired notification must NOT fire — distinct spec §6.3 copy.
+-            coVerify(exactly = 0) { notifier.notifyTransferExpired(any()) }
+-        }
+-
+-    // ── TransferExpired (Expired) arm ──────────────────────────────────────────────────────────
+-
+-    @Test
+-    fun `TransferExpired calls notifyTransferExpired and returns success`() =
+-        runTest {
+-            val notifier = mockk<TestMigrationNotifier> { coJustRun { notifyTransferExpired(any()) } }
+-            val torStore = mockk<TestTorFailureStore>()
+-
+-            val result =
+-                dispatchTransferResultForTest(
+-                    result = TransferResult.Expired,
+-                    accountKeyId = ACCOUNT_KEY_ID,
+-                    plan = planWithPendingFirst(),
+-                    notifier = notifier,
+-                    torFailureStore = torStore,
+-                )
+-
+-            assertEquals(DispatchResult.SUCCESS, result, "Expired must return Result.success()")
+-            coVerify(exactly = 1) { notifier.notifyTransferExpired(ACCOUNT_KEY_ID) }
+-            // Invalid-note notification must NOT fire — spec §6.2 vs §6.3 are distinct.
+-            coVerify(exactly = 0) { notifier.notifyMigrationPlanInvalid(any()) }
+-            coVerify(exactly = 0) { torStore.store(any(), any()) }
+-        }
+-
+-    // ── NetworkError (isTorFailure=true) arm ───────────────────────────────────────────────────
+-
+-    @Test
+-    fun `Tor NetworkError stores pending flag, calls notifyMigrationTorFailure, returns failure`() =
+-        runTest {
+-            val notifier = mockk<TestMigrationNotifier> { coJustRun { notifyMigrationTorFailure(any()) } }
+-            val torStore = mockk<TestTorFailureStore> { coJustRun { store(any(), any()) } }
+-
+-            val result =
+-                dispatchTransferResultForTest(
+-                    result = TransferResult.NetworkError(retryable = false, isTorFailure = true),
+-                    accountKeyId = ACCOUNT_KEY_ID,
+-                    plan = planWithPendingFirst(),
+-                    notifier = notifier,
+-                    torFailureStore = torStore,
+-                )
+-
+-            assertEquals(DispatchResult.FAILURE, result, "Tor NetworkError must return Result.failure()")
+-            // Tor flag persisted so CheckMigrationRecoveryUseCase routes back through Sending screen.
+-            coVerify(exactly = 1) { torStore.store(ACCOUNT_KEY_ID, true) }
+-            coVerify(exactly = 1) { notifier.notifyMigrationTorFailure(ACCOUNT_KEY_ID) }
+-            // Manual-confirmation path must NOT fire when isTorFailure=true (different notification).
+-            coVerify(exactly = 0) { notifier.notifyManualConfirmationRequired(any(), any(), any()) }
+-        }
+-
+-    @Test
+-    fun `Tor NetworkError stores pending flag even when plan is null`() =
+-        runTest {
+-            val notifier = mockk<TestMigrationNotifier> { coJustRun { notifyMigrationTorFailure(any()) } }
+-            val torStore = mockk<TestTorFailureStore> { coJustRun { store(any(), any()) } }
+-
+-            // Plan may be null during first-run or a race; Tor flag store must not be gated on it.
+-            val result =
+-                dispatchTransferResultForTest(
+-                    result = TransferResult.NetworkError(retryable = false, isTorFailure = true),
+-                    accountKeyId = ACCOUNT_KEY_ID,
+-                    plan = null,
+-                    notifier = notifier,
+-                    torFailureStore = torStore,
+-                )
+-
+-            assertEquals(DispatchResult.FAILURE, result)
+-            coVerify(exactly = 1) { torStore.store(ACCOUNT_KEY_ID, true) }
+-            coVerify(exactly = 1) { notifier.notifyMigrationTorFailure(ACCOUNT_KEY_ID) }
+-        }
+-
+-    // ── NetworkError (isTorFailure=false) arm ──────────────────────────────────────────────────
+-
+-    @Test
+-    fun `non-Tor NetworkError calls notifyManualConfirmationRequired with correct transfer index`() =
+-        runTest {
+-            val notifier =
+-                mockk<TestMigrationNotifier> {
+-                    coJustRun { notifyManualConfirmationRequired(any(), any(), any()) }
+-                }
+-            val torStore = mockk<TestTorFailureStore>()
+-            val plan = planWithPendingFirst() // nextPending is transfer at index=0, totalCount=2
+-
+-            val result =
+-                dispatchTransferResultForTest(
+-                    result = TransferResult.NetworkError(retryable = false, isTorFailure = false),
+-                    accountKeyId = ACCOUNT_KEY_ID,
+-                    plan = plan,
+-                    notifier = notifier,
+-                    torFailureStore = torStore,
+-                )
+-
+-            assertEquals(DispatchResult.FAILURE, result, "Non-Tor NetworkError must return Result.failure()")
+-            // Production: notifyManualConfirmationRequired(accountKeyId, next.index + 1, plan.totalCount)
+-            // next.index = 0, plan.totalCount = 2 → (0+1=1, 2)
+-            coVerify(exactly = 1) { notifier.notifyManualConfirmationRequired(ACCOUNT_KEY_ID, 1, 2) }
+-            // Tor-specific paths must NOT fire.
+-            coVerify(exactly = 0) { torStore.store(any(), any()) }
+-            coVerify(exactly = 0) { notifier.notifyMigrationTorFailure(any()) }
+-        }
+-
+@@ -278,73 +47,7 @@ class MigrationWorkerFailureRoutingTest {
+-    fun `non-Tor NetworkError with null plan does not notify (no next transfer to report)`() =
+-        runTest {
+-            val notifier = mockk<TestMigrationNotifier>()
+-            val torStore = mockk<TestTorFailureStore>()
+-
+-            // Production code: `else if (next != null)` — when plan is null, next is null, so no notification.
+-            val result =
+-                dispatchTransferResultForTest(
+-                    result = TransferResult.NetworkError(retryable = false, isTorFailure = false),
+-                    accountKeyId = ACCOUNT_KEY_ID,
+-                    plan = null,
+-                    notifier = notifier,
+-                    torFailureStore = torStore,
+-                )
+-
+-            assertEquals(DispatchResult.FAILURE, result)
+-            coVerify(exactly = 0) { notifier.notifyManualConfirmationRequired(any(), any(), any()) }
+-            coVerify(exactly = 0) { notifier.notifyMigrationTorFailure(any()) }
+-            coVerify(exactly = 0) { torStore.store(any(), any()) }
+-        }
+-
+-    @Test
+-    fun `non-Tor NetworkError with correct index when second transfer is the next pending`() =
+-        runTest {
+-            val notifier =
+-                mockk<TestMigrationNotifier> {
+-                    coJustRun { notifyManualConfirmationRequired(any(), any(), any()) }
+-                }
+-            val torStore = mockk<TestTorFailureStore>()
+-
+-            // Snapshot where the first transfer is SENT, second (index=1) is the next pending.
+-            val plan =
+-                LiveMigrationSnapshot(
+-                    transfers = listOf(liveTransfer(0, isSent = true), liveTransfer(1, isSent = false)),
+-                    preparations = emptyList(),
+-                    tipHeight = 1_000L,
+-                )
+-
+-            val result =
+-                dispatchTransferResultForTest(
+-                    result = TransferResult.NetworkError(retryable = false, isTorFailure = false),
+-                    accountKeyId = ACCOUNT_KEY_ID,
+-                    plan = plan,
+-                    notifier = notifier,
+-                    torFailureStore = torStore,
+-                )
+-
+-            assertEquals(DispatchResult.FAILURE, result)
+-            // next.index = 1, plan.totalCount = 2 → (1+1=2, 2)
+-            coVerify(exactly = 1) { notifier.notifyManualConfirmationRequired(ACCOUNT_KEY_ID, 2, 2) }
+-        }
+-
+-    // ── Cross-arm isolation: verify arms do not bleed into each other ──────────────────────────
+-
+-    @Test
+-    fun `InvalidNote does not fire Expired, ManualConfirmation, Tor, or PlanInvalid notifications`() =
+-        runTest {
+-            val notifier = mockk<TestMigrationNotifier>()
+-            val torStore = mockk<TestTorFailureStore>()
+-
+-            dispatchTransferResultForTest(
+-                result = TransferResult.InvalidNote,
+-                accountKeyId = ACCOUNT_KEY_ID,
+-                plan = planWithPendingFirst(),
+-                notifier = notifier,
+-                torFailureStore = torStore,
+-            )
+-
+-            coVerify(exactly = 0) { notifier.notifyTransferExpired(any()) }
+-            coVerify(exactly = 0) { notifier.notifyManualConfirmationRequired(any(), any(), any()) }
+-            coVerify(exactly = 0) { notifier.notifyMigrationTorFailure(any()) }
+-            coVerify(exactly = 0) { notifier.notifyMigrationPlanInvalid(any()) }
+-        }
++    fun torFailurePersistsRecoveryAndAlertsEvenWithoutASnapshot() = runTest {
++        drive.notifyNetworkFailure(owner, tor, snapshot(false))
++        drive.notifyNetworkFailure(owner, tor, null)
++        coVerify(exactly = 2) { markers.store(owner, true) }
++        verify(exactly = 2) { notifier.notifyMigrationTorFailure(owner) }
++        verify(exactly = 0) { notifier.notifyManualConfirmationRequired(any(), any(), any()) }
++    }
+@@ -353,20 +56,10 @@ class MigrationWorkerFailureRoutingTest {
+-    fun `Expired does not fire InvalidNote notification or Tor paths`() =
+-        runTest {
+-            val notifier =
+-                mockk<TestMigrationNotifier> {
+-                    coJustRun { notifyTransferExpired(any()) }
+-                }
+-            val torStore = mockk<TestTorFailureStore>()
+-
+-            dispatchTransferResultForTest(
+-                result = TransferResult.Expired,
+-                accountKeyId = ACCOUNT_KEY_ID,
+-                plan = planWithPendingFirst(),
+-                notifier = notifier,
+-                torFailureStore = torStore,
+-            )
+-
+-            coVerify(exactly = 0) { notifier.notifyMigrationPlanInvalid(any()) }
+-            coVerify(exactly = 0) { notifier.notifyManualConfirmationRequired(any(), any(), any()) }
+-            coVerify(exactly = 0) { notifier.notifyMigrationTorFailure(any()) }
+-        }
++    fun networkFailureIdentifiesOnlyAKnownPendingTransfer() = runTest {
++        drive.notifyNetworkFailure(owner, network, null)
++        confirmVerified(notifier)
++        drive.notifyNetworkFailure(owner, network, snapshot(false))
++        drive.notifyNetworkFailure(owner, network, snapshot(true))
++        verify(exactly = 1) { notifier.notifyManualConfirmationRequired(owner, 1, 2) }
++        verify(exactly = 1) { notifier.notifyManualConfirmationRequired(owner, 2, 2) }
++        verify(exactly = 0) { notifier.notifyMigrationTorFailure(any()) }
++        confirmVerified(markers)
++    }
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationWorkerReadinessTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationWorkerReadinessTest.kt
 new file mode 100644
 index 000000000..a64252fb9

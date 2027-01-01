@@ -615,21 +615,7 @@ class MigrationDriveOnce(
                 // executeWithRetries — settle into an error state now rather than asking
                 // WorkManager for yet another attempt.
                 migrationLog("MigrationDriveOnce: network error after retries, isTorFailure=${result.isTorFailure}")
-                if (result.isTorFailure) {
-                    // Persist a flag so app-open reconciliation (CheckMigrationRecoveryUseCase)
-                    // routes back through the Sending screen instead of the generic
-                    // manual-confirmation path, and surface a distinct notification.
-                    pendingMigrationTorFailureStorageProvider.store(accountKeyId, true)
-                    migrationNotifier.notifyMigrationTorFailure(accountKeyId)
-                } else if (snapshotBefore?.nextPending != null) {
-                    // Nothing else re-arms a future attempt for a non-retryable failure — the
-                    // user must open the app and act, same as a missed/stalled window.
-                    migrationNotifier.notifyManualConfirmationRequired(
-                        accountKeyId,
-                        snapshotBefore.nextPending!!.index + 1,
-                        snapshotBefore.totalCount,
-                    )
-                }
+                notifyNetworkFailure(accountKeyId, result, snapshotBefore)
                 DriveOnceResult.Terminal
             }
 
@@ -666,6 +652,30 @@ class MigrationDriveOnce(
                 DriveOnceResult.Terminal
             }
         }
+
+    internal suspend fun notifyNetworkFailure(
+        accountKeyId: String,
+        failure: TransferResult.NetworkError,
+        snapshot: LiveMigrationSnapshot?,
+    ) {
+        if (failure.isTorFailure) {
+            try {
+                pendingMigrationTorFailureStorageProvider.store(accountKeyId, true)
+            } catch (_: IOException) {
+                // The marker helps reopen progress. The user still needs the Tor warning.
+                migrationLog("MigrationDriveOnce: could not save the Tor retry marker.")
+            }
+            migrationNotifier.notifyMigrationTorFailure(accountKeyId)
+        } else {
+            snapshot?.nextPending?.let { transfer ->
+                migrationNotifier.notifyManualConfirmationRequired(
+                    accountKeyId,
+                    transfer.index + 1,
+                    snapshot.totalCount,
+                )
+            }
+        }
+    }
 
     /**
      * The engine wants a transfer rebuilt (expired today; unprovable-anchor too once the engine
