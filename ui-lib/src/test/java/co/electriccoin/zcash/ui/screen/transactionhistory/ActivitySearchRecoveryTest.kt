@@ -178,6 +178,7 @@ class ActivitySearchRecoveryTest {
         assertTrue(repository.filters.value.isEmpty())
         compose.runOnIdle { repository.applyFulltext("memo") }
         compose.onNodeWithText("deposit address", substring = true).assertExists()
+        compose.onNodeWithText("balances are visible", substring = true).assertExists()
         compose.onNodeWithText("Clear search and filters").assertExists()
     }
 }

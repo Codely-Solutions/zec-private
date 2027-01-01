@@ -12,8 +12,9 @@ internal fun SwapQuoteStatus.reportedTransactionHashes(): List<String> =
 
 private fun List<String>.hashes(chain: String) =
     asSequence()
-        .take(MAX_IDS_PER_CHAIN)
         .filter { TransactionExplorer.isTransactionId(chain, it) }
+        .distinctBy(TransactionExplorer::normalizeId)
+        .take(MAX_IDS_PER_CHAIN)
         .map(::swapTransactionHash)
         .toList()
 

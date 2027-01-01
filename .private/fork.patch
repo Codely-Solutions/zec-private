@@ -46480,7 +46480,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..a372a0f2d 100644
+index 7b9af8bf7..05a795222 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -13 +13 @@
@@ -47363,7 +47363,7 @@ index 7b9af8bf7..a372a0f2d 100644
 +    <string name="receive_unavailable_message">No se pudo cargar esta dirección para la cuenta seleccionada. Vuelve atrás y elige otra dirección.</string>
 +    <string name="activity_empty">Aún no hay actividad</string>
 +    <string name="activity_empty_hint">Los pagos e intercambios aparecerán aquí al sincronizar tu billetera.</string>
-+    <string name="activity_search_hint">Revisa la cuenta y los filtros. Para un intercambio, busca la dirección de depósito. Para un pago de Zcash, busca el ID de la transacción.</string>
++    <string name="activity_search_hint">Revisa la cuenta y los filtros. Busca la dirección de depósito o el ID completo de la transacción. Los ID de otras redes solo aparecen con los saldos visibles.</string>
 +    <string name="activity_no_matches">Prueba otra búsqueda o cambia los filtros.</string>
 +    <string name="activity_reload_history">Historial incompleto · Recargar</string>
 +    <string name="activity_missing_history">Falta parte de la actividad</string>
@@ -47425,7 +47425,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..21e9903e0 100644
+index f41234151..1d13ebd56 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -14 +14 @@
@@ -48586,7 +48586,7 @@ index f41234151..21e9903e0 100644
 +    <string name="receive_unavailable_message">We couldn’t load this address for the selected account. Go back and choose another address.</string>
 +    <string name="activity_empty">No activity yet</string>
 +    <string name="activity_empty_hint">Payments and swaps will appear here as your wallet syncs.</string>
-+    <string name="activity_search_hint">Check the account and filters. For a swap, try the deposit address. For a Zcash payment, try the transaction ID.</string>
++    <string name="activity_search_hint">Check the account and filters. Try the swap deposit address or full transaction ID. IDs from other networks only match when balances are visible.</string>
 +    <string name="activity_no_matches">Try a different search or change your filters.</string>
 +    <string name="activity_reload_history">History incomplete · Reload</string>
 +    <string name="activity_missing_history">Some activity couldn’t load</string>
@@ -64071,10 +64071,10 @@ index 000000000..474b98335
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/SwapTransactionSearch.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/SwapTransactionSearch.kt
 new file mode 100644
-index 000000000..835dd8551
+index 000000000..4671fad7f
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/SwapTransactionSearch.kt
-@@ -0,0 +1,21 @@
+@@ -0,0 +1,22 @@
 +package co.electriccoin.zcash.ui.common.repository
 +
 +import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
@@ -64089,8 +64089,9 @@ index 000000000..835dd8551
 +
 +private fun List<String>.hashes(chain: String) =
 +    asSequence()
-+        .take(MAX_IDS_PER_CHAIN)
 +        .filter { TransactionExplorer.isTransactionId(chain, it) }
++        .distinctBy(TransactionExplorer::normalizeId)
++        .take(MAX_IDS_PER_CHAIN)
 +        .map(::swapTransactionHash)
 +        .toList()
 +
@@ -133096,10 +133097,10 @@ index 8d1810539..10803291c 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt
 new file mode 100644
-index 000000000..c24f54ace
+index 000000000..9113def07
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt
-@@ -0,0 +1,492 @@
+@@ -0,0 +1,494 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.model.TransactionId
@@ -133549,14 +133550,16 @@ index 000000000..c24f54ace
 +        val report = mockk<co.electriccoin.zcash.ui.common.model.SwapQuoteStatus> {
 +            every { originAsset.chainTicker } returns "btc"
 +            every { destinationAsset.chainTicker } returns "sol"
-+            every { originTransactionIds } returns listOf(deposit, deposit, "https://example.org/$deposit")
++            every { originTransactionIds } returns
++                List(16) { deposit } + listOf("https://example.org/$deposit", "cd".repeat(32))
 +            every { destinationTransactionIds } returns listOf(payout)
 +        }
 +        assertTrue(filteredActivities(deposit).isEmpty())
 +        val hashes = report.reportedTransactionHashes()
-+        assertEquals(2, hashes.size)
++        assertEquals(3, hashes.size)
 +        every { activity.swap.reportedIdHashes } returns hashes
 +        assertEquals(listOf(activity), filteredActivities(" ${deposit.uppercase()} "))
++        assertEquals(listOf(activity), filteredActivities("cd".repeat(32)))
 +        assertEquals(listOf(activity), filteredActivities(payout))
 +        assertTrue(filteredActivities(payout.lowercase()).isEmpty())
 +        assertTrue(filteredActivities(deposit.take(32)).isEmpty())
@@ -162781,10 +162784,10 @@ index 000000000..41bb8987f
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivitySearchRecoveryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivitySearchRecoveryTest.kt
 new file mode 100644
-index 000000000..a4bb695ab
+index 000000000..9f85fe0ec
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivitySearchRecoveryTest.kt
-@@ -0,0 +1,183 @@
+@@ -0,0 +1,184 @@
 +package co.electriccoin.zcash.ui.screen.transactionhistory
 +
 +import androidx.compose.foundation.lazy.LazyColumn
@@ -162965,6 +162968,7 @@ index 000000000..a4bb695ab
 +        assertTrue(repository.filters.value.isEmpty())
 +        compose.runOnIdle { repository.applyFulltext("memo") }
 +        compose.onNodeWithText("deposit address", substring = true).assertExists()
++        compose.onNodeWithText("balances are visible", substring = true).assertExists()
 +        compose.onNodeWithText("Clear search and filters").assertExists()
 +    }
 +}

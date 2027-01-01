@@ -447,14 +447,16 @@ class GetFilteredActivitiesUseCaseTest {
         val report = mockk<co.electriccoin.zcash.ui.common.model.SwapQuoteStatus> {
             every { originAsset.chainTicker } returns "btc"
             every { destinationAsset.chainTicker } returns "sol"
-            every { originTransactionIds } returns listOf(deposit, deposit, "https://example.org/$deposit")
+            every { originTransactionIds } returns
+                List(16) { deposit } + listOf("https://example.org/$deposit", "cd".repeat(32))
             every { destinationTransactionIds } returns listOf(payout)
         }
         assertTrue(filteredActivities(deposit).isEmpty())
         val hashes = report.reportedTransactionHashes()
-        assertEquals(2, hashes.size)
+        assertEquals(3, hashes.size)
         every { activity.swap.reportedIdHashes } returns hashes
         assertEquals(listOf(activity), filteredActivities(" ${deposit.uppercase()} "))
+        assertEquals(listOf(activity), filteredActivities("cd".repeat(32)))
         assertEquals(listOf(activity), filteredActivities(payout))
         assertTrue(filteredActivities(payout.lowercase()).isEmpty())
         assertTrue(filteredActivities(deposit.take(32)).isEmpty())
