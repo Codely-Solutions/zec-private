@@ -10,7 +10,9 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration
@@ -28,23 +30,7 @@ import kotlin.time.Duration.Companion.seconds
 interface MigrationLiveDriver {
     fun startIfNotRunning(accountKeyId: String)
 
-    /**
-     * Cancels this account's loop if one is running — for a flow that resets the engine's own
-     * state OUTSIDE the driver's normal step progression (currently only "Restart Migration"),
-     * so a loop already sleeping mid-re-arm from before the reset doesn't wake up, act on a plan
-     * that no longer exists, and republish a readout describing it. Coroutine cancellation is
-     * cooperative (checked at suspension points), so this cannot interrupt work already committed
-     * — it only stops the loop from proceeding to its NEXT step. A no-op if no loop is running for
-     * this account.
-     *
-     * NOT a guarantee against a concurrent [MigrationTransferStateRepository.publish]: if the
-     * loop's suspension point at the moment of cancellation is already past `publishFreshReadout`'s
-     * last SDK read (that function's own final step — the actual `repository.publish()` call — is
-     * synchronous, no suspension point between the two), this call returns before that publish
-     * lands, and it happens anyway. Reliable only when the loop is asleep in `delay()`/
-     * `delayWithPeriodicRefresh()` — which is where a restarted account's driver sits most of the
-     * time — not a hard guarantee for every call site.
-     */
+    /** Stops this account loop. Callers can then clear its cached status without a late update from that loop. */
     fun stop(accountKeyId: String)
 
     suspend fun stopAll()
@@ -99,7 +85,16 @@ class MigrationLiveDriverImpl(
     }
 
     override fun stop(accountKeyId: String) {
-        runningJobs[accountKeyId]?.cancel()
+        synchronized(runningJobs) { runningJobs[accountKeyId]?.cancel() }
+    }
+
+    private suspend fun publishIfActive(accountKeyId: String, readout: MigrationLiveReadout) {
+        // Serialize only the final cache write with stop(). SDK calls stay outside this lock.
+        val context = currentCoroutineContext()
+        synchronized(runningJobs) {
+            context.ensureActive()
+            migrationTransferStateRepository.publish(accountKeyId, readout)
+        }
     }
 
     override suspend fun stopAll() {
@@ -114,7 +109,7 @@ class MigrationLiveDriverImpl(
         // the owner again after the suspending read, before any step can change the plan.
         runCatching {
             getOrchardMigrationSdk(accountKeyId)?.let { sdk ->
-                migrationTransferStateRepository.publish(accountKeyId, sdk.readUnreconciledLiveReadout())
+                publishIfActive(accountKeyId, sdk.readUnreconciledLiveReadout())
             }
         }.onFailure { if (it is kotlinx.coroutines.CancellationException || it is Error) throw it }
 
@@ -238,7 +233,7 @@ class MigrationLiveDriverImpl(
                 hasOverdueTransfers = sdk.hasOverdueTransfers(),
                 nu7ActivationHeight = sdk.nu7ActivationHeight,
             )
-        }.onSuccess { migrationTransferStateRepository.publish(accountKeyId, it) }
+        }.onSuccess { publishIfActive(accountKeyId, it) }
             .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
     }
 }

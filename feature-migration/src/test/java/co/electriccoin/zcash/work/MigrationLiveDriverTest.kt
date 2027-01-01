@@ -25,6 +25,36 @@ import kotlin.time.Duration.Companion.seconds
 @OptIn(ExperimentalCoroutinesApi::class)
 class MigrationLiveDriverTest {
     @Test
+    fun restartDuringLastSdkReadKeepsBothInitialAndRefreshedSnapshotsCleared() = runTest {
+        val drive = mockk<MigrationDriveOnce> {
+            every { isResetPending() } returns false
+            coEvery { run(any(), any(), any(), any(), any()) } returns DriveOnceResult.Terminal
+        }
+        val repository = co.electriccoin.zcash.ui.common.repository.MigrationTransferStateRepositoryImpl()
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
+        val driver = MigrationLiveDriverImpl(
+            migrationDriveOnce = drive,
+            getOrchardMigrationSdk = { sdk },
+            migrationTransferStateRepository = repository,
+            scope = this,
+        )
+        for (stopAt in 1..2) {
+            var reads = 0
+            every { sdk.nu7ActivationHeight } answers {
+                if (++reads == stopAt) {
+                    driver.stop("wallet")
+                    repository.clear("wallet")
+                }
+                1L
+            }
+            driver.startIfNotRunning("wallet")
+            advanceUntilIdle()
+            assertEquals(null, repository.observe("wallet").value)
+            assertEquals(stopAt, reads)
+        }
+    }
+
+    @Test
     fun failedInitialLookupStillDrivesTheOriginalAccountButCancellationStopsIt() = runTest {
         val drive = mockk<MigrationDriveOnce> {
             every { isResetPending() } returns false
