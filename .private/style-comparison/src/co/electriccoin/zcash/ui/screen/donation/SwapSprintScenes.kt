@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import co.electriccoin.zcash.ui.screen.transactionhistory.ActivityHistoryItem
 import co.electriccoin.zcash.ui.screen.transactionhistory.ActivityStateFixture
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
@@ -38,6 +39,32 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                 co.electriccoin.zcash.ui.screen.transactionfilters.fixture.TransactionFiltersStateFixture.new()
             )
         }
+        "activity-dates" -> co.electriccoin.zcash.ui.screen.transactionhistory.ActivityHistoryView(
+            state = co.electriccoin.zcash.ui.screen.transactionhistory.ActivityHistoryState.Data(
+                onBack, IconButtonState(icon = R.drawable.ic_transaction_filters, onClick = {}),
+                items = listOf(
+                    ActivityHistoryItem.Header(stringRes(R.string.activity_date_unknown)),
+                    ActivityHistoryItem.Activity(
+                        ActivityStateFixture.new().copy(
+                            title = stringRes(R.string.transaction_sent), subtitle = null,
+                            value = stringRes("- 0.1 ZEC").withStyle(), smallIcon = null, isUnread = false,
+                        )
+                    ),
+                    ActivityHistoryItem.Header(stringRes(java.time.YearMonth.of(2027, 1))),
+                    ActivityHistoryItem.Activity(
+                        ActivityStateFixture.new().copy(
+                            title = stringRes(R.string.transaction_sent),
+                            subtitle = co.electriccoin.zcash.ui.design.util.stringResByDateTime(
+                                java.time.ZonedDateTime.parse("2027-01-02T14:52:00Z"), useFullFormat = true
+                            ),
+                            value = stringRes("- 0.15 ZEC").withStyle(), smallIcon = null, isUnread = false,
+                        )
+                    ),
+                )
+            ),
+            search = TextFieldState(stringRes("")) {},
+            mainAppBarState = appBar,
+        )
         "activity-warnings" -> {
             BlankSurface(Modifier.fillMaxSize()) {
                 androidx.compose.foundation.layout.Column(Modifier.statusBarsPadding().padding(24.dp)) {

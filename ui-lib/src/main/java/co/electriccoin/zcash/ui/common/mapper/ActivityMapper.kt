@@ -33,8 +33,7 @@ import co.electriccoin.zcash.ui.design.util.withStyle
 import co.electriccoin.zcash.ui.screen.transactionhistory.ActivityState
 import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 
 class ActivityMapper {
@@ -43,7 +42,8 @@ class ActivityMapper {
         restoreTimestamp: Instant,
         onTransactionClick: (Transaction) -> Unit,
         onSwapClick: (depositAddress: String) -> Unit,
-        onDisplayed: suspend (ActivityData) -> Unit
+        onDisplayed: suspend (ActivityData) -> Unit,
+        now: ZonedDateTime = ZonedDateTime.now()
     ): ActivityState =
         when (data) {
             is ActivityData.BySwap -> {
@@ -53,7 +53,7 @@ class ActivityMapper {
                     bigIcon = getSwapBigIcon(data),
                     smallIcon = null,
                     title = data.swap.activityTitle(data.swap.status),
-                    subtitle = getSubtitle(data.swap.lastUpdated),
+                    subtitle = getSubtitle(data.timestamp, now),
                     isShielded = false,
                     value = getSwapValue(data),
                     onClick = { onSwapClick(data.swap.depositAddress) },
@@ -69,7 +69,7 @@ class ActivityMapper {
                     bigIcon = getTransactionBigIcon(data),
                     smallIcon = null,
                     title = getTransactionTitle(data),
-                    subtitle = getSubtitle(data.transaction.timestamp),
+                    subtitle = getSubtitle(data.timestamp, now),
                     isShielded = isTransactionShielded(data),
                     value = getTransactionValue(data),
                     onClick = { onTransactionClick(data.transaction) },
@@ -236,26 +236,15 @@ class ActivityMapper {
             }
         }
 
-    private fun getSubtitle(timestamp: Instant?): StringResource? {
-        if (timestamp == null) return null
-        val transactionDate = timestamp.atZone(ZoneId.systemDefault())
-        val daysBetween = ChronoUnit.DAYS.between(transactionDate.toLocalDate(), LocalDate.now())
+    internal fun getSubtitle(timestamp: Instant?, now: ZonedDateTime): StringResource? {
+        val date = timestamp?.atZone(now.zone) ?: return null
+        val days = ChronoUnit.DAYS.between(date.toLocalDate(), now.toLocalDate())
         return when {
-            LocalDate.now() == transactionDate.toLocalDate() -> {
-                stringRes(R.string.filter_today)
-            }
-
-            LocalDate.now().minusDays(1) == transactionDate.toLocalDate() -> {
-                stringRes(R.string.filter_yesterday)
-            }
-
-            daysBetween < MONTH_THRESHOLD -> {
-                stringRes(R.string.filter_daysAgo, daysBetween.toString())
-            }
-
-            else -> {
-                stringResByDateTime(zonedDateTime = transactionDate, useFullFormat = false)
-            }
+            days < 0 -> stringResByDateTime(date, useFullFormat = true)
+            days == 0L -> stringRes(R.string.filter_today)
+            days == 1L -> stringRes(R.string.filter_yesterday)
+            days < MONTH_THRESHOLD -> stringRes(R.string.filter_daysAgo, days.toString())
+            else -> stringResByDateTime(date, useFullFormat = false)
         }
     }
 

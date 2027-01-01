@@ -28,6 +28,8 @@ When Home offers **Shield**, tap it to review the transfer. If you’ve hidden b
 
 For a payment to one person, open **Activity**, select the payment and tap **More**. With balances visible, you can see the full address the wallet recorded. Tap the address to copy it. A payment to several recipients shows only one. **Address in this wallet** identifies your account and can differ from the address originally used.
 
+**Missing payment details?** In **Activity**, open the confirmed payment. If **Get details** appears, tap it to ask your wallet server for the missing information. This sends the transaction ID to the server. “Refresh requested” means the wallet queued the request. Check the receipt again after sync.
+
 **Request a payment.** Show the QR code or tap **Share payment link** to choose a messaging app. **Copy payment link** puts the link on your clipboard instead. With a memo, the buttons say **Share link with memo** and **Copy link with memo**. Anyone with the code or link can read the memo.
 
 **Pay a request on this phone.** Open **Send** and paste the entire `zcash:` link into **Address or payment link**. If **Clear amount and message** appears, tap it only if you want to discard your draft. Then tap **Review payment link**. Check the address, amount and memo before approving.
@@ -56,7 +58,7 @@ Follow the instructions on the deposit screen. If you close it before sending, g
 
 **Incomplete deposit** means the provider hasn’t confirmed enough funds. When the amounts are available, reveal balances to see what arrived and how much was missing. The shortfall is not a request for another payment. Check the original minimum and deadline if shown on the receipt. **Saved status** is the last result the wallet kept.
 
-For a refund, check the wallet that owns the refund address. Fees can reduce the amount. The saved refund amount remains available offline.
+For a refund, check the wallet that owns the refund address. Fees can reduce the amount. The saved refund amount remains available offline. **Last dated provider report** shows the most recent timestamp the provider supplied. **Swap first saved** only tells you when the wallet recorded the swap.
 
 Under **Swap Details**, tap **More**. With balances visible, tap the deposit address or transaction ID to copy it. **View** opens the network’s explorer when supported. **Export diagnostics** lets you choose who receives the deposit address and asset names.
 

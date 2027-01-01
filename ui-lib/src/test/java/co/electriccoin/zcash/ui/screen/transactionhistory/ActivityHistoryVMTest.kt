@@ -41,6 +41,7 @@ import io.mockk.unmockkObject
 import io.mockk.verify
 import java.math.BigDecimal
 import java.time.Instant
+import java.time.ZonedDateTime
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -62,6 +63,27 @@ import kotlinx.coroutines.withTimeout
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ActivityHistoryVMTest {
+    @Test
+    fun datesUseTheSameLocalMidnightEvenWhenTheClockMovesBack() {
+        val now = ZonedDateTime.parse("2027-01-01T00:01:00+02:00")
+        val yesterday = now.minusMinutes(2).toInstant()
+        val tomorrow = now.plusDays(1)
+        val mapper = ActivityMapper()
+        assertEquals(stringRes(R.string.activity_date_unknown) to "undated", activityDateGroup(null, now))
+        assertEquals(null, mapper.getSubtitle(null, now))
+        assertEquals("today", activityDateGroup(now.toInstant(), now).second)
+        assertEquals(stringRes(R.string.filter_today), mapper.getSubtitle(now.toInstant(), now))
+        assertEquals("yesterday", activityDateGroup(yesterday, now).second)
+        assertEquals(stringRes(R.string.filter_yesterday), mapper.getSubtitle(yesterday, now))
+        assertEquals("2027-01", activityDateGroup(tomorrow.toInstant(), now).second)
+        assertEquals(
+            co.electriccoin.zcash.ui.design.util.stringResByDateTime(tomorrow, useFullFormat = true),
+            mapper.getSubtitle(tomorrow.toInstant(), now)
+        )
+        assertEquals("previous_7_days", activityDateGroup(now.minusDays(7).toInstant(), now).second)
+        assertEquals("previous_30_days", activityDateGroup(now.minusDays(8).toInstant(), now).second)
+    }
+
     private val dispatcher = StandardTestDispatcher()
     private val store = ViewModelStore()
     private val router = mockk<NavigationRouter>(relaxed = true)

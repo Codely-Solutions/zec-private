@@ -18,6 +18,7 @@ import co.electriccoin.zcash.ui.common.usecase.ResetTransactionFiltersUseCase
 import co.electriccoin.zcash.ui.common.usecase.UpdateSwapActivityMetadataUseCase
 import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.component.TextFieldState
+import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.swap.detail.SwapDetailArgs
 import co.electriccoin.zcash.ui.screen.transactiondetail.TransactionDetailArgs
@@ -33,7 +34,6 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import java.time.Instant
 import java.time.YearMonth
-import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.Objects
 
@@ -135,37 +135,10 @@ class ActivityHistoryVM(
         retryMemoSearch: (() -> Unit)?,
         retryHistory: (() -> Unit)?,
     ): ActivityHistoryState.Data {
-        val now = ZonedDateTime.now().toLocalDate()
+        val now = ZonedDateTime.now()
         val items =
             transactions
-                .groupBy {
-                    val other =
-                        it.timestamp
-                            ?.atZone(ZoneId.systemDefault())
-                            ?.toLocalDate() ?: now
-                    when {
-                        now == other -> {
-                            stringRes(R.string.filter_today) to "today"
-                        }
-
-                        other == now.minusDays(1) -> {
-                            stringRes(R.string.filter_yesterday) to "yesterday"
-                        }
-
-                        other >= now.minusDays(WEEK_THRESHOLD) -> {
-                            stringRes(R.string.filter_previous7days) to "previous_7_days"
-                        }
-
-                        other >= now.minusDays(MONTH_THRESHOLD) -> {
-                            stringRes(R.string.filter_previous30days) to "previous_30_days"
-                        }
-
-                        else -> {
-                            val yearMonth = YearMonth.from(other)
-                            stringRes(yearMonth) to yearMonth.toString()
-                        }
-                    }
-                }.map { (entry, transactions) ->
+                .groupBy { activityDateGroup(it.timestamp, now) }.map { (entry, transactions) ->
                     val (headerStringRes, headerId) = entry
                     listOf(
                         ActivityHistoryItem.Header(
@@ -181,7 +154,8 @@ class ActivityHistoryVM(
                                         restoreTimestamp = restoreTimestamp,
                                         onTransactionClick = ::onTransactionClick,
                                         onSwapClick = ::onSwapClick,
-                                        onDisplayed = ::onActivityDisplayed
+                                        onDisplayed = ::onActivityDisplayed,
+                                        now = now
                                     )
                             )
                         }
@@ -222,6 +196,20 @@ class ActivityHistoryVM(
     private fun onSwapClick(depositAddress: String) = navigationRouter.forward(SwapDetailArgs(depositAddress))
 
     private fun onTransactionFiltersClicked() = navigationRouter.forward(TransactionFiltersArgs)
+}
+
+internal fun activityDateGroup(timestamp: Instant?, now: ZonedDateTime): Pair<StringResource, String> {
+    val date = timestamp?.atZone(now.zone)?.toLocalDate()
+        ?: return stringRes(R.string.activity_date_unknown) to "undated"
+    val today = now.toLocalDate()
+    return when {
+        date == today -> stringRes(R.string.filter_today) to "today"
+        date == today.minusDays(1) -> stringRes(R.string.filter_yesterday) to "yesterday"
+        date in today.minusDays(WEEK_THRESHOLD)..today -> stringRes(R.string.filter_previous7days) to "previous_7_days"
+        date in today.minusDays(MONTH_THRESHOLD)..today ->
+            stringRes(R.string.filter_previous30days) to "previous_30_days"
+        else -> YearMonth.from(date).let { stringRes(it) to it.toString() }
+    }
 }
 
 private const val WEEK_THRESHOLD = 7L

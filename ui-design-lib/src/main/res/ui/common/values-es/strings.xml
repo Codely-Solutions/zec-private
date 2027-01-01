@@ -1063,6 +1063,7 @@
     <string name="transaction_history_minus" formatted="true">
         - <xliff:g example="0.2" id="amount">%1$s</xliff:g> %2$s
     </string>
+    <string name="activity_date_unknown">Fecha no disponible</string>
     <string name="filter_today">Hoy</string>
     <string name="filter_yesterday">Ayer</string>
     <string name="filter_previous7days">Últimos 7 días</string>
