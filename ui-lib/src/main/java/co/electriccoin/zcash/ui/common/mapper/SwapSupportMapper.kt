@@ -30,13 +30,13 @@ internal fun SwapQuoteStatusData.payoutFeedback() = when {
     }
 }
 
-class SwapSupportMapper {
-    fun refundConflict() = ZashiMessageState(
-        title = stringRes(R.string.private_refund_conflict),
-        text = styledStringResource(R.string.private_refund_conflict_details),
-        type = ZashiMessageState.Type.ERROR,
-    )
+fun refundConflictMessage() = ZashiMessageState(
+    title = stringRes(R.string.private_refund_conflict),
+    text = styledStringResource(R.string.private_refund_conflict_details),
+    type = ZashiMessageState.Type.ERROR,
+)
 
+class SwapSupportMapper {
     fun getMessage(
         quoteStatus: SwapQuoteStatus?,
         refreshFailed: Boolean = false,

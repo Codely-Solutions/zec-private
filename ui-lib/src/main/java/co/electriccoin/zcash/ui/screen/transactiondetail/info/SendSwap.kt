@@ -197,6 +197,7 @@ private fun LinkedRefundRow(state: SendSwapState) {
 // A quote cannot establish how much arrived. Keep the warning visible above the saved details.
 internal fun SwapStatus?.warningFirst(message: ZashiMessageState?) =
     this == SwapStatus.INCOMPLETE_DEPOSIT ||
+        (this == SwapStatus.REFUNDED && message?.type == ZashiMessageState.Type.ERROR) ||
         (this == SwapStatus.PROCESSING && message?.type == ZashiMessageState.Type.WARNING)
 
 internal fun SwapStatus?.quoteInDetails(message: ZashiMessageState?) =

@@ -984,7 +984,7 @@
     <string name="transactionHistory_timestamp">Marca de tiempo</string>
     <string name="swapAndPay_refundInfo">El proveedor informa de un reembolso. Revisa la billetera de tu dirección de reembolso. Las comisiones pueden reducir el importe.</string>
     <string name="private_refund_conflict">La dirección de reembolso no coincide</string>
-    <string name="private_refund_conflict_details">El proveedor indica una dirección distinta de la que aprobaste. Revisa tu billetera de reembolso. Si falta el dinero, contacta con soporte e indica la dirección de depósito.</string>
+    <string name="private_refund_conflict_details">El proveedor indica una dirección distinta de la que aprobaste. Revisa tu billetera. Si falta el reembolso, exporta el diagnóstico para el proveedor.</string>
     <string name="swapAndPay_refundTitle">Reembolso informado</string>
     <string name="swapAndPay_processingMsg">El proveedor lleva al menos una hora sin actualizar el estado de este swap.</string>
     <string name="swapAndPay_failedMsg">Si enviaste fondos, toca Actualizar estado para ver si el proveedor informa de un reembolso.</string>

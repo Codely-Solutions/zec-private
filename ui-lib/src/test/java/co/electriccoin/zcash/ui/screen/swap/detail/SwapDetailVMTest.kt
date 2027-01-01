@@ -157,6 +157,7 @@ class SwapDetailVMTest {
         assertNotNull(harness.state().refresh).onClick()
         assertEquals(1, harness.reloadRequests())
         assertNotNull(harness.state().primaryButton)
+        assertTrue(harness.state().warningFirst)
         val conflict = approved.copy(refundAddressConflict = true)
         harness.emit(live.copy(status = null, savedMetadata = conflict, error = unavailable()))
         runCurrent()
@@ -723,58 +724,56 @@ class SwapDetailVMTest {
             vm.viewModelScope.cancel()
         }
     }
-
-    private fun saved(
-        status: SwapStatus,
-        origin: SimpleSwapAsset = SwapAssetTestFixture.simpleAsset(),
-        destination: SimpleSwapAsset = SwapAssetTestFixture.zecSimpleAsset(),
-    ) = TransactionSwapMetadata(
-        depositAddress = DEPOSIT,
-        provider = "test-provider",
-        totalFees = Zatoshi(0),
-        totalFeesUsd = BigDecimal.ZERO,
-        lastUpdated = Instant.EPOCH,
-        origin = origin,
-        destination = destination,
-        mode = SwapMode.EXACT_INPUT,
-        recordedStatus = status,
-        amountOutFormatted = OUTPUT,
-    )
-
-    private fun status(
-        value: SwapStatus,
-        origin: SwapAsset = SwapAssetTestFixture.asset(),
-        destination: SwapAsset = SwapAssetTestFixture.zecAsset(),
-        output: BigDecimal = OUTPUT,
-    ): SwapQuoteStatus = mockk {
-        every { originAsset } returns origin
-        every { destinationAsset } returns destination
-        every { depositAddress } returns mockk { every { address } returns DEPOSIT }
-        every { destinationAddress } returns mockk { every { address } returns "test-zec-recipient" }
-        every { timestamp } returns Instant.EPOCH
-        every { statusUpdatedAt } returns null
-        every { status } returns value
-        every { isSlippageRealized } returns false
-        every { maxSlippage } returns BigDecimal.ONE
-        every { amountOutFormatted } returns output
-        every { amountInFormatted } returns BigDecimal.ONE
-        every { amountInUsd } returns BigDecimal("30")
-        every { amountOutUsd } returns BigDecimal("29")
-        every { quotedAmountOut } returns OUTPUT
-        every { minimumAmountIn } returns BigDecimal("0.99")
-        every { quotedAmountIn } returns BigDecimal.ONE
-        every { depositedAmountFormatted } returns BigDecimal("0.9")
-        every { deadline } returns kotlin.time.Instant.fromEpochSeconds(0)
-        every { executedAmountOut } returns output.takeIf { value == SwapStatus.SUCCESS }
-        every { originTransactionIds } returns emptyList()
-        every { destinationTransactionIds } returns emptyList()
-        every { refundedFormatted } returns BigDecimal("0.001").takeIf { value == SwapStatus.REFUNDED }
-    }
-
-    private fun unavailable() = IllegalStateException("Status refresh unavailable")
-
-    private companion object {
-        const val DEPOSIT = "test-btc-deposit"
-        val OUTPUT = BigDecimal("1.23456789")
-    }
 }
+
+private fun saved(
+    status: SwapStatus,
+    origin: SimpleSwapAsset = SwapAssetTestFixture.simpleAsset(),
+    destination: SimpleSwapAsset = SwapAssetTestFixture.zecSimpleAsset(),
+) = TransactionSwapMetadata(
+    depositAddress = DEPOSIT,
+    provider = "test-provider",
+    totalFees = Zatoshi(0),
+    totalFeesUsd = BigDecimal.ZERO,
+    lastUpdated = Instant.EPOCH,
+    origin = origin,
+    destination = destination,
+    mode = SwapMode.EXACT_INPUT,
+    recordedStatus = status,
+    amountOutFormatted = OUTPUT,
+)
+
+private fun status(
+    value: SwapStatus,
+    origin: SwapAsset = SwapAssetTestFixture.asset(),
+    destination: SwapAsset = SwapAssetTestFixture.zecAsset(),
+    output: BigDecimal = OUTPUT,
+): SwapQuoteStatus = mockk {
+    every { originAsset } returns origin
+    every { destinationAsset } returns destination
+    every { depositAddress } returns mockk { every { address } returns DEPOSIT }
+    every { destinationAddress } returns mockk { every { address } returns "test-zec-recipient" }
+    every { timestamp } returns Instant.EPOCH
+    every { statusUpdatedAt } returns null
+    every { status } returns value
+    every { isSlippageRealized } returns false
+    every { maxSlippage } returns BigDecimal.ONE
+    every { amountOutFormatted } returns output
+    every { amountInFormatted } returns BigDecimal.ONE
+    every { amountInUsd } returns BigDecimal("30")
+    every { amountOutUsd } returns BigDecimal("29")
+    every { quotedAmountOut } returns OUTPUT
+    every { minimumAmountIn } returns BigDecimal("0.99")
+    every { quotedAmountIn } returns BigDecimal.ONE
+    every { depositedAmountFormatted } returns BigDecimal("0.9")
+    every { deadline } returns kotlin.time.Instant.fromEpochSeconds(0)
+    every { executedAmountOut } returns output.takeIf { value == SwapStatus.SUCCESS }
+    every { originTransactionIds } returns emptyList()
+    every { destinationTransactionIds } returns emptyList()
+    every { refundedFormatted } returns BigDecimal("0.001").takeIf { value == SwapStatus.REFUNDED }
+}
+
+private fun unavailable() = IllegalStateException("Status refresh unavailable")
+
+private const val DEPOSIT = "test-btc-deposit"
+private val OUTPUT = BigDecimal("1.23456789")

@@ -46480,7 +46480,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..6b425b0d9 100644
+index 7b9af8bf7..6b2f16daf 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -13 +13 @@
@@ -47127,7 +47127,7 @@ index 7b9af8bf7..6b425b0d9 100644
 -    <string name="swapAndPay_failedMsg">Este swap no pudo completarse. Si depositaste fondos y no recibiste tu swap, contacta a soporte para que podamos resolverlo.</string>
 +    <string name="swapAndPay_refundInfo">El proveedor informa de un reembolso. Revisa la billetera de tu dirección de reembolso. Las comisiones pueden reducir el importe.</string>
 +    <string name="private_refund_conflict">La dirección de reembolso no coincide</string>
-+    <string name="private_refund_conflict_details">El proveedor indica una dirección distinta de la que aprobaste. Revisa tu billetera de reembolso. Si falta el dinero, contacta con soporte e indica la dirección de depósito.</string>
++    <string name="private_refund_conflict_details">El proveedor indica una dirección distinta de la que aprobaste. Revisa tu billetera. Si falta el reembolso, exporta el diagnóstico para el proveedor.</string>
 +    <string name="swapAndPay_refundTitle">Reembolso informado</string>
 +    <string name="swapAndPay_processingMsg">El proveedor lleva al menos una hora sin actualizar el estado de este swap.</string>
 +    <string name="swapAndPay_failedMsg">Si enviaste fondos, toca Actualizar estado para ver si el proveedor informa de un reembolso.</string>
@@ -47427,7 +47427,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..43182bde9 100644
+index f41234151..8109c3d26 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -14 +14 @@
@@ -48130,7 +48130,7 @@ index f41234151..43182bde9 100644
 -    <string name="swapAndPay_failedMsg">This swap could not be completed. If you deposited funds and didn\'t receive your swap, contact support so we can help resolve it.</string>
 +    <string name="swapAndPay_refundInfo">The provider reports a refund. Check the wallet that owns your refund address. Fees may reduce the amount.</string>
 +    <string name="private_refund_conflict">Refund address mismatch</string>
-+    <string name="private_refund_conflict_details">The provider lists a different address from the one you approved. Check your refund wallet. If the funds are missing, contact support with the deposit address.</string>
++    <string name="private_refund_conflict_details">The provider lists a different refund address than the one you approved. Check your wallet. If the refund is missing, export diagnostics for the provider.</string>
 +    <string name="swapAndPay_refundTitle">Refund reported</string>
 +    <string name="swapAndPay_processingMsg">The provider has not updated this swap’s status for at least an hour.</string>
 +    <string name="swapAndPay_failedMsg">If you sent funds, tap Refresh status to see whether the provider reports a refund.</string>
@@ -55907,7 +55907,7 @@ index b7227e48f..e2caaf401 100644
 +    else -> defaultTitle
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
-index befe3b652..2cff8b4ad 100644
+index befe3b652..0382e43f6 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
 @@ -2,0 +3,5 @@ package co.electriccoin.zcash.ui.common.mapper
@@ -55920,7 +55920,7 @@ index befe3b652..2cff8b4ad 100644
 -import co.electriccoin.zcash.ui.design.util.stringResByDateTime
 -import co.electriccoin.zcash.ui.design.util.stringResByDynamicCurrencyNumber
 +import co.electriccoin.zcash.ui.design.util.stringResByCurrencyNumber
-@@ -17,5 +21,11 @@ import co.electriccoin.zcash.ui.design.util.withStyle
+@@ -17,5 +21,17 @@ import co.electriccoin.zcash.ui.design.util.withStyle
 -import java.math.BigDecimal
 -import java.time.Duration
 -import java.time.Instant
@@ -55937,14 +55937,14 @@ index befe3b652..2cff8b4ad 100644
 +        stringRes(R.string.private_payout_checked, stringResByDateTime(it.atZone(ZoneId.systemDefault()), true))
 +    }
 +}
-@@ -24 +34,13 @@ class SwapSupportMapper {
--    fun getMessage(quoteStatus: SwapQuoteStatus?): ZashiMessageState? =
-+    fun refundConflict() = ZashiMessageState(
-+        title = stringRes(R.string.private_refund_conflict),
-+        text = styledStringResource(R.string.private_refund_conflict_details),
-+        type = ZashiMessageState.Type.ERROR,
-+    )
 +
++fun refundConflictMessage() = ZashiMessageState(
++    title = stringRes(R.string.private_refund_conflict),
++    text = styledStringResource(R.string.private_refund_conflict_details),
++    type = ZashiMessageState.Type.ERROR,
++)
+@@ -24 +40,7 @@ class SwapSupportMapper {
+-    fun getMessage(quoteStatus: SwapQuoteStatus?): ZashiMessageState? =
 +    fun getMessage(
 +        quoteStatus: SwapQuoteStatus?,
 +        refreshFailed: Boolean = false,
@@ -100960,7 +100960,7 @@ index 22fac8c3b..54b7a4a2c 100644
 +    val showExchangePreview get() = showLiveDetails && !status.status.quoteInDetails(message)
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
-index a874453ef..7d4411431 100644
+index a874453ef..a73abb06b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 @@ -3,0 +4 @@ import androidx.lifecycle.ViewModel
@@ -101075,7 +101075,7 @@ index a874453ef..7d4411431 100644
 -                            .takeIf { swapData.status?.status == PENDING },
 +                    timestamp = swapData.updateTimeRow(),
 +                    message = if (swapData.conflictingRefund(incoming)) {
-+                        getSwapMessage.refundConflict()
++                        co.electriccoin.zcash.ui.common.mapper.refundConflictMessage()
 +                    } else getSwapMessage.getMessage(
 +                        swapData.status,
 +                        refreshFailed = swapData.error != null,
@@ -101395,7 +101395,7 @@ index a874453ef..7d4411431 100644
 +        message = stringResByCurrencyNumber(amount = amount, ticker = ticker).withStyle(),
 +    )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt
-index 48d3039d5..7aeccca70 100644
+index 48d3039d5..9f6ebbd9a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt
 @@ -68,0 +69 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.ErrorFooter
@@ -101457,7 +101457,7 @@ index 48d3039d5..7aeccca70 100644
 -                    state.message?.let {
 +                    state.message?.takeUnless { state.warningFirst }?.let {
 @@ -180,0 +196,7 @@ fun SwapDetailView(
-+                    if (isExpanded) {
++                    if (isExpanded || (state.warningFirst && state.message?.type == ZashiMessageState.Type.ERROR)) {
 +                        (state.offlineSupport ?: state.primaryButton?.takeIf { state.refresh != null })?.let {
 +                            Spacer(8.dp)
 +                            ZashiButton(modifier = Modifier.fillMaxWidth(), state = it)
@@ -106221,7 +106221,7 @@ index 13b042bd7..4424a747a 100644
 -                ZashiHorizontalDivider(thickness = 2.dp)
 +                if (hasRecipient || isExpanded) ZashiHorizontalDivider(thickness = 2.dp)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt
-index ad8bc8549..1edb21578 100644
+index ad8bc8549..ece7a389a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt
 @@ -6,0 +7 @@ import androidx.compose.foundation.layout.Column
@@ -106322,7 +106322,7 @@ index ad8bc8549..1edb21578 100644
 @@ -167 +167 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -        state.message?.let {
 +        state.message?.takeUnless { state.status.warningFirst(it) }?.let {
-@@ -170,0 +171,44 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -170,0 +171,45 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 +        if (isExpanded) {
 +            state.diagnostics?.let {
 +                Spacer(8.dp)
@@ -106352,6 +106352,7 @@ index ad8bc8549..1edb21578 100644
 +// A quote cannot establish how much arrived. Keep the warning visible above the saved details.
 +internal fun SwapStatus?.warningFirst(message: ZashiMessageState?) =
 +    this == SwapStatus.INCOMPLETE_DEPOSIT ||
++        (this == SwapStatus.REFUNDED && message?.type == ZashiMessageState.Type.ERROR) ||
 +        (this == SwapStatus.PROCESSING && message?.type == ZashiMessageState.Type.WARNING)
 +
 +internal fun SwapStatus?.quoteInDetails(message: ZashiMessageState?) =
@@ -106367,7 +106368,7 @@ index ad8bc8549..1edb21578 100644
 +    } else if (!status.quoteInDetails(message) && quote != null) {
 +        ZashiSwapQuoteHeader(state = quote)
 +        Spacer(20.dp)
-@@ -191 +234,0 @@ private fun Preview() =
+@@ -191 +235,0 @@ private fun Preview() =
 -                        onDepositAddressClick = {},
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendTransparent.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendTransparent.kt
 index 4dc191b75..d3b1bd6e5 100644
@@ -157416,10 +157417,10 @@ index 000000000..42a2acd64
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
 new file mode 100644
-index 000000000..7a78086f9
+index 000000000..20497796e
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
-@@ -0,0 +1,780 @@
+@@ -0,0 +1,779 @@
 +package co.electriccoin.zcash.ui.screen.swap.detail
 +
 +import androidx.lifecycle.viewModelScope
@@ -157579,6 +157580,7 @@ index 000000000..7a78086f9
 +        assertNotNull(harness.state().refresh).onClick()
 +        assertEquals(1, harness.reloadRequests())
 +        assertNotNull(harness.state().primaryButton)
++        assertTrue(harness.state().warningFirst)
 +        val conflict = approved.copy(refundAddressConflict = true)
 +        harness.emit(live.copy(status = null, savedMetadata = conflict, error = unavailable()))
 +        runCurrent()
@@ -158145,61 +158147,59 @@ index 000000000..7a78086f9
 +            vm.viewModelScope.cancel()
 +        }
 +    }
-+
-+    private fun saved(
-+        status: SwapStatus,
-+        origin: SimpleSwapAsset = SwapAssetTestFixture.simpleAsset(),
-+        destination: SimpleSwapAsset = SwapAssetTestFixture.zecSimpleAsset(),
-+    ) = TransactionSwapMetadata(
-+        depositAddress = DEPOSIT,
-+        provider = "test-provider",
-+        totalFees = Zatoshi(0),
-+        totalFeesUsd = BigDecimal.ZERO,
-+        lastUpdated = Instant.EPOCH,
-+        origin = origin,
-+        destination = destination,
-+        mode = SwapMode.EXACT_INPUT,
-+        recordedStatus = status,
-+        amountOutFormatted = OUTPUT,
-+    )
-+
-+    private fun status(
-+        value: SwapStatus,
-+        origin: SwapAsset = SwapAssetTestFixture.asset(),
-+        destination: SwapAsset = SwapAssetTestFixture.zecAsset(),
-+        output: BigDecimal = OUTPUT,
-+    ): SwapQuoteStatus = mockk {
-+        every { originAsset } returns origin
-+        every { destinationAsset } returns destination
-+        every { depositAddress } returns mockk { every { address } returns DEPOSIT }
-+        every { destinationAddress } returns mockk { every { address } returns "test-zec-recipient" }
-+        every { timestamp } returns Instant.EPOCH
-+        every { statusUpdatedAt } returns null
-+        every { status } returns value
-+        every { isSlippageRealized } returns false
-+        every { maxSlippage } returns BigDecimal.ONE
-+        every { amountOutFormatted } returns output
-+        every { amountInFormatted } returns BigDecimal.ONE
-+        every { amountInUsd } returns BigDecimal("30")
-+        every { amountOutUsd } returns BigDecimal("29")
-+        every { quotedAmountOut } returns OUTPUT
-+        every { minimumAmountIn } returns BigDecimal("0.99")
-+        every { quotedAmountIn } returns BigDecimal.ONE
-+        every { depositedAmountFormatted } returns BigDecimal("0.9")
-+        every { deadline } returns kotlin.time.Instant.fromEpochSeconds(0)
-+        every { executedAmountOut } returns output.takeIf { value == SwapStatus.SUCCESS }
-+        every { originTransactionIds } returns emptyList()
-+        every { destinationTransactionIds } returns emptyList()
-+        every { refundedFormatted } returns BigDecimal("0.001").takeIf { value == SwapStatus.REFUNDED }
-+    }
-+
-+    private fun unavailable() = IllegalStateException("Status refresh unavailable")
-+
-+    private companion object {
-+        const val DEPOSIT = "test-btc-deposit"
-+        val OUTPUT = BigDecimal("1.23456789")
-+    }
 +}
++
++private fun saved(
++    status: SwapStatus,
++    origin: SimpleSwapAsset = SwapAssetTestFixture.simpleAsset(),
++    destination: SimpleSwapAsset = SwapAssetTestFixture.zecSimpleAsset(),
++) = TransactionSwapMetadata(
++    depositAddress = DEPOSIT,
++    provider = "test-provider",
++    totalFees = Zatoshi(0),
++    totalFeesUsd = BigDecimal.ZERO,
++    lastUpdated = Instant.EPOCH,
++    origin = origin,
++    destination = destination,
++    mode = SwapMode.EXACT_INPUT,
++    recordedStatus = status,
++    amountOutFormatted = OUTPUT,
++)
++
++private fun status(
++    value: SwapStatus,
++    origin: SwapAsset = SwapAssetTestFixture.asset(),
++    destination: SwapAsset = SwapAssetTestFixture.zecAsset(),
++    output: BigDecimal = OUTPUT,
++): SwapQuoteStatus = mockk {
++    every { originAsset } returns origin
++    every { destinationAsset } returns destination
++    every { depositAddress } returns mockk { every { address } returns DEPOSIT }
++    every { destinationAddress } returns mockk { every { address } returns "test-zec-recipient" }
++    every { timestamp } returns Instant.EPOCH
++    every { statusUpdatedAt } returns null
++    every { status } returns value
++    every { isSlippageRealized } returns false
++    every { maxSlippage } returns BigDecimal.ONE
++    every { amountOutFormatted } returns output
++    every { amountInFormatted } returns BigDecimal.ONE
++    every { amountInUsd } returns BigDecimal("30")
++    every { amountOutUsd } returns BigDecimal("29")
++    every { quotedAmountOut } returns OUTPUT
++    every { minimumAmountIn } returns BigDecimal("0.99")
++    every { quotedAmountIn } returns BigDecimal.ONE
++    every { depositedAmountFormatted } returns BigDecimal("0.9")
++    every { deadline } returns kotlin.time.Instant.fromEpochSeconds(0)
++    every { executedAmountOut } returns output.takeIf { value == SwapStatus.SUCCESS }
++    every { originTransactionIds } returns emptyList()
++    every { destinationTransactionIds } returns emptyList()
++    every { refundedFormatted } returns BigDecimal("0.001").takeIf { value == SwapStatus.REFUNDED }
++}
++
++private fun unavailable() = IllegalStateException("Status refresh unavailable")
++
++private const val DEPOSIT = "test-btc-deposit"
++private val OUTPUT = BigDecimal("1.23456789")
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/lock/EphemeralLockVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/lock/EphemeralLockVMTest.kt
 deleted file mode 100644
 index 0a332b470..000000000

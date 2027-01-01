@@ -113,7 +113,7 @@ internal fun IncomingSwapReviewScene(screen: String): Boolean {
                     stringRes("20 November 2026, 12:00").withStyle()
                 ),
                 message = if (conflict) {
-                    co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper().refundConflict()
+                    co.electriccoin.zcash.ui.common.mapper.refundConflictMessage()
                 } else if (underpaid) {
                     co.electriccoin.zcash.ui.common.mapper.payoutComparison(
                         java.math.BigDecimal("0.07799797"), java.math.BigDecimal("0.07799798"), "ZEC"
