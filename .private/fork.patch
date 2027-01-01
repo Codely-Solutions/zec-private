@@ -128111,7 +128111,7 @@ index 37317f918..eb7ea0377 100644
 -    private fun asset(id: String): SimpleSwapAsset = assets.getOrPut(id) { mockk(name = id) }
 +    private fun asset(id: String): SimpleSwapAsset = assets.getValue(id)
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt
-index 918c80169..94660093f 100644
+index 918c80169..a45e7ba76 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt
 @@ -3 +3,3 @@ package co.electriccoin.zcash.ui.common.repository
@@ -128234,7 +128234,7 @@ index 918c80169..94660093f 100644
 @@ -81 +122 @@ class MetadataRepositoryUpdateTest {
 -            assertFalse(repository.createOrUpdateTxNote("tx1", "note"))
 +            assertFalse(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, access.token(), null))
-@@ -84,12 +125,145 @@ class MetadataRepositoryUpdateTest {
+@@ -84,12 +125,155 @@ class MetadataRepositoryUpdateTest {
 -    private suspend fun markSwap() =
 -        repository.markTxAsSwap(
 -            depositAddress = "deposit",
@@ -128320,13 +128320,17 @@ index 918c80169..94660093f 100644
 +        val tracked = TrackedSwap(saved, owner, access.token()) { true }
 +        val remote = mockk<SwapQuoteStatus>(relaxed = true) {
 +            every { statusUpdatedAt } returns null
++            every { originTransactionIds } returns emptyList()
++            every { destinationTransactionIds } returns emptyList()
 +            every { status } returns SwapStatus.EXPIRED
 +            every { mode } returns SwapMode.EXACT_INPUT
 +            every { amountOutFormatted } returns BigDecimal.ZERO
 +            every { refundedFormatted } returns null
 +        }
 +        coEvery {
-+            metadataDataSource.updateSwap("deposit", any(), any(), any(), any(), any(), key, null, false, null, any())
++            metadataDataSource.updateSwap(
++                "deposit", any(), any(), any(), any(), any(), key, null, false, null, emptyList(), any()
++            )
 +        } returns false
 +        assertFailsWith<IllegalStateException> { repository.updateSwap(tracked, remote) }
 +        every { remote.status } returns SwapStatus.REFUNDED
@@ -128345,6 +128349,11 @@ index 918c80169..94660093f 100644
 +            every { amountOutFormatted } returns BigDecimal.ZERO
 +            every { refundedFormatted } returns BigDecimal.TEN
 +        }
++        val depositId = "12".repeat(32)
++        every { remote.originAsset.chainTicker } returns "btc"
++        every { remote.originTransactionIds } returns listOf(depositId)
++        every { remote.destinationTransactionIds } returns emptyList()
++        val expectedIds = listOf(swapTransactionHash(depositId))
 +        val delivered = mutableListOf<SwapQuoteStatus>()
 +        val feed = tracked.settlements
 +        fun watch(account: WalletAccount, version: Long) =
@@ -128363,7 +128372,8 @@ index 918c80169..94660093f 100644
 +        val onSaved = io.mockk.slot<(BigDecimal?) -> Unit>()
 +        coEvery {
 +            metadataDataSource.updateSwap(
-+                "deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN, false, null, capture(onSaved)
++                "deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN, false, null,
++                expectedIds, capture(onSaved)
 +            )
 +        } coAnswers {
 +            stored.complete(Unit)
@@ -128388,7 +128398,7 @@ index 918c80169..94660093f 100644
 +        assertFailsWith<IllegalStateException> { repository.updateSwap(stale, remote) }
 +        coVerify(exactly = 1) {
 +            metadataDataSource.updateSwap(
-+                "deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN, false, null, any()
++                "deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN, false, null, expectedIds, any()
 +            )
 +        }
 +    }
