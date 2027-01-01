@@ -81874,7 +81874,7 @@ index 75a244c50..84c0c64d3 100644
 @@ -11 +10,0 @@ internal data class ExchangeRateSettingsState(
 -    val info: StringResource?,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/settings/ExchangeRateSettingsVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/settings/ExchangeRateSettingsVM.kt
-index 6efb88e63..647464b9c 100644
+index 6efb88e63..ebbdf3b71 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/settings/ExchangeRateSettingsVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/settings/ExchangeRateSettingsVM.kt
 @@ -8,0 +9 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -81883,6 +81883,12 @@ index 6efb88e63..647464b9c 100644
 -import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
 @@ -29 +28,0 @@ internal class ExchangeRateSettingsVM(
 -    isTorEnabledStorageProvider: IsTorEnabledStorageProvider,
+@@ -36 +35 @@ internal class ExchangeRateSettingsVM(
+-    private var isOptedInOriginal = false
++    private var isOptedInOriginal: Boolean? = null
+@@ -40 +39 @@ internal class ExchangeRateSettingsVM(
+-    private val isOptedIn = MutableStateFlow(false)
++    private val isOptedIn = MutableStateFlow<Boolean?>(null)
 @@ -43,0 +43,4 @@ internal class ExchangeRateSettingsVM(
 +    private val choice = PreferenceChoiceSave(viewModelScope) { enabled ->
 +        optInExchangeRate(enabled, selectedCurrency.value)
@@ -81895,48 +81901,66 @@ index 6efb88e63..647464b9c 100644
 +            choice.pending,
 +        ) { isOptedIn, selectedCurrency, saving ->
 +            createState(isOptedIn, selectedCurrency, saving != null)
+@@ -59 +62 @@ internal class ExchangeRateSettingsVM(
+-            isOptedInOriginal = isExchangeRateEnabledStorageProvider.get() == true
++            isOptedInOriginal = isExchangeRateEnabledStorageProvider.get()
+@@ -67 +70 @@ internal class ExchangeRateSettingsVM(
+-        isOptedIn: Boolean,
++        isOptedIn: Boolean?,
 @@ -69 +72 @@ internal class ExchangeRateSettingsVM(
 -        isTorEnabled: Boolean?
 +        saving: Boolean,
-@@ -85,3 +88,8 @@ internal class ExchangeRateSettingsVM(
+@@ -71,2 +74,2 @@ internal class ExchangeRateSettingsVM(
+-        isOptedIn = SimpleCheckboxState(isOptedIn, ::onOptInClick),
+-        isOptedOut = SimpleCheckboxState(!isOptedIn, ::onOptOutClick),
++        isOptedIn = SimpleCheckboxState(isOptedIn == true, ::onOptInClick),
++        isOptedOut = SimpleCheckboxState(isOptedIn == false, ::onOptOutClick),
+@@ -74 +77 @@ internal class ExchangeRateSettingsVM(
+-            if (isOptedIn && VersionInfo.IS_CMC_AVAILABLE) {
++            if (isOptedIn == true && VersionInfo.IS_CMC_AVAILABLE) {
+@@ -85,3 +88,10 @@ internal class ExchangeRateSettingsVM(
 -                stringRes(R.string.currencyConversion_saveBtn),
 -                onClick = ::onOptInExchangeRateUsdClick,
 -                isEnabled = isOptedIn != isOptedInOriginal || selectedCurrency != selectedCurrencyOriginal,
 +                stringRes(if (saving) R.string.choose_server_saving else R.string.currencyConversion_saveBtn),
 +                onClick = {
-+                    if (isOptedIn == this.isOptedIn.value && selectedCurrency == this.selectedCurrency.value) {
++                    if (isOptedIn != null && isOptedIn == this.isOptedIn.value &&
++                        selectedCurrency == this.selectedCurrency.value
++                    ) {
 +                        choice.save(isOptedIn)
 +                    }
 +                },
 +                isLoading = saving,
-+                isEnabled = !saving && (isOptedIn != isOptedInOriginal || selectedCurrency != selectedCurrencyOriginal),
-@@ -91,6 +98,0 @@ internal class ExchangeRateSettingsVM(
++                isEnabled = !saving && canSave(isOptedIn, selectedCurrency),
+@@ -91,6 +100,0 @@ internal class ExchangeRateSettingsVM(
 -        info =
 -            when {
 -                !VersionInfo.IS_CMC_AVAILABLE -> null
 -                isTorEnabled == true -> stringRes(R.string.currencyConversion_torOnInfo)
 -                else -> stringRes(R.string.currencyConversion_torOffInfo)
 -            }
-@@ -99,3 +101,4 @@ internal class ExchangeRateSettingsVM(
+@@ -99 +103,2 @@ internal class ExchangeRateSettingsVM(
 -    private fun onBack() = navigationRouter.back()
--
++    private fun canSave(enabled: Boolean?, currency: FiatCurrency) =
++        enabled != null && (enabled != isOptedInOriginal || currency != selectedCurrencyOriginal)
+@@ -101 +106,4 @@ internal class ExchangeRateSettingsVM(
 -    private fun onOptInClick() = isOptedIn.update { true }
 +    private fun onBack() {
 +        choice.cancel()
 +        navigationRouter.back()
 +    }
-@@ -103,2 +106,3 @@ internal class ExchangeRateSettingsVM(
+@@ -103,2 +111,3 @@ internal class ExchangeRateSettingsVM(
 -    private fun onOptInExchangeRateUsdClick() =
 -        viewModelScope.launch { optInExchangeRate(isOptedIn.value, selectedCurrency.value) }
 +    private fun onOptInClick() {
 +        if (choice.pending.value == null) isOptedIn.value = true
 +    }
-@@ -106 +110,3 @@ internal class ExchangeRateSettingsVM(
+@@ -106 +115,3 @@ internal class ExchangeRateSettingsVM(
 -    private fun onOptOutClick() = isOptedIn.update { false }
 +    private fun onOptOutClick() {
 +        if (choice.pending.value == null) isOptedIn.value = false
 +    }
-@@ -109,0 +116 @@ internal class ExchangeRateSettingsVM(
+@@ -109,0 +121 @@ internal class ExchangeRateSettingsVM(
 +            if (choice.pending.value != null) return@launch
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/settings/ExchangeRateSettingsView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/settings/ExchangeRateSettingsView.kt
 index 1ff687453..287c916d8 100644
@@ -143574,10 +143598,10 @@ index 000000000..4b6279d3e
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exchangerate/settings/ExchangeRateSettingsVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exchangerate/settings/ExchangeRateSettingsVMTest.kt
 new file mode 100644
-index 000000000..8e00a1963
+index 000000000..efd43fae0
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exchangerate/settings/ExchangeRateSettingsVMTest.kt
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,82 @@
 +package co.electriccoin.zcash.ui.screen.exchangerate.settings
 +
 +import androidx.lifecycle.viewModelScope
@@ -143603,7 +143627,12 @@ index 000000000..8e00a1963
 +@OptIn(ExperimentalCoroutinesApi::class)
 +class ExchangeRateSettingsVMTest {
 +    @Test
-+    fun staleSaveCannotEnableRatesAfterSwitchingBackToDisabled() = runTest {
++    fun staleSaveCannotEnableRatesAfterSwitchingBackToDisabled() = verifyChoices(false)
++
++    @Test
++    fun unsetConversionCanBeDeclinedWithoutEnablingPricesFirst() = verifyChoices(null)
++
++    private fun verifyChoices(original: Boolean?) = runTest {
 +        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
 +        var owner: kotlinx.coroutines.CoroutineScope? = null
 +        try {
@@ -143611,14 +143640,29 @@ index 000000000..8e00a1963
 +            val vm = ExchangeRateSettingsVM(
 +                mockk(),
 +                save,
-+                mockk { coEvery { get() } returns false },
++                mockk { coEvery { get() } returns original },
 +                mockk { coEvery { get() } returns FiatCurrency.USD },
 +                mockk(),
 +            )
 +            owner = vm.viewModelScope
 +            backgroundScope.launch { vm.state.collect() }
 +            runCurrent()
-+            requireNotNull(vm.state.value).isOptedIn.onClick()
++            val first = requireNotNull(vm.state.value)
++            assertFalse(first.saveButton.isEnabled)
++            if (original == null) {
++                first.isOptedOut.onClick()
++                runCurrent()
++                val optedOut = requireNotNull(vm.state.value)
++                assertTrue(optedOut.saveButton.isEnabled)
++                assertFalse(first.isOptedOut.isChecked)
++                assertFalse(first.isOptedIn.isChecked)
++                optedOut.saveButton.onClick()
++                runCurrent()
++                coVerify(exactly = 1) { save(false, FiatCurrency.USD) }
++                coVerify(exactly = 0) { save(true, any()) }
++                return@runTest
++            }
++            first.isOptedIn.onClick()
 +            runCurrent()
 +            val enabled = requireNotNull(vm.state.value)
 +            assertTrue(enabled.saveButton.isEnabled)

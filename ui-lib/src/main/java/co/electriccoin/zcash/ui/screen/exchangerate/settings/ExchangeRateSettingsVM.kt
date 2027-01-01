@@ -32,11 +32,11 @@ internal class ExchangeRateSettingsVM(
     private val preferredFiatProvider: PreferredFiatProvider,
     private val navigateToSelectFiatCurrency: NavigateToSelectFiatCurrencyUseCase,
 ) : ViewModel() {
-    private var isOptedInOriginal = false
+    private var isOptedInOriginal: Boolean? = null
 
     private var selectedCurrencyOriginal: FiatCurrency? = null
 
-    private val isOptedIn = MutableStateFlow(false)
+    private val isOptedIn = MutableStateFlow<Boolean?>(null)
 
     private val selectedCurrency = MutableStateFlow<FiatCurrency?>(null)
 
@@ -59,7 +59,7 @@ internal class ExchangeRateSettingsVM(
 
     init {
         viewModelScope.launch {
-            isOptedInOriginal = isExchangeRateEnabledStorageProvider.get() == true
+            isOptedInOriginal = isExchangeRateEnabledStorageProvider.get()
             selectedCurrencyOriginal = preferredFiatProvider.get() ?: FiatCurrency.USD
             isOptedIn.update { isOptedInOriginal }
             selectedCurrency.update { selectedCurrencyOriginal }
@@ -67,14 +67,14 @@ internal class ExchangeRateSettingsVM(
     }
 
     private fun createState(
-        isOptedIn: Boolean,
+        isOptedIn: Boolean?,
         selectedCurrency: FiatCurrency,
         saving: Boolean,
     ) = ExchangeRateSettingsState(
-        isOptedIn = SimpleCheckboxState(isOptedIn, ::onOptInClick),
-        isOptedOut = SimpleCheckboxState(!isOptedIn, ::onOptOutClick),
+        isOptedIn = SimpleCheckboxState(isOptedIn == true, ::onOptInClick),
+        isOptedOut = SimpleCheckboxState(isOptedIn == false, ::onOptOutClick),
         currencyField =
-            if (isOptedIn && VersionInfo.IS_CMC_AVAILABLE) {
+            if (isOptedIn == true && VersionInfo.IS_CMC_AVAILABLE) {
                 CurrencyFieldState(
                     code = stringRes(selectedCurrency.code),
                     name = stringResByFiatDisplayName(selectedCurrency),
@@ -87,16 +87,21 @@ internal class ExchangeRateSettingsVM(
             ButtonState(
                 stringRes(if (saving) R.string.choose_server_saving else R.string.currencyConversion_saveBtn),
                 onClick = {
-                    if (isOptedIn == this.isOptedIn.value && selectedCurrency == this.selectedCurrency.value) {
+                    if (isOptedIn != null && isOptedIn == this.isOptedIn.value &&
+                        selectedCurrency == this.selectedCurrency.value
+                    ) {
                         choice.save(isOptedIn)
                     }
                 },
                 isLoading = saving,
-                isEnabled = !saving && (isOptedIn != isOptedInOriginal || selectedCurrency != selectedCurrencyOriginal),
+                isEnabled = !saving && canSave(isOptedIn, selectedCurrency),
                 hapticFeedbackType = HapticFeedbackType.Confirm
             ),
         onBack = ::onBack,
     )
+
+    private fun canSave(enabled: Boolean?, currency: FiatCurrency) =
+        enabled != null && (enabled != isOptedInOriginal || currency != selectedCurrencyOriginal)
 
     private fun onBack() {
         choice.cancel()
