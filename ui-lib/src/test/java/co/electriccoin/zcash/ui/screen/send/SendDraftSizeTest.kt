@@ -36,6 +36,19 @@ class SendDraftSizeTest {
     private val oversized = "7".repeat(600_000)
 
     @Test
+    fun counterShowsUsedBytesAndExplainsHowToRecoverFromAnOversizedMessage() {
+        val memo = mutableStateOf(MemoState.new(""))
+        compose.setContent {
+            ZcashTheme { SendFormMemoTextField(true, memo.value, { memo.value = it }) }
+        }
+        compose.onNodeWithText("0 of 512 bytes").assertIsDisplayed()
+        compose.runOnIdle { memo.value = MemoState.new("é".repeat(257)) }
+        compose.onNodeWithText("Shorten your message. 514 bytes used, 512 allowed.").assertIsDisplayed()
+        compose.runOnIdle { memo.value = MemoState.new("é".repeat(256)) }
+        compose.onNodeWithText("512 of 512 bytes").assertIsDisplayed()
+    }
+
+    @Test
     fun memoBeforeAddressBindsOnValidationAndSurvivesAnOversizedEdit() {
         val memo = mutableStateOf(MemoState.new("first message"))
         val recipient = mutableStateOf(RecipientAddressState.new(""))

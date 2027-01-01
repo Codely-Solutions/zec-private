@@ -31,6 +31,8 @@ import co.electriccoin.zcash.ui.screen.request.model.RequestState
 import co.electriccoin.zcash.ui.screen.request.model.formatRequestZec
 import co.electriccoin.zcash.ui.screen.request.view.RequestAmountView
 import co.electriccoin.zcash.ui.screen.request.view.RequestView
+import co.electriccoin.zcash.ui.screen.request.view.RequestMemoView
+import co.electriccoin.zcash.ui.design.util.imageRes
 import androidx.compose.material3.SnackbarHostState
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -45,6 +47,34 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], qualifiers = "w360dp-h780dp")
 class RequestFiatRecoveryLayoutTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun requestExplainsAnOversizedMessageAndKeepsItEditable() {
+        val memo = mutableStateOf(MemoState.new("é".repeat(257), "1"))
+        val address = io.mockk.mockk<WalletAddress.Unified>(relaxed = true)
+        compose.setContent {
+            ZcashTheme {
+                RequestMemoView(
+                    RequestState.Memo(
+                        icon = imageRes(R.drawable.ic_zec_round_full),
+                        request = Request(
+                            AmountState("1", RequestCurrency.ZEC, true),
+                            memo.value,
+                            QrCodeState("", "1", memo = ""),
+                        ),
+                        walletAddress = address,
+                        zcashCurrency = ZcashCurrency.ZEC,
+                        onMemo = { memo.value = it },
+                        onDone = {},
+                        onBack = {},
+                    )
+                )
+            }
+        }
+        compose.onNodeWithText("Shorten your message. 514 bytes used, 512 allowed.").performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { memo.value = MemoState.new("é", "1") }
+        compose.onNodeWithText("2 of 512 bytes").performScrollTo().assertIsDisplayed()
+    }
 
     @Test
     @Config(qualifiers = "es-w320dp-h640dp")

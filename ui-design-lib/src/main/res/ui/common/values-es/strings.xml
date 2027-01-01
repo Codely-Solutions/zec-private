@@ -608,9 +608,8 @@
     <string name="request_amount_keyboard_nine">9</string>
     <string name="general_delete">Eliminar</string>
     <string name="requestZec_whatFor">¿Para qué es esto?</string>
-    <string name="request_memo_bytes_counter">
-        <xliff:g id="typed_bytes" example="12">%1$s</xliff:g>/<xliff:g id="max_bytes" example="512">%2$s</xliff:g>
-    </string>
+    <string name="memo_bytes_used">%1$d de %2$d bytes</string>
+    <string name="memo_over_limit">Acorta tu mensaje. Usaste %1$d bytes y el límite es %2$d.</string>
     <string name="request_qr_code_content_description">Solicitar Código QR</string>
     <string name="request_qr_code_data_unable_to_share">No se pudo encontrar una aplicación para compartir el código QR.</string>
     <string name="request_qr_code_share_chooser_title">Solicitar %s</string>
@@ -728,9 +727,6 @@
     <string name="send_memoPlaceholder">Escribe un mensaje cifrado aquí…</string>
     <string name="send_memo_notRestored">El memo era demasiado largo para restaurarlo. Vuelve a escribirlo o descártalo.</string>
     <string name="send_memo_discard">Descartar memo</string>
-    <string name="send_memo_bytes_counter">
-        <xliff:g id="typed_bytes" example="12">%1$s</xliff:g>/<xliff:g id="max_bytes" example="512">%2$s</xliff:g>
-    </string>
     <string name="send_fee">(Comisión típica &lt; <xliff:g id="fee_amount" example="0.001">%1$s</xliff:g>)</string>
     <string name="send_alert_failure_title">No se pudo preparar el pago</string>
     <string name="send_dialog_error_text">Revisa los datos del pago e inténtalo de nuevo. No se enviaron fondos.</string>

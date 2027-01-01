@@ -110,11 +110,28 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                 onBack = onBack,
             )
         }
-        "request-share", "request-share-memo" -> {
+        "request-share", "request-share-memo", "request-too-long" -> {
             val address = "u1synthetic" + "1234567890".repeat(12) + "example"
             val destination = androidx.compose.runtime.produceState<cash.z.ecc.android.sdk.model.WalletAddress?>(null) {
                 value = cash.z.ecc.android.sdk.model.WalletAddress.Unified.new(address)
             }.value ?: return true
+            if (screen == "request-too-long") {
+                RequestView(
+                    state = RequestState.Memo(
+                        icon = co.electriccoin.zcash.ui.design.util.imageRes(R.drawable.ic_zec_round_full),
+                        request = Request(
+                            AmountState("1", RequestCurrency.ZEC, true),
+                            MemoState.new("Payment ".repeat(65), "1"),
+                            QrCodeState("", "1", ""),
+                        ),
+                        walletAddress = destination,
+                        zcashCurrency = ZcashCurrency.ZEC,
+                        onMemo = {}, onDone = {}, onBack = {},
+                    ),
+                    snackbarHostState = androidx.compose.material3.SnackbarHostState(),
+                )
+                return true
+            }
             val memo = if (screen == "request-share-memo") "Lunch" else ""
             val link = "zcash:$address?amount=1" + if (memo.isEmpty()) "" else "&memo=THVuY2g"
             RequestView(

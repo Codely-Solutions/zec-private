@@ -32,11 +32,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import cash.z.ecc.android.sdk.model.Memo
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.screen.common.MemoByteCounter
 import co.electriccoin.zcash.ui.design.component.ZashiBadge
 import co.electriccoin.zcash.ui.design.component.ZashiBadgeColors
 import co.electriccoin.zcash.ui.design.component.ZashiTextField
@@ -157,7 +156,7 @@ private fun RequestMemoTextField(
         ZashiTextField(
             minLines = 3,
             value = memoState.text,
-            // Empty error message as the length counter color is used for error signaling
+            // The counter explains the length error below the field.
             error = if (memoState.isValid()) null else "",
             onValueChange = {
                 state.onMemo(MemoState.new(it, memoState.zecAmount))
@@ -190,26 +189,7 @@ private fun RequestMemoTextField(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        Text(
-            text =
-                stringResource(
-                    id = R.string.request_memo_bytes_counter,
-                    Memo.MAX_MEMO_LENGTH_BYTES - memoState.byteSize,
-                    Memo.MAX_MEMO_LENGTH_BYTES
-                ),
-            color =
-                if (memoState.isValid()) {
-                    ZashiColors.Inputs.Default.hint
-                } else {
-                    ZashiColors.Inputs.Filled.required
-                },
-            textAlign = TextAlign.End,
-            style = ZashiTypography.textSm,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = ZcashTheme.dimens.spacingTiny)
-        )
+        MemoByteCounter(memoState.byteSize)
 
         LaunchedEffect(Unit) {
             focusRequester.requestFocus()

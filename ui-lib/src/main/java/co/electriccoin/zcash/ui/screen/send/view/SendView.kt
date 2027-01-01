@@ -48,17 +48,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import cash.z.ecc.android.sdk.model.Memo
 import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.ZecSend
 import cash.z.ecc.android.sdk.type.AddressType
 import cash.z.ecc.sdk.type.ZcashCurrency
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.screen.common.MemoByteCounter
 import co.electriccoin.zcash.ui.common.appbar.ZashiMainTopAppBarState
 import co.electriccoin.zcash.ui.common.appbar.ZashiTopAppbar
 import co.electriccoin.zcash.ui.common.model.pqRecipientError
@@ -929,26 +928,7 @@ fun SendFormMemoTextField(
                 Text(stringResource(R.string.send_memo_discard))
             }
         } else if (isMemoFieldAvailable) {
-            Text(
-                text =
-                    stringResource(
-                        id = R.string.send_memo_bytes_counter,
-                        Memo.MAX_MEMO_LENGTH_BYTES - memoState.byteSize,
-                        Memo.MAX_MEMO_LENGTH_BYTES
-                    ),
-                color =
-                    if (memoState is MemoState.Correct) {
-                        ZashiColors.Inputs.Default.hint
-                    } else {
-                        ZashiColors.Inputs.Filled.required
-                    },
-                textAlign = TextAlign.End,
-                style = ZashiTypography.textSm,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(top = ZcashTheme.dimens.spacingTiny)
-            )
+            MemoByteCounter(memoState.byteSize)
         }
     }
 }
