@@ -9646,9 +9646,15 @@ index 6960f5624..c6583cc3c 100644
 @@ -41,0 +51 @@ class MigrationHowItWorksVM(
 +        }
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidArgs.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidArgs.kt
-index 71e0a2bda..aeb77ccb0 100644
+index 71e0a2bda..a7f7f4d9d 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidArgs.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidArgs.kt
+@@ -61 +61 @@ fun MigrationTransferInvalidScreen() {
+-        MigrationTransferInvalidView(s)
++        MigrationTransferInvalidView(s, busy = state.isLoading)
+@@ -66 +66 @@ fun MigrationTransferInvalidScreen() {
+-fun MigrationTransferInvalidView(state: MigrationTransferInvalidState) {
++fun MigrationTransferInvalidView(state: MigrationTransferInvalidState, busy: Boolean = false) {
 @@ -96,4 +95,0 @@ fun MigrationTransferInvalidView(state: MigrationTransferInvalidState) {
 -                // Same layout for both causes (spec §6.2/§6.3), only the title/body/first step differ:
 -                // PLAN_UPDATE (§6.2) explains notes spent outside the migration flow invalidated the
@@ -9662,6 +9668,9 @@ index 71e0a2bda..aeb77ccb0 100644
 @@ -110 +106 @@ fun MigrationTransferInvalidView(state: MigrationTransferInvalidState) {
 -                        MigrationAttentionKind.TRANSFER_EXPIRED -> {
 +                        else -> {
+@@ -173,0 +170,2 @@ fun MigrationTransferInvalidView(state: MigrationTransferInvalidState) {
++                            isEnabled = !busy,
++                            isLoading = busy,
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidState.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidState.kt
 index d62c30928..46dcd59ad 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidState.kt
@@ -9676,7 +9685,7 @@ index d62c30928..46dcd59ad 100644
 -    val invalidRange: StringResource,
 +    val invalidRange: StringResource?,
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVM.kt
-index f2550b564..387c41087 100644
+index f2550b564..a6d04599f 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVM.kt
 @@ -8,0 +9 @@ import co.electriccoin.zcash.ui.common.model.LceState
@@ -9695,40 +9704,41 @@ index f2550b564..387c41087 100644
 -import co.electriccoin.zcash.ui.screen.migration.review.MigrationReviewArgs
 +import co.electriccoin.zcash.ui.common.usecase.GetMigrationPrivacyOrReviewDestinationUseCase
 +import co.electriccoin.zcash.ui.common.usecase.matchesReviewedPlan
-@@ -30,0 +33,4 @@ import kotlinx.coroutines.flow.map
+@@ -30,0 +33,5 @@ import kotlinx.coroutines.flow.map
 +import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.flow.flowOf
 +import co.electriccoin.zcash.ui.common.model.LceContent
++import co.electriccoin.zcash.ui.common.model.guardLoading
 +import co.electriccoin.zcash.ui.design.R as DesignR
-@@ -33,0 +40 @@ class MigrationTransferInvalidVM(
+@@ -33,0 +41 @@ class MigrationTransferInvalidVM(
 +    private val chooseTransport: GetMigrationPrivacyOrReviewDestinationUseCase,
-@@ -35 +42 @@ class MigrationTransferInvalidVM(
+@@ -35 +43 @@ class MigrationTransferInvalidVM(
 -    private val getSelectedWalletAccount: GetSelectedWalletAccountUseCase,
 +    private val writes: MigrationWalletWrites,
-@@ -42,0 +50,2 @@ class MigrationTransferInvalidVM(
+@@ -42,0 +51,2 @@ class MigrationTransferInvalidVM(
 +    private class Replanned(val owner: MigrationWriteOwner, val id: String)
 +    private var awaitingTransport: Replanned? = null
-@@ -44,5 +52,0 @@ class MigrationTransferInvalidVM(
+@@ -44,5 +53,0 @@ class MigrationTransferInvalidVM(
 -    // Populated once at load from the SDK's actual MigrationState.RequiresAttention.reason — the
 -    // real distinction between spec §6.2 (InvalidTransfer) and §6.3 (TransferExpired), replacing
 -    // the old hasInvalidTransfers()-only boolean that could never tell the two apart. The live
 -    // snapshot is read alongside it (same load pass) so affectedTransferIndices() correlates by
 -    // the transfer's stable engine id.
-@@ -50,2 +54,4 @@ class MigrationTransferInvalidVM(
+@@ -50,2 +55,4 @@ class MigrationTransferInvalidVM(
 -        val reason: AttentionReason?,
 -        val snapshot: LiveMigrationSnapshot?
 +        val owner: MigrationWriteOwner,
 +        val reason: AttentionReason,
 +        val snapshot: LiveMigrationSnapshot,
 +        val affected: List<Int>,
-@@ -54 +60,5 @@ class MigrationTransferInvalidVM(
+@@ -54 +61,5 @@ class MigrationTransferInvalidVM(
 -    private val recoveryInfo = MutableStateFlow(RecoveryInfo(null, null))
 +    private val original = writes.captureSelected()
 +    private val recoveryInfo = MutableStateFlow<RecoveryInfo?>(null)
 +    private val retired = MutableStateFlow(false)
 +    private val currentPlan = (original?.let { writes.observeCurrent(it) } ?: flowOf(false))
 +        .combine(retired) { current, expired -> current && !expired }
-@@ -58,7 +68,15 @@ class MigrationTransferInvalidVM(
+@@ -58,7 +69,15 @@ class MigrationTransferInvalidVM(
 -            val sdk = getOrchardMigrationSdk()
 -            // getMigrationStateUnreconciled(), not getMigrationState(): this screen only reads,
 -            // never mutates (2026-08-07 read/write-separation design), and RequiresAttention's
@@ -9751,7 +9761,7 @@ index f2550b564..387c41087 100644
 +                AttentionReason.TransferExpired -> Unit // SDK failure can lack a specific transfer.
 +            }
 +            recoveryInfo.value = RecoveryInfo(owner, reason, snapshot, affected)
-@@ -70,2 +88,7 @@ class MigrationTransferInvalidVM(
+@@ -70,2 +89,7 @@ class MigrationTransferInvalidVM(
 -            .map { info -> buildState(info) }
 -            .withLce(groupLce(loadLce, restartLce), errorStateMapper::mapToState)
 +            .map { info -> info?.let(::buildState) }
@@ -9761,7 +9771,7 @@ index f2550b564..387c41087 100644
 +            .combine(currentPlan) { screen, current ->
 +                if (current) screen else changedPlan()
 +            }
-@@ -73,0 +97,9 @@ class MigrationTransferInvalidVM(
+@@ -73,0 +98,9 @@ class MigrationTransferInvalidVM(
 +    private fun changedPlan(): LceState<MigrationTransferInvalidState> {
 +        val error = LceContent.Error(IllegalStateException("Migration changed"), ::onBack, ::onBack)
 +        return LceState(
@@ -9771,7 +9781,7 @@ index f2550b564..387c41087 100644
 +        )
 +    }
 +
-@@ -75,18 +106,0 @@ class MigrationTransferInvalidVM(
+@@ -75,18 +107,0 @@ class MigrationTransferInvalidVM(
 -        val snapshot = info.snapshot
 -        val completed = snapshot?.completedCount ?: 0
 -        val total = snapshot?.totalCount ?: 0
@@ -9790,7 +9800,7 @@ index f2550b564..387c41087 100644
 -                val firstInvalid = completed + 1
 -                if (total > firstInvalid) "$firstInvalid–$total" else "$firstInvalid"
 -            }
-@@ -94,6 +108,6 @@ class MigrationTransferInvalidVM(
+@@ -94,6 +109,6 @@ class MigrationTransferInvalidVM(
 -            kind = kind,
 -            completedCount = completed,
 -            totalCount = total,
@@ -9802,12 +9812,21 @@ index f2550b564..387c41087 100644
 +            totalCount = info.snapshot.totalCount,
 +            remainingCount = info.affected.size,
 +            invalidRange = info.affected.toMigrationRangeText()?.let { stringRes(it) },
-+            onContinue = { onContinue(info) },
-@@ -104 +118 @@ class MigrationTransferInvalidVM(
++            onContinue = { restartLce.guardLoading { onContinue(info) } },
+@@ -104 +119 @@ class MigrationTransferInvalidVM(
 -    private fun onContinue() =
 +    private fun onContinue(info: RecoveryInfo) =
-@@ -106 +120,20 @@ class MigrationTransferInvalidVM(
+@@ -106,10 +121,13 @@ class MigrationTransferInvalidVM(
 -            val sdk = getOrchardMigrationSdk()
+-            // restartCurrentMigrationStep()'s own doc requires its returned schedule to go through the
+-            // normal user confirmation flow rather than being discarded — hand it to MigrationReviewVM
+-            // instead of letting it independently re-propose (see RestartMigrationScheduleRepository's
+-            // doc for why this is a separate slot from the Keystone sign/scan hand-off).
+-            when (val outcome = sdk.restartCurrentMigrationStep()) {
+-                is MigrationRestartOutcome.Replanned -> {
+-                    val accountKeyId = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
+-                    restartMigrationScheduleRepository.set(accountKeyId, outcome.schedule)
+-                    navigationRouter.replace(MigrationReviewArgs(MigrationMode.AUTOMATIC))
 +            val owner = info.owner
 +            val reason = info.reason
 +            if (retired.value || info !== recoveryInfo.value) return@execute
@@ -9821,23 +9840,17 @@ index f2550b564..387c41087 100644
 +                if (restarted is MigrationRestartOutcome.Replanned && writes.currentAccount(owner) != null) {
 +                    val id = restartMigrationScheduleRepository.set(owner.accountKey, restarted.schedule)
 +                    awaitingTransport = Replanned(owner, id)
-+                }
+@@ -116,0 +135,9 @@ class MigrationTransferInvalidVM(
 +                restarted
 +            } ?: run {
 +                retired.value = true
 +                return@execute
 +            }
 +            if (writes.currentAccount(owner) == null) return@execute
-@@ -111,6 +144,2 @@ class MigrationTransferInvalidVM(
--            when (val outcome = sdk.restartCurrentMigrationStep()) {
--                is MigrationRestartOutcome.Replanned -> {
--                    val accountKeyId = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
--                    restartMigrationScheduleRepository.set(accountKeyId, outcome.schedule)
--                    navigationRouter.replace(MigrationReviewArgs(MigrationMode.AUTOMATIC))
--                }
++            // Review the replacement returned by the SDK before signing.
 +            when (outcome) {
 +                is MigrationRestartOutcome.Replanned -> openReplannedSchedule(owner)
-@@ -123,0 +153,7 @@ class MigrationTransferInvalidVM(
+@@ -123,0 +151,7 @@ class MigrationTransferInvalidVM(
 +    private suspend fun openReplannedSchedule(owner: MigrationWriteOwner) {
 +        val plan = awaitingTransport ?: return
 +        if (plan.owner != owner || writes.currentAccount(owner) == null) return
@@ -18107,7 +18120,7 @@ index 000000000..e9278ef4e
 +    }
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVMTest.kt
-index 60f75827b..38429d6bf 100644
+index 60f75827b..a30f66a77 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVMTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVMTest.kt
 @@ -4,0 +5 @@ import cash.z.ecc.android.sdk.AttentionReason
@@ -18270,11 +18283,57 @@ index 60f75827b..38429d6bf 100644
 @@ -209 +345 @@ class MigrationTransferInvalidVMTest {
 -                    snapshot = snapshot(emptyList()),
 +                    snapshot = expiredPlan(),
-@@ -226,3 +362,39 @@ class MigrationTransferInvalidVMTest {
+@@ -226,3 +362,85 @@ class MigrationTransferInvalidVMTest {
 -        val method = MigrationTransferInvalidVM::class.java.getDeclaredMethod("onContinue")
 -        method.isAccessible = true
 -        method.invoke(vm)
 +        checkNotNull(vm.state.value.content).onContinue()
++    }
++
++    @Test
++    fun secondTapKeepsTheOriginalReplanAndRoute() = runTest {
++        val finish = CompletableDeferred<Unit>()
++        var replaced = false
++        val sdk = mockk<OrchardMigrationSdk> {
++            coEvery { getMigrationStateUnreconciled() } coAnswers {
++                if (replaced) MigrationState.NotStarted
++                else MigrationState.RequiresAttention(AttentionReason.TransferExpired)
++            }
++            coEvery { getMigrationTransferStates() } returns livePlan()
++            coEvery { restartCurrentMigrationStep() } coAnswers {
++                finish.await()
++                replaced = true
++                MigrationRestartOutcome.Replanned(mockk<MigrationSchedule>())
++            }
++        }
++        val destination = Any()
++        val transport = mockk<GetMigrationPrivacyOrReviewDestinationUseCase> {
++            coEvery { this@mockk(any(), any(), any()) } coAnswers {
++                kotlinx.coroutines.yield()
++                destination
++            }
++        }
++        val router = FakeNavigationRouter()
++        val vm = vm(
++            expiredPlan(),
++            mockk { coEvery { this@mockk() } returns sdk },
++            router = router,
++            transport = transport,
++        )
++        val observer = launch { vm.state.collect {} }
++        runCurrent()
++        val button = checkNotNull(vm.state.value.content).onContinue
++        button()
++        runCurrent()
++        kotlin.test.assertTrue(vm.state.value.isLoading)
++        coVerify(exactly = 1) { sdk.restartCurrentMigrationStep() }
++        button()
++        runCurrent()
++        finish.complete(Unit)
++        advanceUntilIdle()
++        coVerify(exactly = 1) { sdk.restartCurrentMigrationStep() }
++        assertEquals(listOf(destination), router.replacedRoutes)
++        observer.cancel()
 +    }
 +
 +    @Test
@@ -18313,12 +18372,12 @@ index 60f75827b..38429d6bf 100644
 +        assertEquals(null, vm.state.value.content)
 +        checkNotNull(vm.state.value.error)
 +        collector.cancel()
-@@ -235,0 +408,2 @@ class MigrationTransferInvalidVMTest {
+@@ -235,0 +454,2 @@ class MigrationTransferInvalidVMTest {
 +        walletWrites: WalletWriteAccess = WalletWriteAccess(),
 +        transport: GetMigrationPrivacyOrReviewDestinationUseCase = mockk(relaxed = true),
-@@ -243,0 +418 @@ class MigrationTransferInvalidVMTest {
+@@ -243,0 +464 @@ class MigrationTransferInvalidVMTest {
 +                every { isSelected } returns true
-@@ -245,3 +420,14 @@ class MigrationTransferInvalidVMTest {
+@@ -245,3 +466,14 @@ class MigrationTransferInvalidVMTest {
 -        val getSelectedWalletAccount =
 -            mockk<GetSelectedWalletAccountUseCase> {
 -                coEvery { this@mockk() } returns walletAccount
@@ -18336,15 +18395,15 @@ index 60f75827b..38429d6bf 100644
 +        val drive = mockk<MigrationDriveOnce>(relaxed = true) {
 +            coEvery { withIdleDrive<MigrationRestartOutcome?>(any()) } coAnswers {
 +                firstArg<suspend () -> MigrationRestartOutcome?>()()
-@@ -248,0 +435 @@ class MigrationTransferInvalidVMTest {
+@@ -248,0 +481 @@ class MigrationTransferInvalidVMTest {
 +        }
-@@ -250,2 +437,3 @@ class MigrationTransferInvalidVMTest {
+@@ -250,2 +483,3 @@ class MigrationTransferInvalidVMTest {
 -            getOrchardMigrationSdk = getOrchardMigrationSdk,
 -            getSelectedWalletAccount = getSelectedWalletAccount,
 +            chooseTransport = transport,
 +            getOrchardMigrationSdk = sdkLookup,
 +            writes = MigrationWalletWrites(accountDataSource, sdkLookup, walletWrites, drive),
-@@ -254 +442 @@ class MigrationTransferInvalidVMTest {
+@@ -254 +488 @@ class MigrationTransferInvalidVMTest {
 -                    coEvery { this@mockk(null) } returns snapshot
 +                    coEvery { this@mockk(owner) } returns snapshot
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneNavigationTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneNavigationTest.kt

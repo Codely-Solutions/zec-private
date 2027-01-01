@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import co.electriccoin.zcash.ui.common.model.LceContent
+import co.electriccoin.zcash.ui.common.model.guardLoading
 import co.electriccoin.zcash.ui.design.R as DesignR
 import kotlin.time.Clock
 
@@ -110,7 +111,7 @@ class MigrationTransferInvalidVM(
             totalCount = info.snapshot.totalCount,
             remainingCount = info.affected.size,
             invalidRange = info.affected.toMigrationRangeText()?.let { stringRes(it) },
-            onContinue = { onContinue(info) },
+            onContinue = { restartLce.guardLoading { onContinue(info) } },
             onBack = ::onBack,
         )
     }
@@ -137,10 +138,7 @@ class MigrationTransferInvalidVM(
                 return@execute
             }
             if (writes.currentAccount(owner) == null) return@execute
-            // restartCurrentMigrationStep()'s own doc requires its returned schedule to go through the
-            // normal user confirmation flow rather than being discarded — hand it to MigrationReviewVM
-            // instead of letting it independently re-propose (see RestartMigrationScheduleRepository's
-            // doc for why this is a separate slot from the Keystone sign/scan hand-off).
+            // Review the replacement returned by the SDK before signing.
             when (outcome) {
                 is MigrationRestartOutcome.Replanned -> openReplannedSchedule(owner)
 

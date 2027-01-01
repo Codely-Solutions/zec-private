@@ -363,6 +363,52 @@ class MigrationTransferInvalidVMTest {
     }
 
     @Test
+    fun secondTapKeepsTheOriginalReplanAndRoute() = runTest {
+        val finish = CompletableDeferred<Unit>()
+        var replaced = false
+        val sdk = mockk<OrchardMigrationSdk> {
+            coEvery { getMigrationStateUnreconciled() } coAnswers {
+                if (replaced) MigrationState.NotStarted
+                else MigrationState.RequiresAttention(AttentionReason.TransferExpired)
+            }
+            coEvery { getMigrationTransferStates() } returns livePlan()
+            coEvery { restartCurrentMigrationStep() } coAnswers {
+                finish.await()
+                replaced = true
+                MigrationRestartOutcome.Replanned(mockk<MigrationSchedule>())
+            }
+        }
+        val destination = Any()
+        val transport = mockk<GetMigrationPrivacyOrReviewDestinationUseCase> {
+            coEvery { this@mockk(any(), any(), any()) } coAnswers {
+                kotlinx.coroutines.yield()
+                destination
+            }
+        }
+        val router = FakeNavigationRouter()
+        val vm = vm(
+            expiredPlan(),
+            mockk { coEvery { this@mockk() } returns sdk },
+            router = router,
+            transport = transport,
+        )
+        val observer = launch { vm.state.collect {} }
+        runCurrent()
+        val button = checkNotNull(vm.state.value.content).onContinue
+        button()
+        runCurrent()
+        kotlin.test.assertTrue(vm.state.value.isLoading)
+        coVerify(exactly = 1) { sdk.restartCurrentMigrationStep() }
+        button()
+        runCurrent()
+        finish.complete(Unit)
+        advanceUntilIdle()
+        coVerify(exactly = 1) { sdk.restartCurrentMigrationStep() }
+        assertEquals(listOf(destination), router.replacedRoutes)
+        observer.cancel()
+    }
+
+    @Test
     fun resetDrainsAnAdmittedReplanAndSuppressesItsLateNavigation() = runTest {
         val started = CompletableDeferred<Unit>()
         val finish = CompletableDeferred<Unit>()
