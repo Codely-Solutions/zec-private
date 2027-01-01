@@ -111,6 +111,7 @@ class SpanishWalletActionsTest {
         compose.onNodeWithText("Versión 1.0.0").assertIsDisplayed()
         compose.onNodeWithContentDescription("Versión 1.0.0", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithText("ZEC Private 1.2.3 ya está disponible").assertIsDisplayed()
+        compose.onNodeWithText("descarga zec-private-latest.apk", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Ver versión en GitHub").assertIsDisplayed().performClick()
         compose.onNodeWithText("Buscar actualizaciones").performClick()
         assertEquals(listOf("release", "check"), events)

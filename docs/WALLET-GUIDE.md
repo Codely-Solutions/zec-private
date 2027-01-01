@@ -2,7 +2,7 @@
 
 ## Installation and updates
 
-Download the APK and `SHA256SUMS` from [Releases](https://github.com/Codely-Solutions/zec-private/releases). Releases support ARM64 devices running Android 8.1 or later. Install updates over the existing app; avoid uninstalling or clearing its data without securing your recovery phrase and birthday.
+On an ARM64 device running Android 8.1 or later, open the latest [release](https://github.com/Codely-Solutions/zec-private/releases/latest). Under **Assets**, download `zec-private-latest.apk` and `SHA256SUMS`. After verification, open the APK and choose **Update** if the wallet is installed. Keep the existing app and its data. Uninstalling or clearing data can cost you access to your funds without your recovery phrase and wallet birthday. If Android refuses the update, check the package and signer below before trying again.
 
 Releases 17–18 may fail their in-app update check after the repository moved to Codely-Solutions. Use Obtainium or the Releases link above for the next update; install it over the existing app.
 

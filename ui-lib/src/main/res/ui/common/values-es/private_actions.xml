@@ -46,6 +46,7 @@
     <string name="private_updates_checking">Buscando…</string>
     <string name="private_updates_available">ZEC Private %1$s ya está disponible</string>
     <string name="private_updates_view">Ver actualización</string>
+    <string name="private_updates_install">En GitHub, descarga %1$s en Assets. Abre el archivo y elige Actualizar para conservar los datos de tu billetera.</string>
     <string name="private_updates_github">Ver versión en GitHub</string>
     <string name="private_updates_dismiss">Cerrar</string>
     <string name="private_updates_current">Tienes la última versión</string>

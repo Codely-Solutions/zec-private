@@ -16,7 +16,9 @@ Independent swap-price checks send public market and pool identifiers to exchang
 
 **Currency Conversion** checks the ZEC price over Tor even when Tor Protection is off. The standard build uses the wallet SDK for USD prices. Builds configured with CoinMarketCap also query it over Tor. Enabling conversion leaves the route for other wallet traffic unchanged.
 
-Opening a browser or sharing data hands it to the application you select, under that application's policies.
+While the wallet is open, it checks GitHub for updates up to once a day. You can also check from **About**. The request identifies ZEC Private and follows your Tor setting. On a direct connection, GitHub can see your IP address.
+
+When you open a transaction in a block explorer, your browser sends the transaction ID to that site. The browser uses its own connection settings. Apps you share data with can keep a copy.
 
 ## Sharing diagnostics
 

@@ -37,6 +37,10 @@ internal fun AppUpdateContent(
             current -> Text(stringResource(R.string.private_updates_current))
         }
         if (availableTag != null) {
+            Text(
+                text = stringResource(R.string.private_updates_install, APK_NAME),
+                style = MaterialTheme.typography.bodyMedium
+            )
             ZashiButton(text = stringResource(R.string.private_updates_github), onClick = onOpenRelease)
         }
         ZashiTextButton(onClick = onCheck, enabled = !checking) {

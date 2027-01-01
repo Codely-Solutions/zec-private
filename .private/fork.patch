@@ -2224,10 +2224,10 @@ index 000000000..f7accb18e
 +Foundation runtime changes invalidate both real wallet and quote evidence. Fingerprints remain conservative across the complete runtime graph. Unit tests cover precision, flow incompatibility, stale publication, fee calculations and synthetic legacy persistence. Required real testnet and unfunded production quote acceptance remain separate. Production artifacts are promoted after acceptance without rebuilding; signing secrets remain outside build jobs.
 diff --git a/docs/PRIVACY.md b/docs/PRIVACY.md
 new file mode 100644
-index 000000000..5b950ae0c
+index 000000000..bb1fc20e4
 --- /dev/null
 +++ b/docs/PRIVACY.md
-@@ -0,0 +1,25 @@
+@@ -0,0 +1,27 @@
 +# ZEC Private privacy: shielded Zcash and Tor
 +
 +Software-wallet keys and databases are stored on your device. Keep your recovery information secure. The FOSS release does not enable Firebase collection.
@@ -2246,7 +2246,9 @@ index 000000000..5b950ae0c
 +
 +**Currency Conversion** checks the ZEC price over Tor even when Tor Protection is off. The standard build uses the wallet SDK for USD prices. Builds configured with CoinMarketCap also query it over Tor. Enabling conversion leaves the route for other wallet traffic unchanged.
 +
-+Opening a browser or sharing data hands it to the application you select, under that application's policies.
++While the wallet is open, it checks GitHub for updates up to once a day. You can also check from **About**. The request identifies ZEC Private and follows your Tor setting. On a direct connection, GitHub can see your IP address.
++
++When you open a transaction in a block explorer, your browser sends the transaction ID to that site. The browser uses its own connection settings. Apps you share data with can keep a copy.
 +
 +## Sharing diagnostics
 +
@@ -2291,7 +2293,7 @@ index 000000000..3a82cb929
 +See the [wallet guide](WALLET-GUIDE.md) for instructions and [privacy](PRIVACY.md) before sharing diagnostics.
 diff --git a/docs/WALLET-GUIDE.md b/docs/WALLET-GUIDE.md
 new file mode 100644
-index 000000000..3faf074af
+index 000000000..f2d25688e
 --- /dev/null
 +++ b/docs/WALLET-GUIDE.md
 @@ -0,0 +1,134 @@
@@ -2299,7 +2301,7 @@ index 000000000..3faf074af
 +
 +## Installation and updates
 +
-+Download the APK and `SHA256SUMS` from [Releases](https://github.com/Codely-Solutions/zec-private/releases). Releases support ARM64 devices running Android 8.1 or later. Install updates over the existing app; avoid uninstalling or clearing its data without securing your recovery phrase and birthday.
++On an ARM64 device running Android 8.1 or later, open the latest [release](https://github.com/Codely-Solutions/zec-private/releases/latest). Under **Assets**, download `zec-private-latest.apk` and `SHA256SUMS`. After verification, open the APK and choose **Update** if the wallet is installed. Keep the existing app and its data. Uninstalling or clearing data can cost you access to your funds without your recovery phrase and wallet birthday. If Android refuses the update, check the package and signer below before trying again.
 +
 +Releases 17–18 may fail their in-app update check after the repository moved to Codely-Solutions. Use Obtainium or the Releases link above for the next update; install it over the existing app.
 +
@@ -107206,10 +107208,10 @@ index 000000000..7017cd978
 +    "https://github.com/Codely-Solutions/zec-private/blob/main/docs/WALLET-GUIDE.md#automatic-updates"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateContent.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateContent.kt
 new file mode 100644
-index 000000000..f749333c5
+index 000000000..a941d5cab
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateContent.kt
-@@ -0,0 +1,63 @@
+@@ -0,0 +1,67 @@
 +package co.electriccoin.zcash.ui.screen.updates
 +
 +import androidx.compose.foundation.layout.Arrangement
@@ -107249,6 +107251,10 @@ index 000000000..f749333c5
 +            current -> Text(stringResource(R.string.private_updates_current))
 +        }
 +        if (availableTag != null) {
++            Text(
++                text = stringResource(R.string.private_updates_install, APK_NAME),
++                style = MaterialTheme.typography.bodyMedium
++            )
 +            ZashiButton(text = stringResource(R.string.private_updates_github), onClick = onOpenRelease)
 +        }
 +        ZashiTextButton(onClick = onCheck, enabled = !checking) {
@@ -111244,10 +111250,10 @@ Kk$Jm+-+us)Rn*`B
 
 diff --git a/ui-lib/src/main/res/ui/common/values-es/private_actions.xml b/ui-lib/src/main/res/ui/common/values-es/private_actions.xml
 new file mode 100644
-index 000000000..877cd8b57
+index 000000000..c93df820e
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values-es/private_actions.xml
-@@ -0,0 +1,66 @@
+@@ -0,0 +1,67 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <string name="authentication_unavailable_remedy">Autenticación no disponible. Revisa el bloqueo de pantalla en los ajustes de Android y vuelve a intentarlo.</string>
@@ -111296,6 +111302,7 @@ index 000000000..877cd8b57
 +    <string name="private_updates_checking">Buscando…</string>
 +    <string name="private_updates_available">ZEC Private %1$s ya está disponible</string>
 +    <string name="private_updates_view">Ver actualización</string>
++    <string name="private_updates_install">En GitHub, descarga %1$s en Assets. Abre el archivo y elige Actualizar para conservar los datos de tu billetera.</string>
 +    <string name="private_updates_github">Ver versión en GitHub</string>
 +    <string name="private_updates_dismiss">Cerrar</string>
 +    <string name="private_updates_current">Tienes la última versión</string>
@@ -113701,10 +113708,10 @@ index 000000000..f553caa24
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/non_translatable/values/private_strings.xml b/ui-lib/src/main/res/ui/non_translatable/values/private_strings.xml
 new file mode 100644
-index 000000000..6a8ae38c4
+index 000000000..f29b07140
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/non_translatable/values/private_strings.xml
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,61 @@
 +<resources>
 +    <string name="private_wallet_transaction_fee">Zcash network fee</string>
 +    <string name="private_provider_costs">NEAR platform fee</string>
@@ -113750,6 +113757,7 @@ index 000000000..6a8ae38c4
 +    <string name="private_updates_checking">Checking…</string>
 +    <string name="private_updates_available">ZEC Private %1$s is available</string>
 +    <string name="private_updates_view">View update</string>
++    <string name="private_updates_install">On GitHub, download %1$s under Assets. Open it and choose Update to keep your wallet data.</string>
 +    <string name="private_updates_github">View release on GitHub</string>
 +    <string name="private_updates_dismiss">Dismiss</string>
 +    <string name="private_updates_current">You’re up to date</string>
@@ -116024,10 +116032,10 @@ index 000000000..ea311b496
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/SpanishWalletActionsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/SpanishWalletActionsTest.kt
 new file mode 100644
-index 000000000..28619b68c
+index 000000000..5512efb8a
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/SpanishWalletActionsTest.kt
-@@ -0,0 +1,140 @@
+@@ -0,0 +1,141 @@
 +package co.electriccoin.zcash.ui
 +
 +import androidx.compose.foundation.rememberScrollState
@@ -116141,6 +116149,7 @@ index 000000000..28619b68c
 +        compose.onNodeWithText("Versión 1.0.0").assertIsDisplayed()
 +        compose.onNodeWithContentDescription("Versión 1.0.0", useUnmergedTree = true).assertDoesNotExist()
 +        compose.onNodeWithText("ZEC Private 1.2.3 ya está disponible").assertIsDisplayed()
++        compose.onNodeWithText("descarga zec-private-latest.apk", substring = true).assertIsDisplayed()
 +        compose.onNodeWithText("Ver versión en GitHub").assertIsDisplayed().performClick()
 +        compose.onNodeWithText("Buscar actualizaciones").performClick()
 +        assertEquals(listOf("release", "check"), events)
