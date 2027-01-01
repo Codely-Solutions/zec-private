@@ -12,10 +12,13 @@ LAST_LEGACY_REVISION = 54
 PRODUCT_NAME = rb'^ZCASH_VERSION_NAME=([^\r\n]*)(?=\r?$)'
 
 
-def matches_updater_code(body, code):
+def version_lines(body):
     # Kotlin lineSequence accepts CR, LF and CRLF only.
-    lines = re.split(r'\r\n?|\n', body or '')
-    return [line for line in lines if line.startswith('Android versionCode:')] == [f'Android versionCode: {code}']
+    return [line for line in re.split(r'\r\n?|\n', body or '') if line.startswith('Android versionCode:')]
+
+
+def matches_updater_code(body, code):
+    return version_lines(body) == [f'Android versionCode: {code}']
 
 
 def public_checksum(digest):
@@ -50,7 +53,8 @@ def wallet_release_versions(pages):
         match = re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+-private\.([1-9][0-9]*)', release['tag_name'])
         if not match:
             continue
-        codes = re.findall(r'^Android versionCode: ([1-9][0-9]*)[ \t]*\r?$', release.get('body') or '', re.M)
+        codes = [m[1] for line in version_lines(release.get('body'))
+                 if (m := re.fullmatch(r'Android versionCode: ([1-9][0-9]*)[ \t]*', line))]
         require(len(codes) <= 1, 'Ambiguous published Android versionCode')
         versions.append((int(match[1]), int(codes[0]) if codes else 0))
     return versions

@@ -5,6 +5,25 @@ from unittest.mock import patch
 from tor_differential_driver import fetch_baseline
 
 class FixtureDownloadTests(unittest.TestCase):
+    def test_preservation_checks_the_exact_version_before_artifact_lookup(self):
+        import json
+        import os
+        import preserve_upgrade_fixture as fixture
+        pair = dict(candidate_version_code=3234073, artifact_id=1)
+        line = 'Android versionCode: 3234073'
+        with (patch.dict(os.environ, {'CODEX_GUARD_OUTPUT': '.'}),
+              patch('hosted_fixture.recorded_pair', return_value=({}, pair)),
+              patch.object(fixture, 'gh') as gh,
+              patch.object(fixture, 'api', side_effect=RuntimeError('artifact lookup')) as api):
+            for body in (line+'0', line+'\n'+line, line+'\u2028More'):
+                gh.return_value = json.dumps(dict(isDraft=False, body=body))
+                with self.assertRaisesRegex(ValueError, 'Published matching'):
+                    fixture.preserve('v1.2.0-private.64')
+            api.assert_not_called()
+            gh.return_value = json.dumps(dict(isDraft=False, body='Notes\r'+line+'\r'))
+            with self.assertRaisesRegex(RuntimeError, 'artifact lookup'):
+                fixture.preserve('v1.2.0-private.64')
+
     def archive(self):
         data=io.BytesIO()
         with zipfile.ZipFile(data,'w') as z:

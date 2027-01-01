@@ -65,11 +65,12 @@ def write_seedless_pair(fixture, payloads, source):
 
 def preserve(tag):
     from hosted_fixture import recorded_pair
+    from release_metadata import matches_updater_code
 
     out = Path(os.environ['CODEX_GUARD_OUTPUT']).resolve()
     evidence, core = recorded_pair(tag, ROOT)
     release = json.loads(gh('release', 'view', tag, '--repo', REPO, '--json', 'isDraft,body,assets'))
-    if release['isDraft'] or 'Android versionCode: ' + str(core['candidate_version_code']) not in release['body']:
+    if release['isDraft'] or not matches_updater_code(release['body'], core['candidate_version_code']):
         raise ValueError('Published matching wallet release required')
     live = api('actions/artifacts/' + str(core['artifact_id']))
     if not artifact_matches_pair(live, core):

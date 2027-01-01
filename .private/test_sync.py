@@ -106,6 +106,13 @@ class SyncTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'outside reviewed bounds'):
             next_release_version(versions, 999, 3234021, 1)
 
+    def test_version_history_includes_cr_only_notes_and_legacy_spaces(self):
+        from release_metadata import wallet_release_versions
+        item = dict(tag_name='v1.2.0-private.64', body='Notes\rAndroid versionCode: 3234073 \t\r')
+        self.assertEqual(wallet_release_versions([[item]]), [(64, 3234073)])
+        with self.assertRaisesRegex(ValueError, 'Ambiguous'):
+            wallet_release_versions([[dict(item, body=item['body'] * 2)]])
+
     def test_reviewed_replacement_skips_reserved_versions(self):
         from release_inputs import replacement_version
 
