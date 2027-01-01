@@ -371,7 +371,7 @@ internal class GiftCardDataSourceImplTest : GiftCardFixture() {
         }
 
     @Test
-    fun aRedeemerThatCannotBeReplacedLeavesTheCardWithItsRedeemer() =
+    fun aFailedReplacementNeverReportsTheOldWalletAsEmpty() =
         runTest {
             val dataSource = dataSource(this)
             val handle = dataSource.parse(LINK).summary.handle
@@ -383,7 +383,18 @@ internal class GiftCardDataSourceImplTest : GiftCardFixture() {
 
             coVerify(exactly = 0) { redeemer.close() }
             coEvery { redeemer.check() } returns GiftCardRedeemer.Status.Empty
-            assertEquals(GiftCardStatus.Empty, dataSource.check(handle))
+            assertFailsWith<GiftCardException.CheckFailed> { dataSource.check(handle) }
+            coVerify(exactly = 0) { redeemer.check() }
+            assertFailsWith<GiftCardException.NotChecked> { dataSource.redeem(handle, allowedDestination) }
+            coVerify(exactly = 1) { redeemer.redeem(any(), any(), any()) }
+
+            coEvery { isTorEnabledStorageProvider.get() } returns true
+            val balance =
+                GiftCardRedeemer.Balance(total = Zatoshi(300), spendable = Zatoshi(200), pending = Zatoshi(100))
+            coEvery { replacementRedeemer.check() } returns GiftCardRedeemer.Status.Ready(balance, fee = Zatoshi(150))
+            assertEquals(GiftCardStatus.Ready(Zatoshi(200), Zatoshi(50)), dataSource.check(handle))
+            coVerify(exactly = 1) { redeemer.close() }
+            verify(exactly = 0) { parsedCard.wipe() }
         }
 
     @Test
@@ -396,6 +407,10 @@ internal class GiftCardDataSourceImplTest : GiftCardFixture() {
 
             assertFailsWith<CancellationException> { dataSource.redeem(handle, allowedDestination) }
             assertEquals(1, newRedeemerCalls)
+            coEvery { isTorEnabledStorageProvider.get() } returns true
+            coEvery { replacementRedeemer.check() } returns GiftCardRedeemer.Status.Empty
+            assertEquals(GiftCardStatus.Empty, dataSource.check(handle))
+            coVerify(exactly = 0) { redeemer.check() }
         }
 
     @Test

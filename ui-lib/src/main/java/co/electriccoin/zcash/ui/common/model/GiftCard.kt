@@ -126,8 +126,7 @@ sealed class GiftCardException(
 
     /**
      * The redemption failed once its transaction may already have been created: the network did not accept it, or
-     * creating or submitting it failed. The card has been reset: a new check reports its true state, and the
-     * redemption can be attempted again.
+     * creating or submitting it failed. Check with a fresh redeemer before offering another attempt.
      */
     class SubmitFailed(
         cause: Throwable? = null

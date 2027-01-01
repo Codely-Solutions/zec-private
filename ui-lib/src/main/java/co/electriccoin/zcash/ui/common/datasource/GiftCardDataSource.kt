@@ -80,7 +80,7 @@ interface GiftCardDataSource {
      * @throws GiftCardException.NothingToRedeem when the card holds nothing spendable above the fee
      * @throws GiftCardException.InUse when another redemption of the same card is still using its wallet
      * @throws GiftCardException.SubmitFailed when the network did not accept the redemption, or creating or
-     * submitting it failed in any other way; the card is reset so that the next check sees its true state
+     * submitting it failed in any other way. A fresh redeemer must check the card before another attempt.
      */
     suspend fun redeem(
         handle: GiftCardHandle,
@@ -210,6 +210,10 @@ class GiftCardDataSourceImpl(
 
     override suspend fun check(handle: GiftCardHandle): GiftCardStatus {
         val held = held(handle)
+        if (held.needsReplacement) {
+            replaceRedeemer(handle, held)
+            if (held.needsReplacement) throw GiftCardException.CheckFailed()
+        }
         held.priorClose?.join()
         requireRoute(held.endpoint)
         val status =
@@ -249,6 +253,7 @@ class GiftCardDataSourceImpl(
         toAddress: GiftDestination
     ): GiftCardRedemption {
         val held = held(handle)
+        if (held.needsReplacement) throw GiftCardException.NotChecked()
         held.priorClose?.join()
         val recipient = RecipientAddress.new(toAddress.address, held.network)
         val memo = redeemMemo(label = application.getString(R.string.redeemGift_memo), message = held.card.description)
@@ -354,15 +359,16 @@ class GiftCardDataSourceImpl(
     /**
      * Drops the card wallet that holds an unsubmitted redemption and starts over with a fresh redeemer for the same
      * card, without wiping it, per the SDK contract, so that the next check sees the card's true state. Does nothing
-     * for a card closed meanwhile, whose redeemer is already being closed. A fresh redeemer that cannot be created
-     * leaves the old one in place, after logging.
+     * for a card closed meanwhile. Retain a failed wallet only for cleanup until replacement succeeds.
      */
     @Suppress("TooGenericExceptionCaught")
     private suspend fun replaceRedeemer(
         handle: GiftCardHandle,
         held: HeldCard
     ) {
+        held.needsReplacement = true
         try {
+            requireRoute(held.endpoint)
             val isTorEnabled = isTorEnabledStorageProvider.get() == true
             synchronized(lock) {
                 if (cards[handle] !== held) return
@@ -370,6 +376,7 @@ class GiftCardDataSourceImpl(
                 closeLocked(held.redeemer, held.network, wipe = null)
                 held.priorClose = closeJobs[fresh.alias]
                 held.redeemer = fresh
+                held.needsReplacement = false
             }
         } catch (e: CancellationException) {
             throw e
@@ -422,6 +429,9 @@ class GiftCardDataSourceImpl(
         /** A close of this card's alias that must finish before [redeemer] touches the card wallet. */
         @Volatile
         var priorClose: Job? = null
+
+        @Volatile
+        var needsReplacement = false
     }
 }
 

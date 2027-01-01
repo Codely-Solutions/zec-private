@@ -53694,7 +53694,7 @@ index 107ae9fdd..40d408dc6 100644
 +private fun List<AddressBookContact>.requireNewRecipient(replacement: AddressBookContact) {
 +    if (any { it.matchesRecipient(replacement.address, replacement.chain) }) throw DuplicateContactRecipient()
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/GiftCardDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/GiftCardDataSource.kt
-index cd30d81f4..6bdb75c8f 100644
+index cd30d81f4..92b41fc09 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/GiftCardDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/GiftCardDataSource.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -53715,6 +53715,9 @@ index cd30d81f4..6bdb75c8f 100644
 @@ -44,0 +53,2 @@ interface GiftCardDataSource {
 +    fun permitsModeChange(): Boolean = false
 +
+@@ -73 +83 @@ interface GiftCardDataSource {
+-     * submitting it failed in any other way; the card is reset so that the next check sees its true state
++     * submitting it failed in any other way. A fresh redeemer must check the card before another attempt.
 @@ -77 +87 @@ interface GiftCardDataSource {
 -        toAddress: String
 +        toAddress: GiftDestination
@@ -53753,26 +53756,33 @@ index cd30d81f4..6bdb75c8f 100644
 @@ -169 +198 @@ class GiftCardDataSourceImpl(
 -        return ParsedGiftCard(
 +        ParsedGiftCard(
-@@ -184,0 +214 @@ class GiftCardDataSourceImpl(
+@@ -183,0 +213,4 @@ class GiftCardDataSourceImpl(
++        if (held.needsReplacement) {
++            replaceRedeemer(handle, held)
++            if (held.needsReplacement) throw GiftCardException.CheckFailed()
++        }
+@@ -184,0 +218 @@ class GiftCardDataSourceImpl(
 +        requireRoute(held.endpoint)
-@@ -219 +249 @@ class GiftCardDataSourceImpl(
+@@ -219 +253 @@ class GiftCardDataSourceImpl(
 -        toAddress: String
 +        toAddress: GiftDestination
-@@ -223 +253 @@ class GiftCardDataSourceImpl(
+@@ -221,0 +256 @@ class GiftCardDataSourceImpl(
++        if (held.needsReplacement) throw GiftCardException.NotChecked()
+@@ -223 +258 @@ class GiftCardDataSourceImpl(
 -        val recipient = RecipientAddress.new(toAddress, held.network)
 +        val recipient = RecipientAddress.new(toAddress.address, held.network)
-@@ -224,0 +255,4 @@ class GiftCardDataSourceImpl(
+@@ -224,0 +260,4 @@ class GiftCardDataSourceImpl(
 +        requireRoute(held.endpoint)
 +        val engine = synchronizerProvider.synchronizer.value
 +        // A refusal before SDK entry must not replace the redeemer or cancel an admitted transaction.
 +        if (!toAddress.permits()) throw GiftCardException.DestinationUnavailable()
-@@ -227 +261 @@ class GiftCardDataSourceImpl(
+@@ -227 +266 @@ class GiftCardDataSourceImpl(
 -                held.redeemer.redeem(recipient, memo, synchronizerProvider.synchronizer.value)
 +                held.redeemer.redeem(recipient, memo, engine)
-@@ -259 +293 @@ class GiftCardDataSourceImpl(
+@@ -259 +298 @@ class GiftCardDataSourceImpl(
 -            cards.remove(handle)?.let { closeLocked(it.redeemer, wipe = it.card) }
 +            cards.remove(handle)?.let { closeLocked(it.redeemer, it.network, wipe = it.card) }
-@@ -262,0 +297,19 @@ class GiftCardDataSourceImpl(
+@@ -262,0 +302,19 @@ class GiftCardDataSourceImpl(
 +    override suspend fun awaitPendingCloses() {
 +        val erased = withTimeoutOrNull(30.seconds) {
 +            synchronized(lock) { closeJobs.values.toList() }.joinAll()
@@ -53792,15 +53802,15 @@ index cd30d81f4..6bdb75c8f 100644
 +        if (erased != true) throw GiftWalletRestartRequiredException()
 +    }
 +
-@@ -271,0 +325,4 @@ class GiftCardDataSourceImpl(
+@@ -271,0 +330,4 @@ class GiftCardDataSourceImpl(
 +    private suspend fun requireRoute(endpoint: LightWalletEndpoint) {
 +        if (!WalletRelay.canValidate(endpoint)) throw GiftCardException.CheckFailed()
 +    }
 +
-@@ -279 +336 @@ class GiftCardDataSourceImpl(
+@@ -279 +341 @@ class GiftCardDataSourceImpl(
 -    private suspend fun newRedeemer(
 +    private fun newRedeemer(
-@@ -282,4 +339,4 @@ class GiftCardDataSourceImpl(
+@@ -282,4 +344,4 @@ class GiftCardDataSourceImpl(
 -        endpoint: LightWalletEndpoint
 -    ): GiftCardRedeemer {
 -        val isTorEnabled = isTorEnabledStorageProvider.get() == true
@@ -53809,9 +53819,13 @@ index cd30d81f4..6bdb75c8f 100644
 +        isTorEnabled: Boolean
 +    ): GiftCardRedeemer =
 +        try {
-@@ -296 +352,0 @@ class GiftCardDataSourceImpl(
+@@ -296 +357,0 @@ class GiftCardDataSourceImpl(
 -    }
-@@ -309,8 +365,8 @@ class GiftCardDataSourceImpl(
+@@ -301,2 +362 @@ class GiftCardDataSourceImpl(
+-     * for a card closed meanwhile, whose redeemer is already being closed. A fresh redeemer that cannot be created
+-     * leaves the old one in place, after logging.
++     * for a card closed meanwhile. Retain a failed wallet only for cleanup until replacement succeeds.
+@@ -309,8 +369,11 @@ class GiftCardDataSourceImpl(
 -        val fresh =
 -            try {
 -                newRedeemer(held.card, held.network, held.endpoint)
@@ -53820,7 +53834,9 @@ index cd30d81f4..6bdb75c8f 100644
 -            } catch (e: Exception) {
 -                Twig.error { "Replacing a gift card redeemer failed: ${e::class.simpleName}" }
 -                return
++        held.needsReplacement = true
 +        try {
++            requireRoute(held.endpoint)
 +            val isTorEnabled = isTorEnabledStorageProvider.get() == true
 +            synchronized(lock) {
 +                if (cards[handle] !== held) return
@@ -53828,7 +53844,8 @@ index cd30d81f4..6bdb75c8f 100644
 +                closeLocked(held.redeemer, held.network, wipe = null)
 +                held.priorClose = closeJobs[fresh.alias]
 +                held.redeemer = fresh
-@@ -318,5 +374,4 @@ class GiftCardDataSourceImpl(
++                held.needsReplacement = false
+@@ -318,5 +381,4 @@ class GiftCardDataSourceImpl(
 -        synchronized(lock) {
 -            if (cards[handle] !== held) return
 -            closeLocked(held.redeemer, wipe = null)
@@ -53838,20 +53855,24 @@ index cd30d81f4..6bdb75c8f 100644
 +            throw e
 +        } catch (e: Exception) {
 +            Twig.error { "Replacing a gift card redeemer failed: ${e::class.simpleName}" }
-@@ -332,0 +388 @@ class GiftCardDataSourceImpl(
+@@ -332,0 +395 @@ class GiftCardDataSourceImpl(
 +        network: ZcashNetwork,
-@@ -335,0 +392 @@ class GiftCardDataSourceImpl(
+@@ -335,0 +399 @@ class GiftCardDataSourceImpl(
 +        closedWallets += StoredCardWallet(network, alias)
-@@ -341 +398,5 @@ class GiftCardDataSourceImpl(
+@@ -341 +405,5 @@ class GiftCardDataSourceImpl(
 -                    redeemer.close()
 +                    val closed = withTimeoutOrNull(28.seconds) {
 +                        redeemer.close()
 +                        true
 +                    }
 +                    if (closed != true) throw GiftWalletRestartRequiredException()
-@@ -342,0 +404 @@ class GiftCardDataSourceImpl(
+@@ -342,0 +411 @@ class GiftCardDataSourceImpl(
 +                    synchronized(lock) { closeFailed = true }
-@@ -365,0 +428,2 @@ class GiftCardDataSourceImpl(
+@@ -362,0 +432,3 @@ class GiftCardDataSourceImpl(
++
++        @Volatile
++        var needsReplacement = false
+@@ -365,0 +438,2 @@ class GiftCardDataSourceImpl(
 +internal class GiftWalletRestartRequiredException : IllegalStateException("Gift card wallet close requires a restart")
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MessageAvailabilityDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MessageAvailabilityDataSource.kt
@@ -56314,30 +56335,34 @@ index 556528102..f3dab5fa7 100644
 +    val canRefresh get() = isAvailable && !isLoading
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/GiftCard.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/GiftCard.kt
-index 1c4960ba2..6f481bbeb 100644
+index 1c4960ba2..e023a048c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/GiftCard.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/GiftCard.kt
 @@ -80,0 +81,2 @@ sealed class GiftCardException(
 +    class DestinationUnavailable : GiftCardException("Gift destination unavailable")
 +
-@@ -165,2 +167,2 @@ sealed interface GiftCardPhase {
+@@ -127,2 +129 @@ sealed class GiftCardException(
+-     * creating or submitting it failed. The card has been reset: a new check reports its true state, and the
+-     * redemption can be attempted again.
++     * creating or submitting it failed. Check with a fresh redeemer before offering another attempt.
+@@ -165,2 +166,2 @@ sealed interface GiftCardPhase {
 -    /** The card can be redeemed now. */
 -    data class Ready(
 +    /** Each check has its own identity, even when the amount matches the previous offer. */
 +    class Ready(
-@@ -178 +180,2 @@ sealed interface GiftCardPhase {
+@@ -178 +179,2 @@ sealed interface GiftCardPhase {
 -        val isRechecking: Boolean = false
 +        val isRechecking: Boolean = false,
 +        val refreshFailed: Boolean = false,
-@@ -191 +194,2 @@ sealed interface GiftCardPhase {
+@@ -191 +193,2 @@ sealed interface GiftCardPhase {
 -        val isRechecking: Boolean = false
 +        val isRechecking: Boolean = false,
 +        val refreshFailed: Boolean = false,
-@@ -228,0 +233,3 @@ enum class GiftCardFailure(
+@@ -228,0 +232,3 @@ enum class GiftCardFailure(
 +    /** The destination was lost before the SDK could start the redemption. */
 +    DESTINATION_UNAVAILABLE(isRetryable = true),
 +
-@@ -231,0 +239,3 @@ enum class GiftCardFailure(
+@@ -231,0 +238,3 @@ enum class GiftCardFailure(
 +
 +/** An Orchard receiver and the account and unlock checks required up to SDK admission. */
 +class GiftDestination(val address: String, val permits: () -> Boolean)
@@ -119711,7 +119736,7 @@ index 000000000..35aff5247
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/GiftCardDataSourceImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/GiftCardDataSourceImplTest.kt
-index e40bbf794..6c91a1f4a 100644
+index e40bbf794..19b63573b 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/GiftCardDataSourceImplTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/GiftCardDataSourceImplTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -119812,77 +119837,99 @@ index e40bbf794..6c91a1f4a 100644
 @@ -319 +366 @@ class GiftCardDataSourceImplTest {
 -            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, ADDRESS) }
 +            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, allowedDestination) }
+@@ -327 +374 @@ class GiftCardDataSourceImplTest {
+-    fun aRedeemerThatCannotBeReplacedLeavesTheCardWithItsRedeemer() =
++    fun aFailedReplacementNeverReportsTheOldWalletAsEmpty() =
 @@ -334 +381 @@ class GiftCardDataSourceImplTest {
 -            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, ADDRESS) }
 +            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, allowedDestination) }
-@@ -350 +397 @@ class GiftCardDataSourceImplTest {
+@@ -339 +386,12 @@ class GiftCardDataSourceImplTest {
+-            assertEquals(GiftCardStatus.Empty, dataSource.check(handle))
++            assertFailsWith<GiftCardException.CheckFailed> { dataSource.check(handle) }
++            coVerify(exactly = 0) { redeemer.check() }
++            assertFailsWith<GiftCardException.NotChecked> { dataSource.redeem(handle, allowedDestination) }
++            coVerify(exactly = 1) { redeemer.redeem(any(), any(), any()) }
++
++            coEvery { isTorEnabledStorageProvider.get() } returns true
++            val balance =
++                GiftCardRedeemer.Balance(total = Zatoshi(300), spendable = Zatoshi(200), pending = Zatoshi(100))
++            coEvery { replacementRedeemer.check() } returns GiftCardRedeemer.Status.Ready(balance, fee = Zatoshi(150))
++            assertEquals(GiftCardStatus.Ready(Zatoshi(200), Zatoshi(50)), dataSource.check(handle))
++            coVerify(exactly = 1) { redeemer.close() }
++            verify(exactly = 0) { parsedCard.wipe() }
+@@ -350 +408 @@ class GiftCardDataSourceImplTest {
 -            assertFailsWith<CancellationException> { dataSource.redeem(handle, ADDRESS) }
 +            assertFailsWith<CancellationException> { dataSource.redeem(handle, allowedDestination) }
-@@ -382 +429 @@ class GiftCardDataSourceImplTest {
+@@ -351,0 +410,4 @@ class GiftCardDataSourceImplTest {
++            coEvery { isTorEnabledStorageProvider.get() } returns true
++            coEvery { replacementRedeemer.check() } returns GiftCardRedeemer.Status.Empty
++            assertEquals(GiftCardStatus.Empty, dataSource.check(handle))
++            coVerify(exactly = 0) { redeemer.check() }
+@@ -382 +444 @@ class GiftCardDataSourceImplTest {
 -            assertFailsWith<GiftCardException.NotChecked> { dataSource.redeem(handle, ADDRESS) }
 +            assertFailsWith<GiftCardException.NotChecked> { dataSource.redeem(handle, allowedDestination) }
-@@ -392 +439 @@ class GiftCardDataSourceImplTest {
+@@ -392 +454 @@ class GiftCardDataSourceImplTest {
 -            assertFailsWith<GiftCardException.InUse> { dataSource.redeem(handle, ADDRESS) }
 +            assertFailsWith<GiftCardException.InUse> { dataSource.redeem(handle, allowedDestination) }
-@@ -402 +449 @@ class GiftCardDataSourceImplTest {
+@@ -402 +464 @@ class GiftCardDataSourceImplTest {
 -            assertFailsWith<GiftCardException.NothingToRedeem> { dataSource.redeem(handle, ADDRESS) }
 +            assertFailsWith<GiftCardException.NothingToRedeem> { dataSource.redeem(handle, allowedDestination) }
-@@ -411 +458,3 @@ class GiftCardDataSourceImplTest {
+@@ -411 +473,11 @@ class GiftCardDataSourceImplTest {
 -            assertFailsWith<GiftCardException.UnknownHandle> { dataSource.redeem(GiftCardHandle("nope"), ADDRESS) }
 +            assertFailsWith<GiftCardException.UnknownHandle> {
 +                dataSource.redeem(GiftCardHandle("nope"), allowedDestination)
 +            }
-@@ -413,0 +463,11 @@ class GiftCardDataSourceImplTest {
++        }
++
 +    @Test
 +    fun revokedDestinationStopsBeforeSdkEntryAndKeepsTheRedeemer() = runTest {
 +        val dataSource = dataSource(this)
 +        val handle = dataSource.parse(LINK).summary.handle
 +        assertFailsWith<GiftCardException.DestinationUnavailable> {
 +            dataSource.redeem(handle, GiftDestination(ADDRESS) { false })
-+        }
+@@ -412,0 +485,3 @@ class GiftCardDataSourceImplTest {
 +        coVerify(exactly = 0) { redeemer.redeem(any(), any(), any()) }
 +        assertEquals(1, newRedeemerCalls)
 +    }
-+
-@@ -422 +482 @@ class GiftCardDataSourceImplTest {
+@@ -422 +497 @@ class GiftCardDataSourceImplTest {
 -            assertEquals(success(TX_ID).txIdString(), dataSource.redeem(handle, ADDRESS).txId)
 +            assertEquals(success(TX_ID).txIdString(), dataSource.redeem(handle, allowedDestination).txId)
-@@ -438 +498 @@ class GiftCardDataSourceImplTest {
+@@ -438 +513 @@ class GiftCardDataSourceImplTest {
 -            assertEquals(success(TX_ID).txIdString(), dataSource.redeem(handle, ADDRESS).txId)
 +            assertEquals(success(TX_ID).txIdString(), dataSource.redeem(handle, allowedDestination).txId)
-@@ -454 +514 @@ class GiftCardDataSourceImplTest {
+@@ -454 +529 @@ class GiftCardDataSourceImplTest {
 -            assertEquals(success(TX_ID).txIdString(), dataSource.redeem(handle, ADDRESS).txId)
 +            assertEquals(success(TX_ID).txIdString(), dataSource.redeem(handle, allowedDestination).txId)
-@@ -467 +527 @@ class GiftCardDataSourceImplTest {
+@@ -467 +542 @@ class GiftCardDataSourceImplTest {
 -            assertFailsWith<GiftCardException.WrongNetwork> { dataSource.redeem(handle, ADDRESS) }
 +            assertFailsWith<GiftCardException.WrongNetwork> { dataSource.redeem(handle, allowedDestination) }
-@@ -508 +568 @@ class GiftCardDataSourceImplTest {
+@@ -508 +583 @@ class GiftCardDataSourceImplTest {
 -        dataSource.redeem(handle, ADDRESS)
 +        dataSource.redeem(handle, allowedDestination)
-@@ -524 +584 @@ class GiftCardDataSourceImplTest {
+@@ -524 +599 @@ class GiftCardDataSourceImplTest {
 -            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, ADDRESS) }
 +            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, allowedDestination) }
-@@ -560 +620 @@ class GiftCardDataSourceImplTest {
+@@ -560 +635 @@ class GiftCardDataSourceImplTest {
 -            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, ADDRESS) }
 +            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, allowedDestination) }
-@@ -574 +634 @@ class GiftCardDataSourceImplTest {
+@@ -574 +649 @@ class GiftCardDataSourceImplTest {
 -            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, ADDRESS) }
 +            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, allowedDestination) }
-@@ -594 +654 @@ class GiftCardDataSourceImplTest {
+@@ -594 +669 @@ class GiftCardDataSourceImplTest {
 -                dataSource.redeem(handle, ADDRESS)
 +                dataSource.redeem(handle, allowedDestination)
-@@ -669 +729 @@ class GiftCardDataSourceImplTest {
+@@ -669 +744 @@ class GiftCardDataSourceImplTest {
 -            val e = assertFailsWith<GiftCardException.UnknownHandle> { dataSource.redeem(handle, ADDRESS) }
 +            val e = assertFailsWith<GiftCardException.UnknownHandle> { dataSource.redeem(handle, allowedDestination) }
-@@ -687 +747 @@ class GiftCardDataSourceImplTest {
+@@ -687 +762 @@ class GiftCardDataSourceImplTest {
 -            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, ADDRESS) }
 +            assertFailsWith<GiftCardException.SubmitFailed> { dataSource.redeem(handle, allowedDestination) }
-@@ -691,0 +752 @@ class GiftCardDataSourceImplTest {
+@@ -691,0 +767 @@ class GiftCardDataSourceImplTest {
 +            verify(exactly = 1) { GiftCardRedeemers.new(any(), any(), any(), any(), any(), any()) }
-@@ -712 +773 @@ class GiftCardDataSourceImplTest {
+@@ -712 +788 @@ class GiftCardDataSourceImplTest {
 -            dataSource.redeem(handle, ADDRESS)
 +            dataSource.redeem(handle, allowedDestination)
-@@ -737,0 +799,19 @@ class GiftCardDataSourceImplTest {
+@@ -737,0 +814,19 @@ class GiftCardDataSourceImplTest {
 +    @Test
 +    fun parseWipesAnUnownedCardWhenTheTorPreferenceFails() = runTest {
 +        val source = dataSource(this)
@@ -119902,11 +119949,11 @@ index e40bbf794..6c91a1f4a 100644
 +        assertEquals(true, source.permitsModeChange())
 +    }
 +
-@@ -749,0 +830 @@ class GiftCardDataSourceImplTest {
+@@ -749,0 +845 @@ class GiftCardDataSourceImplTest {
 +            assertFailsWith<GiftWalletRestartRequiredException> { dataSource.permitsModeChange() }
-@@ -750,0 +832 @@ class GiftCardDataSourceImplTest {
+@@ -750,0 +847 @@ class GiftCardDataSourceImplTest {
 +}
-@@ -752,19 +834,2 @@ class GiftCardDataSourceImplTest {
+@@ -752,19 +849,2 @@ class GiftCardDataSourceImplTest {
 -    private fun dataSource(scope: TestScope? = null) =
 -        GiftCardDataSourceImpl(
 -            application = application,
@@ -119928,14 +119975,14 @@ index e40bbf794..6c91a1f4a 100644
 -    ) = mockk<GiftCard>(relaxUnitFun = true) {
 +private fun wallet(network: ZcashNetwork) =
 +    mockk<PersistableWallet> {
-@@ -772,5 +837 @@ class GiftCardDataSourceImplTest {
+@@ -772,5 +852 @@ class GiftCardDataSourceImplTest {
 -        every { id } returns CARD_ID
 -        every { this@mockk.origin } returns origin
 -        every { birthdayHeight } returns BlockHeight.new(BIRTHDAY)
 -        every { statedAmount } returns Zatoshi(AMOUNT)
 -        every { description } returns message
 +        every { endpoint } returns ENDPOINT
-@@ -779,18 +840,11 @@ class GiftCardDataSourceImplTest {
+@@ -779,18 +855,11 @@ class GiftCardDataSourceImplTest {
 -    private fun success(txId: FirstClassByteArray) = TransactionSubmitResult.Success(txId)
 -
 -    private companion object {
@@ -119965,7 +120012,7 @@ index e40bbf794..6c91a1f4a 100644
 +    every { birthdayHeight } returns BlockHeight.new(BIRTHDAY)
 +    every { statedAmount } returns Zatoshi(AMOUNT)
 +    every { description } returns message
-@@ -797,0 +852,18 @@ class GiftCardDataSourceImplTest {
+@@ -797,0 +867,18 @@ class GiftCardDataSourceImplTest {
 +
 +private fun success(txId: FirstClassByteArray) = TransactionSubmitResult.Success(txId)
 +
