@@ -303,7 +303,7 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
             search = TextFieldState(stringRes("invoice")) {},
             mainAppBarState = appBar,
         )
-        "receipt-identifier", "receipt-retry", "receipt-missing" -> TransactionDetailView(
+        "receipt-identifier", "receipt-retry" -> TransactionDetailView(
             state = TransactionDetailState(
                 onBack = onBack, bookmarkButton = null,
                 header = TransactionDetailHeaderState(
@@ -319,14 +319,10 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                     transactionId = stringRes("0123456789abcdef".repeat(4)), note = null,
                 ),
                 errorFooter = null,
-                infoFooter = if (screen == "receipt-missing") stringRes(R.string.private_receipt_missing) else null,
-                primaryButton = if (screen == "receipt-missing") {
-                    ButtonState(stringRes(R.string.private_receipt_refresh), onClick = {})
-                } else null,
-                secondaryButton = null,
+                infoFooter = null, primaryButton = null, secondaryButton = null,
             ), mainAppBarState = appBar,
         )
-        "wallet-receipt", "several-receipt", "memo-retry", "sprint-send" -> TransactionDetailView(
+        "wallet-receipt", "several-receipt", "memo-retry", "sprint-send", "receipt-missing" -> TransactionDetailView(
             state = TransactionDetailState(
                 onBack = onBack, bookmarkButton = null,
                 header = TransactionDetailHeaderState(stringRes("Sent"), stringRes("0.01"), listOf(imageRes(R.drawable.ic_transaction_received))),
@@ -344,7 +340,17 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                         } else receipt.memo,
                     )
                 },
-                errorFooter = null, infoFooter = null, primaryButton = null, secondaryButton = null,
+                errorFooter = null, infoFooter = null,
+                receiptRefresh = if (screen == "receipt-missing") ReceiptRefresh(
+                    stringRes(R.string.private_receipt_missing),
+                    ButtonState(stringRes(R.string.private_receipt_refresh), onClick = {}),
+                ) else null,
+                primaryButton = if (screen == "receipt-missing") {
+                    ButtonState(stringRes(R.string.transactionHistory_saveAddress), onClick = {})
+                } else null,
+                secondaryButton = if (screen == "receipt-missing") {
+                    ButtonState(stringRes(R.string.annotation_addArticle), onClick = {})
+                } else null,
                 explorerLinks = listOf(TransactionExplorerLink(stringRes("Zcash transaction"), "ab".repeat(32), {})),
             ), mainAppBarState = appBar,
         )

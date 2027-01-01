@@ -184,6 +184,16 @@ fun TransactionDetailView(
                             // do nothing
                         }
                     }
+                    state.receiptRefresh?.let {
+                        Spacer(16.dp)
+                        ZashiInfoText(
+                            text = it.notice.getValue(),
+                            style = ZashiTypography.textSm,
+                            color = ZashiColors.Text.textSecondary
+                        )
+                        Spacer(8.dp)
+                        ZashiButton(modifier = Modifier.fillMaxWidth(), state = it.button)
+                    }
                     if (state.explorerLinks.isNotEmpty()) {
                         Spacer(8.dp)
                         TransactionExplorerLinks(state.explorerLinks)

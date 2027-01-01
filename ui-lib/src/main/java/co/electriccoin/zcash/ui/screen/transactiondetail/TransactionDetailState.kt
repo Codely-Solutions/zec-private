@@ -19,7 +19,10 @@ data class TransactionDetailState(
     val explorerLinks: List<TransactionExplorerLink> = emptyList(),
     val secondaryButton: ButtonState?,
     val unreadMemoOwner: TransactionNoteOwner? = null,
+    val receiptRefresh: ReceiptRefresh? = null,
 )
+
+data class ReceiptRefresh(val notice: StringResource, val button: ButtonState)
 
 data class ErrorFooter(
     val title: StringResource,

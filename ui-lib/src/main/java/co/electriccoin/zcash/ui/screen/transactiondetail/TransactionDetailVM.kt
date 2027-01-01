@@ -127,13 +127,13 @@ class TransactionDetailVM(
         val id = data.transaction.id.txIdString()
         val request = previous?.takeIf { it.owner == owner }?.state ?: Refresh.READY
         val ready = request == Refresh.READY || request == Refresh.FAILED
-        return copy(
-            infoFooter = stringRes(when (request) {
+        val action = ReceiptRefresh(
+            notice = stringRes(when (request) {
                 Refresh.REQUESTED -> R.string.private_tx_requested
                 Refresh.FAILED -> R.string.private_receipt_retry
                 else -> R.string.private_receipt_missing
             }),
-            primaryButton = ButtonState(
+            button = ButtonState(
                 text = stringRes(R.string.private_receipt_refresh),
                 isEnabled = ready,
                 isLoading = request == Refresh.REQUESTING,
@@ -150,6 +150,7 @@ class TransactionDetailVM(
                 },
             ),
         )
+        return copy(receiptRefresh = action)
     }
 
     private fun retryState(attempt: Long, data: DetailedTransactionData?): TransactionDetailState {

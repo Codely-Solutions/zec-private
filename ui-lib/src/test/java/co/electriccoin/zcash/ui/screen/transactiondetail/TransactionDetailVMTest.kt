@@ -210,13 +210,17 @@ class TransactionDetailVMTest : TransactionDetailFixture() {
         every { overview.minedHeight } returns cash.z.ecc.android.sdk.model.BlockHeight.new(1_000_000L)
         every { overview.raw } returns null
         val account = AccountUuid.new(ByteArray(16) { 1 })
-        val receipt = data(sent.copy(accountUuid = account, recipient = null))
+        val receipt = data(sent.copy(accountUuid = account)).copy(
+            recipient = WalletAddress.Unified.new("fixture-deposit")
+        )
         val source = MutableStateFlow<DetailedTransactionData?>(receipt)
         val vm = viewModel(receipt, source)
         backgroundScope.launch { vm.state.collect {} }
         val initial = vm.state.first { it.info != null }
-        assertEquals(stringRes(R.string.private_receipt_missing), initial.infoFooter)
-        val request = assertNotNull(initial.primaryButton)
+        assertEquals(stringRes(R.string.private_receipt_missing), initial.receiptRefresh?.notice)
+        assertEquals(stringRes(R.string.transactionHistory_saveAddress), initial.primaryButton?.text)
+        assertEquals(stringRes(R.string.annotation_addArticle), initial.secondaryButton?.text)
+        val request = assertNotNull(initial.receiptRefresh).button
         vm.captureDetailVisit = { "detail" to { false } }
         request.onClick()
         runCurrent()
@@ -225,19 +229,20 @@ class TransactionDetailVMTest : TransactionDetailFixture() {
         request.onClick()
         request.onClick()
         runCurrent()
-        assertEquals(stringRes(R.string.private_tx_requested), vm.state.value.infoFooter)
+        assertEquals(stringRes(R.string.private_tx_requested), vm.state.value.receiptRefresh?.notice)
+        assertEquals(stringRes(R.string.transactionHistory_saveAddress), vm.state.value.primaryButton?.text)
         val other = AccountUuid.new(ByteArray(16) { 2 })
         source.value = data(sent.copy(accountUuid = other, recipient = null))
         runCurrent()
-        assertEquals(stringRes(R.string.private_receipt_missing), vm.state.value.infoFooter)
-        assertTrue(assertNotNull(vm.state.value.primaryButton).isEnabled)
+        assertEquals(stringRes(R.string.private_receipt_missing), vm.state.value.receiptRefresh?.notice)
+        assertTrue(assertNotNull(vm.state.value.receiptRefresh).button.isEnabled)
         val resolved = mockk<TransactionOverview> {
             every { minedHeight } returns null
             every { zip318Kind } returns Zip318Kind.NOT_CLASSIFIED
         }
         source.value = receipt.copy(transaction = sent.copy(accountUuid = account, overview = resolved))
         runCurrent()
-        assertNull(vm.state.value.infoFooter)
+        assertNull(vm.state.value.receiptRefresh)
         request.onClick()
         runCurrent()
         coVerify(exactly = 1) {
