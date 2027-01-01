@@ -13,6 +13,9 @@ import co.electriccoin.zcash.ui.common.mapper.payoutFeedback
 import co.electriccoin.zcash.ui.common.model.SwapStatus.PENDING
 import co.electriccoin.zcash.ui.common.model.SwapStatus.SUCCESS
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
+import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
+import co.electriccoin.zcash.ui.common.repository.awaitingDetails
+import co.electriccoin.zcash.ui.common.usecase.FixEnhancementUseCase
 import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
 import co.electriccoin.zcash.ui.common.repository.RecipientKind
 import co.electriccoin.zcash.ui.common.repository.SendTransaction
@@ -71,7 +74,10 @@ class TransactionDetailVM(
     private val setTransactionBookmark: SetTransactionBookmarkUseCase,
     private val mapper: CommonTransactionDetailMapper,
     private val getSwapMessage: SwapSupportMapper,
+    private val refresh: FixEnhancementUseCase,
 ) : ViewModel() {
+    private enum class Refresh { READY, REQUESTING, REQUESTED, FAILED }
+    private val refreshState = MutableStateFlow(Refresh.READY)
     private val reload = MutableStateFlow(0L)
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -86,9 +92,8 @@ class TransactionDetailVM(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val state =
-        transaction
-            .combine(reload) { data, attempt -> data to attempt }
-            .transformLatest { (data, attempt) ->
+        combine(transaction, reload, refreshState) { data, attempt, request -> Triple(data, attempt, request) }
+            .transformLatest { (data, attempt, request) ->
                 if (data == null) {
                     emit(createEmptyState())
                     delay(DETAIL_WAIT_MS)
@@ -96,13 +101,47 @@ class TransactionDetailVM(
                 } else if (data.unknownDeposit) {
                     emit(retryState(attempt, data))
                 } else {
-                    emit(loadedState(data))
+                    emit(loadedState(data).withReceiptRefresh(data, request))
                 }
             }.stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
                 initialValue = createEmptyState()
             )
+
+    private fun TransactionDetailState.withReceiptRefresh(
+        data: DetailedTransactionData,
+        request: Refresh,
+    ): TransactionDetailState {
+        val owner = data.metadata.noteOwner ?: return this
+        if (data.metadata.incompleteRead || data.swap != null || data.metadata.swapMetadata != null ||
+            owner.accountUuid != data.transaction.accountUuid || !data.transaction.overview.awaitingDetails
+        ) return this
+        val id = data.transaction.id.txIdString()
+        if (id != transactionDetailArgs.transactionId) return this
+        val ready = request == Refresh.READY || request == Refresh.FAILED
+        return copy(
+            infoFooter = stringRes(when (request) {
+                Refresh.REQUESTED -> R.string.private_tx_requested
+                Refresh.FAILED -> R.string.private_receipt_retry
+                else -> R.string.private_receipt_missing
+            }),
+            primaryButton = ButtonState(
+                text = stringRes(R.string.private_receipt_refresh),
+                isEnabled = ready,
+                isLoading = request == Refresh.REQUESTING,
+                onClick = action@{
+                    val current = captureDetailVisit?.invoke()?.second ?: return@action
+                    val active = { current() && viewModelScope.isActive && transaction.value === data }
+                    if (!ready || !active() || !refreshState.compareAndSet(request, Refresh.REQUESTING)) return@action
+                    viewModelScope.launch {
+                        val result = runCatchingWhileActive { refresh.refreshReceipt(id, owner, active) }
+                        refreshState.value = if (result.isSuccess) Refresh.REQUESTED else Refresh.FAILED
+                    }
+                },
+            ),
+        )
+    }
 
     private fun retryState(attempt: Long, data: DetailedTransactionData?): TransactionDetailState {
         val base = data?.let { loadedState(it) } ?: createEmptyState()

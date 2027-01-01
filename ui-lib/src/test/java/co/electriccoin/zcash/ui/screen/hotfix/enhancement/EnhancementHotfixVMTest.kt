@@ -42,7 +42,8 @@ class EnhancementHotfixVMTest {
     }
     private val transport = WalletTransportAccess()
     private val access = AppAccessSession().apply { unlock() }
-    private val fix = FixEnhancementUseCase(provider, access, WalletWriteAccess(), transport)
+    private val accounts = mockk<co.electriccoin.zcash.ui.common.datasource.AccountDataSource>()
+    private val fix = FixEnhancementUseCase(provider, access, WalletWriteAccess(), transport, accounts)
     private val router by lazy { NavigationRouterImpl() }
     private var current = true
     private val id = "ab".repeat(32)
@@ -55,6 +56,22 @@ class EnhancementHotfixVMTest {
 
     @AfterTest
     fun tearDown() = Dispatchers.resetMain()
+
+    @Test
+    fun receiptRefreshRechecksTheSelectedAccountAndWalletGeneration() = runTest {
+        val account = co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures.zodl()
+        val owner = co.electriccoin.zcash.ui.common.repository.TransactionNoteOwner(account.sdkAccount.accountUuid, 0L)
+        every { accounts.allAccounts } returns MutableStateFlow(listOf(account))
+        var selected = false
+        io.mockk.coEvery { accounts.confirmSelection(account) } returns
+            co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection { selected }
+        kotlin.test.assertFailsWith<IllegalStateException> { fix.refreshReceipt(id, owner) { true } }
+        selected = true
+        kotlin.test.assertFailsWith<IllegalStateException> { fix.refreshReceipt(id, owner.copy(token = 1L)) { true } }
+        verify(exactly = 0) { engine.enhanceTransaction(any()) }
+        fix.refreshReceipt(id, owner) { true }
+        verify(exactly = 1) { engine.enhanceTransaction(any()) }
+    }
 
     @Test
     fun invalidEditedAndRepeatedRequestsNeverReachTheServerTwice() = runTest {

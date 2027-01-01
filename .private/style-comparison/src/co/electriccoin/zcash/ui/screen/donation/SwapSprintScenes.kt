@@ -303,7 +303,7 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
             search = TextFieldState(stringRes("invoice")) {},
             mainAppBarState = appBar,
         )
-        "receipt-identifier", "receipt-retry" -> TransactionDetailView(
+        "receipt-identifier", "receipt-retry", "receipt-missing" -> TransactionDetailView(
             state = TransactionDetailState(
                 onBack = onBack, bookmarkButton = null,
                 header = TransactionDetailHeaderState(
@@ -318,7 +318,12 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                 } else ReceiveTransparentStateFixture.new().copy(
                     transactionId = stringRes("0123456789abcdef".repeat(4)), note = null,
                 ),
-                errorFooter = null, infoFooter = null, primaryButton = null, secondaryButton = null,
+                errorFooter = null,
+                infoFooter = if (screen == "receipt-missing") stringRes(R.string.private_receipt_missing) else null,
+                primaryButton = if (screen == "receipt-missing") {
+                    ButtonState(stringRes(R.string.private_receipt_refresh), onClick = {})
+                } else null,
+                secondaryButton = null,
             ), mainAppBarState = appBar,
         )
         "wallet-receipt", "several-receipt", "memo-retry", "sprint-send" -> TransactionDetailView(

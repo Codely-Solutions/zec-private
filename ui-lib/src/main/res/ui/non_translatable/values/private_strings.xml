@@ -27,6 +27,9 @@
     <string name="private_support_home_message">Help fund continued development and maintenance.</string>
     <string name="private_support_donate">Donate</string>
     <string name="private_support_later">Remind me later</string>
+    <string name="private_receipt_refresh">Get details</string>
+    <string name="private_receipt_missing">To get missing details, send this transaction ID to your wallet server.</string>
+    <string name="private_receipt_retry">Request failed. Try sending this ID to your wallet server again.</string>
     <string name="private_tx_title">Refresh transaction</string>
     <string name="private_tx_description">Enter a Zcash transaction ID. Your wallet will ask the wallet server for its details.</string>
     <string name="private_tx_request">Request refresh</string>

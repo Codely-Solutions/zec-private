@@ -88,6 +88,7 @@ abstract class TransactionDetailFixture {
     protected val router = mockk<NavigationRouter>(relaxed = true)
     protected val readMemo = mockk<MarkTxMemoAsReadUseCase>(relaxed = true)
     protected val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
+    protected val refresh = mockk<co.electriccoin.zcash.ui.common.usecase.FixEnhancementUseCase>(relaxUnitFun = true)
     protected val reload = mockk<ReloadHandle>(relaxed = true)
     protected val overview = mockk<TransactionOverview> {
         every { minedHeight } returns null
@@ -193,7 +194,8 @@ abstract class TransactionDetailFixture {
             sendTransactionAgain = mockk(relaxed = true),
             setTransactionBookmark = mockk(relaxed = true),
             mapper = CommonTransactionDetailMapper(),
-            getSwapMessage = SwapSupportMapper()
+            getSwapMessage = SwapSupportMapper(),
+            refresh = refresh,
         )
         vm.captureDetailVisit = { "details" to { true } }
         store.put("detail", vm)
@@ -203,6 +205,41 @@ abstract class TransactionDetailFixture {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TransactionDetailVMTest : TransactionDetailFixture() {
+    @Test
+    fun minedReceiptOnlyRequestsMissingDetailsAfterAnExplicitCurrentTap() = runTest(dispatcher) {
+        every { overview.minedHeight } returns cash.z.ecc.android.sdk.model.BlockHeight.new(1_000_000L)
+        every { overview.raw } returns null
+        val account = AccountUuid.new(ByteArray(16) { 1 })
+        val receipt = data(sent.copy(accountUuid = account, recipient = null))
+        val source = MutableStateFlow<DetailedTransactionData?>(receipt)
+        val vm = viewModel(receipt, source)
+        backgroundScope.launch { vm.state.collect {} }
+        val initial = vm.state.first { it.info != null }
+        assertEquals(stringRes(R.string.private_receipt_missing), initial.infoFooter)
+        val request = assertNotNull(initial.primaryButton)
+        vm.captureDetailVisit = { "detail" to { false } }
+        request.onClick()
+        runCurrent()
+        coVerify(exactly = 0) { refresh.refreshReceipt(any(), any(), any()) }
+        vm.captureDetailVisit = { "detail" to { true } }
+        request.onClick()
+        request.onClick()
+        runCurrent()
+        assertEquals(stringRes(R.string.private_tx_requested), vm.state.value.infoFooter)
+        val resolved = mockk<TransactionOverview> {
+            every { minedHeight } returns null
+            every { zip318Kind } returns Zip318Kind.NOT_CLASSIFIED
+        }
+        source.value = receipt.copy(transaction = sent.copy(accountUuid = account, overview = resolved))
+        runCurrent()
+        assertNull(vm.state.value.infoFooter)
+        request.onClick()
+        runCurrent()
+        coVerify(exactly = 1) {
+            refresh.refreshReceipt(sent.id.txIdString(), TransactionNoteOwner(account, 0L), any())
+        }
+    }
+
     @Test
     fun partialMetadataNeverOffersAnOldDepositForSavingCopyingOrRepeat() = runTest(dispatcher) {
         val ordinary = data(sent.copy(canRepeatPayment = true)).copy(
