@@ -24,6 +24,7 @@ import co.electriccoin.zcash.ui.common.provider.LastNetworkActivityStorageProvid
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.provider.MigrationUpgradeNoticeStorageProvider
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
+import co.electriccoin.zcash.ui.common.provider.updateRecoveryHint
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import kotlinx.coroutines.CoroutineStart
@@ -659,12 +660,7 @@ class MigrationDriveOnce(
         snapshot: LiveMigrationSnapshot?,
     ) {
         if (failure.isTorFailure) {
-            try {
-                pendingMigrationTorFailureStorageProvider.store(accountKeyId, true)
-            } catch (_: IOException) {
-                // The marker helps reopen progress. The user still needs the Tor warning.
-                migrationLog("MigrationDriveOnce: could not save the Tor retry marker.")
-            }
+            pendingMigrationTorFailureStorageProvider.updateRecoveryHint(accountKeyId, pending = true)
             migrationNotifier.notifyMigrationTorFailure(accountKeyId)
         } else {
             snapshot?.nextPending?.let { transfer ->

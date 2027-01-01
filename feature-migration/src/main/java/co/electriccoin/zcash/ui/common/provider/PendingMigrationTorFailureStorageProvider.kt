@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.provider
 
+import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.preference.StandardPreferenceProvider
 import co.electriccoin.zcash.preference.model.entry.BooleanPreferenceDefault
 import co.electriccoin.zcash.preference.model.entry.PreferenceKey
@@ -11,20 +12,27 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import java.io.IOException
 
-/**
- * Persisted flag remembering that a background migration send attempt failed specifically because
- * of Tor connectivity and hasn't been resolved yet. Keyed per-account (see [AccountDataSource]) so
- * a Keystone account's background Tor failure never routes the Zashi account into recovery. Set to
- * `true` when `MigrationWorker` hits a non-retryable network error while Tor was in use; cleared on
- * a subsequent successful transfer. Backed by regular (non-encrypted) app storage, wiped on uninstall.
- */
+/** Account-specific hint for reopening migration progress after a Tor failure. */
 interface PendingMigrationTorFailureStorageProvider : BooleanStorageProvider {
     /** Reads the pending Tor-failure flag for the explicitly supplied account key, bypassing the selected account. */
     suspend fun get(accountKeyId: String): Boolean
 
     /** Writes the pending Tor-failure flag for the explicitly supplied account key, bypassing the selected account. */
     suspend fun store(accountKeyId: String, value: Boolean)
+}
+
+// A missing hint can delay recovery guidance. It must never override a committed plan change or warning.
+internal suspend fun PendingMigrationTorFailureStorageProvider.updateRecoveryHint(
+    accountKeyId: String,
+    pending: Boolean,
+) {
+    try {
+        store(accountKeyId, pending)
+    } catch (_: IOException) {
+        migrationLog("Could not save the migration Tor recovery hint.")
+    }
 }
 
 class PendingMigrationTorFailureStorageProviderImpl(

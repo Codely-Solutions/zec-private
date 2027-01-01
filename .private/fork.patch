@@ -7000,6 +7000,36 @@ index d6fb26fb1..c8cbd2db8 100644
 -        }
 +    override fun observePending(accountKeyId: String): Flow<Boolean> =
 +        flow { emitAll(default(accountKeyId).observe(preferenceHolder())) }
+diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/provider/PendingMigrationTorFailureStorageProvider.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/provider/PendingMigrationTorFailureStorageProvider.kt
+index 3369701d8..e63d6f5c2 100644
+--- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/provider/PendingMigrationTorFailureStorageProvider.kt
++++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/provider/PendingMigrationTorFailureStorageProvider.kt
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.provider
++import co.electriccoin.zcash.migration.migrationLog
+@@ -13,0 +15 @@ import kotlinx.coroutines.flow.flowOf
++import java.io.IOException
+@@ -15,7 +17 @@ import kotlinx.coroutines.flow.flowOf
+-/**
+- * Persisted flag remembering that a background migration send attempt failed specifically because
+- * of Tor connectivity and hasn't been resolved yet. Keyed per-account (see [AccountDataSource]) so
+- * a Keystone account's background Tor failure never routes the Zashi account into recovery. Set to
+- * `true` when `MigrationWorker` hits a non-retryable network error while Tor was in use; cleared on
+- * a subsequent successful transfer. Backed by regular (non-encrypted) app storage, wiped on uninstall.
+- */
++/** Account-specific hint for reopening migration progress after a Tor failure. */
+@@ -29,0 +26,12 @@ interface PendingMigrationTorFailureStorageProvider : BooleanStorageProvider {
++// A missing hint can delay recovery guidance. It must never override a committed plan change or warning.
++internal suspend fun PendingMigrationTorFailureStorageProvider.updateRecoveryHint(
++    accountKeyId: String,
++    pending: Boolean,
++) {
++    try {
++        store(accountKeyId, pending)
++    } catch (_: IOException) {
++        migrationLog("Could not save the migration Tor recovery hint.")
++    }
++}
++
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/repository/MigrationHomeMessageData.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/repository/MigrationHomeMessageData.kt
 index 0c5d40828..1a14a3a3b 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/repository/MigrationHomeMessageData.kt
@@ -8582,7 +8612,7 @@ index c91da0f38..680255c8c 100644
 @@ -53 +116,0 @@ class OnMigrationSyncCompletedUseCase(
 -        lastNetworkActivity.stampNow()
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCase.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCase.kt
-index e8ca4f6b1..ea2b3f292 100644
+index e8ca4f6b1..a912d6cc2 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCase.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCase.kt
 @@ -3,2 +3,2 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -8590,22 +8620,28 @@ index e8ca4f6b1..ea2b3f292 100644
 -import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 +import cash.z.ecc.android.sdk.OrchardMigrationSdk
 +import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationSnapshot
-@@ -8,0 +9 @@ import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsR
+@@ -6,0 +7 @@ import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorag
++import co.electriccoin.zcash.ui.common.provider.updateRecoveryHint
+@@ -8,0 +10 @@ import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsR
 +import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
-@@ -22,2 +22,0 @@ class RestartMigrationUseCase(
+@@ -22,2 +23,0 @@ class RestartMigrationUseCase(
 -    private val accountDataSource: AccountDataSource,
 -    private val getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
-@@ -27,0 +27 @@ class RestartMigrationUseCase(
+@@ -27,0 +28 @@ class RestartMigrationUseCase(
 +    private val pendingSchedule: PendingMigrationScheduleRepository,
-@@ -30,0 +31 @@ class RestartMigrationUseCase(
+@@ -30,0 +32 @@ class RestartMigrationUseCase(
 +    private val writes: MigrationWalletWrites,
-@@ -32,6 +33,33 @@ class RestartMigrationUseCase(
+@@ -32,10 +34,38 @@ class RestartMigrationUseCase(
 -    suspend operator fun invoke() {
 -        val accountKeyId =
 -            accountDataSource
 -                .getSelectedAccount()
 -                .sdkAccount.accountUuid
 -                .toStorageKeyId()
+-        // clearMigration() (SDK, 2026-08-07) now delegates to zcash_client_sqlite's real
+-        // cancel_migration primitive (PR #2926) instead of the old manual status-only swap to
+-        // Failed — the account genuinely reads back NotStarted afterward, not RequiresAttention.
+-        getOrchardMigrationSdk().clearMigration()
 +    suspend operator fun invoke(): Boolean {
 +        val owner = writes.captureSelected() ?: return false
 +        return restartReviewed(owner, null) { true }
@@ -8639,14 +8675,12 @@ index e8ca4f6b1..ea2b3f292 100644
 +    }
 +
 +    private suspend fun clearCommittedPlan(accountKeyId: String, sdk: OrchardMigrationSdk) {
-@@ -41 +69,5 @@ class RestartMigrationUseCase(
--        getOrchardMigrationSdk().clearMigration()
 +        val plan = pendingSchedule.peek(accountKeyId)
 +        val batch = pendingKeystoneMigrationPcztsRepository.get(accountKeyId)
 +        sdk.clearMigration()
 +        plan?.let { pendingSchedule.clearIfCurrent(accountKeyId, it) }
 +        batch?.let { pendingKeystoneMigrationPcztsRepository.clearIfCurrent(accountKeyId, it) }
-@@ -46,13 +78 @@ class RestartMigrationUseCase(
+@@ -46,13 +76 @@ class RestartMigrationUseCase(
 -        // Stop the in-process live driver loop if one is still sleeping mid-re-arm from before
 -        // this reset — otherwise it would wake on its own schedule, act on the just-cleared plan,
 -        // and republish a readout describing it. Run BEFORE the cache clear below on the theory
@@ -8661,16 +8695,21 @@ index e8ca4f6b1..ea2b3f292 100644
 -        // to suspend and cancelAndJoin() before clear() runs — not done here (Fable review,
 -        // 2026-08-07: flagged as a non-blocking follow-up, not required for this fix).
 +        // Stop status updates before clearing the snapshot shown on Home and Progress.
-@@ -60,4 +79,0 @@ class RestartMigrationUseCase(
+@@ -60,4 +77,0 @@ class RestartMigrationUseCase(
 -        // The home banner (and Progress, if open) would otherwise keep showing the deleted run's
 -        // last-published readout until something else happens to republish — see
 -        // MigrationTransferStateRepository.clear()'s own kdoc for why this alone is enough to
 -        // trigger an immediate fresh read for any active observer.
-@@ -69,3 +85 @@ class RestartMigrationUseCase(
+@@ -65,2 +78,0 @@ class RestartMigrationUseCase(
+-        // A leftover Tor-failure flag would keep routing launches into the Sending recovery screen.
+-        pendingMigrationTorFailureStorageProvider.store(accountKeyId, false)
+@@ -69,3 +81 @@ class RestartMigrationUseCase(
 -        // A pending Keystone sign/scan hand-off points at the deleted run.
 -        pendingKeystoneMigrationPcztsRepository.clear()
 -        // Dismiss any migration notification whose tap routes into the deleted run.
 +        migrationNotifier.cancelStepDue(accountKeyId)
+@@ -72,0 +83 @@ class RestartMigrationUseCase(
++        pendingMigrationTorFailureStorageProvider.updateRecoveryHint(accountKeyId, pending = false)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/RetryMigrationTorUseCase.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/RetryMigrationTorUseCase.kt
 new file mode 100644
 index 000000000..a76ca307b
@@ -13584,12 +13623,14 @@ index 585ec61b0..000000000
 -    private fun onBack() = navigationRouter.back()
 -}
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt
-index 79bb58513..779d4b84e 100644
+index 79bb58513..d6cafb666 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt
 @@ -13,0 +14 @@ import cash.z.ecc.android.sdk.TransferAttemptOutcome
 +import co.electriccoin.zcash.ui.common.usecase.executeScheduled
-@@ -26,0 +28,9 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+@@ -25,0 +27 @@ import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorag
++import co.electriccoin.zcash.ui.common.provider.updateRecoveryHint
+@@ -26,0 +29,9 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 +import kotlinx.coroutines.CoroutineStart
 +import kotlinx.coroutines.Job
@@ -13599,19 +13640,19 @@ index 79bb58513..779d4b84e 100644
 +import java.util.concurrent.atomic.AtomicReference
 +import kotlinx.coroutines.NonCancellable
 +import kotlinx.coroutines.withContext
-@@ -28,0 +39 @@ import kotlinx.coroutines.flow.first
+@@ -28,0 +40 @@ import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.flow.StateFlow
-@@ -29,0 +41 @@ import kotlinx.coroutines.sync.Mutex
+@@ -29,0 +42 @@ import kotlinx.coroutines.sync.Mutex
 +import kotlinx.coroutines.sync.withLock
-@@ -30,0 +43 @@ import kotlinx.coroutines.withTimeoutOrNull
+@@ -30,0 +44 @@ import kotlinx.coroutines.withTimeoutOrNull
 +import java.io.IOException
-@@ -88,0 +102,3 @@ class MigrationDriveOnce(
+@@ -88,0 +103,3 @@ class MigrationDriveOnce(
 +    // Captured and consumed only under DRIVE_LOCK. A retired or replaced wake cannot notify.
 +    private var completionWake: String? = null
 +
-@@ -101,0 +118 @@ class MigrationDriveOnce(
+@@ -101,0 +119 @@ class MigrationDriveOnce(
 +        permitsWake: () -> Boolean = { true },
-@@ -108,9 +125,27 @@ class MigrationDriveOnce(
+@@ -108,9 +126,27 @@ class MigrationDriveOnce(
 -        try {
 -            // This IS a run — stamp the heartbeat regardless of which caller drove it, so the
 -            // dead-man's-switch alarm (MigrationTransferDueReceiver) never fires a spurious
@@ -13648,20 +13689,20 @@ index 79bb58513..779d4b84e 100644
 +        step?.let { migrationLog("MigrationDriveOnce: run start ${it.javaClass.simpleName}") }
 +        return when (step) {
 +            null -> {
-@@ -118 +153,4 @@ class MigrationDriveOnce(
+@@ -118 +154,4 @@ class MigrationDriveOnce(
 -                return DriveOnceResult.Terminal
 +                DriveOnceResult.Terminal
 +            }
 +            MigrationAdvanceStep.Complete -> {
 +                handleCompleteStep(sdk) { completeRun(accountKeyId) }
-@@ -120,6 +157,0 @@ class MigrationDriveOnce(
+@@ -120,6 +158,0 @@ class MigrationDriveOnce(
 -            val step = result.step
 -            migrationLog("MigrationDriveOnce: run start account=$accountKeyId step=$step")
 -            return when (step) {
 -                MigrationAdvanceStep.Complete -> {
 -                    handleCompleteStep(sdk, accountKeyId) { completeRun(accountKeyId) }
 -                }
-@@ -127,4 +159,4 @@ class MigrationDriveOnce(
+@@ -127,4 +160,4 @@ class MigrationDriveOnce(
 -                is MigrationAdvanceStep.Rebuild -> {
 -                    rebuildRun(sdk, accountKeyId, step.transferId)
 -                    DriveOnceResult.Terminal
@@ -13670,7 +13711,7 @@ index 79bb58513..779d4b84e 100644
 +                rebuildRun(sdk, accountKeyId)
 +                DriveOnceResult.Terminal
 +            }
-@@ -132,4 +164,4 @@ class MigrationDriveOnce(
+@@ -132,4 +165,4 @@ class MigrationDriveOnce(
 -                MigrationAdvanceStep.Replan -> {
 -                    replanRun(sdk, accountKeyId)
 -                    DriveOnceResult.Terminal
@@ -13679,42 +13720,42 @@ index 79bb58513..779d4b84e 100644
 +                replanRun(sdk, accountKeyId)
 +                DriveOnceResult.Terminal
 +            }
-@@ -137,3 +169,3 @@ class MigrationDriveOnce(
+@@ -137,3 +170,3 @@ class MigrationDriveOnce(
 -                is MigrationAdvanceStep.Prove -> {
 -                    syncRun(sdk, accountKeyId, allowForcedBroadcastWindow)
 -                }
 +            is MigrationAdvanceStep.Prove -> {
 +                syncRun(sdk, accountKeyId, allowForcedBroadcastWindow)
 +            }
-@@ -141,3 +173,3 @@ class MigrationDriveOnce(
+@@ -141,3 +174,3 @@ class MigrationDriveOnce(
 -                MigrationAdvanceStep.Reevaluate -> {
 -                    syncRun(sdk, accountKeyId, allowForcedBroadcastWindow)
 -                }
 +            MigrationAdvanceStep.Reevaluate -> {
 +                syncRun(sdk, accountKeyId, allowForcedBroadcastWindow)
 +            }
-@@ -145,3 +177,3 @@ class MigrationDriveOnce(
+@@ -145,3 +178,3 @@ class MigrationDriveOnce(
 -                is MigrationAdvanceStep.Broadcast -> {
 -                    broadcastRun(sdk, accountKeyId, step.transferId, allowForcedBroadcastWindow)
 -                }
 +            is MigrationAdvanceStep.Broadcast -> {
 +                broadcastRun(sdk, accountKeyId, step.transferId, allowForcedBroadcastWindow)
 +            }
-@@ -149,3 +181,3 @@ class MigrationDriveOnce(
+@@ -149,3 +182,3 @@ class MigrationDriveOnce(
 -                MigrationAdvanceStep.Waiting -> {
 -                    waitingRun(sdk, accountKeyId)
 -                }
 +            MigrationAdvanceStep.Waiting -> {
 +                waitingRun(sdk, accountKeyId)
 +            }
-@@ -153,3 +185,3 @@ class MigrationDriveOnce(
+@@ -153,3 +186,3 @@ class MigrationDriveOnce(
 -                is MigrationAdvanceStep.PausedForNetworkUpgrade -> {
 -                    waitingRun(sdk, accountKeyId)
 -                }
 +            is MigrationAdvanceStep.PausedForNetworkUpgrade -> {
 +                waitingRun(sdk, accountKeyId)
 +            }
-@@ -157,4 +189,3 @@ class MigrationDriveOnce(
+@@ -157,4 +190,3 @@ class MigrationDriveOnce(
 -                is MigrationAdvanceStep.InterruptedByNetworkUpgrade -> {
 -                    interruptedRun(sdk, accountKeyId, step.activationHeight)
 -                    DriveOnceResult.Terminal
@@ -13722,10 +13763,10 @@ index 79bb58513..779d4b84e 100644
 +            is MigrationAdvanceStep.InterruptedByNetworkUpgrade -> {
 +                interruptedRun(sdk, accountKeyId, step.activationHeight)
 +                DriveOnceResult.Terminal
-@@ -162,2 +192,0 @@ class MigrationDriveOnce(
+@@ -162,2 +193,0 @@ class MigrationDriveOnce(
 -        } finally {
 -            DRIVE_LOCK.unlock()
-@@ -167,9 +196,20 @@ class MigrationDriveOnce(
+@@ -167,9 +197,20 @@ class MigrationDriveOnce(
 -    /**
 -     * Lets a caller OTHER than the worker/live-driver pair (currently: [MigrationSendingVM]'s
 -     * manual-resume send) mutate the engine's send state under the same [DRIVE_LOCK] that guards
@@ -13755,14 +13796,14 @@ index 79bb58513..779d4b84e 100644
 +    }
 +
 +    /** Account removal shares the driver lock and must defer during a transfer or reset. */
-@@ -178 +218,2 @@ class MigrationDriveOnce(
+@@ -178 +219,2 @@ class MigrationDriveOnce(
 -            return null
 +            dailyJob.get()?.cancelAndJoin()
 +            if (!DRIVE_LOCK.tryLock()) return null
-@@ -181 +222 @@ class MigrationDriveOnce(
+@@ -181 +223 @@ class MigrationDriveOnce(
 -            return block()
 +            return if (isResetPending()) null else block()
-@@ -186,0 +228,7 @@ class MigrationDriveOnce(
+@@ -186,0 +229,7 @@ class MigrationDriveOnce(
 +    internal fun isResetPending(): Boolean = ResetProgressStore.hasPendingMarker(applicationContext)
 +
 +    internal suspend fun <T> withIdleDrive(block: suspend () -> T): T? =
@@ -13770,7 +13811,7 @@ index 79bb58513..779d4b84e 100644
 +
 +    internal suspend fun awaitIdle() = DRIVE_LOCK.withLock { Unit }
 +
-@@ -241,4 +289,9 @@ class MigrationDriveOnce(
+@@ -241,4 +290,9 @@ class MigrationDriveOnce(
 -        val burst = synchronizerProvider.getSynchronizerOrNull()?.syncToTip(timeout = SYNC_TIMEOUT)
 -        migrationLog("MigrationDriveOnce: syncToTip result=$burst")
 -        val proved = sdk.finalizeReadyTransfers()
@@ -13784,34 +13825,34 @@ index 79bb58513..779d4b84e 100644
 +            withContext(NonCancellable) { lastNetworkActivity.stampNow() }
 +        }
 +        sdk.finalizeReadyTransfers()
-@@ -258,2 +310,0 @@ class MigrationDriveOnce(
+@@ -258,2 +311,0 @@ class MigrationDriveOnce(
 -        lastNetworkActivity.stampNow()
 -
-@@ -270 +321 @@ class MigrationDriveOnce(
+@@ -270 +322 @@ class MigrationDriveOnce(
 -                        "MigrationDriveOnce: sync done, next=$nextStep (preparation) — broadcasting same-beat."
 +                        "MigrationDriveOnce: sync done, preparation — broadcasting same-beat."
-@@ -276 +327 @@ class MigrationDriveOnce(
+@@ -276 +328 @@ class MigrationDriveOnce(
 -                    migrationLog("MigrationDriveOnce: sync done, next=$nextStep — broadcast run in $chainDelay")
 +                    migrationLog("MigrationDriveOnce: sync done, broadcast scheduled")
-@@ -282 +333 @@ class MigrationDriveOnce(
+@@ -282 +334 @@ class MigrationDriveOnce(
 -                handleCompleteStep(sdk, accountKeyId) { completeRun(accountKeyId) }
 +                handleCompleteStep(sdk) { completeRun(accountKeyId) }
-@@ -286 +337 @@ class MigrationDriveOnce(
+@@ -286 +338 @@ class MigrationDriveOnce(
 -                rebuildRun(sdk, accountKeyId, nextStep.transferId)
 +                rebuildRun(sdk, accountKeyId)
-@@ -307 +358 @@ class MigrationDriveOnce(
+@@ -307 +359 @@ class MigrationDriveOnce(
 -                migrationLog("MigrationDriveOnce: sync done, next=$nextStep — re-arming.")
 +                migrationLog("MigrationDriveOnce: sync done, re-arming.")
-@@ -349,4 +400 @@ class MigrationDriveOnce(
+@@ -349,4 +401 @@ class MigrationDriveOnce(
 -        migrationLog(
 -            "MigrationDriveOnce: broadcast preflight=$preflight " +
 -                "(syncing=$syncing, prepFastTrack=$prepFastTrack, lastNetworkActivity=$lastActivity)"
 -        )
 +
-@@ -363 +411 @@ class MigrationDriveOnce(
+@@ -363 +412 @@ class MigrationDriveOnce(
 -                    migrationLog("MigrationDriveOnce: no pausable synchronizer — deferring broadcast $deferDelay.")
 +                    migrationLog("MigrationDriveOnce: no pausable synchronizer — deferring broadcast.")
-@@ -366,5 +414,6 @@ class MigrationDriveOnce(
+@@ -366,5 +415,6 @@ class MigrationDriveOnce(
 -                closeable.pause()
 -                lastNetworkActivity.stampNow()
 -                migrationLog("MigrationDriveOnce: paused foreground sync to open a broadcast window.")
@@ -13823,28 +13864,28 @@ index 79bb58513..779d4b84e 100644
 +                        return@withMigrationPause DriveOnceResult.ReArmed(reArm(sdk, accountKeyId, floor = buffer))
 +                    }
 +                    val gap = quietGapRemaining(buffer)
-@@ -372 +421 @@ class MigrationDriveOnce(
+@@ -372 +422 @@ class MigrationDriveOnce(
 -                        migrationLog("MigrationDriveOnce: waiting privacy quiet gap $gap before broadcast.")
 +                        migrationLog("MigrationDriveOnce: waiting privacy quiet gap before broadcast.")
-@@ -382 +431 @@ class MigrationDriveOnce(
+@@ -382 +432 @@ class MigrationDriveOnce(
 -                                "(now=$freshStep) — re-arming."
 +                                "— re-arming."
-@@ -384 +433 @@ class MigrationDriveOnce(
+@@ -384 +434 @@ class MigrationDriveOnce(
 -                        return DriveOnceResult.ReArmed(reArm(sdk, accountKeyId))
 +                        return@withMigrationPause DriveOnceResult.ReArmed(reArm(sdk, accountKeyId))
-@@ -388,4 +437 @@ class MigrationDriveOnce(
+@@ -388,4 +438 @@ class MigrationDriveOnce(
 -                    return attemptBroadcast(sdk, accountKeyId, freshCandidate)
 -                } finally {
 -                    closeable.resume()
 -                    migrationLog("MigrationDriveOnce: resumed foreground sync (SDK gate now governs).")
 +                    attemptBroadcast(sdk, accountKeyId, freshCandidate)
-@@ -399 +445 @@ class MigrationDriveOnce(
+@@ -399 +446 @@ class MigrationDriveOnce(
 -                    "MigrationDriveOnce: deferring broadcast $deferDelay — a sync source is live or the quiet " +
 +                    "MigrationDriveOnce: deferring broadcast — a sync source is live or the quiet " +
-@@ -425,0 +472,2 @@ class MigrationDriveOnce(
+@@ -425,0 +473,2 @@ class MigrationDriveOnce(
 +        val crossing = nextCandidate?.isTransfer != false
 +        val buffer = sdk.privacySyncBufferDuration()
-@@ -438 +486,10 @@ class MigrationDriveOnce(
+@@ -438 +487,10 @@ class MigrationDriveOnce(
 -                    sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = useTor), useEstimatedTip = true)
 +                    lastNetworkActivity.trackMigrationAttempt(crossing) {
 +                        // A sync may finish during the pause, reservation or retry delay. Reading get()
@@ -13856,13 +13897,13 @@ index 79bb58513..779d4b84e 100644
 +                            )
 +                        }
 +                    }
-@@ -448 +505 @@ class MigrationDriveOnce(
+@@ -448 +506 @@ class MigrationDriveOnce(
 -                // The estimate raced ahead of the engine's own due check — re-arm normally.
 +                // The engine or the latest sync moved the next safe broadcast time.
-@@ -459 +516 @@ class MigrationDriveOnce(
+@@ -459 +517 @@ class MigrationDriveOnce(
 -                    "MigrationDriveOnce: AwaitingProof for ${outcome.transferId} despite a Broadcast step — " +
 +                    "MigrationDriveOnce: AwaitingProof despite a Broadcast step — " +
-@@ -487,8 +544,2 @@ class MigrationDriveOnce(
+@@ -487,8 +545,2 @@ class MigrationDriveOnce(
 -                migrationLog("MigrationDriveOnce: sent — txId=${result.txId.txIdString()}")
 -                // Classify zip318_kind immediately rather than waiting on the mempool watcher or a
 -                // later rescan — our own broadcast path already stores `raw` locally, which makes
@@ -13873,18 +13914,18 @@ index 79bb58513..779d4b84e 100644
 -                synchronizerProvider.getSynchronizerOrNull()?.enhanceTransaction(result.txId)
 +                migrationLog("MigrationDriveOnce: sent a migration transaction.")
 +                // The optional SDK lookup would fetch the exact transaction ID on the wallet-wide route.
-@@ -510 +561 @@ class MigrationDriveOnce(
+@@ -510 +562 @@ class MigrationDriveOnce(
 -                if (anyUnsent) {
 +                val followUp = if (anyUnsent) {
-@@ -525 +576 @@ class MigrationDriveOnce(
+@@ -525 +577 @@ class MigrationDriveOnce(
 -                            migrationNotifier.notifyTransferComplete(
 +                            migrationNotifier.notifyTransferSent(
-@@ -535 +586 @@ class MigrationDriveOnce(
+@@ -535 +587 @@ class MigrationDriveOnce(
 -                            migrationNotifier.notifyTransferComplete(
 +                            migrationNotifier.notifyTransferSent(
-@@ -544 +594,0 @@ class MigrationDriveOnce(
+@@ -544 +595,0 @@ class MigrationDriveOnce(
 -                    migrationNotifier.notifyMigrationComplete(accountKeyId)
-@@ -551,0 +602,9 @@ class MigrationDriveOnce(
+@@ -551,0 +603,9 @@ class MigrationDriveOnce(
 +                // The successful native result and its next wake survive an auxiliary preference failure.
 +                try {
 +                    if (pendingMigrationTorFailureStorageProvider.get(accountKeyId)) {
@@ -13894,7 +13935,7 @@ index 79bb58513..779d4b84e 100644
 +                    migrationLog("MigrationDriveOnce: could not clear the completed Tor retry marker.")
 +                }
 +                followUp
-@@ -559,15 +618 @@ class MigrationDriveOnce(
+@@ -559,15 +619 @@ class MigrationDriveOnce(
 -                if (result.isTorFailure) {
 -                    // Persist a flag so app-open reconciliation (CheckMigrationRecoveryUseCase)
 -                    // routes back through the Sending screen instead of the generic
@@ -13911,19 +13952,14 @@ index 79bb58513..779d4b84e 100644
 -                    )
 -                }
 +                notifyNetworkFailure(accountKeyId, result, snapshotBefore)
-@@ -610,0 +656,24 @@ class MigrationDriveOnce(
+@@ -610,0 +657,19 @@ class MigrationDriveOnce(
 +    internal suspend fun notifyNetworkFailure(
 +        accountKeyId: String,
 +        failure: TransferResult.NetworkError,
 +        snapshot: LiveMigrationSnapshot?,
 +    ) {
 +        if (failure.isTorFailure) {
-+            try {
-+                pendingMigrationTorFailureStorageProvider.store(accountKeyId, true)
-+            } catch (_: IOException) {
-+                // The marker helps reopen progress. The user still needs the Tor warning.
-+                migrationLog("MigrationDriveOnce: could not save the Tor retry marker.")
-+            }
++            pendingMigrationTorFailureStorageProvider.updateRecoveryHint(accountKeyId, pending = true)
 +            migrationNotifier.notifyMigrationTorFailure(accountKeyId)
 +        } else {
 +            snapshot?.nextPending?.let { transfer ->
@@ -13936,37 +13972,37 @@ index 79bb58513..779d4b84e 100644
 +        }
 +    }
 +
-@@ -612 +681 @@ class MigrationDriveOnce(
+@@ -612 +677 @@ class MigrationDriveOnce(
 -     * The engine wants [transferId] rebuilt (expired today; unprovable-anchor too once the engine
 +     * The engine wants a transfer rebuilt (expired today; unprovable-anchor too once the engine
-@@ -617 +686 @@ class MigrationDriveOnce(
+@@ -617 +682 @@ class MigrationDriveOnce(
 -    private suspend fun rebuildRun(sdk: OrchardMigrationSdk, accountKeyId: String, transferId: Long) {
 +    private suspend fun rebuildRun(sdk: OrchardMigrationSdk, accountKeyId: String) {
-@@ -619 +688 @@ class MigrationDriveOnce(
+@@ -619 +684 @@ class MigrationDriveOnce(
 -        migrationLog("MigrationDriveOnce: engine requests Rebuild{$transferId} — user-driven reschedule required.")
 +        migrationLog("MigrationDriveOnce: engine requests Rebuild — user-driven reschedule required.")
-@@ -648 +717 @@ class MigrationDriveOnce(
+@@ -648 +713 @@ class MigrationDriveOnce(
 -     * The NU7 activation left the run with a transaction built for the old consensus branch, which
 +     * A network upgrade left the run with a transaction built for the old consensus branch, which
-@@ -657,2 +726,2 @@ class MigrationDriveOnce(
+@@ -657,2 +722,2 @@ class MigrationDriveOnce(
 -            "MigrationDriveOnce: the NU7 activation ($activationHeight) interrupted the run — cancelling it, " +
 -                "the user is offered a new migration. (account=$accountKeyId)"
 +            "MigrationDriveOnce: the network upgrade ($activationHeight) interrupted the run — cancelling it, " +
 +                "the user is offered a new migration."
-@@ -664,3 +733,3 @@ class MigrationDriveOnce(
+@@ -664,3 +729,3 @@ class MigrationDriveOnce(
 -    /** All transactions mined — nothing left to fold anywhere; just stop the chain. */
 -    private suspend fun completeRun(accountKeyId: String) {
 -        migrationLog("MigrationDriveOnce: migration complete — stopping the work chain. (account=$accountKeyId)")
 +    private fun completeRun(accountKeyId: String) {
 +        finishMigrationWake(applicationContext, accountKeyId, completionWake, migrationNotifier)
 +        migrationLog("MigrationDriveOnce: migration complete — stopping the work chain.")
-@@ -684 +753 @@ class MigrationDriveOnce(
+@@ -684 +749 @@ class MigrationDriveOnce(
 -        val stuck = states?.transfers?.firstOrNull { it.blocker == MigrationBlocker.UNPROVABLE_ANCHOR } ?: return
 +        if (states?.transfers?.any { it.blocker == MigrationBlocker.UNPROVABLE_ANCHOR } != true) return
-@@ -687 +756 @@ class MigrationDriveOnce(
+@@ -687 +752 @@ class MigrationDriveOnce(
 -            "MigrationDriveOnce: transfer ${stuck.id} blocked on an unprovable anchor — user-driven reschedule " +
 +            "MigrationDriveOnce: transfer blocked on an unprovable anchor — user-driven reschedule " +
-@@ -744,8 +812,0 @@ class MigrationDriveOnce(
+@@ -744,8 +808,0 @@ class MigrationDriveOnce(
 -        // The full "why" of the chosen wake, so timing is diagnosable from logs alone: the
 -        // engine's own peek, the tip estimate, and the floor.
 -        migrationLog(
@@ -13975,9 +14011,9 @@ index 79bb58513..779d4b84e 100644
 -                "estimatedTip=$est, floor=$floor" +
 -                if (delay == null) ", cadence fallback)" else ")"
 -        )
-@@ -757,0 +819 @@ class MigrationDriveOnce(
+@@ -757,0 +815 @@ class MigrationDriveOnce(
 +        private val dailyJob = AtomicReference<Job?>()
-@@ -817,5 +879,61 @@ internal fun migrationCadence(): Duration =
+@@ -817,5 +875,61 @@ internal fun migrationCadence(): Duration =
 -// Same attempt count (3) as MigrationSendingVM.sendOnce()'s foreground retry loop — but not the
 -// same retry trigger: sendOnce() retries while polling for readiness (result == null) and stops
 -// on any non-null result; this retries only on a retryable NetworkError and stops on null. Each
@@ -14044,9 +14080,9 @@ index 79bb58513..779d4b84e 100644
 +    }
 +}
 +
-@@ -961 +1078,0 @@ private suspend fun handleCompleteStep(
+@@ -961 +1074,0 @@ private suspend fun handleCompleteStep(
 -    accountKeyId: String,
-@@ -969 +1086 @@ private suspend fun handleCompleteStep(
+@@ -969 +1082 @@ private suspend fun handleCompleteStep(
 -                "actually Complete (superseded/failed) — not surfacing as complete. (account=$accountKeyId)"
 +                "actually Complete (superseded/failed) — not surfacing as complete."
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDueAlarmScheduler.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDueAlarmScheduler.kt
@@ -16994,7 +17030,7 @@ index b1ea58ea9..06df8f7f7 100644
 -            ).invoke("account-key-2")
 +            ).invoke(listOf("account-key-2"))
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCaseTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCaseTest.kt
-index f030dbba0..cb85d19a3 100644
+index f030dbba0..d92c66617 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCaseTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCaseTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -17170,30 +17206,39 @@ index f030dbba0..cb85d19a3 100644
 +
 @@ -30,0 +190 @@ class RestartMigrationUseCaseTest {
 +            every { isSelected } returns true
-@@ -55 +215,3 @@ class RestartMigrationUseCaseTest {
+@@ -34,0 +195,6 @@ class RestartMigrationUseCaseTest {
++        checkCleanup(markerFails = false)
++
++    @Test
++    fun failedMarkerClearStillRetiresRestartScheduleAndNotifications() = checkCleanup(markerFails = true)
++
++    private fun checkCleanup(markerFails: Boolean) =
+@@ -55 +221,3 @@ class RestartMigrationUseCaseTest {
 -                    coEvery { getSelectedAccount() } returns selected
 +                    every { allAccounts } returns MutableStateFlow(listOf(selected))
 +                    every { selectionRevision } returns 0L
 +                    coEvery { isCommittedSelection(selected) } returns true
-@@ -60 +222,4 @@ class RestartMigrationUseCaseTest {
+@@ -58,0 +227 @@ class RestartMigrationUseCaseTest {
++            if (markerFails) coEvery { torFailure.store(accountKeyId, false) } throws java.io.IOException("disk full")
+@@ -60 +229,4 @@ class RestartMigrationUseCaseTest {
 -            val keystonePczt = mockk<PendingKeystoneMigrationPcztsRepository>(relaxed = true)
 +            val keystonePczt = PendingKeystoneMigrationPcztsRepositoryImpl()
 +            keystonePczt.set(accountKeyId, mockk())
 +            val pending = PendingMigrationScheduleRepositoryImpl()
 +            pending.set(accountKeyId, mockk(), null)
-@@ -64,0 +230 @@ class RestartMigrationUseCaseTest {
+@@ -64,0 +237 @@ class RestartMigrationUseCaseTest {
 +            val writer = writes(accountDataSource, accountKeyId, fakeSdk)
-@@ -67,5 +232,0 @@ class RestartMigrationUseCaseTest {
+@@ -67,5 +239,0 @@ class RestartMigrationUseCaseTest {
 -                    accountDataSource = accountDataSource,
 -                    getOrchardMigrationSdk =
 -                        mockk<GetOrchardMigrationSdkUseCase> {
 -                            coEvery { this@mockk() } returns fakeSdk
 -                        },
-@@ -74,0 +236 @@ class RestartMigrationUseCaseTest {
+@@ -74,0 +243 @@ class RestartMigrationUseCaseTest {
 +                    pendingSchedule = pending,
-@@ -78,0 +241 @@ class RestartMigrationUseCaseTest {
+@@ -78,0 +248 @@ class RestartMigrationUseCaseTest {
 +                    writes = writer,
-@@ -81 +244,8 @@ class RestartMigrationUseCaseTest {
+@@ -81 +251,8 @@ class RestartMigrationUseCaseTest {
 -            useCase()
 +            val owner = checkNotNull(writer.captureSelected())
 +            val plan = migrationSnapshotFrom(checkNotNull(fakeSdk.getMigrationTransferStates()), 10L, 75L, null)
@@ -17203,33 +17248,33 @@ index f030dbba0..cb85d19a3 100644
 +            assertFalse(useCase.restartReviewed(owner, plan) { allowed.also { allowed = false } })
 +            assertFalse(fakeSdk.clearMigrationCalled)
 +            assertTrue(useCase.restartReviewed(owner, plan) { true })
-@@ -87 +257,3 @@ class RestartMigrationUseCaseTest {
+@@ -87 +264,3 @@ class RestartMigrationUseCaseTest {
 -            verify { keystonePczt.clear() }
 +            assertNull(pending.peek(accountKeyId))
 +            assertNull(keystonePczt.get(accountKeyId))
 +            verify { notifier.cancelStepDue(accountKeyId) }
-@@ -108 +280,3 @@ class RestartMigrationUseCaseTest {
+@@ -108 +287,3 @@ class RestartMigrationUseCaseTest {
 -                    coEvery { getSelectedAccount() } returns selected
 +                    every { allAccounts } returns MutableStateFlow(listOf(selected))
 +                    every { selectionRevision } returns 0L
 +                    coEvery { isCommittedSelection(selected) } returns true
-@@ -115,0 +290,3 @@ class RestartMigrationUseCaseTest {
+@@ -115,0 +297,3 @@ class RestartMigrationUseCaseTest {
 +            val other = mockk<PendingKeystoneMigrationPczts>()
 +            val rounds = PendingKeystoneMigrationPcztsRepositoryImpl().apply { set("other", other) }
 +            val pending = PendingMigrationScheduleRepositoryImpl().apply { set("other", mockk(), null) }
-@@ -118,5 +294,0 @@ class RestartMigrationUseCaseTest {
+@@ -118,5 +301,0 @@ class RestartMigrationUseCaseTest {
 -                    accountDataSource = accountDataSource,
 -                    getOrchardMigrationSdk =
 -                        mockk<GetOrchardMigrationSdkUseCase> {
 -                            coEvery { this@mockk() } returns fakeSdk
 -                        },
-@@ -126 +298,2 @@ class RestartMigrationUseCaseTest {
+@@ -126 +305,2 @@ class RestartMigrationUseCaseTest {
 -                    pendingKeystoneMigrationPcztsRepository = mockk(relaxed = true),
 +                    pendingSchedule = pending,
 +                    pendingKeystoneMigrationPcztsRepository = rounds,
-@@ -129,0 +303 @@ class RestartMigrationUseCaseTest {
+@@ -129,0 +310 @@ class RestartMigrationUseCaseTest {
 +                    writes = writes(accountDataSource, accountKeyId, fakeSdk),
-@@ -134,0 +309,2 @@ class RestartMigrationUseCaseTest {
+@@ -134,0 +316,2 @@ class RestartMigrationUseCaseTest {
 +            assertTrue(rounds.get("other") === other)
 +            assertTrue(pending.peek("other") != null)
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RetryMigrationTorUseCaseTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RetryMigrationTorUseCaseTest.kt

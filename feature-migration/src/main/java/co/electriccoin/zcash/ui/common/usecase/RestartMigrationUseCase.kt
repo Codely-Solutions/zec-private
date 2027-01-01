@@ -4,6 +4,7 @@ import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationSnapshot
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
+import co.electriccoin.zcash.ui.common.provider.updateRecoveryHint
 import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateRepository
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepository
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
@@ -63,9 +64,6 @@ class RestartMigrationUseCase(
     }
 
     private suspend fun clearCommittedPlan(accountKeyId: String, sdk: OrchardMigrationSdk) {
-        // clearMigration() (SDK, 2026-08-07) now delegates to zcash_client_sqlite's real
-        // cancel_migration primitive (PR #2926) instead of the old manual status-only swap to
-        // Failed — the account genuinely reads back NotStarted afterward, not RequiresAttention.
         val plan = pendingSchedule.peek(accountKeyId)
         val batch = pendingKeystoneMigrationPcztsRepository.get(accountKeyId)
         sdk.clearMigration()
@@ -78,11 +76,10 @@ class RestartMigrationUseCase(
         // Stop status updates before clearing the snapshot shown on Home and Progress.
         migrationLiveDriver.stop(accountKeyId)
         migrationTransferStateRepository.clear(accountKeyId)
-        // A leftover Tor-failure flag would keep routing launches into the Sending recovery screen.
-        pendingMigrationTorFailureStorageProvider.store(accountKeyId, false)
         // An unconsumed restart schedule would otherwise be reused in place of a fresh proposal.
         restartMigrationScheduleRepository.consume(accountKeyId)
         migrationNotifier.cancelStepDue(accountKeyId)
         migrationNotifier.cancel(accountKeyId)
+        pendingMigrationTorFailureStorageProvider.updateRecoveryHint(accountKeyId, pending = false)
     }
 }

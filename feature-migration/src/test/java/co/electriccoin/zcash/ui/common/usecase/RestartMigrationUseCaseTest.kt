@@ -192,6 +192,12 @@ class RestartMigrationUseCaseTest {
 
     @Test
     fun `invoke clears the run and clears all scheduled work for the selected account`() =
+        checkCleanup(markerFails = false)
+
+    @Test
+    fun failedMarkerClearStillRetiresRestartScheduleAndNotifications() = checkCleanup(markerFails = true)
+
+    private fun checkCleanup(markerFails: Boolean) =
         runTest {
             val selected = account(UUID.fromString("00000000-0000-0000-0000-0000000000a1"))
             val accountKeyId = selected.sdkAccount.accountUuid.toStorageKeyId()
@@ -218,6 +224,7 @@ class RestartMigrationUseCaseTest {
                 }
             val scheduler = mockk<MigrationScheduler>(relaxed = true)
             val torFailure = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true)
+            if (markerFails) coEvery { torFailure.store(accountKeyId, false) } throws java.io.IOException("disk full")
             val restartSchedule = mockk<RestartMigrationScheduleRepository>(relaxed = true)
             val keystonePczt = PendingKeystoneMigrationPcztsRepositoryImpl()
             keystonePczt.set(accountKeyId, mockk())
