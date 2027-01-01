@@ -199,10 +199,7 @@ fun SwapDetailView(
                             ZashiButton(modifier = Modifier.fillMaxWidth(), state = it)
                         }
                     }
-                    if (state.explorerLinks.isNotEmpty()) {
-                        Spacer(8.dp)
-                        TransactionExplorerLinks(state.explorerLinks)
-                    }
+                    TransactionExplorerLinks(state.explorerLinks)
                 }
             }
         }

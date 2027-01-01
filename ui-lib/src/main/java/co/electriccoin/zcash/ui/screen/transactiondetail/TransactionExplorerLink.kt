@@ -1,6 +1,8 @@
 package co.electriccoin.zcash.ui.screen.transactiondetail
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
@@ -104,9 +106,10 @@ internal fun SwapTransactionIds(links: List<TransactionExplorerLink>) {
 
 @Composable
 fun TransactionExplorerLinks(links: List<TransactionExplorerLink>) {
+    if (!LocalBalancesAvailable.current) return
     val destinations = links.filter { it.onOpen != null }.distinctBy { it.label to it.transactionId }
     if (destinations.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         destinations.groupBy { it.label }.forEach { (label, transactions) ->
             transactions.forEachIndexed { index, link ->
                 val title = if (transactions.size == 1) {

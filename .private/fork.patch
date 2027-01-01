@@ -99857,7 +99857,7 @@ index a874453ef..7c9d8bd1b 100644
 +        message = stringResByCurrencyNumber(amount = amount, ticker = ticker).withStyle(),
 +    )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt
-index 48d3039d5..cb30665a1 100644
+index 48d3039d5..7aeccca70 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt
 @@ -68,0 +69 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.ErrorFooter
@@ -99918,18 +99918,15 @@ index 48d3039d5..cb30665a1 100644
 @@ -177 +192 @@ fun SwapDetailView(
 -                    state.message?.let {
 +                    state.message?.takeUnless { state.warningFirst }?.let {
-@@ -180,0 +196,10 @@ fun SwapDetailView(
+@@ -180,0 +196,7 @@ fun SwapDetailView(
 +                    if (isExpanded) {
 +                        (state.offlineSupport ?: state.primaryButton?.takeIf { state.refresh != null })?.let {
 +                            Spacer(8.dp)
 +                            ZashiButton(modifier = Modifier.fillMaxWidth(), state = it)
 +                        }
 +                    }
-+                    if (state.explorerLinks.isNotEmpty()) {
-+                        Spacer(8.dp)
-+                        TransactionExplorerLinks(state.explorerLinks)
-+                    }
-@@ -186,0 +212,25 @@ fun SwapDetailView(
++                    TransactionExplorerLinks(state.explorerLinks)
+@@ -186,0 +209,25 @@ fun SwapDetailView(
 +@Composable
 +private fun ExpandedSwapDetails(state: SwapDetailState) {
 +    Column {
@@ -99955,18 +99952,18 @@ index 48d3039d5..cb30665a1 100644
 +    }
 +}
 +
-@@ -211 +261 @@ private fun BottomBar(
+@@ -211 +258 @@ private fun BottomBar(
 -        state.primaryButton?.let {
 +        (state.refresh ?: state.primaryButton)?.let {
-@@ -299 +349 @@ private fun Preview() =
+@@ -299 +346 @@ private fun Preview() =
 -                            title = stringRes("Deposit to"),
 +                            title = stringRes(R.string.private_past_deposit),
-@@ -301 +350,0 @@ private fun Preview() =
+@@ -301 +347,0 @@ private fun Preview() =
 -                            trailingIcon = R.drawable.ic_transaction_detail_info_copy,
-@@ -309 +358 @@ private fun Preview() =
+@@ -309 +355 @@ private fun Preview() =
 -                    totalFees =
 +                    outputDetail =
-@@ -312 +361 @@ private fun Preview() =
+@@ -312 +358 @@ private fun Preview() =
 -                            message = stringRes("totalFees").withStyle(),
 +                            message = stringRes("outputDetail").withStyle(),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/support/SwapSupportScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/support/SwapSupportScreen.kt
@@ -104152,12 +104149,12 @@ index 00fe60557..e48763e5c 100644
 +private const val DETAIL_WAIT_MS = 15_000L
 +private const val ZEC_DECIMAL_PLACES = 8
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailView.kt
-index 9c9ef5fc6..c64d0ff44 100644
+index 9c9ef5fc6..31c2e2ab4 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailView.kt
 @@ -176,0 +177 @@ fun TransactionDetailView(
 +                                links = state.explorerLinks,
-@@ -185,0 +187,14 @@ fun TransactionDetailView(
+@@ -185,0 +187,11 @@ fun TransactionDetailView(
 +                    state.receiptRefresh?.let {
 +                        Spacer(16.dp)
 +                        ZashiInfoText(
@@ -104168,19 +104165,18 @@ index 9c9ef5fc6..c64d0ff44 100644
 +                        Spacer(8.dp)
 +                        ZashiButton(modifier = Modifier.fillMaxWidth(), state = it.button)
 +                    }
-+                    if (state.explorerLinks.isNotEmpty()) {
-+                        Spacer(8.dp)
-+                        TransactionExplorerLinks(state.explorerLinks)
-+                    }
++                    TransactionExplorerLinks(state.explorerLinks)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionExplorerLink.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionExplorerLink.kt
 new file mode 100644
-index 000000000..e0e0b37e9
+index 000000000..ef1eaed9d
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionExplorerLink.kt
-@@ -0,0 +1,121 @@
+@@ -0,0 +1,124 @@
 +package co.electriccoin.zcash.ui.screen.transactiondetail
 +
 +import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.padding
++import androidx.compose.ui.Modifier
 +import androidx.compose.foundation.layout.Arrangement
 +import androidx.compose.runtime.Composable
 +import androidx.compose.ui.unit.dp
@@ -104284,9 +104280,10 @@ index 000000000..e0e0b37e9
 +
 +@Composable
 +fun TransactionExplorerLinks(links: List<TransactionExplorerLink>) {
++    if (!LocalBalancesAvailable.current) return
 +    val destinations = links.filter { it.onOpen != null }.distinctBy { it.label to it.transactionId }
 +    if (destinations.isEmpty()) return
-+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++    Column(modifier = Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
 +        destinations.groupBy { it.label }.forEach { (label, transactions) ->
 +            transactions.forEachIndexed { index, link ->
 +                val title = if (transactions.size == 1) {
@@ -160396,10 +160393,10 @@ index 000000000..31becf54e
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionExplorerLinksTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionExplorerLinksTest.kt
 new file mode 100644
-index 000000000..e4394136e
+index 000000000..d1164d0db
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionExplorerLinksTest.kt
-@@ -0,0 +1,136 @@
+@@ -0,0 +1,158 @@
 +package co.electriccoin.zcash.ui.screen.transactiondetail
 +
 +import androidx.compose.ui.test.assertCountEquals
@@ -160443,6 +160440,28 @@ index 000000000..e4394136e
 +        compose.onNodeWithContentDescription("Copy ZEC deposit ID", useUnmergedTree = true).assertDoesNotExist()
 +        compose.onNodeWithContentDescription("Open ZEC deposit in explorer", useUnmergedTree = true)
 +            .assertDoesNotExist()
++    }
++
++    @Test
++    fun maskingAnOpenReceiptRemovesExplorerAndCopyActionsUntilRevealed() {
++        var opens = 0
++        val visible = androidx.compose.runtime.mutableStateOf(true)
++        val links = listOf(TransactionExplorerLink(stringRes("Bitcoin payment"), TRANSACTION_ID, { opens++ }, {}))
++        compose.setContent {
++            ZcashTheme(balancesAvailable = visible.value) {
++                androidx.compose.foundation.layout.Column {
++                    SwapTransactionIds(links)
++                    TransactionExplorerLinks(links)
++                }
++            }
++        }
++        compose.onNodeWithText("View Bitcoin payment").assertExists()
++        compose.runOnIdle { visible.value = false }
++        compose.onAllNodes(hasClickAction(), useUnmergedTree = true).assertCountEquals(0)
++        compose.onNodeWithText(TRANSACTION_ID).assertDoesNotExist()
++        compose.runOnIdle { visible.value = true }
++        compose.onNodeWithText("View Bitcoin payment").performClick()
++        compose.runOnIdle { assertEquals(1, opens) }
 +    }
 +
 +    @Test

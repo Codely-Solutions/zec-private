@@ -194,10 +194,7 @@ fun TransactionDetailView(
                         Spacer(8.dp)
                         ZashiButton(modifier = Modifier.fillMaxWidth(), state = it.button)
                     }
-                    if (state.explorerLinks.isNotEmpty()) {
-                        Spacer(8.dp)
-                        TransactionExplorerLinks(state.explorerLinks)
-                    }
+                    TransactionExplorerLinks(state.explorerLinks)
                 }
             }
         }

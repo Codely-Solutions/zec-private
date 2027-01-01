@@ -44,6 +44,28 @@ class TransactionExplorerLinksTest {
     }
 
     @Test
+    fun maskingAnOpenReceiptRemovesExplorerAndCopyActionsUntilRevealed() {
+        var opens = 0
+        val visible = androidx.compose.runtime.mutableStateOf(true)
+        val links = listOf(TransactionExplorerLink(stringRes("Bitcoin payment"), TRANSACTION_ID, { opens++ }, {}))
+        compose.setContent {
+            ZcashTheme(balancesAvailable = visible.value) {
+                androidx.compose.foundation.layout.Column {
+                    SwapTransactionIds(links)
+                    TransactionExplorerLinks(links)
+                }
+            }
+        }
+        compose.onNodeWithText("View Bitcoin payment").assertExists()
+        compose.runOnIdle { visible.value = false }
+        compose.onAllNodes(hasClickAction(), useUnmergedTree = true).assertCountEquals(0)
+        compose.onNodeWithText(TRANSACTION_ID).assertDoesNotExist()
+        compose.runOnIdle { visible.value = true }
+        compose.onNodeWithText("View Bitcoin payment").performClick()
+        compose.runOnIdle { assertEquals(1, opens) }
+    }
+
+    @Test
     fun multipleIdsInSameLegAreNumberedAndDuplicatesAreExcluded() {
         var firstOpens = 0
         var secondOpens = 0
