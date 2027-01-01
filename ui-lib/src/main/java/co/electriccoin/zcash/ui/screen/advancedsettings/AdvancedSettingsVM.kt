@@ -74,8 +74,12 @@ class AdvancedSettingsVM(
         }
     }
 
-    private val torPreference = isTorEnabled.observe().map { enabled ->
-        stringRes(if (enabled) R.string.settings_tor_on else R.string.settings_tor_off)
+    private val torPreference = isTorEnabled.observePreference().map { enabled ->
+        when (enabled) {
+            true -> stringRes(R.string.settings_tor_on)
+            false -> stringRes(R.string.settings_tor_off)
+            null -> null
+        }
     }
 
     val state: StateFlow<AdvancedSettingsState> =

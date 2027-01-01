@@ -67593,6 +67593,17 @@ index e212936ce..bba5886cd 100644
 - * sync resumes while the session is still active.
 + * Recovery uses its persisted phase, so a late confirmation cannot arm a future sync.
 + * Account imports use a separate session. Disconnecting or stopping releases the display.
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/IsTorEnabledUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/IsTorEnabledUseCase.kt
+index 30a10911a..7788cbdd9 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/IsTorEnabledUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/IsTorEnabledUseCase.kt
+@@ -10,0 +11,2 @@ class IsTorEnabledUseCase(
++    internal fun observePreference(): Flow<Boolean?> = isTorEnabledStorageProvider.observe()
++
+@@ -12,2 +14 @@ class IsTorEnabledUseCase(
+-        isTorEnabledStorageProvider
+-            .observe()
++        observePreference()
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/MarkTxMemoAsReadUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/MarkTxMemoAsReadUseCase.kt
 index 87ce9dc4b..e397a6e40 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/MarkTxMemoAsReadUseCase.kt
@@ -75652,7 +75663,7 @@ index 49ebde691..103255ff1 100644
 +        saveFailed = auth.lockSaveFailed.collectAsStateWithLifecycle().value,
 +    )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVM.kt
-index 0da7f0d5e..852353187 100644
+index 0da7f0d5e..12edb83b2 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVM.kt
 @@ -5,0 +6 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -75684,7 +75695,7 @@ index 0da7f0d5e..852353187 100644
 +    getSelectedEndpoint: GetSelectedEndpointUseCase,
 +    isServerAutomatic: IsServerAutomaticUseCase,
 +    isTorEnabled: IsTorEnabledUseCase,
-@@ -58,0 +68,13 @@ class AdvancedSettingsVM(
+@@ -58,0 +68,17 @@ class AdvancedSettingsVM(
 +    private val serverMode = combine(getSelectedEndpoint.observe(), isServerAutomatic.observe()) { endpoint, auto ->
 +        when {
 +            endpoint == null -> null
@@ -75694,41 +75705,45 @@ index 0da7f0d5e..852353187 100644
 +        }
 +    }
 +
-+    private val torPreference = isTorEnabled.observe().map { enabled ->
-+        stringRes(if (enabled) R.string.settings_tor_on else R.string.settings_tor_off)
++    private val torPreference = isTorEnabled.observePreference().map { enabled ->
++        when (enabled) {
++            true -> stringRes(R.string.settings_tor_on)
++            false -> stringRes(R.string.settings_tor_off)
++            null -> null
++        }
 +    }
 +
-@@ -64,2 +86,4 @@ class AdvancedSettingsVM(
+@@ -64,2 +90,4 @@ class AdvancedSettingsVM(
 -        ) { walletState, accounts, isRestartAvailable ->
 -            createState(walletState, accounts, isRestartAvailable)
 +            serverMode.optionalSubtitle(),
 +            torPreference.optionalSubtitle(),
 +        ) { walletState, accounts, isRestartAvailable, server, tor ->
 +            createState(walletState, accounts, isRestartAvailable, server, tor)
-@@ -85,0 +110,2 @@ class AdvancedSettingsVM(
+@@ -85,0 +114,2 @@ class AdvancedSettingsVM(
 +        server: StringResource? = null,
 +        tor: StringResource? = null,
-@@ -102 +128 @@ class AdvancedSettingsVM(
+@@ -102 +132 @@ class AdvancedSettingsVM(
 -                    ).takeIf { selectedAccount?.isSpendable != false },
 +                    ).takeIf { selectedAccount?.isSpendable == true },
-@@ -122,0 +149 @@ class AdvancedSettingsVM(
+@@ -122,0 +153 @@ class AdvancedSettingsVM(
 +                        subtitle = server,
-@@ -126,6 +152,0 @@ class AdvancedSettingsVM(
+@@ -126,6 +156,0 @@ class AdvancedSettingsVM(
 -                    // ListItemState(
 -                    //     title = stringRes(R.string.resyncWallet_title),
 -                    //     bigIcon = imageRes(R.drawable.ic_advanced_settings_resync),
 -                    //     isEnabled = !restoring,
 -                    //     onClick = ::onResyncWalletClick,
 -                    // ),
-@@ -133,0 +155 @@ class AdvancedSettingsVM(
+@@ -133,0 +159 @@ class AdvancedSettingsVM(
 +                        subtitle = tor,
-@@ -170 +192 @@ class AdvancedSettingsVM(
+@@ -170 +196 @@ class AdvancedSettingsVM(
 -    private fun onTaxExportClick() = viewModelScope.launch { navigateToTaxExport() }
 +    private fun onTaxExportClick() = navigationRouter.forward(TaxExport)
-@@ -177 +199 @@ class AdvancedSettingsVM(
+@@ -177 +203 @@ class AdvancedSettingsVM(
 -    private fun onExportPrivateDataClick() = viewModelScope.launch { navigateToExportPrivateData() }
 +    private fun onExportPrivateDataClick() = navigationRouter.forward(NavigationTargets.EXPORT_PRIVATE_DATA)
-@@ -186,0 +209,6 @@ class AdvancedSettingsVM(
+@@ -186,0 +213,6 @@ class AdvancedSettingsVM(
 +
 +// An unreadable preference must not prevent access to backup or recovery.
 +private fun Flow<StringResource?>.optionalSubtitle() = onStart { emit(null) }.catch { cause ->
@@ -140117,19 +140132,24 @@ index 000000000..dee0bcb77
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVMTest.kt
-index db3854016..2cde0dcc3 100644
+index db3854016..57f1972e6 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVMTest.kt
 @@ -3,0 +4 @@ import androidx.navigation.NavBackStackEntry
 +import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 @@ -10,0 +12 @@ import co.electriccoin.zcash.ui.common.model.WalletRestoringState
 +import co.electriccoin.zcash.ui.common.model.ZodlAccount
-@@ -94,0 +97,32 @@ class AdvancedSettingsVMTest {
+@@ -13,0 +16 @@ import co.electriccoin.zcash.ui.common.usecase.GetWalletRestoringStateUseCase
++import co.electriccoin.zcash.ui.common.usecase.IsTorEnabledUseCase
+@@ -94,0 +98,37 @@ class AdvancedSettingsVMTest {
 +    @Test
 +    fun connectionChoicesFollowSavedChangesWithoutShowingHosts() = runTest(dispatcher) {
 +        val vm = startedVm()
 +        fun subtitle(id: Int) = vm.state.value.items.single { it.title == stringRes(id) }.subtitle
 +        assertEquals(stringRes(R.string.serverSetup_automatic), subtitle(R.string.settings_chooseServer))
++        assertEquals(null, subtitle(R.string.settings_private))
++        tor.value = false
++        advanceUntilIdle()
 +        assertEquals(stringRes(R.string.settings_tor_off), subtitle(R.string.settings_private))
 +        automatic.value = false
 +        tor.value = true
@@ -140140,7 +140160,9 @@ index db3854016..2cde0dcc3 100644
 +        advanceUntilIdle()
 +        assertEquals(stringRes(R.string.choose_server_relay), subtitle(R.string.settings_chooseServer))
 +        endpoint.value = null
++        tor.value = null
 +        advanceUntilIdle()
++        assertEquals(null, subtitle(R.string.settings_private))
 +        assertEquals(null, subtitle(R.string.settings_chooseServer))
 +    }
 +
@@ -140154,29 +140176,29 @@ index db3854016..2cde0dcc3 100644
 +    }
 +
 +    private val automatic = MutableStateFlow(true)
-+    private val tor = MutableStateFlow(false)
++    private val tor = MutableStateFlow<Boolean?>(null)
 +    private val endpoint = MutableStateFlow<LightWalletEndpoint?>(LightWalletEndpoint("server.example", 443, true))
 +
-@@ -103,0 +138 @@ class AdvancedSettingsVMTest {
-+        torChoice: Flow<Boolean> = tor,
-@@ -108,0 +144,4 @@ class AdvancedSettingsVMTest {
+@@ -103,0 +144 @@ class AdvancedSettingsVMTest {
++        torChoice: Flow<Boolean?> = tor,
+@@ -108,0 +150,4 @@ class AdvancedSettingsVMTest {
 +        val account = mockk<ZodlAccount> {
 +            every { isSelected } returns true
 +            every { isSpendable } returns true
 +        }
-@@ -111 +150 @@ class AdvancedSettingsVMTest {
+@@ -111 +156 @@ class AdvancedSettingsVMTest {
 -                every { observe() } returns MutableStateFlow<List<WalletAccount>?>(emptyList())
 +                every { observe() } returns MutableStateFlow<List<WalletAccount>?>(listOf(account))
-@@ -122 +160,0 @@ class AdvancedSettingsVMTest {
+@@ -122 +166,0 @@ class AdvancedSettingsVMTest {
 -                navigateToTaxExport = mockk(relaxed = true),
-@@ -126 +163,0 @@ class AdvancedSettingsVMTest {
+@@ -126 +169,0 @@ class AdvancedSettingsVMTest {
 -                navigateToExportPrivateData = mockk(relaxed = true),
-@@ -128,0 +166,3 @@ class AdvancedSettingsVMTest {
+@@ -128,0 +172,3 @@ class AdvancedSettingsVMTest {
 +                isServerAutomatic = mockk { every { observe() } returns automatic },
 +                getSelectedEndpoint = mockk { every { observe() } returns endpoint },
-+                isTorEnabled = mockk { every { observe() } returns torChoice },
++                isTorEnabled = IsTorEnabledUseCase(mockk { every { observe() } returns torChoice }),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsViewOnlyVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsViewOnlyVMTest.kt
-index 1f92edd40..437b5a1c2 100644
+index 1f92edd40..b788e160b 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsViewOnlyVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsViewOnlyVMTest.kt
 @@ -64,0 +65,8 @@ class AdvancedSettingsViewOnlyVMTest {
@@ -140195,7 +140217,7 @@ index 1f92edd40..437b5a1c2 100644
 @@ -106,0 +113,3 @@ class AdvancedSettingsViewOnlyVMTest {
 +            isServerAutomatic = mockk { every { observe() } returns MutableStateFlow(true) },
 +            getSelectedEndpoint = mockk { every { observe() } returns MutableStateFlow(null) },
-+            isTorEnabled = mockk { every { observe() } returns MutableStateFlow(false) },
++            isTorEnabled = mockk { every { observePreference() } returns MutableStateFlow(false) },
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/authentication/view/UnlockGuidanceTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/authentication/view/UnlockGuidanceTest.kt
 new file mode 100644
 index 000000000..a07110a65

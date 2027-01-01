@@ -13,6 +13,7 @@ import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
 import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetWalletRestoringStateUseCase
+import co.electriccoin.zcash.ui.common.usecase.IsTorEnabledUseCase
 import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.fixture.VersionInfoFixture
@@ -99,6 +100,9 @@ class AdvancedSettingsVMTest {
         val vm = startedVm()
         fun subtitle(id: Int) = vm.state.value.items.single { it.title == stringRes(id) }.subtitle
         assertEquals(stringRes(R.string.serverSetup_automatic), subtitle(R.string.settings_chooseServer))
+        assertEquals(null, subtitle(R.string.settings_private))
+        tor.value = false
+        advanceUntilIdle()
         assertEquals(stringRes(R.string.settings_tor_off), subtitle(R.string.settings_private))
         automatic.value = false
         tor.value = true
@@ -109,7 +113,9 @@ class AdvancedSettingsVMTest {
         advanceUntilIdle()
         assertEquals(stringRes(R.string.choose_server_relay), subtitle(R.string.settings_chooseServer))
         endpoint.value = null
+        tor.value = null
         advanceUntilIdle()
+        assertEquals(null, subtitle(R.string.settings_private))
         assertEquals(null, subtitle(R.string.settings_chooseServer))
     }
 
@@ -123,7 +129,7 @@ class AdvancedSettingsVMTest {
     }
 
     private val automatic = MutableStateFlow(true)
-    private val tor = MutableStateFlow(false)
+    private val tor = MutableStateFlow<Boolean?>(null)
     private val endpoint = MutableStateFlow<LightWalletEndpoint?>(LightWalletEndpoint("server.example", 443, true))
 
     private fun AdvancedSettingsVM.exportViewingKeyRow() =
@@ -135,7 +141,7 @@ class AdvancedSettingsVMTest {
     private fun TestScope.startedVm(
         walletRestoringState: WalletRestoringState = WalletRestoringState.SYNCING,
         router: FakeNavigationRouter = FakeNavigationRouter(),
-        torChoice: Flow<Boolean> = tor,
+        torChoice: Flow<Boolean?> = tor,
     ): AdvancedSettingsVM {
         val getWalletRestoringState =
             mockk<GetWalletRestoringStateUseCase> {
@@ -165,7 +171,7 @@ class AdvancedSettingsVMTest {
                 migrationNavigator = mockk(relaxed = true),
                 isServerAutomatic = mockk { every { observe() } returns automatic },
                 getSelectedEndpoint = mockk { every { observe() } returns endpoint },
-                isTorEnabled = mockk { every { observe() } returns torChoice },
+                isTorEnabled = IsTorEnabledUseCase(mockk { every { observe() } returns torChoice }),
             )
         backgroundScope.launch { vm.state.collect { } }
         advanceUntilIdle()

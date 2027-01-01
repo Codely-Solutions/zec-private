@@ -8,9 +8,10 @@ import kotlinx.coroutines.flow.map
 class IsTorEnabledUseCase(
     private val isTorEnabledStorageProvider: IsTorEnabledStorageProvider
 ) {
+    internal fun observePreference(): Flow<Boolean?> = isTorEnabledStorageProvider.observe()
+
     fun observe(): Flow<Boolean> =
-        isTorEnabledStorageProvider
-            .observe()
+        observePreference()
             .map { it == true }
             .distinctUntilChanged()
 }
