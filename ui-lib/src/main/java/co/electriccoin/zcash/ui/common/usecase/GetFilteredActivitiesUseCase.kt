@@ -187,8 +187,8 @@ class GetFilteredActivitiesUseCase(
     private fun ActivityData.matchesDisplayedAmount(search: ActivitySearch, hidden: Boolean): Boolean {
         if (hidden) return activityTicker().contains(search.query, true)
         val amount = activityAmount().getString(context)
-        if (amount.contains(search.query, true)) return true
-        return amount.replace(",", "").contains(search.amountQuery, true)
+        return amount.contains(search.query, true) ||
+            amount.replace(",", "").contains(search.amountQuery, true)
     }
 }
 

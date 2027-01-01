@@ -1662,7 +1662,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetAutomaticEndpointUseCase.kt": "6bc540b283af73c35aae6a579d981c173638a5767c26e9c66d9d1cee3ca5d74e",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetBalancePoolsUseCase.kt": "cfa24ba0eac271c1250cf1b557ee9508a0c696aca697b675bd9e710fdae34aee",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetCuratedSwapAssetsUseCase.kt": "d340893fe4af049723cda41af119c89f79caa052bec344d53aa009a6afdd98fe",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt": "8c8952d731a256f5ba481cdc8ad0ecd74382d2b34488e0bdceef2b38e5ef0820",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt": "806a0b08525bc10673e03fee0823cdf25113e690106c2509583a9278682b2340",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetGiftCardDestinationAddressUseCase.kt": "2b126a43d912df468dd31fa7b32a6654305a241347d2de6cc373b4bd00f150b8",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageUseCase.kt": "9a47ad951c55d3ac2ec25c8e2e3719c95f275b2b12a6f1525e5326adc7b55bf6",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetIronwoodBalanceUseCase.kt": "53b1bdc46892e1ad1185fcd13995870e3753258b0445d5650b4339254a8f9f48",

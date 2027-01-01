@@ -67417,7 +67417,7 @@ index adf8626c5..000000000
 -    suspend operator fun invoke() = exchangeRateRepository.state.first()
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
-index 48c238fb1..264f3583e 100644
+index 48c238fb1..1bc2485dd 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
 @@ -4,0 +5 @@ import cash.z.ecc.android.sdk.model.TransactionId
@@ -67782,8 +67782,8 @@ index 48c238fb1..264f3583e 100644
 +    private fun ActivityData.matchesDisplayedAmount(search: ActivitySearch, hidden: Boolean): Boolean {
 +        if (hidden) return activityTicker().contains(search.query, true)
 +        val amount = activityAmount().getString(context)
-+        if (amount.contains(search.query, true)) return true
-+        return amount.replace(",", "").contains(search.amountQuery, true)
++        return amount.contains(search.query, true) ||
++            amount.replace(",", "").contains(search.amountQuery, true)
 @@ -255,0 +193 @@ class GetFilteredActivitiesUseCase(
 +}
 @@ -257,8 +195 @@ class GetFilteredActivitiesUseCase(
