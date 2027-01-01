@@ -589,7 +589,7 @@
   "feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/howitworks/MigrationHowItWorksVM.kt": "c5cd2c6da518ab1931f076f812ae749f29aa4a1e186baa4ceb194678ddfd25ef",
   "feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidArgs.kt": "52e24d33b0055a3afd273b4d36546c4dbf2779d53f4837ab00b48f523533d485",
   "feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidState.kt": "6e0c81e8c6e99f89e893fec7070f5096aae6325987509cd000a9d551822afa2e",
-  "feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVM.kt": "1c4681095792cc8f63197ef07609f253cc4a798421d9851913566dabc79eb904",
+  "feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVM.kt": "e8c7c835d61060d64fcbadd2b58d61a50917bf2c939098386ce5fbafb451c2fe",
   "feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneScanArgs.kt": "ab33208e06f3e2a1aebafb7e7dbb1c641135a0d99b28eb46f220ebc8be0b0336",
   "feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneScanVM.kt": "8069b3ed880d6bc1599cb273868d171fe752f6d7f83c3649983943f5b0a9bb42",
   "feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonesign/KeystoneBatchRoundSlice.kt": "ae7a014c16b53fbfe76e3efbe690f2b6098bab6fc709d4e248e72baff695c934",

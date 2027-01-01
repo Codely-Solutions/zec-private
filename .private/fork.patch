@@ -9697,7 +9697,7 @@ index d62c30928..46dcd59ad 100644
 -    val invalidRange: StringResource,
 +    val invalidRange: StringResource?,
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVM.kt
-index f2550b564..fcd02a278 100644
+index f2550b564..073fe381d 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVM.kt
 @@ -3,0 +4,2 @@ import androidx.lifecycle.ViewModel
@@ -9836,7 +9836,7 @@ index f2550b564..fcd02a278 100644
 @@ -104 +126 @@ class MigrationTransferInvalidVM(
 -    private fun onContinue() =
 +    private fun onContinue(info: RecoveryInfo) =
-@@ -106,10 +128,15 @@ class MigrationTransferInvalidVM(
+@@ -106,11 +128,11 @@ class MigrationTransferInvalidVM(
 -            val sdk = getOrchardMigrationSdk()
 -            // restartCurrentMigrationStep()'s own doc requires its returned schedule to go through the
 -            // normal user confirmation flow rather than being discarded — hand it to MigrationReviewVM
@@ -9847,38 +9847,41 @@ index f2550b564..fcd02a278 100644
 -                    val accountKeyId = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
 -                    restartMigrationScheduleRepository.set(accountKeyId, outcome.schedule)
 -                    navigationRouter.replace(MigrationReviewArgs(MigrationMode.AUTOMATIC))
+-                }
 +            val visit = navigationRouter.origins?.captureVisit(entryId) ?: return@execute
 +            val owner = info.owner
 +            val active = { visit.isCurrent() && writes.currentAccount(owner) != null }
-+            val reason = info.reason
 +            if (retired.value || info !== recoveryInfo.value) return@execute
 +            // The SDK has already replaced the failed plan. Retry only its route lookup.
 +            if (awaitingTransport?.owner == owner) return@execute openReplannedSchedule(owner, active)
-+            val outcome = writes.mutate(owner, prepare = { sdk ->
-+                val currentReason = (sdk.getMigrationStateUnreconciled() as? MigrationState.RequiresAttention)?.reason
-+                Unit.takeIf { reason == currentReason && sdk.matchesReviewedPlan(info.snapshot) && visit.isCurrent() }
-+            }) { sdk, _ ->
-+                val restarted = sdk.restartCurrentMigrationStep()
-+                if (restarted is MigrationRestartOutcome.Replanned && writes.currentAccount(owner) != null) {
-+                    val id = restartMigrationScheduleRepository.set(owner.accountKey, restarted.schedule)
-+                    awaitingTransport = Replanned(owner, id)
-@@ -116,0 +144,9 @@ class MigrationTransferInvalidVM(
-+                restarted
-+            } ?: run {
-+                retired.value = true
-+                return@execute
-+            }
++            val outcome = restart(info, active) ?: return@execute
 +            if (!active()) return@execute
 +            // Review the replacement returned by the SDK before signing.
 +            when (outcome) {
 +                is MigrationRestartOutcome.Replanned -> openReplannedSchedule(owner, active)
-@@ -119 +155,3 @@ class MigrationTransferInvalidVM(
+@@ -119 +141,3 @@ class MigrationTransferInvalidVM(
 -                    navigationRouter.replace(MigrationSetupArgs)
 +                    navigationRouter.navigateFromVisit(entryId, active) {
 +                        NavigationCommand.Replace(listOf(MigrationSetupArgs))
 +                    }
-@@ -124 +162,10 @@ class MigrationTransferInvalidVM(
+@@ -124 +148,26 @@ class MigrationTransferInvalidVM(
 -    private fun onBack() = navigationRouter.back()
++    private suspend fun restart(info: RecoveryInfo, active: () -> Boolean): MigrationRestartOutcome? =
++        writes.mutate(info.owner, prepare = { sdk ->
++            val reason = (sdk.getMigrationStateUnreconciled() as? MigrationState.RequiresAttention)?.reason
++            val matches = reason == info.reason && sdk.matchesReviewedPlan(info.snapshot)
++            if (!matches) retired.value = true
++            Unit.takeIf { matches }
++        }) { sdk, _ ->
++            if (!active()) throw kotlinx.coroutines.CancellationException("Left migration recovery")
++            val restarted = sdk.restartCurrentMigrationStep()
++            if (restarted is MigrationRestartOutcome.Replanned && writes.currentAccount(info.owner) != null) {
++                val id = restartMigrationScheduleRepository.set(info.owner.accountKey, restarted.schedule)
++                awaitingTransport = Replanned(info.owner, id)
++            }
++            restarted
++        }
++
 +    private suspend fun openReplannedSchedule(owner: MigrationWriteOwner, active: () -> Boolean) {
 +        val plan = awaitingTransport ?: return
 +        if (plan.owner != owner || !active()) return

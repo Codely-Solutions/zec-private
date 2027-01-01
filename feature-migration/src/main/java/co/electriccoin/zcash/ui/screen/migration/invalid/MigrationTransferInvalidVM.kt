@@ -128,24 +128,10 @@ class MigrationTransferInvalidVM(
             val visit = navigationRouter.origins?.captureVisit(entryId) ?: return@execute
             val owner = info.owner
             val active = { visit.isCurrent() && writes.currentAccount(owner) != null }
-            val reason = info.reason
             if (retired.value || info !== recoveryInfo.value) return@execute
             // The SDK has already replaced the failed plan. Retry only its route lookup.
             if (awaitingTransport?.owner == owner) return@execute openReplannedSchedule(owner, active)
-            val outcome = writes.mutate(owner, prepare = { sdk ->
-                val currentReason = (sdk.getMigrationStateUnreconciled() as? MigrationState.RequiresAttention)?.reason
-                Unit.takeIf { reason == currentReason && sdk.matchesReviewedPlan(info.snapshot) && visit.isCurrent() }
-            }) { sdk, _ ->
-                val restarted = sdk.restartCurrentMigrationStep()
-                if (restarted is MigrationRestartOutcome.Replanned && writes.currentAccount(owner) != null) {
-                    val id = restartMigrationScheduleRepository.set(owner.accountKey, restarted.schedule)
-                    awaitingTransport = Replanned(owner, id)
-                }
-                restarted
-            } ?: run {
-                retired.value = true
-                return@execute
-            }
+            val outcome = restart(info, active) ?: return@execute
             if (!active()) return@execute
             // Review the replacement returned by the SDK before signing.
             when (outcome) {
@@ -157,6 +143,22 @@ class MigrationTransferInvalidVM(
                     }
                 }
             }
+        }
+
+    private suspend fun restart(info: RecoveryInfo, active: () -> Boolean): MigrationRestartOutcome? =
+        writes.mutate(info.owner, prepare = { sdk ->
+            val reason = (sdk.getMigrationStateUnreconciled() as? MigrationState.RequiresAttention)?.reason
+            val matches = reason == info.reason && sdk.matchesReviewedPlan(info.snapshot)
+            if (!matches) retired.value = true
+            Unit.takeIf { matches }
+        }) { sdk, _ ->
+            if (!active()) throw kotlinx.coroutines.CancellationException("Left migration recovery")
+            val restarted = sdk.restartCurrentMigrationStep()
+            if (restarted is MigrationRestartOutcome.Replanned && writes.currentAccount(info.owner) != null) {
+                val id = restartMigrationScheduleRepository.set(info.owner.accountKey, restarted.schedule)
+                awaitingTransport = Replanned(info.owner, id)
+            }
+            restarted
         }
 
     private suspend fun openReplannedSchedule(owner: MigrationWriteOwner, active: () -> Boolean) {
