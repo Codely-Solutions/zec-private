@@ -104168,23 +104168,27 @@ index 9c9ef5fc6..31c2e2ab4 100644
 +                    TransactionExplorerLinks(state.explorerLinks)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionExplorerLink.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionExplorerLink.kt
 new file mode 100644
-index 000000000..ef1eaed9d
+index 000000000..e84019a06
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionExplorerLink.kt
-@@ -0,0 +1,124 @@
+@@ -0,0 +1,133 @@
 +package co.electriccoin.zcash.ui.screen.transactiondetail
 +
 +import androidx.compose.foundation.layout.Column
 +import androidx.compose.foundation.layout.padding
-+import androidx.compose.ui.Modifier
 +import androidx.compose.foundation.layout.Arrangement
 +import androidx.compose.runtime.Composable
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.res.stringResource
 +import androidx.compose.ui.unit.dp
 +import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.model.TransactionExplorer
 +import co.electriccoin.zcash.ui.common.usecase.DetailedTransactionData
 +import co.electriccoin.zcash.ui.design.component.ExternalLinkRow
++import co.electriccoin.zcash.ui.design.component.ZashiInfoText
++import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
++import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
 +import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
 +import co.electriccoin.zcash.ui.design.component.ZashiHorizontalDivider
 +import co.electriccoin.zcash.ui.design.util.stringResByTransactionId
@@ -104284,6 +104288,11 @@ index 000000000..ef1eaed9d
 +    val destinations = links.filter { it.onOpen != null }.distinctBy { it.label to it.transactionId }
 +    if (destinations.isEmpty()) return
 +    Column(modifier = Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
++        ZashiInfoText(
++            text = stringResource(R.string.private_explorer_privacy),
++            style = ZashiTypography.textSm,
++            color = ZashiColors.Text.textSecondary
++        )
 +        destinations.groupBy { it.label }.forEach { (label, transactions) ->
 +            transactions.forEachIndexed { index, link ->
 +                val title = if (transactions.size == 1) {
@@ -111122,15 +111131,16 @@ Kk$Jm+-+us)Rn*`B
 
 diff --git a/ui-lib/src/main/res/ui/common/values-es/private_actions.xml b/ui-lib/src/main/res/ui/common/values-es/private_actions.xml
 new file mode 100644
-index 000000000..6642ca325
+index 000000000..877cd8b57
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values-es/private_actions.xml
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,66 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <string name="authentication_unavailable_remedy">Autenticación no disponible. Revisa el bloqueo de pantalla en los ajustes de Android y vuelve a intentarlo.</string>
 +    <string name="private_copy_chain_id">Copiar ID de %1$s</string>
 +    <string name="private_copy_chain_id_numbered">Copiar ID de %1$s %2$d</string>
++    <string name="private_explorer_privacy">Tu navegador envía el ID de la transacción al explorador de bloques. El uso de Tor depende del navegador.</string>
 +    <string name="private_view_in_explorer">Ver %1$s</string>
 +    <string name="private_view_in_explorer_numbered">Ver %1$s %2$d</string>
 +    <string name="private_explorer_transaction">transacción de Zcash</string>
@@ -113512,14 +113522,15 @@ index 000000000..c1e6f124b
 \ No newline at end of file
 diff --git a/ui-lib/src/main/res/ui/non_translatable/values/private_explorer_strings.xml b/ui-lib/src/main/res/ui/non_translatable/values/private_explorer_strings.xml
 new file mode 100644
-index 000000000..536fa0daa
+index 000000000..5c1a195cd
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/non_translatable/values/private_explorer_strings.xml
-@@ -0,0 +1,11 @@
+@@ -0,0 +1,12 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <string name="private_copy_chain_id">Copy %1$s ID</string>
 +    <string name="private_copy_chain_id_numbered">Copy %1$s ID %2$d</string>
++    <string name="private_explorer_privacy">Your browser sends the transaction ID to the block explorer. Your browser controls whether it uses Tor.</string>
 +    <string name="private_view_in_explorer">View %1$s</string>
 +    <string name="private_view_in_explorer_numbered">View %1$s %2$d</string>
 +    <string name="private_explorer_transaction">Zcash transaction</string>
@@ -160393,10 +160404,10 @@ index 000000000..31becf54e
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionExplorerLinksTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionExplorerLinksTest.kt
 new file mode 100644
-index 000000000..d1164d0db
+index 000000000..b3e59a00e
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionExplorerLinksTest.kt
-@@ -0,0 +1,158 @@
+@@ -0,0 +1,162 @@
 +package co.electriccoin.zcash.ui.screen.transactiondetail
 +
 +import androidx.compose.ui.test.assertCountEquals
@@ -160455,8 +160466,11 @@ index 000000000..d1164d0db
 +                }
 +            }
 +        }
++        val notice = compose.onNodeWithText("Your browser sends", substring = true)
++        notice.assertExists()
 +        compose.onNodeWithText("View Bitcoin payment").assertExists()
 +        compose.runOnIdle { visible.value = false }
++        notice.assertDoesNotExist()
 +        compose.onAllNodes(hasClickAction(), useUnmergedTree = true).assertCountEquals(0)
 +        compose.onNodeWithText(TRANSACTION_ID).assertDoesNotExist()
 +        compose.runOnIdle { visible.value = true }
@@ -160492,6 +160506,7 @@ index 000000000..d1164d0db
 +    fun unsupportedExplorerHasNoNavigationRowOrAction() {
 +        showLinks(listOf(TransactionExplorerLink(stringRes("ZEC deposit"), TRANSACTION_ID, null)))
 +
++        compose.onNodeWithText("Your browser sends", substring = true).assertDoesNotExist()
 +        compose.onNodeWithText("View ZEC deposit").assertDoesNotExist()
 +        compose.onNodeWithText("ZEC deposit").assertDoesNotExist()
 +        compose.onNodeWithText(TRANSACTION_ID, useUnmergedTree = true).assertDoesNotExist()

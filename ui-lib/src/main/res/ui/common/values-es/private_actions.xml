@@ -3,6 +3,7 @@
     <string name="authentication_unavailable_remedy">Autenticación no disponible. Revisa el bloqueo de pantalla en los ajustes de Android y vuelve a intentarlo.</string>
     <string name="private_copy_chain_id">Copiar ID de %1$s</string>
     <string name="private_copy_chain_id_numbered">Copiar ID de %1$s %2$d</string>
+    <string name="private_explorer_privacy">Tu navegador envía el ID de la transacción al explorador de bloques. El uso de Tor depende del navegador.</string>
     <string name="private_view_in_explorer">Ver %1$s</string>
     <string name="private_view_in_explorer_numbered">Ver %1$s %2$d</string>
     <string name="private_explorer_transaction">transacción de Zcash</string>

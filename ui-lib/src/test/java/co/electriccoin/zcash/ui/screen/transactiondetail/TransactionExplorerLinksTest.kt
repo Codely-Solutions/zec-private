@@ -56,8 +56,11 @@ class TransactionExplorerLinksTest {
                 }
             }
         }
+        val notice = compose.onNodeWithText("Your browser sends", substring = true)
+        notice.assertExists()
         compose.onNodeWithText("View Bitcoin payment").assertExists()
         compose.runOnIdle { visible.value = false }
+        notice.assertDoesNotExist()
         compose.onAllNodes(hasClickAction(), useUnmergedTree = true).assertCountEquals(0)
         compose.onNodeWithText(TRANSACTION_ID).assertDoesNotExist()
         compose.runOnIdle { visible.value = true }
@@ -93,6 +96,7 @@ class TransactionExplorerLinksTest {
     fun unsupportedExplorerHasNoNavigationRowOrAction() {
         showLinks(listOf(TransactionExplorerLink(stringRes("ZEC deposit"), TRANSACTION_ID, null)))
 
+        compose.onNodeWithText("Your browser sends", substring = true).assertDoesNotExist()
         compose.onNodeWithText("View ZEC deposit").assertDoesNotExist()
         compose.onNodeWithText("ZEC deposit").assertDoesNotExist()
         compose.onNodeWithText(TRANSACTION_ID, useUnmergedTree = true).assertDoesNotExist()

@@ -2,15 +2,19 @@ package co.electriccoin.zcash.ui.screen.transactiondetail
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.TransactionExplorer
 import co.electriccoin.zcash.ui.common.usecase.DetailedTransactionData
 import co.electriccoin.zcash.ui.design.component.ExternalLinkRow
+import co.electriccoin.zcash.ui.design.component.ZashiInfoText
+import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
+import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
 import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
 import co.electriccoin.zcash.ui.design.component.ZashiHorizontalDivider
 import co.electriccoin.zcash.ui.design.util.stringResByTransactionId
@@ -110,6 +114,11 @@ fun TransactionExplorerLinks(links: List<TransactionExplorerLink>) {
     val destinations = links.filter { it.onOpen != null }.distinctBy { it.label to it.transactionId }
     if (destinations.isEmpty()) return
     Column(modifier = Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ZashiInfoText(
+            text = stringResource(R.string.private_explorer_privacy),
+            style = ZashiTypography.textSm,
+            color = ZashiColors.Text.textSecondary
+        )
         destinations.groupBy { it.label }.forEach { (label, transactions) ->
             transactions.forEachIndexed { index, link ->
                 val title = if (transactions.size == 1) {
