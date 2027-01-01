@@ -86,7 +86,7 @@ import kotlinx.coroutines.test.setMain
 import co.electriccoin.zcash.ui.design.R as DesignR
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class MigrationReviewVMTest {
+abstract class MigrationReviewTestScope {
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(StandardTestDispatcher())
@@ -96,120 +96,10 @@ class MigrationReviewVMTest {
     fun tearDown() {
         Dispatchers.resetMain()
     }
+}
 
-    @Test
-    fun restoredReviewWithoutTorChoiceReturnsBeforeProposing() = runTest {
-        for (mode in listOf(MigrationMode.IMMEDIATE, MigrationMode.AUTOMATIC)) {
-            verifyMissingRoute(mode)
-        }
-    }
-
-    private suspend fun TestScope.verifyMissingRoute(mode: MigrationMode) {
-        val router = FakeNavigationRouter()
-        val rates = MutableStateFlow<ExchangeRateState>(ExchangeRateState.OptedOut)
-        val lookup = mockk<GetOrchardMigrationSdkUseCase>(relaxed = true)
-        val vm = vm(
-            router = router,
-            getOrchardMigrationSdk = lookup,
-            rates = rates,
-            mode = mode,
-            useTor = null,
-            mapper = ErrorMapperUseCase(mockk(), mockk()),
-        )
-        val collection = launch { vm.state.collect {} }
-        advanceUntilIdle()
-        assertEquals(null, vm.state.value.content)
-        val sheet = assertIs<LceError.BottomSheet>(vm.state.value.error).state
-        assertEquals(stringRes(DesignR.string.migrationReview_reviewAgain), sheet.message)
-        rates.value = ExchangeRateState.OptIn
-        advanceUntilIdle()
-        kotlin.test.assertSame(sheet, assertIs<LceError.BottomSheet>(vm.state.value.error).state)
-        sheet.primaryAction.onClick()
-        advanceUntilIdle()
-        assertEquals(1, router.backCount)
-        coVerify(exactly = 0) { lookup() }
-        collection.cancel()
-    }
-
-    @Test
-    fun dismissingAFailedProposalLeavesReviewButAnOldDismissCannotExitAfterRetry() = runTest {
-        val router = FakeNavigationRouter()
-        val lookup = mockk<GetOrchardMigrationSdkUseCase>()
-        coEvery { lookup() } throws IllegalStateException("Offline")
-        val review = vm(
-            router = router,
-            getOrchardMigrationSdk = lookup,
-            mapper = ErrorMapperUseCase(mockk(), mockk()),
-        )
-        val collect = launch { review.state.collect {} }
-        advanceUntilIdle()
-        val first = assertIs<LceError.BottomSheet>(review.state.value.error).state
-        first.primaryAction.onClick()
-        advanceUntilIdle()
-        coVerify(exactly = 2) { lookup() }
-        first.onBack()
-        advanceUntilIdle()
-        assertEquals(0, router.backCount)
-        val second = assertIs<LceError.BottomSheet>(review.state.value.error).state
-        second.onBack()
-        advanceUntilIdle()
-        assertEquals(1, router.backCount)
-        collect.cancel()
-    }
-
-    @Test
-    fun softwareSweepUsesTheProposalFromTheDisplayedReview() = runTest {
-        verifyReviewedSweep(spendable<ZodlAccount>(), useTor = true)
-    }
-
-    @Test
-    fun keystoneSweepUsesTheProposalFromTheDisplayedReview() = runTest {
-        verifyReviewedSweep(spendable<KeystoneAccount>(), useTor = true)
-        verifyReviewedSweep(spendable<KeystoneAccount>(), useTor = false)
-    }
-
-    private suspend fun TestScope.verifyReviewedSweep(account: WalletAccount, useTor: Boolean) {
-        val proposal = sweepFixture()
-        val sdk = mockk<OrchardMigrationSdk> {
-            coEvery { proposeImmediateMigration(TransactionPool.ORCHARD, TransactionPool.IRONWOOD, useTor) } returns
-                proposal
-        }
-        val submit = mockk<SubmitProposalUseCase>(relaxed = true)
-        val vm = vm(
-            router = FakeNavigationRouter(),
-            ownerAccount = account,
-            getSelectedWalletAccount = mockk {
-                coEvery { this@mockk() } returns account
-                every { observe() } returns flowOf(account)
-            },
-            getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
-            submitProposal = submit,
-            useTor = useTor,
-        )
-        val collection = launch { vm.state.collect {} }
-        advanceUntilIdle()
-        val review = assertNotNull(vm.state.value.content)
-        assertEquals(account is KeystoneAccount, review.isKeystone)
-        assertEquals(useTor, review.requireTor)
-        review.onConfirm()
-        advanceUntilIdle()
-        val active = io.mockk.slot<() -> Boolean>()
-        val owner = io.mockk.slot<() -> Boolean>()
-        coVerify(exactly = 1) {
-            submit.submitMigrationSweep(
-                refEq(proposal), Zatoshi(499_000L), refEq(account), "migration-review", capture(active), capture(owner)
-            )
-        }
-        assertTrue(active.captured())
-        vm.endVisit()
-        assertEquals(false, active.captured())
-        assertTrue(owner.captured())
-        collection.cancel()
-    }
-
-    // Covers item 5 of the plan-update/expired-transfer fixes: restartCurrentMigrationStep()'s own
-    // doc requires its returned schedule to go through this normal confirmation flow rather than
-    // being discarded in favor of an independently re-proposed one.
+@OptIn(ExperimentalCoroutinesApi::class)
+class MigrationReviewRecoveryTest : MigrationReviewTestScope() {
     @Test
     fun automaticModeReusesPendingRestartScheduleInsteadOfProposingAFreshOne() =
         runTest {
@@ -337,6 +227,119 @@ class MigrationReviewVMTest {
             coVerify(exactly = 1) { sdk.proposeMigrationTransfers(any()) }
             collectJob.cancel()
         }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MigrationReviewVMTest : MigrationReviewTestScope() {
+    @Test
+    fun restoredReviewWithoutTorChoiceReturnsBeforeProposing() = runTest {
+        for (mode in listOf(MigrationMode.IMMEDIATE, MigrationMode.AUTOMATIC)) {
+            verifyMissingRoute(mode)
+        }
+    }
+
+    private suspend fun TestScope.verifyMissingRoute(mode: MigrationMode) {
+        val router = FakeNavigationRouter()
+        val rates = MutableStateFlow<ExchangeRateState>(ExchangeRateState.OptedOut)
+        val lookup = mockk<GetOrchardMigrationSdkUseCase>(relaxed = true)
+        val vm = vm(
+            router = router,
+            getOrchardMigrationSdk = lookup,
+            rates = rates,
+            mode = mode,
+            useTor = null,
+            mapper = ErrorMapperUseCase(mockk(), mockk()),
+        )
+        val collection = launch { vm.state.collect {} }
+        advanceUntilIdle()
+        assertEquals(null, vm.state.value.content)
+        val sheet = assertIs<LceError.BottomSheet>(vm.state.value.error).state
+        assertEquals(stringRes(DesignR.string.migrationReview_reviewAgain), sheet.message)
+        rates.value = ExchangeRateState.OptIn
+        advanceUntilIdle()
+        kotlin.test.assertSame(sheet, assertIs<LceError.BottomSheet>(vm.state.value.error).state)
+        sheet.primaryAction.onClick()
+        advanceUntilIdle()
+        assertEquals(1, router.backCount)
+        coVerify(exactly = 0) { lookup() }
+        collection.cancel()
+    }
+
+    @Test
+    fun dismissingAFailedProposalLeavesReviewButAnOldDismissCannotExitAfterRetry() = runTest {
+        val router = FakeNavigationRouter()
+        val lookup = mockk<GetOrchardMigrationSdkUseCase>()
+        coEvery { lookup() } throws IllegalStateException("Offline")
+        val review = vm(
+            router = router,
+            getOrchardMigrationSdk = lookup,
+            mapper = ErrorMapperUseCase(mockk(), mockk()),
+        )
+        val collect = launch { review.state.collect {} }
+        advanceUntilIdle()
+        val first = assertIs<LceError.BottomSheet>(review.state.value.error).state
+        first.primaryAction.onClick()
+        advanceUntilIdle()
+        coVerify(exactly = 2) { lookup() }
+        first.onBack()
+        advanceUntilIdle()
+        assertEquals(0, router.backCount)
+        val second = assertIs<LceError.BottomSheet>(review.state.value.error).state
+        second.onBack()
+        advanceUntilIdle()
+        assertEquals(1, router.backCount)
+        collect.cancel()
+    }
+
+    @Test
+    fun softwareSweepUsesTheProposalFromTheDisplayedReview() = runTest {
+        verifyReviewedSweep(spendable<ZodlAccount>(), useTor = true)
+    }
+
+    @Test
+    fun keystoneSweepUsesTheProposalFromTheDisplayedReview() = runTest {
+        verifyReviewedSweep(spendable<KeystoneAccount>(), useTor = true)
+        verifyReviewedSweep(spendable<KeystoneAccount>(), useTor = false)
+    }
+
+    private suspend fun TestScope.verifyReviewedSweep(account: WalletAccount, useTor: Boolean) {
+        val proposal = sweepFixture()
+        val sdk = mockk<OrchardMigrationSdk> {
+            coEvery { proposeImmediateMigration(TransactionPool.ORCHARD, TransactionPool.IRONWOOD, useTor) } returns
+                proposal
+        }
+        val submit = mockk<SubmitProposalUseCase>(relaxed = true)
+        val vm = vm(
+            router = FakeNavigationRouter(),
+            ownerAccount = account,
+            getSelectedWalletAccount = mockk {
+                coEvery { this@mockk() } returns account
+                every { observe() } returns flowOf(account)
+            },
+            getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+            submitProposal = submit,
+            useTor = useTor,
+        )
+        val collection = launch { vm.state.collect {} }
+        advanceUntilIdle()
+        val review = assertNotNull(vm.state.value.content)
+        assertEquals(account is KeystoneAccount, review.isKeystone)
+        assertEquals(useTor, review.requireTor)
+        review.onConfirm()
+        advanceUntilIdle()
+        val active = io.mockk.slot<() -> Boolean>()
+        val owner = io.mockk.slot<() -> Boolean>()
+        coVerify(exactly = 1) {
+            submit.submitMigrationSweep(
+                refEq(proposal), Zatoshi(499_000L), refEq(account), "migration-review", capture(active), capture(owner)
+            )
+        }
+        assertTrue(active.captured())
+        vm.endVisit()
+        assertEquals(false, active.captured())
+        assertTrue(owner.captured())
+        collection.cancel()
+    }
 
     // Submitting a split consumes the SDK plan handle. Review its schedule before submission.
     @Test

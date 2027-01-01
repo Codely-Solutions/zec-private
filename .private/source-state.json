@@ -700,7 +700,7 @@
   "feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/restart/MigrationRestartVMTest.kt": "b356f635269dbbe3f2e3d476b9a3f90b2af6c97fbd81e1b69d18dd91152bcf8a",
   "feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewPlanShapeTest.kt": "4b86c1942f72729d9b5a920a914755bbefa54b68383692602479316e49696241",
   "feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewRouteTest.kt": "29098dc185e15701622a2162b1aea00a5eccec7aab3d52a2ab7e25dc0c16780b",
-  "feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewVMTest.kt": "1ee7dc0425ffb24c23417e3094d8a1f52f188119facd7b36c52442c8939789c4",
+  "feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewVMTest.kt": "f6e24b2a9c1c21d3c7303e491deb2d8f28fd850a73046aa931927c3ff543bac9",
   "feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/review/OrchardPaymentTest.kt": "c3649c5d19d3b77ac3d28081b02be81ccbad0e068db13a5076bc2357c4bdff67",
   "feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVMTest.kt": "8e0e34312135ae7074cb07d1721b2eca73065d9869343a004d376d70a9ef5d16",
   "feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupGateTest.kt": "e5585a0a588ea258ec8b35ac1fd5c2886fb7d43379df3e940efbfea142015f85",
