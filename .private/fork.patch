@@ -63683,7 +63683,7 @@ index fa652b038..985739f34 100644
 +        engine.takeIf { wallet != null && !WalletRelay.isRelay(wallet.endpoint) && wallet.endpoint in bundled }
 +    }.distinctUntilChanged()
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletSnapshotRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletSnapshotRepository.kt
-index a69a148bb..da3a4a6b2 100644
+index a69a148bb..8f8c4aa4c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletSnapshotRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletSnapshotRepository.kt
 @@ -3,0 +4,2 @@ import cash.z.ecc.android.sdk.Synchronizer
@@ -63743,7 +63743,7 @@ index a69a148bb..da3a4a6b2 100644
 -                    if (status == Synchronizer.Status.SYNCED && restoringState in listOf(RESTORING, RESYNCING, NONE)) {
 -                        walletRestoringStateProvider.store(WalletRestoringState.SYNCING)
 -                    }
-@@ -46,0 +60,15 @@ class WalletSnapshotRepositoryImpl(
+@@ -46,0 +60,16 @@ class WalletSnapshotRepositoryImpl(
 +            }
 +    }
 +
@@ -63754,7 +63754,8 @@ index a69a148bb..da3a4a6b2 100644
 +            }
 +            val tip = engine.networkHeight.value ?: return@write
 +            val scanned = engine.fullyScannedHeight.value ?: return@write
-+            if (engine.isChainTipFresh.value && scanned >= tip && synchronizerProvider.isCurrentSynchronizer(engine) &&
++            val caughtUp = engine.isChainTipFresh.value && scanned >= tip
++            if (caughtUp && synchronizerProvider.isCurrentSynchronizer(engine) &&
 +                !synchronizerProvider.isAwaitingReplacement(engine)
 +            ) {
 +                walletRestoringStateProvider.store(WalletRestoringState.SYNCING)

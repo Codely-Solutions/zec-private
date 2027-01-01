@@ -1607,7 +1607,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionFilterRepository.kt": "32360fb0a20034fbc77f75dfe5d64a01308eea9fcce9c4a2baa3dc953c42404c",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt": "e847bc18c2810814a55b5d07e47fab04c1b3e249c93001201ab2687a6404a952",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletRepository.kt": "2b735ac634146a5f44fa50bd8218f1f513400665a117a75725fb684906dddc2f",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletSnapshotRepository.kt": "847105ece72dd79e5be45b8014b6deca8a25ee75ac76c9446a8cf42a2f152515",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletSnapshotRepository.kt": "59e53dbbe1dfea1fadbb6838ca4c98ae915a957497b7b569948a38c4626e3010",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ZashiProposalRepository.kt": "2bc284a2ada96cce56cbed80a42e61b96ed419fcd71ea5c3f0b33d3f2cd957a3",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/serialization/BaseSerializer.kt": "cb2d156de6ed198511ccb156cc39a12b68f6c7af025edd48b8c447f1eb0d2f80",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/serialization/BigDecimalSerializer.kt": "8e3f258578e4fcfa7a35e4bba1fe70882f89dc8c8adad3ad86bf0879c0f29eb9",
