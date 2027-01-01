@@ -91094,41 +91094,48 @@ index 2e5db5acd..1ed7fee21 100644
 -        )
 +        MemoByteCounter(memoState.byteSize, focused.value)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt
-index 1fd4028dd..1757bfdc8 100644
+index 1fd4028dd..e9c141ed3 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt
-@@ -10,0 +11,2 @@ import androidx.compose.foundation.verticalScroll
+@@ -4 +4,2 @@ import androidx.compose.foundation.layout.Column
+-import androidx.compose.foundation.layout.ColumnScope
++import androidx.compose.foundation.layout.BoxWithConstraints
++import androidx.compose.foundation.layout.PaddingValues
+@@ -10,0 +12,2 @@ import androidx.compose.foundation.verticalScroll
 +import androidx.compose.material3.Text
 +import androidx.compose.material3.TextButton
-@@ -13,0 +16 @@ import androidx.compose.ui.Modifier
+@@ -13,0 +17 @@ import androidx.compose.ui.Modifier
 +import androidx.compose.ui.platform.LocalConfiguration
-@@ -14,0 +18 @@ import androidx.compose.ui.platform.LocalContext
-+import co.electriccoin.zcash.ui.design.component.ZashiQrDefaults
 @@ -22,0 +27 @@ import cash.z.ecc.android.sdk.model.WalletAddress
 +import co.electriccoin.zcash.receive.AddressQrText
-@@ -29,0 +35 @@ import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
+@@ -23,0 +29 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.design.component.QrState
+@@ -29,0 +36 @@ import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
 +import co.electriccoin.zcash.ui.design.util.getValue
-@@ -30,0 +37 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -30,0 +38 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.screen.qrcode.ViewOnlyReceiverNotice
-@@ -43 +49,0 @@ internal fun RequestQrCodeView(
+@@ -43 +50,0 @@ internal fun RequestQrCodeView(
 -                .verticalScroll(rememberScrollState())
-@@ -44,0 +51 @@ internal fun RequestQrCodeView(
+@@ -44,0 +52 @@ internal fun RequestQrCodeView(
 +                .verticalScroll(rememberScrollState())
-@@ -47 +54 @@ internal fun RequestQrCodeView(
+@@ -47 +55 @@ internal fun RequestQrCodeView(
 -        Spacer(Modifier.height(ZcashTheme.dimens.spacingDefault))
 +        Spacer(Modifier.height(ZcashTheme.dimens.spacingTiny))
-@@ -48,0 +56 @@ internal fun RequestQrCodeView(
+@@ -48,0 +57 @@ internal fun RequestQrCodeView(
 +        state.receiverNotice?.let { ViewOnlyReceiverNotice(it.getValue()) }
-@@ -65 +73 @@ internal fun RequestQrCodeView(
+@@ -65 +74 @@ internal fun RequestQrCodeView(
 -                    text = stringResource(id = R.string.component_maxPrivacy),
 +                    text = stringResource(id = R.string.request_shielded_payment),
-@@ -81 +89 @@ internal fun RequestQrCodeView(
+@@ -81 +90 @@ internal fun RequestQrCodeView(
 -        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingMid))
 +        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingTiny))
-@@ -88 +96 @@ internal fun RequestQrCodeView(
+@@ -88 +97 @@ internal fun RequestQrCodeView(
 -        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingBig))
 +        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingSmall))
-@@ -89,0 +98,16 @@ internal fun RequestQrCodeView(
+@@ -90,3 +99,21 @@ internal fun RequestQrCodeView(
+-        QrCode(
+-            requestState = state,
+-            modifier = Modifier.padding(horizontal = 24.dp),
 +        Text(
 +            text = stringResource(R.string.request_receiving_account, state.accountName.getValue()),
 +            style = ZashiTypography.textSm,
@@ -91145,7 +91152,12 @@ index 1fd4028dd..1757bfdc8 100644
 +            )
 +            Spacer(Modifier.height(ZcashTheme.dimens.spacingSmall))
 +        }
-@@ -94,0 +119,19 @@ internal fun RequestQrCodeView(
++        RequestPaymentQr(
++            state.toQrState(
++                contentDescription = stringRes(R.string.request_qr_code_content_description),
++                centerImage = state.icon,
++            )
+@@ -94,0 +122,19 @@ internal fun RequestQrCodeView(
 +        Spacer(Modifier.height(ZcashTheme.dimens.spacingSmall))
 +        // Keep Copy payment link as the only copy action so the amount and memo travel together.
 +        AddressQrText(
@@ -91165,14 +91177,35 @@ index 1fd4028dd..1757bfdc8 100644
 +            }
 +            Text(stringResource(label))
 +        }
-@@ -98,0 +142,2 @@ internal fun RequestQrCodeView(
+@@ -98,0 +145,2 @@ internal fun RequestQrCodeView(
 +private const val HEIGHT_DIVISOR = 3
 +
-@@ -109,0 +155,4 @@ private fun ColumnScope.QrCode(
-+        qrSize = minOf(
-+            ZashiQrDefaults.width,
-+            (LocalConfiguration.current.screenHeightDp.dp / HEIGHT_DIVISOR).coerceAtLeast(208.dp),
-+        ),
+@@ -100,12 +148,13 @@ internal fun RequestQrCodeView(
+-private fun ColumnScope.QrCode(
+-    requestState: RequestState.QrCode,
+-    modifier: Modifier = Modifier
+-) {
+-    ZashiQr(
+-        state =
+-            requestState.toQrState(
+-                contentDescription = stringRes(R.string.request_qr_code_content_description),
+-                centerImage = requestState.icon
+-            ),
+-        modifier = modifier.align(CenterHorizontally),
+-    )
++internal fun RequestPaymentQr(state: QrState, modifier: Modifier = Modifier) {
++    // Generate at the available width. Shrinking the finished bitmap can erase narrow modules.
++    BoxWithConstraints {
++        val inset = 16.dp
++        val width = (maxWidth - inset * 2).coerceAtLeast(1.dp)
++        val heightLimit = (LocalConfiguration.current.screenHeightDp.dp / HEIGHT_DIVISOR).coerceAtLeast(240.dp)
++        ZashiQr(
++            state = state,
++            modifier = modifier,
++            qrSize = minOf(width, heightLimit),
++            contentPadding = PaddingValues(inset),
++        )
++    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestView.kt
 index 6b8fdedf6..b0e5d074d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestView.kt
@@ -116288,10 +116321,10 @@ index b983bc0a2..02e5ec450 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt
 new file mode 100644
-index 000000000..fd1942759
+index 000000000..ad83069bb
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt
-@@ -0,0 +1,203 @@
+@@ -0,0 +1,229 @@
 +package co.electriccoin.zcash.ui
 +
 +import androidx.compose.foundation.layout.Column
@@ -116323,6 +116356,7 @@ index 000000000..fd1942759
 +import co.electriccoin.zcash.ui.design.component.QrState
 +import co.electriccoin.zcash.ui.design.component.ZashiQr
 +import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.screen.request.view.RequestPaymentQr
 +import com.google.zxing.BinaryBitmap
 +import com.google.zxing.RGBLuminanceSource
 +import com.google.zxing.common.HybridBinarizer
@@ -116449,6 +116483,31 @@ index 000000000..fd1942759
 +                    state = QrState(payment, centerImage = R.drawable.ic_zec_qr_shielded),
 +                    modifier = Modifier.testTag(INLINE_QR),
 +                )
++            }
++        }
++        assertEquals(payment, inlineContents())
++    }
++
++    @Test
++    @Config(qualifiers = "w320dp-h640dp-notnight-mdpi")
++    fun maximumMessageScansOnCompactRequestScreen() = requestCode()
++
++    @Test
++    @Config(qualifiers = "w320dp-h640dp-notnight-xhdpi")
++    fun maximumMessageScansOnCompactHighDensityRequestScreen() = requestCode()
++
++    private fun requestCode() {
++        val memo = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(512) { 65 })
++        val payment = "zcash:u1" + "a".repeat(139) + "?amount=0.00000001&memo=" + memo
++        compose.setContent {
++            ZcashTheme {
++                // 320 dp screen less the Request screen's 24 dp margins.
++                Column(Modifier.width(272.dp)) {
++                    RequestPaymentQr(
++                        state = QrState(payment, centerImage = R.drawable.ic_zec_qr_shielded),
++                        modifier = Modifier.testTag(INLINE_QR),
++                    )
++                }
 +            }
 +        }
 +        assertEquals(payment, inlineContents())

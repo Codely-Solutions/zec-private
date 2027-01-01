@@ -29,6 +29,7 @@ import co.electriccoin.zcash.ui.design.component.QrCodeDefaults
 import co.electriccoin.zcash.ui.design.component.QrState
 import co.electriccoin.zcash.ui.design.component.ZashiQr
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
+import co.electriccoin.zcash.ui.screen.request.view.RequestPaymentQr
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
@@ -155,6 +156,31 @@ class QrCodeFullscreenLayoutTest {
                     state = QrState(payment, centerImage = R.drawable.ic_zec_qr_shielded),
                     modifier = Modifier.testTag(INLINE_QR),
                 )
+            }
+        }
+        assertEquals(payment, inlineContents())
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-notnight-mdpi")
+    fun maximumMessageScansOnCompactRequestScreen() = requestCode()
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-notnight-xhdpi")
+    fun maximumMessageScansOnCompactHighDensityRequestScreen() = requestCode()
+
+    private fun requestCode() {
+        val memo = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(512) { 65 })
+        val payment = "zcash:u1" + "a".repeat(139) + "?amount=0.00000001&memo=" + memo
+        compose.setContent {
+            ZcashTheme {
+                // 320 dp screen less the Request screen's 24 dp margins.
+                Column(Modifier.width(272.dp)) {
+                    RequestPaymentQr(
+                        state = QrState(payment, centerImage = R.drawable.ic_zec_qr_shielded),
+                        modifier = Modifier.testTag(INLINE_QR),
+                    )
+                }
             }
         }
         assertEquals(payment, inlineContents())

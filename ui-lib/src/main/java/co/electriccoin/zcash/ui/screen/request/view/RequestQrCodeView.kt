@@ -1,7 +1,8 @@
 package co.electriccoin.zcash.ui.screen.request.view
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -15,7 +16,6 @@ import androidx.compose.ui.Alignment.Companion.CenterHorizontally
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import co.electriccoin.zcash.ui.design.component.ZashiQrDefaults
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import cash.z.ecc.android.sdk.model.WalletAddress
 import co.electriccoin.zcash.receive.AddressQrText
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.design.component.QrState
 import co.electriccoin.zcash.ui.design.component.ZashiBadge
 import co.electriccoin.zcash.ui.design.component.ZashiBadgeColors
 import co.electriccoin.zcash.ui.design.component.ZashiQr
@@ -111,9 +112,11 @@ internal fun RequestQrCodeView(
             )
             Spacer(Modifier.height(ZcashTheme.dimens.spacingSmall))
         }
-        QrCode(
-            requestState = state,
-            modifier = Modifier.padding(horizontal = 24.dp),
+        RequestPaymentQr(
+            state.toQrState(
+                contentDescription = stringRes(R.string.request_qr_code_content_description),
+                centerImage = state.icon,
+            )
         )
 
         Spacer(Modifier.height(ZcashTheme.dimens.spacingSmall))
@@ -142,22 +145,19 @@ internal fun RequestQrCodeView(
 private const val HEIGHT_DIVISOR = 3
 
 @Composable
-private fun ColumnScope.QrCode(
-    requestState: RequestState.QrCode,
-    modifier: Modifier = Modifier
-) {
-    ZashiQr(
-        state =
-            requestState.toQrState(
-                contentDescription = stringRes(R.string.request_qr_code_content_description),
-                centerImage = requestState.icon
-            ),
-        qrSize = minOf(
-            ZashiQrDefaults.width,
-            (LocalConfiguration.current.screenHeightDp.dp / HEIGHT_DIVISOR).coerceAtLeast(208.dp),
-        ),
-        modifier = modifier.align(CenterHorizontally),
-    )
+internal fun RequestPaymentQr(state: QrState, modifier: Modifier = Modifier) {
+    // Generate at the available width. Shrinking the finished bitmap can erase narrow modules.
+    BoxWithConstraints {
+        val inset = 16.dp
+        val width = (maxWidth - inset * 2).coerceAtLeast(1.dp)
+        val heightLimit = (LocalConfiguration.current.screenHeightDp.dp / HEIGHT_DIVISOR).coerceAtLeast(240.dp)
+        ZashiQr(
+            state = state,
+            modifier = modifier,
+            qrSize = minOf(width, heightLimit),
+            contentPadding = PaddingValues(inset),
+        )
+    }
 }
 
 @Composable
