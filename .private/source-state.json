@@ -1306,7 +1306,7 @@
   "ui-design-lib/src/main/res/ui/common/raw/lottie_loading.json": "31c0a938008b24b2c0360818ce71b97244d88426d2ad05b4b891eddd458e9157",
   "ui-design-lib/src/main/res/ui/common/raw/lottie_loading_white.json": "fcba12eff9c57e2a08aa5052ccbd7f5802bddb9bc9bc3f1cefd456b96822ce8c",
   "ui-design-lib/src/main/res/ui/common/raw/zec_private_dynamic_icons_keep.xml": "cb2cbdfd160bd139a05e0559e43022f55fe09ca5abd492985d40efa170620a04",
-  "ui-design-lib/src/main/res/ui/common/values-es/strings.xml": "1aeb578531c744b8ca5f104b4616bc2ca5c60ee710cdb9faf137873a70f03fb5",
+  "ui-design-lib/src/main/res/ui/common/values-es/strings.xml": "0454b4a518f3afcb7f2858746cbe7ffb3573c39f3c13c4d4a2491eaacbaf450b",
   "ui-design-lib/src/main/res/ui/common/values/strings.xml": "c00302de7d23a2885cae20eddef18005aca8e5358d103edb86e9754a5424e4fe",
   "ui-design-lib/src/main/res/ui/common/values/styles.xml": "3d8b6fd042e1588963b0dad6d72f4d66b93683458ce1dd5c069f4e3b80d0388b",
   "ui-design-lib/src/test/java/co/electriccoin/zcash/ui/design/component/RecoveryWordLayoutTest.kt": "94572cf5f64131762a07a0193854c1daba392b586a7f6aa261648af0fd378db6",

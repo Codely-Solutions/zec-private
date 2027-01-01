@@ -212,7 +212,6 @@
     <string name="server_address_format">Escribe el host y el puerto, por ejemplo, example.com:443.</string>
     <string name="server_address_relay">Las direcciones OHTTP no se pueden usar como servidores personalizados.</string>
     <string name="serverSetup_placeholder">&lt;nombre del host&gt;:&lt;puerto&gt;</string>
-    <string name="choose_server_relay">OHTTP a través de Zodl</string>
     <string name="choose_server_relay_unavailable">No disponible. Elige otro servidor para volver a conectarte.</string>
     <string name="choose_server_relay_detail">Un intermediario independiente oculta tu IP al servidor de la billetera. Sin Tor, los proveedores de intercambio pueden ver tu IP.</string>
     <string name="serverSetup_save">Guardar selección</string>
