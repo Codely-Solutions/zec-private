@@ -692,6 +692,7 @@ private fun TransactionRepositoryImpl.normalize(tx: TransactionOverview, syncing
 
 private suspend fun SynchronizerProvider.syncedTip(engine: Synchronizer): BlockHeight {
     check(engine.status.first() == Synchronizer.Status.SYNCED)
+    check(engine.isChainTipFresh.value)
     val tip = checkNotNull(engine.networkHeight.value)
     check(checkNotNull(engine.fullyScannedHeight.value).value >= tip.value)
     check(isCurrentSynchronizer(engine))

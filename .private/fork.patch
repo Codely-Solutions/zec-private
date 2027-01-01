@@ -62774,7 +62774,7 @@ index ae774447d..4cb777992 100644
 +    SWAP,
 +    PENDING,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt
-index 26bf877f4..56cb1967d 100644
+index 26bf877f4..2369d5218 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt
 @@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.common.repository
@@ -63056,7 +63056,7 @@ index 26bf877f4..56cb1967d 100644
 +        else -> ReceiptRecipient(account = payments.firstOrNull()?.accountUuid, kind = RecipientKind.WALLET_ADDRESS)
 +    }
 +}
-@@ -577,0 +670,33 @@ private const val TRANSACTIONS_RETRY_DELAY_CAP = 10L
+@@ -577,0 +670,34 @@ private const val TRANSACTIONS_RETRY_DELAY_CAP = 10L
 +
 +internal fun TransactionOverview.activeRejection(verdict: SubmitRejection?): SubmitRejection? =
 +    verdict?.takeIf { (isSentTransaction || isShielding) && minedHeight == null && transactionState == Pending }
@@ -63082,6 +63082,7 @@ index 26bf877f4..56cb1967d 100644
 +
 +private suspend fun SynchronizerProvider.syncedTip(engine: Synchronizer): BlockHeight {
 +    check(engine.status.first() == Synchronizer.Status.SYNCED)
++    check(engine.isChainTipFresh.value)
 +    val tip = checkNotNull(engine.networkHeight.value)
 +    check(checkNotNull(engine.fullyScannedHeight.value).value >= tip.value)
 +    check(isCurrentSynchronizer(engine))
@@ -63682,7 +63683,7 @@ index fa652b038..985739f34 100644
 +        engine.takeIf { wallet != null && !WalletRelay.isRelay(wallet.endpoint) && wallet.endpoint in bundled }
 +    }.distinctUntilChanged()
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletSnapshotRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletSnapshotRepository.kt
-index a69a148bb..cc64585e1 100644
+index a69a148bb..da3a4a6b2 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletSnapshotRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletSnapshotRepository.kt
 @@ -3,0 +4,2 @@ import cash.z.ecc.android.sdk.Synchronizer
@@ -63703,7 +63704,7 @@ index a69a148bb..cc64585e1 100644
 +    private val access: WalletWriteAccess,
 @@ -29 +31,0 @@ class WalletSnapshotRepositoryImpl(
 -    @OptIn(ExperimentalCoroutinesApi::class)
-@@ -31,8 +33,23 @@ class WalletSnapshotRepositoryImpl(
+@@ -31,8 +33,24 @@ class WalletSnapshotRepositoryImpl(
 -        scope.launch {
 -            synchronizerProvider.synchronizer
 -                .flatMapLatest {
@@ -63725,23 +63726,24 @@ index a69a148bb..cc64585e1 100644
 +                    engine.status,
 +                    engine.networkHeight,
 +                    engine.fullyScannedHeight,
++                    engine.isChainTipFresh,
 +                    walletRestoringStateProvider.observe(),
-+                ) { status, tip, scanned, state ->
++                ) { status, tip, scanned, fresh, state ->
 +                    val caughtUp = tip != null && scanned != null && scanned >= tip
-+                    state.takeIf { status == Synchronizer.Status.SYNCED && caughtUp }
++                    state.takeIf { fresh && status == Synchronizer.Status.SYNCED && caughtUp }
 +                }.collect { state ->
 +                    if (state == RESTORING || state == RESYNCING || state == NONE) {
 +                        try {
 +                            finishRestore(engine, owner, state)
 +                        } catch (_: IOException) {
 +                            Twig.warn { "Could not persist sync completion" }
-@@ -41,5 +57,0 @@ class WalletSnapshotRepositoryImpl(
+@@ -41,5 +58,0 @@ class WalletSnapshotRepositoryImpl(
 -                }.collect { (status, restoringState) ->
 -                    // Once the wallet is fully synced and still in restoring/resyncing state, persist the new state
 -                    if (status == Synchronizer.Status.SYNCED && restoringState in listOf(RESTORING, RESYNCING, NONE)) {
 -                        walletRestoringStateProvider.store(WalletRestoringState.SYNCING)
 -                    }
-@@ -46,0 +59,15 @@ class WalletSnapshotRepositoryImpl(
+@@ -46,0 +60,15 @@ class WalletSnapshotRepositoryImpl(
 +            }
 +    }
 +
@@ -63752,7 +63754,7 @@ index a69a148bb..cc64585e1 100644
 +            }
 +            val tip = engine.networkHeight.value ?: return@write
 +            val scanned = engine.fullyScannedHeight.value ?: return@write
-+            if (scanned >= tip && synchronizerProvider.isCurrentSynchronizer(engine) &&
++            if (engine.isChainTipFresh.value && scanned >= tip && synchronizerProvider.isCurrentSynchronizer(engine) &&
 +                !synchronizerProvider.isAwaitingReplacement(engine)
 +            ) {
 +                walletRestoringStateProvider.store(WalletRestoringState.SYNCING)
@@ -127516,10 +127518,10 @@ index d55620b20..75b939254 100644
 +    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositoryAccountTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositoryAccountTest.kt
 new file mode 100644
-index 000000000..a34fedc55
+index 000000000..121e76e00
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositoryAccountTest.kt
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,67 @@
 +package co.electriccoin.zcash.ui.common.repository
 +
 +import cash.z.ecc.android.sdk.Synchronizer
@@ -127545,10 +127547,12 @@ index 000000000..a34fedc55
 +        val requested = AccountUuid.new(ByteArray(16) { it.toByte() })
 +        val tip = MutableStateFlow<BlockHeight?>(BlockHeight.new(100))
 +        val scanned = MutableStateFlow<BlockHeight?>(BlockHeight.new(99))
++        val fresh = MutableStateFlow(true)
 +        val engine = mockk<Synchronizer> {
 +            every { status } returns MutableStateFlow(Synchronizer.Status.SYNCED)
 +            every { networkHeight } returns tip
 +            every { fullyScannedHeight } returns scanned
++            every { isChainTipFresh } returns fresh
 +            every { rejectedTransactions } returns MutableStateFlow(emptyMap())
 +            coEvery { getTransactions(requested) } returns flowOf(emptyList())
 +        }
@@ -127561,7 +127565,17 @@ index 000000000..a34fedc55
 +        assertFailsWith<IllegalStateException> { repository.getTaxTransactions(requested) }
 +        coVerify(exactly = 0) { engine.getTransactions(any()) }
 +        scanned.value = tip.value
++        fresh.value = false
++        assertFailsWith<IllegalStateException> { repository.getTaxTransactions(requested) }
++        coVerify(exactly = 0) { engine.getTransactions(any()) }
++        fresh.value = true
 +        assertEquals(emptyList(), repository.getTaxTransactions(requested))
++        coEvery { engine.getTransactions(requested) } returns flow {
++            fresh.value = false
++            emit(emptyList())
++        }
++        assertFailsWith<IllegalStateException> { repository.getTaxTransactions(requested) }
++        fresh.value = true
 +        coEvery { engine.getTransactions(requested) } returns flow {
 +            tip.value = BlockHeight.new(101)
 +            scanned.value = tip.value
@@ -128528,10 +128542,10 @@ index 0bc7a1124..cdb42a695 100644
 +)
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/WalletSnapshotRepositoryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/WalletSnapshotRepositoryTest.kt
 new file mode 100644
-index 000000000..a0a28fa10
+index 000000000..5974fcd91
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/WalletSnapshotRepositoryTest.kt
-@@ -0,0 +1,121 @@
+@@ -0,0 +1,146 @@
 +package co.electriccoin.zcash.ui.common.repository
 +
 +import cash.z.ecc.android.sdk.Synchronizer
@@ -128558,7 +128572,9 @@ index 000000000..a0a28fa10
 +    private val tip = MutableStateFlow<BlockHeight?>(null)
 +    private val scanned = MutableStateFlow<BlockHeight?>(BlockHeight.new(100))
 +    private val statusFlow = MutableStateFlow(Synchronizer.Status.SYNCED)
++    private val fresh = MutableStateFlow(true)
 +    private val engine = mockk<Synchronizer> {
++        every { isChainTipFresh } returns fresh
 +        every { networkHeight } returns tip
 +        every { fullyScannedHeight } returns scanned
 +        every { status } returns statusFlow
@@ -128613,6 +128629,28 @@ index 000000000..a0a28fa10
 +    }
 +
 +    @Test
++    fun savedHeightsCannotCompleteRestoreUntilFreshEvenAfterWaitingForStorage() = runTest {
++        tip.value = scanned.value
++        fresh.value = false
++        backgroundScope.launch { repository.observeCompletion() }
++        runCurrent()
++        coVerify(exactly = 0) { storage.get() }
++        coEvery { storage.get() } answers {
++            fresh.value = false
++            state.value
++        }
++        fresh.value = true
++        runCurrent()
++        coVerify(exactly = 1) { storage.get() }
++        coVerify(exactly = 0) { storage.store(any()) }
++        coEvery { storage.get() } answers { state.value }
++        fresh.value = true
++        runCurrent()
++        assertEquals(WalletRestoringState.SYNCING, state.value)
++        coVerify(exactly = 1) { storage.store(any()) }
++    }
++
++    @Test
 +    fun oldTipCannotFinishRescanBeforeReplacementCatchesUp() = runTest {
 +        tip.value = scanned.value
 +        state.value = WalletRestoringState.RESYNCING
@@ -128623,6 +128661,7 @@ index 000000000..a0a28fa10
 +
 +        val progress = MutableStateFlow<BlockHeight?>(BlockHeight.new(80))
 +        val replacement = mockk<Synchronizer> {
++            every { isChainTipFresh } returns fresh
 +            every { networkHeight } returns tip
 +            every { fullyScannedHeight } returns progress
 +            every { status } returns statusFlow

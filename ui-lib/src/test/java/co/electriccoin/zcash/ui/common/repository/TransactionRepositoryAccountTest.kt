@@ -23,10 +23,12 @@ class TransactionRepositoryAccountTest {
         val requested = AccountUuid.new(ByteArray(16) { it.toByte() })
         val tip = MutableStateFlow<BlockHeight?>(BlockHeight.new(100))
         val scanned = MutableStateFlow<BlockHeight?>(BlockHeight.new(99))
+        val fresh = MutableStateFlow(true)
         val engine = mockk<Synchronizer> {
             every { status } returns MutableStateFlow(Synchronizer.Status.SYNCED)
             every { networkHeight } returns tip
             every { fullyScannedHeight } returns scanned
+            every { isChainTipFresh } returns fresh
             every { rejectedTransactions } returns MutableStateFlow(emptyMap())
             coEvery { getTransactions(requested) } returns flowOf(emptyList())
         }
@@ -39,7 +41,17 @@ class TransactionRepositoryAccountTest {
         assertFailsWith<IllegalStateException> { repository.getTaxTransactions(requested) }
         coVerify(exactly = 0) { engine.getTransactions(any()) }
         scanned.value = tip.value
+        fresh.value = false
+        assertFailsWith<IllegalStateException> { repository.getTaxTransactions(requested) }
+        coVerify(exactly = 0) { engine.getTransactions(any()) }
+        fresh.value = true
         assertEquals(emptyList(), repository.getTaxTransactions(requested))
+        coEvery { engine.getTransactions(requested) } returns flow {
+            fresh.value = false
+            emit(emptyList())
+        }
+        assertFailsWith<IllegalStateException> { repository.getTaxTransactions(requested) }
+        fresh.value = true
         coEvery { engine.getTransactions(requested) } returns flow {
             tip.value = BlockHeight.new(101)
             scanned.value = tip.value

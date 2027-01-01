@@ -24,7 +24,9 @@ class WalletSnapshotRepositoryTest {
     private val tip = MutableStateFlow<BlockHeight?>(null)
     private val scanned = MutableStateFlow<BlockHeight?>(BlockHeight.new(100))
     private val statusFlow = MutableStateFlow(Synchronizer.Status.SYNCED)
+    private val fresh = MutableStateFlow(true)
     private val engine = mockk<Synchronizer> {
+        every { isChainTipFresh } returns fresh
         every { networkHeight } returns tip
         every { fullyScannedHeight } returns scanned
         every { status } returns statusFlow
@@ -79,6 +81,28 @@ class WalletSnapshotRepositoryTest {
     }
 
     @Test
+    fun savedHeightsCannotCompleteRestoreUntilFreshEvenAfterWaitingForStorage() = runTest {
+        tip.value = scanned.value
+        fresh.value = false
+        backgroundScope.launch { repository.observeCompletion() }
+        runCurrent()
+        coVerify(exactly = 0) { storage.get() }
+        coEvery { storage.get() } answers {
+            fresh.value = false
+            state.value
+        }
+        fresh.value = true
+        runCurrent()
+        coVerify(exactly = 1) { storage.get() }
+        coVerify(exactly = 0) { storage.store(any()) }
+        coEvery { storage.get() } answers { state.value }
+        fresh.value = true
+        runCurrent()
+        assertEquals(WalletRestoringState.SYNCING, state.value)
+        coVerify(exactly = 1) { storage.store(any()) }
+    }
+
+    @Test
     fun oldTipCannotFinishRescanBeforeReplacementCatchesUp() = runTest {
         tip.value = scanned.value
         state.value = WalletRestoringState.RESYNCING
@@ -89,6 +113,7 @@ class WalletSnapshotRepositoryTest {
 
         val progress = MutableStateFlow<BlockHeight?>(BlockHeight.new(80))
         val replacement = mockk<Synchronizer> {
+            every { isChainTipFresh } returns fresh
             every { networkHeight } returns tip
             every { fullyScannedHeight } returns progress
             every { status } returns statusFlow

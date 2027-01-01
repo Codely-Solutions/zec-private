@@ -43,10 +43,11 @@ class WalletSnapshotRepositoryImpl(
                     engine.status,
                     engine.networkHeight,
                     engine.fullyScannedHeight,
+                    engine.isChainTipFresh,
                     walletRestoringStateProvider.observe(),
-                ) { status, tip, scanned, state ->
+                ) { status, tip, scanned, fresh, state ->
                     val caughtUp = tip != null && scanned != null && scanned >= tip
-                    state.takeIf { status == Synchronizer.Status.SYNCED && caughtUp }
+                    state.takeIf { fresh && status == Synchronizer.Status.SYNCED && caughtUp }
                 }.collect { state ->
                     if (state == RESTORING || state == RESYNCING || state == NONE) {
                         try {
@@ -66,7 +67,7 @@ class WalletSnapshotRepositoryImpl(
             }
             val tip = engine.networkHeight.value ?: return@write
             val scanned = engine.fullyScannedHeight.value ?: return@write
-            if (scanned >= tip && synchronizerProvider.isCurrentSynchronizer(engine) &&
+            if (engine.isChainTipFresh.value && scanned >= tip && synchronizerProvider.isCurrentSynchronizer(engine) &&
                 !synchronizerProvider.isAwaitingReplacement(engine)
             ) {
                 walletRestoringStateProvider.store(WalletRestoringState.SYNCING)
