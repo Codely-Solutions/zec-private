@@ -131781,10 +131781,10 @@ index 8d1810539..10803291c 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt
 new file mode 100644
-index 000000000..74e35ca6d
+index 000000000..5a2e3377d
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt
-@@ -0,0 +1,462 @@
+@@ -0,0 +1,467 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.model.TransactionId
@@ -131819,6 +131819,8 @@ index 000000000..74e35ca6d
 +import kotlin.test.Test
 +import kotlin.test.assertEquals
 +import kotlin.test.assertTrue
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.withContext
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.distinctUntilChanged
 +import kotlinx.coroutines.flow.filterNotNull
@@ -131923,7 +131925,8 @@ index 000000000..74e35ca6d
 +        }
 +
 +    @Test
-+    fun stalledContactsCannotHideKnownMatchesOrBlockUnrelatedFilters() = runTest {
++    fun stalledContactsCannotHideKnownMatchesOrBlockUnrelatedFilters() = kotlinx.coroutines.runBlocking {
++        // The search runs on Default. Keep its progress delay on the same real clock.
 +        val row = ActivityData.ByTransaction(
 +            mockk<SendTransaction.Success> {
 +                every { rejection } returns null
@@ -132006,9 +132009,11 @@ index 000000000..74e35ca6d
 +        assertEquals(2, attempts)
 +
 +        filters.applyFulltext("unmatched")
-+        val failed = requireNotNull(kotlinx.coroutines.withTimeoutOrNull(5_000) {
-+            results.receiveAsFlow().first { it.retryMemoSearch != null }
-+        }) { "Interrupted memo search must offer a retry" }
++        val failed = withContext(Dispatchers.Default) {
++            requireNotNull(kotlinx.coroutines.withTimeoutOrNull(5_000) {
++                results.receiveAsFlow().first { it.retryMemoSearch != null }
++            }) { "Interrupted memo search must offer a retry" }
++        }
 +        assertEquals(emptyList<ActivityData>(), failed.rows)
 +        assertEquals(false, failed.searchPending)
 +    }

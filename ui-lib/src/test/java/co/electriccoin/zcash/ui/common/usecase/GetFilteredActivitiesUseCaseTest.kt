@@ -32,6 +32,8 @@ import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -136,7 +138,8 @@ class GetFilteredActivitiesUseCaseTest {
         }
 
     @Test
-    fun stalledContactsCannotHideKnownMatchesOrBlockUnrelatedFilters() = runTest {
+    fun stalledContactsCannotHideKnownMatchesOrBlockUnrelatedFilters() = kotlinx.coroutines.runBlocking {
+        // The search runs on Default. Keep its progress delay on the same real clock.
         val row = ActivityData.ByTransaction(
             mockk<SendTransaction.Success> {
                 every { rejection } returns null
@@ -219,9 +222,11 @@ class GetFilteredActivitiesUseCaseTest {
         assertEquals(2, attempts)
 
         filters.applyFulltext("unmatched")
-        val failed = requireNotNull(kotlinx.coroutines.withTimeoutOrNull(5_000) {
-            results.receiveAsFlow().first { it.retryMemoSearch != null }
-        }) { "Interrupted memo search must offer a retry" }
+        val failed = withContext(Dispatchers.Default) {
+            requireNotNull(kotlinx.coroutines.withTimeoutOrNull(5_000) {
+                results.receiveAsFlow().first { it.retryMemoSearch != null }
+            }) { "Interrupted memo search must offer a retry" }
+        }
         assertEquals(emptyList<ActivityData>(), failed.rows)
         assertEquals(false, failed.searchPending)
     }
