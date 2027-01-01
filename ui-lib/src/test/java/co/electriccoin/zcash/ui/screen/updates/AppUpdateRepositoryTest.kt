@@ -253,12 +253,14 @@ class AppUpdateRepositoryTest {
         val provider = UpdateTestClientProvider { releaseMetadata(100) }
         val repository = AppUpdateRepository(context, provider) { now }
         repository.check()
-        assertIs<AppUpdateState.Current>(repository.state.value)
+        assertEquals(AppUpdateState.Current(now), repository.state.value)
+        val checkedAt = now
+        now += 10L
 
         val recreated = AppUpdateRepository(context, provider) { now }
         recreated.check()
         assertEquals(1, provider.requests)
-        assertIs<AppUpdateState.Current>(recreated.state.value)
+        assertEquals(AppUpdateState.Current(checkedAt), recreated.state.value)
         assertNull(recreated.currentOffer())
 
         now += UPDATE_INTERVAL_MILLIS

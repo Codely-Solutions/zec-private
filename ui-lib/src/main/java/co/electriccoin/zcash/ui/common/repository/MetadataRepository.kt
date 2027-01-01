@@ -351,7 +351,8 @@ class MetadataRepositoryImpl(
                     statusUpdatedAt = result.statusUpdatedAt,
                     references = SwapReportReferences(result.reportedTransactionHashes(), result.refundHash()),
                 ) { refund ->
-                    if (result.status.isSettlement || result is UnconfirmedPayout) {
+                    // Other observers need partial refunds and their corrections in commit order.
+                    if (refund != null || result.status.isSettlement || result is UnconfirmedPayout) {
                         tracked.settlements.publish(tracked, result, refund)
                     }
                 }

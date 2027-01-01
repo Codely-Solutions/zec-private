@@ -265,15 +265,18 @@ class MetadataRepositoryUpdateTest {
         writer.join()
         assertTrue(writer.isCancelled)
         assertEquals(listOf(remote), delivered)
+        every { remote.status } returns SwapStatus.FAILED
+        repository.updateSwap(tracked, remote)
+        assertEquals(2, delivered.size)
         detach()
         feed.publish(tracked, remote, BigDecimal.TEN)
-        assertEquals(listOf(remote), delivered)
+        assertEquals(2, delivered.size)
         access.beginReset()
         repository.updateSwap(tracked, remote)
         // A late observer may still claim ownership. The write gate must reject its stale generation too.
         val stale = TrackedSwap(saved, owner, version) { true }
         assertFailsWith<IllegalStateException> { repository.updateSwap(stale, remote) }
-        coVerify(exactly = 1) {
+        coVerify(exactly = 2) {
             metadataDataSource.updateSwap(
                 "deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN, false, null, expectedIds, any()
             )

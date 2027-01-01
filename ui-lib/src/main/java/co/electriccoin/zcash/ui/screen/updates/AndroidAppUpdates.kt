@@ -40,7 +40,7 @@ internal fun AndroidAppUpdates() {
     val available = (state as? AppUpdateState.Available)?.let { repository.currentOffer() }
     AppUpdateContent(
         checking = state is AppUpdateState.Checking,
-        current = state is AppUpdateState.Current,
+        currentAsOf = (state as? AppUpdateState.Current)?.checkedAt,
         failed = state is AppUpdateState.Failed,
         availableTag = available?.displayVersion,
         onCheck = { scope.launch { repository.check(manual = true) } },

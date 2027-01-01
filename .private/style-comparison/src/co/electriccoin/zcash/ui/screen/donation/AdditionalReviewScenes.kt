@@ -107,7 +107,10 @@ internal fun AdditionalReviewScene(screen: String, onBack: () -> Unit, appBar: Z
             onTermsOfUse = {},
             updates = {
                 co.electriccoin.zcash.ui.screen.updates.AppUpdateContent(
-                    checking = false, current = screen == "about",
+                    checking = false,
+                    currentAsOf = if (screen == "about") {
+                        java.time.Instant.parse("2026-12-01T12:30:00Z").toEpochMilli()
+                    } else null,
                     failed = screen == "about-update-error",
                     availableTag = if (screen == "about-update") "1.2.3" else null,
                     onCheck = {}, onOpenRelease = {}, onObtainium = {},

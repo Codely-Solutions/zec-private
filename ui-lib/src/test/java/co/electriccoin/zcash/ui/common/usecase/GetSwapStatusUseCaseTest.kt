@@ -372,6 +372,32 @@ class GetSwapStatusUseCaseTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
+    fun laterCommittedRefundWinsWhenTheOlderFailedPollReturnsLast() = runTest {
+        val saved = mockk<TransactionSwapMetadata>()
+        val tracked = tracked(saved)
+        val earlier = swapStatusResult(swapStatus = SwapStatus.FAILED)
+        val newer = swapStatusResult(swapStatus = SwapStatus.FAILED)
+        every { newer.statusUpdatedAt } returns java.time.Instant.EPOCH.plusSeconds(1)
+        every { newer.refundedFormatted } returns BigDecimal.TEN
+        val metadata = mockk<MetadataRepository> {
+            coEvery { trackedSwap("deposit") } returns tracked
+            coEvery { updateSwap(tracked, earlier) } coAnswers {
+                tracked.settlements.publish(tracked, earlier, null)
+                tracked.settlements.publish(tracked, newer, BigDecimal.TEN)
+            }
+        }
+        val remote = mockk<SwapRepository> { coEvery { checkSwapStatus(saved) } returns earlier }
+        val states = mutableListOf<SwapQuoteStatusData>()
+        backgroundScope.launch {
+            GetSwapStatusUseCase(metadata, remote).observe("deposit").collect { states.add(it) }
+        }
+        runCurrent()
+        assertEquals(newer, states.last().status)
+        assertEquals(BigDecimal.TEN, states.last().refund)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
     fun activityWarningRestoresRefreshAcrossPendingFailedAndExpiredReceipts() = runTest {
         for (outcome in listOf(SwapStatus.PENDING, SwapStatus.FAILED, SwapStatus.EXPIRED)) {
             val saved = mockk<TransactionSwapMetadata>()

@@ -101,6 +101,7 @@ class GetSwapStatusUseCase(
             runCatchingRecoverable { swapRepository.checkSwapStatus(tracked.saved) }
         }.getOrThrow()
         if (tracked.current()) {
+            val beforeSave = data.value.status
             metadataRepository.updateSwap(tracked, result)
             if (!tracked.current()) return
             if (result.status == SwapStatus.SUCCESS) donationPreferences?.recordSuccessfulTransaction()
@@ -108,7 +109,7 @@ class GetSwapStatusUseCase(
             data.update {
                 val stale = it.status is UnconfirmedPayout &&
                     result !is UnconfirmedPayout && !result.status.isSettlement
-                if (it.settled || stale) it else it.withReport(result)
+                if (it.settled || stale || it.status !== beforeSave) it else it.withReport(result)
             }
         }
     }
@@ -133,9 +134,9 @@ class GetSwapStatusUseCase(
                 }
             }
             if (!tracked.current()) break
-            // An overlapping observer can replace a failure or expiry with a payout warning.
+            // A committed refund update or payout warning can move a failed receipt back into processing.
             if (data.value.status?.status?.isTerminal == true) {
-                data.first { it.status is UnconfirmedPayout }
+                data.first { it.status?.status?.isTerminal == false }
             }
             withTimeoutOrNull(30.seconds) { data.first { it.checkingPayout } }
         }

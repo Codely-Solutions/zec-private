@@ -30,7 +30,7 @@ import java.io.IOException
 sealed interface AppUpdateState {
     data object Idle : AppUpdateState
     data object Checking : AppUpdateState
-    data object Current : AppUpdateState
+    data class Current(val checkedAt: Long) : AppUpdateState
     data class Available(val release: AppUpdateRelease, val dismissed: Boolean = false) : AppUpdateState
     data object Failed : AppUpdateState
 }
@@ -139,15 +139,17 @@ class AppUpdateRepository(
 
     private fun cachedState(): AppUpdateState {
         if (preferences.getBoolean("last_check_failed", false)) return AppUpdateState.Failed
-        return cachedRelease()?.let { release ->
+        val checkedAt = preferences.getLong("release_checked_at", -1L)
+        return cachedRelease(checkedAt)?.let { release ->
             UpdatePolicy.availability(release, installedCode, preferences.getInt("dismissed", 0))?.let {
                 AppUpdateState.Available(it.release, it.dismissed)
-            } ?: AppUpdateState.Current
+            } ?: AppUpdateState.Current(checkedAt)
         } ?: AppUpdateState.Idle
     }
 
-    private fun cachedRelease(): AppUpdateRelease? {
-        val checkedAt = preferences.getLong("release_checked_at", -1L)
+    private fun cachedRelease(
+        checkedAt: Long = preferences.getLong("release_checked_at", -1L)
+    ): AppUpdateRelease? {
         if (preferences.getBoolean("last_check_failed", false) || checkedAt < 0 ||
             nowMillis() - checkedAt !in 0 until UPDATE_INTERVAL_MILLIS
         ) return null

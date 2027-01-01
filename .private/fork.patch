@@ -62543,7 +62543,7 @@ index f9a562c53..003b0b875 100644
 -    val error: Exception? = null
 -)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
-index a4216cc0a..87dad11b7 100644
+index a4216cc0a..f2eed2cf9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
 @@ -2,0 +3,5 @@ package co.electriccoin.zcash.ui.common.repository
@@ -62886,7 +62886,7 @@ index a4216cc0a..87dad11b7 100644
 +                )
 +            }
 +    }
-@@ -250,3 +330,29 @@ class MetadataRepositoryImpl(
+@@ -250,3 +330,30 @@ class MetadataRepositoryImpl(
 -    override fun addSwapAssetToHistory(tokenTicker: String, chainTicker: String) =
 -        updateMetadata {
 -            metadataDataSource.addSwapAssetToHistory(tokenTicker = tokenTicker, chainTicker = chainTicker, key = it)
@@ -62914,16 +62914,17 @@ index a4216cc0a..87dad11b7 100644
 +                    statusUpdatedAt = result.statusUpdatedAt,
 +                    references = SwapReportReferences(result.reportedTransactionHashes(), result.refundHash()),
 +                ) { refund ->
-+                    if (result.status.isSettlement || result is UnconfirmedPayout) {
++                    // Other observers need partial refunds and their corrections in commit order.
++                    if (refund != null || result.status.isSettlement || result is UnconfirmedPayout) {
 +                        tracked.settlements.publish(tracked, result, refund)
 +                    }
 +                }
 +            }
-@@ -253,0 +360,3 @@ class MetadataRepositoryImpl(
+@@ -253,0 +361,3 @@ class MetadataRepositoryImpl(
 +        // Returning normally also lets the poller display the response. A refused refund must not bypass ordering.
 +        check(saved || !tracked.current()) { "Could not confirm the latest settlement" }
 +    }
-@@ -259,36 +368,14 @@ class MetadataRepositoryImpl(
+@@ -259,36 +369,14 @@ class MetadataRepositoryImpl(
 -        return selectedMetadata
 -            .filterNotNull()
 -            .map { metadata ->
@@ -62974,7 +62975,7 @@ index a4216cc0a..87dad11b7 100644
 +            val swapMetadata =
 +                if (depositAddress != null) {
 +                    accountMetadata.swaps.swapIds.find { it.depositAddress == depositAddress }
-@@ -296,8 +383,11 @@ class MetadataRepositoryImpl(
+@@ -296,8 +384,11 @@ class MetadataRepositoryImpl(
 -                    SwapMode.FLEX_INPUT
 -                },
 -            status = status ?: SwapStatus.SUCCESS,
@@ -62994,7 +62995,7 @@ index a4216cc0a..87dad11b7 100644
 +                incompleteRead = snapshot.incompleteRead,
 +            )
 +        }.distinctUntilChanged()
-@@ -306,9 +396,12 @@ class MetadataRepositoryImpl(
+@@ -306,9 +397,12 @@ class MetadataRepositoryImpl(
 -    override fun observeSwapMetadata(): Flow<List<TransactionSwapMetadata>?> =
 -        selectedMetadata
 -            .map { metadata ->
@@ -63016,7 +63017,7 @@ index a4216cc0a..87dad11b7 100644
 +                ActivityMetadata(owner, data, simpleSwapAssetProvider, retry)
 +            }
 +        }
-@@ -316,9 +409,8 @@ class MetadataRepositoryImpl(
+@@ -316,9 +410,8 @@ class MetadataRepositoryImpl(
 -    override suspend fun getSwapMetadata(depositAddress: String): TransactionSwapMetadata? =
 -        selectedMetadata
 -            .filterNotNull()
@@ -63034,10 +63035,10 @@ index a4216cc0a..87dad11b7 100644
 +            if (owner in failedReads.value || metadata.value[id]?.incompleteRead == true) retryReads.emit(id)
 +        }
 +    }
-@@ -334 +426 @@ class MetadataRepositoryImpl(
+@@ -334 +427 @@ class MetadataRepositoryImpl(
 -            }.distinctUntilChanged()
 +            }.distinctUntilChangedBy { it?.toList() }
-@@ -345,8 +437,8 @@ class MetadataRepositoryImpl(
+@@ -345,8 +438,8 @@ class MetadataRepositoryImpl(
 -    private fun observeMetadata(account: WalletAccount, initial: MetadataV3?): Flow<MetadataV3?> =
 -        flow {
 -            emit(initial)
@@ -63054,7 +63055,7 @@ index a4216cc0a..87dad11b7 100644
 +            .flatMapLatest { readAccountMetadata(account, version) }
 +            .onStart { emit(initial) }
 +    }
-@@ -354,12 +446,15 @@ class MetadataRepositoryImpl(
+@@ -354,12 +447,15 @@ class MetadataRepositoryImpl(
 -    @Suppress("TooGenericExceptionCaught")
 -    override fun delete() {
 -        scope.launch {
@@ -63082,9 +63083,9 @@ index a4216cc0a..87dad11b7 100644
 +                walletWriteAccess.permits(version)
 +            } finally {
 +                failedReads.update { it - owner }
-@@ -368 +462,0 @@ class MetadataRepositoryImpl(
+@@ -368 +463,0 @@ class MetadataRepositoryImpl(
 -    }
-@@ -370,2 +464,13 @@ class MetadataRepositoryImpl(
+@@ -370,2 +465,13 @@ class MetadataRepositoryImpl(
 -    private fun updateMetadata(block: suspend (MetadataKey) -> Boolean) {
 -        scope.launch { updateMetadataLocked(block = block) }
 +    override suspend fun setAccountColor(account: WalletAccount, color: Color): Boolean {
@@ -63100,27 +63101,27 @@ index a4216cc0a..87dad11b7 100644
 +            account.checkAccountEdit()
 +            scope.async(edit) { updateMetadataLocked(version, account, save) }.await()
 +        }
-@@ -373,0 +479,2 @@ class MetadataRepositoryImpl(
+@@ -373,0 +480,2 @@ class MetadataRepositoryImpl(
 +    override suspend fun delete() = mutex.withLock { metadataDataSource.delete() }
 +
-@@ -375 +482,2 @@ class MetadataRepositoryImpl(
+@@ -375 +483,2 @@ class MetadataRepositoryImpl(
 -        account: WalletAccount? = null,
 +        account: WalletAccount,
 +        version: Long,
-@@ -377 +485,3 @@ class MetadataRepositoryImpl(
+@@ -377 +486,3 @@ class MetadataRepositoryImpl(
 -    ): Boolean = scope.async { updateMetadataLocked(account, block) }.await()
 +    ): Boolean {
 +        return scope.async { updateMetadataLocked(version, account, block) }.await()
 +    }
-@@ -380,2 +490 @@ class MetadataRepositoryImpl(
+@@ -380,2 +491 @@ class MetadataRepositoryImpl(
 -     * Runs [block] for [account]'s key, the selected account's without one, and returns whether the
 -     * change was saved, logging a failure at error.
 +     * All writes use the original account, even when selection changes while waiting for its key.
-@@ -385 +494,2 @@ class MetadataRepositoryImpl(
+@@ -385 +495,2 @@ class MetadataRepositoryImpl(
 -        account: WalletAccount? = null,
 +        version: Long,
 +        account: WalletAccount,
-@@ -387,4 +497,5 @@ class MetadataRepositoryImpl(
+@@ -387,4 +498,5 @@ class MetadataRepositoryImpl(
 -    ): Boolean =
 -        mutex.withLock {
 -            try {
@@ -63130,14 +63131,14 @@ index a4216cc0a..87dad11b7 100644
 +        key != null && walletWriteAccess.write(version) {
 +            mutex.withLock {
 +                if (!walletWriteAccess.permits(version)) return@withLock false
-@@ -392 +503 @@ class MetadataRepositoryImpl(
+@@ -392 +504 @@ class MetadataRepositoryImpl(
 -                    if (!isSaved) Twig.error { "Unable to update Metadata, the change was not saved" }
 +                    if (!isSaved) Twig.error { "Unable to save metadata" }
-@@ -394,3 +504,0 @@ class MetadataRepositoryImpl(
+@@ -394,3 +505,0 @@ class MetadataRepositoryImpl(
 -            } catch (e: Exception) {
 -                Twig.error(e) { "Unable to update Metadata" }
 -                false
-@@ -398 +506,7 @@ class MetadataRepositoryImpl(
+@@ -398 +507,7 @@ class MetadataRepositoryImpl(
 -        }
 +        } == true
 +    } catch (e: CancellationException) {
@@ -63146,9 +63147,9 @@ index a4216cc0a..87dad11b7 100644
 +        Twig.error { "Unable to update metadata: ${e.javaClass.simpleName}" }
 +        false
 +    }
-@@ -403,0 +518 @@ class MetadataRepositoryImpl(
+@@ -403,0 +519 @@ class MetadataRepositoryImpl(
 +     * Only storing the key needs the wallet write lock, which admits the captured generation.
-@@ -405,3 +520,6 @@ class MetadataRepositoryImpl(
+@@ -405,3 +521,6 @@ class MetadataRepositoryImpl(
 -    private suspend fun getMetadataKey(account: WalletAccount): MetadataKey =
 -        metadataKeyStorageProvider.get(account.sdkAccount.accountUuid) ?: keyMutex.withLock {
 -            val key = metadataKeyStorageProvider.get(account.sdkAccount.accountUuid)
@@ -63158,9 +63159,9 @@ index a4216cc0a..87dad11b7 100644
 +        return metadataKeyStorageProvider.get(uuid) ?: keyMutex.withLock {
 +            if (!walletWriteAccess.permits(version)) return@withLock null
 +            val key = metadataKeyStorageProvider.get(uuid)
-@@ -411,0 +530 @@ class MetadataRepositoryImpl(
+@@ -411,0 +531 @@ class MetadataRepositoryImpl(
 +                account.checkAccountEdit()
-@@ -427,2 +546,5 @@ class MetadataRepositoryImpl(
+@@ -427,2 +547,5 @@ class MetadataRepositoryImpl(
 -                metadataKeyStorageProvider.store(account.sdkAccount.accountUuid, newKey)
 -                newKey
 +                walletWriteAccess.write(version) {
@@ -63168,11 +63169,11 @@ index a4216cc0a..87dad11b7 100644
 +                    metadataKeyStorageProvider.store(uuid, newKey)
 +                    newKey
 +                }
-@@ -430,0 +553 @@ class MetadataRepositoryImpl(
+@@ -430,0 +554 @@ class MetadataRepositoryImpl(
 +    }
-@@ -431,0 +555 @@ class MetadataRepositoryImpl(
+@@ -431,0 +556 @@ class MetadataRepositoryImpl(
 +    // Recent choices only affect suggestions. Keep stored records intact if one key is unusable.
-@@ -433,4 +557,6 @@ class MetadataRepositoryImpl(
+@@ -433,4 +558,6 @@ class MetadataRepositoryImpl(
 -        this
 -            .map {
 -                val data = it.split(":")
@@ -63183,7 +63184,7 @@ index a4216cc0a..87dad11b7 100644
 +                val chain = key.substringAfter(':', "")
 +                if (token.isBlank() || chain.isBlank() || ':' in chain) return@mapNotNull null
 +                simpleSwapAssetProvider.get(tokenTicker = token, chainTicker = chain)
-@@ -439,0 +566,7 @@ class MetadataRepositoryImpl(
+@@ -439,0 +567,7 @@ class MetadataRepositoryImpl(
 +data class SwapFundingReservation(
 +    val proposal: SwapTransactionProposal,
 +    val account: WalletAccount,
@@ -63191,7 +63192,7 @@ index a4216cc0a..87dad11b7 100644
 +    val id: String,
 +)
 +
-@@ -444 +577,17 @@ data class TransactionMetadata(
+@@ -444 +578,17 @@ data class TransactionMetadata(
 -    val swapMetadata: TransactionSwapMetadata?
 +    val swapMetadata: TransactionSwapMetadata?,
 +    internal val noteOwner: TransactionNoteOwner? = null,
@@ -63210,10 +63211,10 @@ index a4216cc0a..87dad11b7 100644
 +    val ownershipChecks: Flow<Unit> = emptyFlow(),
 +    val settlements: SwapSettlements = SwapSettlements(),
 +    val current: () -> Boolean,
-@@ -456 +605 @@ data class TransactionSwapMetadata(
+@@ -456 +606 @@ data class TransactionSwapMetadata(
 -    val status: SwapStatus,
 +    val recordedStatus: SwapStatus?,
-@@ -458 +607,83 @@ data class TransactionSwapMetadata(
+@@ -458 +608,83 @@ data class TransactionSwapMetadata(
 -)
 +    val fundingNotSubmitted: Boolean = false,
 +    val hasFundingReservation: Boolean = false,
@@ -68204,7 +68205,7 @@ index f37946f70..d446b2c2b 100644
 +        return SupportInfo(AppInfo.new(pkg, app), OperatingSystemInfo.new())
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt
-index a33c847ad..8f5653a39 100644
+index a33c847ad..289641276 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt
 @@ -2,0 +3,9 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -68321,7 +68322,7 @@ index a33c847ad..8f5653a39 100644
 +                        data.update { if (tracked.current()) it.withCurrentSettlement(saved) else it }
 @@ -69 +83,0 @@ class GetSwapStatusUseCase(
 -                    delay(30.seconds)
-@@ -70,0 +85,27 @@ class GetSwapStatusUseCase(
+@@ -70,0 +85,28 @@ class GetSwapStatusUseCase(
 +                poll(tracked, data)
 +            }
 +            observation.invokeOnCompletion { detach() }
@@ -68341,6 +68342,7 @@ index a33c847ad..8f5653a39 100644
 +            runCatchingRecoverable { swapRepository.checkSwapStatus(tracked.saved) }
 +        }.getOrThrow()
 +        if (tracked.current()) {
++            val beforeSave = data.value.status
 +            metadataRepository.updateSwap(tracked, result)
 +            if (!tracked.current()) return
 +            if (result.status == SwapStatus.SUCCESS) donationPreferences?.recordSuccessfulTransaction()
@@ -68348,11 +68350,11 @@ index a33c847ad..8f5653a39 100644
 +            data.update {
 +                val stale = it.status is UnconfirmedPayout &&
 +                    result !is UnconfirmedPayout && !result.status.isSettlement
-+                if (it.settled || stale) it else it.withReport(result)
-@@ -71,0 +113,2 @@ class GetSwapStatusUseCase(
++                if (it.settled || stale || it.status !== beforeSave) it else it.withReport(result)
+@@ -71,0 +114,2 @@ class GetSwapStatusUseCase(
 +        }
 +    }
-@@ -73 +116,25 @@ class GetSwapStatusUseCase(
+@@ -73 +117,25 @@ class GetSwapStatusUseCase(
 -            awaitClose()
 +    @Suppress("TooGenericExceptionCaught", "LoopWithTooManyJumpStatements")
 +    private suspend fun poll(
@@ -68374,17 +68376,17 @@ index a33c847ad..8f5653a39 100644
 +                }
 +            }
 +            if (!tracked.current()) break
-+            // An overlapping observer can replace a failure or expiry with a payout warning.
++            // A committed refund update or payout warning can move a failed receipt back into processing.
 +            if (data.value.status?.status?.isTerminal == true) {
-+                data.first { it.status is UnconfirmedPayout }
++                data.first { it.status?.status?.isTerminal == false }
 +            }
 +            withTimeoutOrNull(30.seconds) { data.first { it.checkingPayout } }
-@@ -74,0 +142,4 @@ class GetSwapStatusUseCase(
+@@ -74,0 +143,4 @@ class GetSwapStatusUseCase(
 +        if (!tracked.current()) {
 +            data.value = unavailable()
 +        }
 +    }
-@@ -80,0 +152,7 @@ data class SwapQuoteStatusData(
+@@ -80,0 +153,7 @@ data class SwapQuoteStatusData(
 +    val savedMetadata: TransactionSwapMetadata? = null,
 +    private val lastReportedRefund: java.math.BigDecimal? = null,
 +    // Equal provider replies should emit once when the one-hour notice changes.
@@ -68392,7 +68394,7 @@ index a33c847ad..8f5653a39 100644
 +    internal val payoutRetry: ReloadHandle? = null,
 +    internal val checkingPayout: Boolean = false,
 +    internal val payoutCheckedAt: java.time.Instant? = null,
-@@ -81,0 +160,39 @@ data class SwapQuoteStatusData(
+@@ -81,0 +161,39 @@ data class SwapQuoteStatusData(
 +    internal fun beginPayoutCheck() =
 +        if (status is UnconfirmedPayout) copy(checkingPayout = true, error = null) else this
 +
@@ -108619,7 +108621,7 @@ index a620c4a84..aad2ea146 100644
 +            if (!state.transactionIds.isNullOrEmpty()) {
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AndroidAppUpdates.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AndroidAppUpdates.kt
 new file mode 100644
-index 000000000..7017cd978
+index 000000000..2daceecd2
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AndroidAppUpdates.kt
 @@ -0,0 +1,76 @@
@@ -108665,7 +108667,7 @@ index 000000000..7017cd978
 +    val available = (state as? AppUpdateState.Available)?.let { repository.currentOffer() }
 +    AppUpdateContent(
 +        checking = state is AppUpdateState.Checking,
-+        current = state is AppUpdateState.Current,
++        currentAsOf = (state as? AppUpdateState.Current)?.checkedAt,
 +        failed = state is AppUpdateState.Failed,
 +        availableTag = available?.displayVersion,
 +        onCheck = { scope.launch { repository.check(manual = true) } },
@@ -108701,12 +108703,13 @@ index 000000000..7017cd978
 +    "https://github.com/Codely-Solutions/zec-private/blob/main/docs/WALLET-GUIDE.md#automatic-updates"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateContent.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateContent.kt
 new file mode 100644
-index 000000000..a941d5cab
+index 000000000..b4afcf2a1
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateContent.kt
-@@ -0,0 +1,67 @@
+@@ -0,0 +1,74 @@
 +package co.electriccoin.zcash.ui.screen.updates
 +
++import android.text.format.DateUtils
 +import androidx.compose.foundation.layout.Arrangement
 +import androidx.compose.foundation.layout.Column
 +import androidx.compose.foundation.layout.FlowRow
@@ -108716,6 +108719,7 @@ index 000000000..a941d5cab
 +import androidx.compose.material3.Text
 +import androidx.compose.runtime.Composable
 +import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.LocalContext
 +import androidx.compose.ui.res.stringResource
 +import androidx.compose.ui.unit.dp
 +import co.electriccoin.zcash.ui.R
@@ -108725,7 +108729,7 @@ index 000000000..a941d5cab
 +@Composable
 +internal fun AppUpdateContent(
 +    checking: Boolean,
-+    current: Boolean,
++    currentAsOf: Long?,
 +    failed: Boolean,
 +    availableTag: String?,
 +    onCheck: () -> Unit,
@@ -108741,7 +108745,12 @@ index 000000000..a941d5cab
 +            availableTag != null -> Text(stringResource(R.string.private_updates_available, availableTag))
 +            checking -> Text(stringResource(R.string.private_updates_checking))
 +            failed -> Text(stringResource(R.string.private_updates_failed), color = MaterialTheme.colorScheme.error)
-+            current -> Text(stringResource(R.string.private_updates_current))
++            currentAsOf != null -> {
++                val checked = DateUtils.formatDateTime(
++                    LocalContext.current, currentAsOf, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME
++                )
++                Text(stringResource(R.string.private_updates_current, checked))
++            }
 +        }
 +        if (availableTag != null) {
 +            Text(
@@ -108774,10 +108783,10 @@ index 000000000..a941d5cab
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateRepository.kt
 new file mode 100644
-index 000000000..e83870202
+index 000000000..83c982bcd
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateRepository.kt
-@@ -0,0 +1,190 @@
+@@ -0,0 +1,192 @@
 +package co.electriccoin.zcash.ui.screen.updates
 +
 +import android.content.Context
@@ -108810,7 +108819,7 @@ index 000000000..e83870202
 +sealed interface AppUpdateState {
 +    data object Idle : AppUpdateState
 +    data object Checking : AppUpdateState
-+    data object Current : AppUpdateState
++    data class Current(val checkedAt: Long) : AppUpdateState
 +    data class Available(val release: AppUpdateRelease, val dismissed: Boolean = false) : AppUpdateState
 +    data object Failed : AppUpdateState
 +}
@@ -108919,15 +108928,17 @@ index 000000000..e83870202
 +
 +    private fun cachedState(): AppUpdateState {
 +        if (preferences.getBoolean("last_check_failed", false)) return AppUpdateState.Failed
-+        return cachedRelease()?.let { release ->
++        val checkedAt = preferences.getLong("release_checked_at", -1L)
++        return cachedRelease(checkedAt)?.let { release ->
 +            UpdatePolicy.availability(release, installedCode, preferences.getInt("dismissed", 0))?.let {
 +                AppUpdateState.Available(it.release, it.dismissed)
-+            } ?: AppUpdateState.Current
++            } ?: AppUpdateState.Current(checkedAt)
 +        } ?: AppUpdateState.Idle
 +    }
 +
-+    private fun cachedRelease(): AppUpdateRelease? {
-+        val checkedAt = preferences.getLong("release_checked_at", -1L)
++    private fun cachedRelease(
++        checkedAt: Long = preferences.getLong("release_checked_at", -1L)
++    ): AppUpdateRelease? {
 +        if (preferences.getBoolean("last_check_failed", false) || checkedAt < 0 ||
 +            nowMillis() - checkedAt !in 0 until UPDATE_INTERVAL_MILLIS
 +        ) return null
@@ -112743,7 +112754,7 @@ Kk$Jm+-+us)Rn*`B
 
 diff --git a/ui-lib/src/main/res/ui/common/values-es/private_actions.xml b/ui-lib/src/main/res/ui/common/values-es/private_actions.xml
 new file mode 100644
-index 000000000..c93df820e
+index 000000000..62718555d
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values-es/private_actions.xml
 @@ -0,0 +1,67 @@
@@ -112798,7 +112809,7 @@ index 000000000..c93df820e
 +    <string name="private_updates_install">En GitHub, descarga %1$s en Assets. Abre el archivo y elige Actualizar para conservar los datos de tu billetera.</string>
 +    <string name="private_updates_github">Ver versión en GitHub</string>
 +    <string name="private_updates_dismiss">Cerrar</string>
-+    <string name="private_updates_current">Tienes la última versión</string>
++    <string name="private_updates_current">No hay actualizaciones. Última comprobación el %1$s.</string>
 +    <string name="private_updates_failed">No se pudieron buscar actualizaciones. Vuelve a intentarlo.</string>
 +    <string name="private_updates_obtainium">Actualizaciones automáticas con Obtainium</string>
 +    <string name="private_recipient_invalid">Ingresa una dirección válida de %1$s.</string>
@@ -115197,7 +115208,7 @@ index 000000000..f553caa24
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/non_translatable/values/private_strings.xml b/ui-lib/src/main/res/ui/non_translatable/values/private_strings.xml
 new file mode 100644
-index 000000000..f29b07140
+index 000000000..b139e245c
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/non_translatable/values/private_strings.xml
 @@ -0,0 +1,61 @@
@@ -115249,7 +115260,7 @@ index 000000000..f29b07140
 +    <string name="private_updates_install">On GitHub, download %1$s under Assets. Open it and choose Update to keep your wallet data.</string>
 +    <string name="private_updates_github">View release on GitHub</string>
 +    <string name="private_updates_dismiss">Dismiss</string>
-+    <string name="private_updates_current">You’re up to date</string>
++    <string name="private_updates_current">No updates found. Last checked %1$s.</string>
 +    <string name="private_updates_failed">Couldn’t check for updates. Try again.</string>
 +    <string name="private_updates_obtainium">Automatic updates with Obtainium</string>
 +    <string name="private_review_unavailable_title">Payment review expired</string>
@@ -117552,10 +117563,10 @@ index 000000000..ea311b496
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/SpanishWalletActionsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/SpanishWalletActionsTest.kt
 new file mode 100644
-index 000000000..5512efb8a
+index 000000000..b0676b96d
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/SpanishWalletActionsTest.kt
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,157 @@
 +package co.electriccoin.zcash.ui
 +
 +import androidx.compose.foundation.rememberScrollState
@@ -117651,6 +117662,22 @@ index 000000000..5512efb8a
 +    }
 +
 +    @Test
++    fun cachedUpdateCheckShowsWhenItFinishedAndAllowsAnotherCheck() {
++        var checks = 0
++        compose.setContent {
++            ZcashTheme {
++                AppUpdateContent(
++                    checking = false, currentAsOf = 100L, failed = false, availableTag = null,
++                    onCheck = { checks++ }, onOpenRelease = {}, onObtainium = {},
++                )
++            }
++        }
++        compose.onNodeWithText("Última comprobación", substring = true).assertIsDisplayed()
++        compose.onNodeWithText("Buscar actualizaciones").performClick()
++        assertEquals(1, checks)
++    }
++
++    @Test
 +    fun aboutShowsTheInstalledVersionAndReleaseBeforeLegalLinks() {
 +        val events = mutableListOf<String>()
 +        compose.setContent {
@@ -117660,7 +117687,7 @@ index 000000000..5512efb8a
 +                    modifier = Modifier.verticalScroll(rememberScrollState()),
 +                ) {
 +                    AppUpdateContent(
-+                        checking = false, current = false, failed = false, availableTag = "1.2.3",
++                        checking = false, currentAsOf = null, failed = false, availableTag = "1.2.3",
 +                        onCheck = { events += "check" }, onOpenRelease = { events += "release" }, onObtainium = {},
 +                    )
 +                }
@@ -128220,7 +128247,7 @@ index 37317f918..eb7ea0377 100644
 -    private fun asset(id: String): SimpleSwapAsset = assets.getOrPut(id) { mockk(name = id) }
 +    private fun asset(id: String): SimpleSwapAsset = assets.getValue(id)
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt
-index 918c80169..4045f5556 100644
+index 918c80169..68363a2ed 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/MetadataRepositoryUpdateTest.kt
 @@ -3 +3,4 @@ package co.electriccoin.zcash.ui.common.repository
@@ -128344,7 +128371,7 @@ index 918c80169..4045f5556 100644
 @@ -81 +123 @@ class MetadataRepositoryUpdateTest {
 -            assertFalse(repository.createOrUpdateTxNote("tx1", "note"))
 +            assertFalse(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, access.token(), null))
-@@ -84,12 +126,156 @@ class MetadataRepositoryUpdateTest {
+@@ -84,12 +126,159 @@ class MetadataRepositoryUpdateTest {
 -    private suspend fun markSwap() =
 -        repository.markTxAsSwap(
 -            depositAddress = "deposit",
@@ -128499,15 +128526,18 @@ index 918c80169..4045f5556 100644
 +        writer.join()
 +        assertTrue(writer.isCancelled)
 +        assertEquals(listOf(remote), delivered)
++        every { remote.status } returns SwapStatus.FAILED
++        repository.updateSwap(tracked, remote)
++        assertEquals(2, delivered.size)
 +        detach()
 +        feed.publish(tracked, remote, BigDecimal.TEN)
-+        assertEquals(listOf(remote), delivered)
++        assertEquals(2, delivered.size)
 +        access.beginReset()
 +        repository.updateSwap(tracked, remote)
 +        // A late observer may still claim ownership. The write gate must reject its stale generation too.
 +        val stale = TrackedSwap(saved, owner, version) { true }
 +        assertFailsWith<IllegalStateException> { repository.updateSwap(stale, remote) }
-+        coVerify(exactly = 1) {
++        coVerify(exactly = 2) {
 +            metadataDataSource.updateSwap(
 +                "deposit", any(), any(), any(), any(), any(), key, BigDecimal.TEN, false, null, expectedIds, any()
 +            )
@@ -133964,7 +133994,7 @@ index fae4d82e0..e6f8c669d 100644
 +    }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCaseTest.kt
-index 40bfe60a6..a38cf3217 100644
+index 40bfe60a6..80ee77f96 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCaseTest.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -134131,7 +134161,7 @@ index 40bfe60a6..a38cf3217 100644
 @@ -93 +217 @@ class GetSwapStatusUseCaseTest {
 -                    coEvery { getSwapMetadata("deposit") } returns null
 +                    coEvery { trackedSwap("deposit") } returns null
-@@ -103 +227,53 @@ class GetSwapStatusUseCaseTest {
+@@ -103 +227,240 @@ class GetSwapStatusUseCaseTest {
 -            verify(exactly = 0) { metadataRepository.updateSwap(any(), any(), any(), any(), any(), any()) }
 +            coVerify(exactly = 0) { metadataRepository.updateSwap(any(), any()) }
 +        }
@@ -134186,7 +134216,7 @@ index 40bfe60a6..a38cf3217 100644
 +        val saved = mockk<TransactionSwapMetadata>()
 +        val metadata = mockk<MetadataRepository>(relaxed = true) {
 +            coEvery { trackedSwap("deposit") } returns tracked(saved)
-@@ -104,0 +281,314 @@ class GetSwapStatusUseCaseTest {
++        }
 +        val pending = swapStatusResult(swapStatus = SwapStatus.PENDING)
 +        val success = swapStatusResult(swapStatus = SwapStatus.SUCCESS)
 +        var attempts = 0
@@ -134281,6 +134311,32 @@ index 40bfe60a6..a38cf3217 100644
 +
 +    @OptIn(ExperimentalCoroutinesApi::class)
 +    @Test
++    fun laterCommittedRefundWinsWhenTheOlderFailedPollReturnsLast() = runTest {
++        val saved = mockk<TransactionSwapMetadata>()
++        val tracked = tracked(saved)
++        val earlier = swapStatusResult(swapStatus = SwapStatus.FAILED)
++        val newer = swapStatusResult(swapStatus = SwapStatus.FAILED)
++        every { newer.statusUpdatedAt } returns java.time.Instant.EPOCH.plusSeconds(1)
++        every { newer.refundedFormatted } returns BigDecimal.TEN
++        val metadata = mockk<MetadataRepository> {
++            coEvery { trackedSwap("deposit") } returns tracked
++            coEvery { updateSwap(tracked, earlier) } coAnswers {
++                tracked.settlements.publish(tracked, earlier, null)
++                tracked.settlements.publish(tracked, newer, BigDecimal.TEN)
++            }
++        }
++        val remote = mockk<SwapRepository> { coEvery { checkSwapStatus(saved) } returns earlier }
++        val states = mutableListOf<SwapQuoteStatusData>()
++        backgroundScope.launch {
++            GetSwapStatusUseCase(metadata, remote).observe("deposit").collect { states.add(it) }
++        }
++        runCurrent()
++        assertEquals(newer, states.last().status)
++        assertEquals(BigDecimal.TEN, states.last().refund)
++    }
++
++    @OptIn(ExperimentalCoroutinesApi::class)
++    @Test
 +    fun activityWarningRestoresRefreshAcrossPendingFailedAndExpiredReceipts() = runTest {
 +        for (outcome in listOf(SwapStatus.PENDING, SwapStatus.FAILED, SwapStatus.EXPIRED)) {
 +            val saved = mockk<TransactionSwapMetadata>()
@@ -134347,7 +134403,7 @@ index 40bfe60a6..a38cf3217 100644
 +            val next = swapStatusResult(swapStatus = outcome)
 +            every { next.refundedFormatted } returns amount
 +            tracked.settlements.publish(tracked, next, amount ?: BigDecimal.ONE)
-+        }
+@@ -104,0 +468,153 @@ class GetSwapStatusUseCaseTest {
 +        // Another poll saved one during processing. The first settlement omits the refund.
 +        commit(SwapStatus.REFUNDED, null)
 +        runCurrent()
@@ -134501,9 +134557,9 @@ index 40bfe60a6..a38cf3217 100644
 +        assertEquals(due, due.withReport(report, update.plusSeconds(3630)))
 +        assertEquals(before, before.withReport(report, update.plusSeconds(3599)))
 +    }
-@@ -113,0 +604 @@ class GetSwapStatusUseCaseTest {
+@@ -113,0 +630 @@ class GetSwapStatusUseCaseTest {
 +            every { refundedFormatted } returns null
-@@ -114,0 +606 @@ class GetSwapStatusUseCaseTest {
+@@ -114,0 +632 @@ class GetSwapStatusUseCaseTest {
 +            every { statusUpdatedAt } returns java.time.Instant.EPOCH
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetVKUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetVKUseCaseTest.kt
 index f03b598db..b534207d8 100644
@@ -164176,10 +164232,10 @@ index 73d5078f8..98f2d9899 100644
 +    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateRepositoryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateRepositoryTest.kt
 new file mode 100644
-index 000000000..837c4da58
+index 000000000..280faceea
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateRepositoryTest.kt
-@@ -0,0 +1,371 @@
+@@ -0,0 +1,373 @@
 +package co.electriccoin.zcash.ui.screen.updates
 +
 +import android.content.Context
@@ -164435,12 +164491,14 @@ index 000000000..837c4da58
 +        val provider = UpdateTestClientProvider { releaseMetadata(100) }
 +        val repository = AppUpdateRepository(context, provider) { now }
 +        repository.check()
-+        assertIs<AppUpdateState.Current>(repository.state.value)
++        assertEquals(AppUpdateState.Current(now), repository.state.value)
++        val checkedAt = now
++        now += 10L
 +
 +        val recreated = AppUpdateRepository(context, provider) { now }
 +        recreated.check()
 +        assertEquals(1, provider.requests)
-+        assertIs<AppUpdateState.Current>(recreated.state.value)
++        assertEquals(AppUpdateState.Current(checkedAt), recreated.state.value)
 +        assertNull(recreated.currentOffer())
 +
 +        now += UPDATE_INTERVAL_MILLIS

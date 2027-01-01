@@ -93,6 +93,22 @@ class SpanishWalletActionsTest {
     }
 
     @Test
+    fun cachedUpdateCheckShowsWhenItFinishedAndAllowsAnotherCheck() {
+        var checks = 0
+        compose.setContent {
+            ZcashTheme {
+                AppUpdateContent(
+                    checking = false, currentAsOf = 100L, failed = false, availableTag = null,
+                    onCheck = { checks++ }, onOpenRelease = {}, onObtainium = {},
+                )
+            }
+        }
+        compose.onNodeWithText("Última comprobación", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Buscar actualizaciones").performClick()
+        assertEquals(1, checks)
+    }
+
+    @Test
     fun aboutShowsTheInstalledVersionAndReleaseBeforeLegalLinks() {
         val events = mutableListOf<String>()
         compose.setContent {
@@ -102,7 +118,7 @@ class SpanishWalletActionsTest {
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                 ) {
                     AppUpdateContent(
-                        checking = false, current = false, failed = false, availableTag = "1.2.3",
+                        checking = false, currentAsOf = null, failed = false, availableTag = "1.2.3",
                         onCheck = { events += "check" }, onOpenRelease = { events += "release" }, onObtainium = {},
                     )
                 }

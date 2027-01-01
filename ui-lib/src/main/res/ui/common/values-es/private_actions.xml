@@ -49,7 +49,7 @@
     <string name="private_updates_install">En GitHub, descarga %1$s en Assets. Abre el archivo y elige Actualizar para conservar los datos de tu billetera.</string>
     <string name="private_updates_github">Ver versión en GitHub</string>
     <string name="private_updates_dismiss">Cerrar</string>
-    <string name="private_updates_current">Tienes la última versión</string>
+    <string name="private_updates_current">No hay actualizaciones. Última comprobación el %1$s.</string>
     <string name="private_updates_failed">No se pudieron buscar actualizaciones. Vuelve a intentarlo.</string>
     <string name="private_updates_obtainium">Actualizaciones automáticas con Obtainium</string>
     <string name="private_recipient_invalid">Ingresa una dirección válida de %1$s.</string>
