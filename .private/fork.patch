@@ -67417,7 +67417,7 @@ index adf8626c5..000000000
 -    suspend operator fun invoke() = exchangeRateRepository.state.first()
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
-index 48c238fb1..bb90497f2 100644
+index 48c238fb1..264f3583e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
 @@ -4,0 +5 @@ import cash.z.ecc.android.sdk.model.TransactionId
@@ -67432,25 +67432,26 @@ index 48c238fb1..bb90497f2 100644
 +import co.electriccoin.zcash.ui.common.repository.MemoMatches
 @@ -8 +13,0 @@ import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 -import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
-@@ -14,2 +19,4 @@ import co.electriccoin.zcash.ui.common.repository.TransactionRepository
+@@ -14,2 +19,5 @@ import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 -import co.electriccoin.zcash.ui.design.util.TickerLocation.HIDDEN
 -import co.electriccoin.zcash.ui.design.util.combineToFlow
 +import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 +import co.electriccoin.zcash.ui.common.repository.isPending
 +import co.electriccoin.zcash.ui.common.repository.paymentRecipientHash
 +import co.electriccoin.zcash.ui.common.repository.swapTransactionHash
-@@ -17,2 +24,2 @@ import co.electriccoin.zcash.ui.design.util.getString
++import co.electriccoin.zcash.ui.design.component.ZashiNumberTextFieldParser
+@@ -17,2 +25,2 @@ import co.electriccoin.zcash.ui.design.util.getString
 -import co.electriccoin.zcash.ui.design.util.stringRes
 -import co.electriccoin.zcash.ui.design.util.stringResByNumber
 +import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
 +import java.time.Instant
-@@ -21,2 +28 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -21,2 +29 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 -import kotlinx.coroutines.FlowPreview
 -import kotlinx.coroutines.channels.awaitClose
 +import kotlinx.coroutines.delay
-@@ -24 +29,0 @@ import kotlinx.coroutines.flow.Flow
+@@ -24 +30,0 @@ import kotlinx.coroutines.flow.Flow
 -import kotlinx.coroutines.flow.channelFlow
-@@ -33,6 +38,2 @@ import kotlinx.coroutines.flow.map
+@@ -33,6 +39,2 @@ import kotlinx.coroutines.flow.map
 -import kotlinx.coroutines.flow.mapLatest
 -import kotlinx.coroutines.flow.stateIn
 -import kotlinx.coroutines.launch
@@ -67459,11 +67460,11 @@ index 48c238fb1..bb90497f2 100644
 -import java.time.ZoneId
 +import kotlinx.coroutines.flow.onStart
 +import kotlinx.coroutines.flow.transformLatest
-@@ -40 +40,0 @@ import java.time.ZoneId
+@@ -40 +41,0 @@ import java.time.ZoneId
 -@Suppress("TooManyFunctions")
-@@ -47,0 +48 @@ class GetFilteredActivitiesUseCase(
+@@ -47,0 +49 @@ class GetFilteredActivitiesUseCase(
 +    preferences: StandardPreferenceProvider,
-@@ -50,29 +51,17 @@ class GetFilteredActivitiesUseCase(
+@@ -50,29 +52,17 @@ class GetFilteredActivitiesUseCase(
 -    private val detailedActivities =
 -        getActivities
 -            .observe()
@@ -67510,9 +67511,9 @@ index 48c238fb1..bb90497f2 100644
 +                        ?.mapValues { it.value.single().name }
 +                    ActivitySearch(query, memo.ids, names, memo.retry)
 +                }
-@@ -79,0 +69 @@ class GetFilteredActivitiesUseCase(
+@@ -79,0 +70 @@ class GetFilteredActivitiesUseCase(
 +        }
-@@ -81,37 +71,6 @@ class GetFilteredActivitiesUseCase(
+@@ -81,37 +72,6 @@ class GetFilteredActivitiesUseCase(
 -    @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 -    private val transactionsFilteredByFulltext: Flow<List<InternalState>?> =
 -        channelFlow {
@@ -67556,7 +67557,7 @@ index 48c238fb1..bb90497f2 100644
 +        val restored = if (TransactionFilter.UNREAD in filters) restoreTimestampDataSource.getOrCreate() else null
 +        result.copy(rows = rows.filter { matchesFilters(it, filters, restored) })
 +    }
-@@ -119,4 +78,3 @@ class GetFilteredActivitiesUseCase(
+@@ -119,4 +79,3 @@ class GetFilteredActivitiesUseCase(
 -            awaitClose {
 -                // do nothing
 -            }
@@ -67564,7 +67565,7 @@ index 48c238fb1..bb90497f2 100644
 +    private val hiddenBalances = flow {
 +        emitAll(StandardPreferenceKeys.IS_HIDE_BALANCES.observe(preferences()))
 +    }
-@@ -125,28 +83,9 @@ class GetFilteredActivitiesUseCase(
+@@ -125,31 +84,9 @@ class GetFilteredActivitiesUseCase(
 -    private val result: Flow<List<ActivityData>?> =
 -        channelFlow {
 -            val transactionsFilteredByFulltext = transactionsFilteredByFulltext.stateIn(this)
@@ -67593,6 +67594,9 @@ index 48c238fb1..bb90497f2 100644
 -                    }.collect {
 -                        send(it)
 -                    }
+-            }
+-            awaitClose {
+-                // do nothing
 +    private val result = combine(filtered, search, hiddenBalances) { result, criteria, hidden ->
 +        val rows = result.rows
 +        if (rows.isNullOrEmpty() || criteria == null) return@combine result
@@ -67602,10 +67606,7 @@ index 48c238fb1..bb90497f2 100644
 +            if (!matched && !pending && row is ActivityData.ByTransaction) {
 +                pending = (criteria.names == null && row.transaction.recipient != null) ||
 +                    (criteria.memos == null && row.transaction.memoCount > 0)
-@@ -154,5 +93,20 @@ class GetFilteredActivitiesUseCase(
--            awaitClose {
--                // do nothing
--            }
+@@ -157,2 +94,20 @@ class GetFilteredActivitiesUseCase(
 -        }.distinctUntilChanged()
 -            .flowOn(Dispatchers.Default)
 +            matched
@@ -67628,7 +67629,7 @@ index 48c238fb1..bb90497f2 100644
 +        }
 +        emit(result)
 +    }
-@@ -160 +114,15 @@ class GetFilteredActivitiesUseCase(
+@@ -160 +115,15 @@ class GetFilteredActivitiesUseCase(
 -    fun observe(): Flow<List<ActivityData>?> = result
 +    fun observe(): Flow<ActivityResults> = result
 +
@@ -67645,7 +67646,7 @@ index 48c238fb1..bb90497f2 100644
 +            }
 +        }
 +    }
-@@ -162,11 +130,6 @@ class GetFilteredActivitiesUseCase(
+@@ -162,11 +131,6 @@ class GetFilteredActivitiesUseCase(
 -    private fun filterByGeneralFilters(
 -        filters: List<TransactionFilter>,
 -        activity: InternalState,
@@ -67663,16 +67664,16 @@ index 48c238fb1..bb90497f2 100644
 +            val swap = metadata.swapMetadata
 +            if (swap != null && transaction is SendTransaction) {
 +                swap.isOpen(swap.outgoingStatus(transaction))
-@@ -174 +137 @@ class GetFilteredActivitiesUseCase(
+@@ -174 +138 @@ class GetFilteredActivitiesUseCase(
 -                true
 +                transaction.isPending
-@@ -176,4 +139 @@ class GetFilteredActivitiesUseCase(
+@@ -176,4 +140 @@ class GetFilteredActivitiesUseCase(
 -        val unreadPass = if (filters.contains(TransactionFilter.UNREAD)) isUnread(activity, restoreTimestamp) else true
 -        val bookmarkPass = if (filters.contains(TransactionFilter.BOOKMARKED)) isBookmark(activity) else true
 -        val notesPass = if (filters.contains(TransactionFilter.NOTES)) hasNotes(activity) else true
 -        return memoPass && unreadPass && bookmarkPass && notesPass
 +        }
-@@ -182,27 +142,2 @@ class GetFilteredActivitiesUseCase(
+@@ -182,27 +143,2 @@ class GetFilteredActivitiesUseCase(
 -    @Suppress("CyclomaticComplexMethod")
 -    private fun filterBySentReceivedSwap(
 -        filters: List<TransactionFilter>,
@@ -67702,18 +67703,17 @@ index 48c238fb1..bb90497f2 100644
 -                    } -> true
 +    private fun TransactionSwapMetadata.isOpen(displayed: SwapStatus) =
 +        !displayed.isTerminal && !(displayed == SwapStatus.PENDING && fundingNotSubmitted)
-@@ -209,0 +145,6 @@ class GetFilteredActivitiesUseCase(
+@@ -209,0 +146,6 @@ class GetFilteredActivitiesUseCase(
 +    private fun matchesType(tx: ActivityData.ByTransaction?, filters: List<TransactionFilter>): Boolean =
 +        filters.none { it in TRANSACTION_TYPES } || filters.any {
 +            when (it) {
 +                TransactionFilter.SENT -> tx?.transaction is SendTransaction
 +                TransactionFilter.RECEIVED -> tx?.transaction is ReceiveTransaction
 +                TransactionFilter.SWAP -> tx == null || tx.metadata.swapMetadata != null
-@@ -212,22 +152,0 @@ class GetFilteredActivitiesUseCase(
+@@ -212,2 +153,0 @@ class GetFilteredActivitiesUseCase(
 -        } else {
 -            true
--        }
--
+@@ -216,16 +156,12 @@ class GetFilteredActivitiesUseCase(
 -    private fun isUnread(activity: InternalState, restoreTimestamp: Instant): Boolean {
 -        if (activity !is InternalState.ByTransaction) return false
 -
@@ -67730,25 +67730,47 @@ index 48c238fb1..bb90497f2 100644
 -            false
 -        } else {
 -            val transactionMetadata = activity.activity.metadata
--
++    private fun TransactionSwapMetadata.matchesSwap(
++        search: ActivitySearch,
++        hidden: Boolean,
++        funding: SendTransaction? = null
++    ): Boolean {
++        val query = search.query
++        if (depositAddress.contains(query, true) || destination.tokenTicker.equals(query, true)) return true
++        val displayed = if (funding == null) status else outgoingStatus(funding)
++        return (!hidden && search.matchesSwapReference(this)) ||
++            origin.tokenTicker.equals(query, true) ||
++            activityTitle(displayed).getString(context).contains(query, true)
++    }
+@@ -233 +169,14 @@ class GetFilteredActivitiesUseCase(
 -            hasMemo && transactionMetadata.isRead.not()
-@@ -235,4 +153,0 @@ class GetFilteredActivitiesUseCase(
--    }
--
++    private fun matchesSearch(row: ActivityData, search: ActivitySearch, hidden: Boolean): Boolean {
++        val text = search.query
++        val matches = when (row) {
++            is ActivityData.BySwap -> row.swap.matchesSwap(search, hidden)
++            is ActivityData.ByTransaction -> {
++                val address = row.transaction.recipient
++                row.transaction.id in search.memos.orEmpty() ||
++                    (search.possibleId && row.transaction.id.txIdString().contains(text, true)) ||
++                    address?.contains(text, true) == true ||
++                    address?.let { search.names?.get(it) }?.contains(text, true) == true ||
++                    row.metadata.note?.contains(text, true) == true ||
++                    (row.metadata.swapMetadata?.matchesSwap(search, hidden, row.transaction as? SendTransaction)
++                        ?: row.activityTitle().getString(context).contains(text, true))
++            }
+@@ -234,0 +184 @@ class GetFilteredActivitiesUseCase(
++        return matches || row.matchesDisplayedAmount(search, hidden)
+@@ -237,18 +187,5 @@ class GetFilteredActivitiesUseCase(
 -    private fun isBookmark(activity: InternalState): Boolean =
 -        activity is InternalState.ByTransaction && activity.activity.metadata.isBookmarked
-@@ -240,6 +155,4 @@ class GetFilteredActivitiesUseCase(
+-
 -    private fun hasNotes(activity: InternalState): Boolean =
 -        activity is InternalState.ByTransaction && activity.activity.metadata.note != null
 -
 -    private fun hasNotesWithFulltext(
 -        activity: InternalState,
 -        fulltextFilter: String
-+    private fun TransactionSwapMetadata.matchesSwap(
-+        search: ActivitySearch,
-+        hidden: Boolean,
-+        funding: SendTransaction? = null
-@@ -247,8 +160,6 @@ class GetFilteredActivitiesUseCase(
+-    ): Boolean {
 -        if (activity !is InternalState.ByTransaction) return false
 -
 -        return activity.activity.metadata.note
@@ -67757,13 +67779,14 @@ index 48c238fb1..bb90497f2 100644
 -                ignoreCase = true
 -            )
 -            ?: false
-+        val query = search.query
-+        if (depositAddress.contains(query, true) || destination.tokenTicker.equals(query, true)) return true
-+        val displayed = if (funding == null) status else outgoingStatus(funding)
-+        return (!hidden && search.matchesSwapReference(this)) ||
-+            origin.tokenTicker.equals(query, true) ||
-+            activityTitle(displayed).getString(context).contains(query, true)
-@@ -257,40 +168,13 @@ class GetFilteredActivitiesUseCase(
++    private fun ActivityData.matchesDisplayedAmount(search: ActivitySearch, hidden: Boolean): Boolean {
++        if (hidden) return activityTicker().contains(search.query, true)
++        val amount = activityAmount().getString(context)
++        if (amount.contains(search.query, true)) return true
++        return amount.replace(",", "").contains(search.amountQuery, true)
+@@ -255,0 +193 @@ class GetFilteredActivitiesUseCase(
++}
+@@ -257,8 +195 @@ class GetFilteredActivitiesUseCase(
 -    private fun hasAmountWithFulltext(activity: InternalState, fulltextFilter: String): Boolean =
 -        when (activity) {
 -            is InternalState.BySwap -> {
@@ -67772,7 +67795,8 @@ index 48c238fb1..bb90497f2 100644
 -                        .getString(context)
 -                text.contains(fulltextFilter, ignoreCase = true)
 -            }
--
++private val TRANSACTION_TYPES = setOf(TransactionFilter.SENT, TransactionFilter.RECEIVED, TransactionFilter.SWAP)
+@@ -266,20 +197,7 @@ class GetFilteredActivitiesUseCase(
 -            is InternalState.ByTransaction -> {
 -                val text =
 -                    if (activity.activity.transaction is SendTransaction &&
@@ -67793,49 +67817,6 @@ index 48c238fb1..bb90497f2 100644
 -                text.contains(fulltextFilter, ignoreCase = true)
 -            }
 -        }
--
--    private fun hasAddressWithFulltext(transaction: InternalState, fulltextFilter: String): Boolean =
--        when (transaction) {
--            is InternalState.BySwap -> {
--                transaction.activity.swap.depositAddress
--                    .contains(fulltextFilter, true)
--            }
--
--            is InternalState.ByTransaction -> {
--                transaction.activity.transaction.recipient
--                    ?.contains(fulltextFilter, ignoreCase = true) ?: false
-+    private fun matchesSearch(row: ActivityData, search: ActivitySearch, hidden: Boolean): Boolean {
-+        val text = search.query
-+        val matches = when (row) {
-+            is ActivityData.BySwap -> row.swap.matchesSwap(search, hidden)
-+            is ActivityData.ByTransaction -> {
-+                val address = row.transaction.recipient
-+                row.transaction.id in search.memos.orEmpty() ||
-+                    (search.possibleId && row.transaction.id.txIdString().contains(text, true)) ||
-+                    address?.contains(text, true) == true ||
-+                    address?.let { search.names?.get(it) }?.contains(text, true) == true ||
-+                    row.metadata.note?.contains(text, true) == true ||
-+                    (row.metadata.swapMetadata?.matchesSwap(search, hidden, row.transaction as? SendTransaction)
-+                        ?: row.activityTitle().getString(context).contains(text, true))
-@@ -299,4 +183 @@ class GetFilteredActivitiesUseCase(
--
--    private fun hasContactInAddressBookWithFulltext(activity: InternalState, fulltextFilter: String): Boolean {
--        if (activity !is InternalState.ByTransaction) return false
--        return activity.contact?.name?.contains(fulltextFilter, ignoreCase = true) ?: false
-+        return matches || row.matchesDisplayedAmount(text, hidden)
-@@ -305,3 +186,4 @@ class GetFilteredActivitiesUseCase(
--    private fun hasMemoInFilteredIds(memoTxIds: List<TransactionId>?, activity: InternalState): Boolean {
--        if (activity !is InternalState.ByTransaction) return false
--        return memoTxIds?.contains(activity.activity.transaction.id) ?: false
-+    private fun ActivityData.matchesDisplayedAmount(text: String, hidden: Boolean): Boolean {
-+        if (hidden) return activityTicker().contains(text, true)
-+        val amount = activityAmount().getString(context)
-+        return amount.contains(text, true) || (',' in amount && amount.replace(",", "").contains(text, true))
-@@ -311,2 +193,20 @@ class GetFilteredActivitiesUseCase(
--private sealed interface InternalState {
--    val activity: ActivityData
-+private val TRANSACTION_TYPES = setOf(TransactionFilter.SENT, TransactionFilter.RECEIVED, TransactionFilter.SWAP)
-+
 +data class ActivityResults(
 +    val rows: List<ActivityData>?,
 +    val retryMemoSearch: (() -> Unit)? = null,
@@ -67843,18 +67824,46 @@ index 48c238fb1..bb90497f2 100644
 +    val retryHistory: (() -> Unit)? = null,
 +    val searchRestricted: Boolean = false,
 +)
-+
-+
+@@ -287,6 +204,0 @@ class GetFilteredActivitiesUseCase(
+-    private fun hasAddressWithFulltext(transaction: InternalState, fulltextFilter: String): Boolean =
+-        when (transaction) {
+-            is InternalState.BySwap -> {
+-                transaction.activity.swap.depositAddress
+-                    .contains(fulltextFilter, true)
+-            }
+@@ -294,9 +206,11 @@ class GetFilteredActivitiesUseCase(
+-            is InternalState.ByTransaction -> {
+-                transaction.activity.transaction.recipient
+-                    ?.contains(fulltextFilter, ignoreCase = true) ?: false
+-            }
+-        }
+-
+-    private fun hasContactInAddressBookWithFulltext(activity: InternalState, fulltextFilter: String): Boolean {
+-        if (activity !is InternalState.ByTransaction) return false
+-        return activity.contact?.name?.contains(fulltextFilter, ignoreCase = true) ?: false
 +private data class ActivitySearch(
 +    val query: String,
 +    val memos: Set<TransactionId>?,
 +    val names: Map<String, String>?,
 +    val retry: (() -> Unit)?,
 +) {
++    // Match the amount field’s decimal conventions without changing memo, address or ID searches.
++    val amountQuery by lazy {
++        if (',' in query && query.last() in '0'..'9' && query.all { it in "0123456789., \u00A0\u202F" }) {
++            ZashiNumberTextFieldParser.normalizeInput(query)
++        } else query
+@@ -305,5 +219 @@ class GetFilteredActivitiesUseCase(
+-    private fun hasMemoInFilteredIds(memoTxIds: List<TransactionId>?, activity: InternalState): Boolean {
+-        if (activity !is InternalState.ByTransaction) return false
+-        return memoTxIds?.contains(activity.activity.transaction.id) ?: false
+-    }
+-}
 +    private val addressHash by lazy { paymentRecipientHash(query) }
-+
+@@ -311,2 +221 @@ class GetFilteredActivitiesUseCase(
+-private sealed interface InternalState {
+-    val activity: ActivityData
 +    private val transactionHash by lazy { swapTransactionHash(query) }
-@@ -314,4 +214,3 @@ private sealed interface InternalState {
+@@ -314,4 +223,3 @@ private sealed interface InternalState {
 -    data class ByTransaction(
 -        override val activity: ActivityData.ByTransaction,
 -        val contact: EnhancedABContact?,
@@ -67862,12 +67871,12 @@ index 48c238fb1..bb90497f2 100644
 +    fun matchesSwapReference(swap: TransactionSwapMetadata) =
 +        addressHash == swap.approvedRecipientHash || addressHash == swap.approvedRefundHash ||
 +            transactionHash in swap.reportedIdHashes
-@@ -319,3 +218 @@ private sealed interface InternalState {
+@@ -319,3 +227 @@ private sealed interface InternalState {
 -    data class BySwap(
 -        override val activity: ActivityData.BySwap
 -    ) : InternalState
 +    val possibleId = query.length >= MIN_ID_FRAGMENT && query.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
-@@ -323,0 +221,2 @@ private sealed interface InternalState {
+@@ -323,0 +230,2 @@ private sealed interface InternalState {
 +private const val SEARCH_PROGRESS_DELAY_MS = 2_000L
 +private const val MIN_ID_FRAGMENT = 8
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFlexaStatusUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFlexaStatusUseCase.kt
@@ -107335,7 +107344,7 @@ index bda79395f..26fc5a5b1 100644
 +}
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryView.kt
-index 28cc9adce..4bad2abc0 100644
+index 28cc9adce..24d943d87 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/ActivityHistoryView.kt
 @@ -27,0 +28 @@ import androidx.compose.foundation.shape.CircleShape
@@ -107446,6 +107455,16 @@ index 28cc9adce..4bad2abc0 100644
 -                    )
 +                    EmptyActivity(state, query, Modifier.fillMaxSize().padding(paddingValues))
 @@ -185,0 +228,41 @@ fun ActivityHistoryView(
++private fun ActivityHistoryState.Empty.emptyHint(searched: Boolean, filtered: Boolean) = when {
++    retryHistory != null -> R.string.activity_missing_details
++    searchPending -> R.string.activity_search_pending
++    retryMemoSearch != null -> R.string.activity_memos_unavailable
++    searched && searchRestricted -> R.string.activity_search_hidden
++    searched -> R.string.activity_search_hint
++    filtered -> R.string.activity_no_matches
++    else -> R.string.activity_empty_hint
++}
++
 +@Composable
 +private fun EmptyActivity(state: ActivityHistoryState.Empty, query: String, modifier: Modifier) {
 +    val searched = query.trim().length >= MIN_TEXT_FILTER_LENGTH
@@ -107461,17 +107480,7 @@ index 28cc9adce..4bad2abc0 100644
 +                else -> R.string.activity_empty
 +            }
 +        ),
-+        subtitle = stringResource(
-+            when {
-+                state.retryHistory != null -> R.string.activity_missing_details
-+                state.searchPending -> R.string.activity_search_pending
-+                state.retryMemoSearch != null -> R.string.activity_memos_unavailable
-+                searched && state.searchRestricted -> R.string.activity_search_hidden
-+                searched -> R.string.activity_search_hint
-+                filtered -> R.string.activity_no_matches
-+                else -> R.string.activity_empty_hint
-+            }
-+        ),
++        subtitle = stringResource(state.emptyHint(searched, filtered)),
 +    ) {
 +        if (filtered) {
 +            Spacer(Modifier.height(20.dp))
@@ -133248,10 +133257,10 @@ index 8d1810539..10803291c 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt
 new file mode 100644
-index 000000000..8e1a49d4e
+index 000000000..cd5bc5578
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt
-@@ -0,0 +1,504 @@
+@@ -0,0 +1,509 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.model.TransactionId
@@ -133632,6 +133641,11 @@ index 000000000..8e1a49d4e
 +        for (query in listOf("synthetic-deposit", "bTc", "1234.56", "1,234.56", recipient)) {
 +            assertEquals(listOf(linked), filteredActivities(query, linked))
 +        }
++        for (query in listOf("1.234,56", "1234,56", "1 234,56")) {
++            assertEquals(listOf(linked), filteredActivities(query, linked))
++            assertTrue(filteredActivities(query, linked, hidden = true).isEmpty())
++        }
++        assertTrue(filteredActivities("1.23,4,56", linked).isEmpty())
 +        assertTrue(filteredActivities("1.23456789", linked).isEmpty())
 +        every { activity.swap.outgoingStatus(any(), null) } returns SwapStatus.PROCESSING
 +        every { activity.swap.payoutUnconfirmed } returns true

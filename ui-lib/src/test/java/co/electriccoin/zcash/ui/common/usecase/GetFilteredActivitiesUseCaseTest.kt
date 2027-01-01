@@ -378,6 +378,11 @@ class GetFilteredActivitiesUseCaseTest {
         for (query in listOf("synthetic-deposit", "bTc", "1234.56", "1,234.56", recipient)) {
             assertEquals(listOf(linked), filteredActivities(query, linked))
         }
+        for (query in listOf("1.234,56", "1234,56", "1 234,56")) {
+            assertEquals(listOf(linked), filteredActivities(query, linked))
+            assertTrue(filteredActivities(query, linked, hidden = true).isEmpty())
+        }
+        assertTrue(filteredActivities("1.23,4,56", linked).isEmpty())
         assertTrue(filteredActivities("1.23456789", linked).isEmpty())
         every { activity.swap.outgoingStatus(any(), null) } returns SwapStatus.PROCESSING
         every { activity.swap.payoutUnconfirmed } returns true

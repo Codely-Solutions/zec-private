@@ -225,6 +225,16 @@ fun ActivityHistoryView(
     }
 }
 
+private fun ActivityHistoryState.Empty.emptyHint(searched: Boolean, filtered: Boolean) = when {
+    retryHistory != null -> R.string.activity_missing_details
+    searchPending -> R.string.activity_search_pending
+    retryMemoSearch != null -> R.string.activity_memos_unavailable
+    searched && searchRestricted -> R.string.activity_search_hidden
+    searched -> R.string.activity_search_hint
+    filtered -> R.string.activity_no_matches
+    else -> R.string.activity_empty_hint
+}
+
 @Composable
 private fun EmptyActivity(state: ActivityHistoryState.Empty, query: String, modifier: Modifier) {
     val searched = query.trim().length >= MIN_TEXT_FILTER_LENGTH
@@ -240,17 +250,7 @@ private fun EmptyActivity(state: ActivityHistoryState.Empty, query: String, modi
                 else -> R.string.activity_empty
             }
         ),
-        subtitle = stringResource(
-            when {
-                state.retryHistory != null -> R.string.activity_missing_details
-                state.searchPending -> R.string.activity_search_pending
-                state.retryMemoSearch != null -> R.string.activity_memos_unavailable
-                searched && state.searchRestricted -> R.string.activity_search_hidden
-                searched -> R.string.activity_search_hint
-                filtered -> R.string.activity_no_matches
-                else -> R.string.activity_empty_hint
-            }
-        ),
+        subtitle = stringResource(state.emptyHint(searched, filtered)),
     ) {
         if (filtered) {
             Spacer(Modifier.height(20.dp))

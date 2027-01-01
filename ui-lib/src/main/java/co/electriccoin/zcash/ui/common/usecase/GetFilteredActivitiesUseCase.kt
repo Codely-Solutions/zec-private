@@ -20,6 +20,7 @@ import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 import co.electriccoin.zcash.ui.common.repository.isPending
 import co.electriccoin.zcash.ui.common.repository.paymentRecipientHash
 import co.electriccoin.zcash.ui.common.repository.swapTransactionHash
+import co.electriccoin.zcash.ui.design.component.ZashiNumberTextFieldParser
 import co.electriccoin.zcash.ui.design.util.getString
 import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
 import java.time.Instant
@@ -180,13 +181,14 @@ class GetFilteredActivitiesUseCase(
                         ?: row.activityTitle().getString(context).contains(text, true))
             }
         }
-        return matches || row.matchesDisplayedAmount(text, hidden)
+        return matches || row.matchesDisplayedAmount(search, hidden)
     }
 
-    private fun ActivityData.matchesDisplayedAmount(text: String, hidden: Boolean): Boolean {
-        if (hidden) return activityTicker().contains(text, true)
+    private fun ActivityData.matchesDisplayedAmount(search: ActivitySearch, hidden: Boolean): Boolean {
+        if (hidden) return activityTicker().contains(search.query, true)
         val amount = activityAmount().getString(context)
-        return amount.contains(text, true) || (',' in amount && amount.replace(",", "").contains(text, true))
+        if (amount.contains(search.query, true)) return true
+        return amount.replace(",", "").contains(search.amountQuery, true)
     }
 }
 
@@ -207,6 +209,13 @@ private data class ActivitySearch(
     val names: Map<String, String>?,
     val retry: (() -> Unit)?,
 ) {
+    // Match the amount field’s decimal conventions without changing memo, address or ID searches.
+    val amountQuery by lazy {
+        if (',' in query && query.last() in '0'..'9' && query.all { it in "0123456789., \u00A0\u202F" }) {
+            ZashiNumberTextFieldParser.normalizeInput(query)
+        } else query
+    }
+
     private val addressHash by lazy { paymentRecipientHash(query) }
 
     private val transactionHash by lazy { swapTransactionHash(query) }
