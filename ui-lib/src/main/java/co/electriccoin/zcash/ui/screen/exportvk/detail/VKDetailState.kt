@@ -11,7 +11,6 @@ internal data class VKDetailState(
     val subtitle: StringResource,
     val tabs: List<SegmentedControlItem>,
     val content: VKContentState,
-    val disclaimer: StringResource,
     val secondaryButton: ButtonState,
     val primaryButton: ButtonState,
     val onBack: () -> Unit,
@@ -22,8 +21,8 @@ internal data class VKDetailState(
                 content =
                     VKContentState.Qr(
                         data = PREVIEW_KEY,
-                        contentDescription = stringRes("Hidden viewing key"),
-                        hiddenLabel = stringRes("Reveal key"),
+                        contentDescription = stringRes(R.string.exportViewingKey_hidden_content_description),
+                        hiddenLabel = stringRes(R.string.exportViewingKey_reveal),
                         isRevealed = false
                     )
             )
@@ -33,8 +32,8 @@ internal data class VKDetailState(
                 content =
                     VKContentState.Qr(
                         data = PREVIEW_KEY,
-                        contentDescription = stringRes("Hidden viewing key"),
-                        hiddenLabel = stringRes("Reveal key"),
+                        contentDescription = stringRes(R.string.exportViewingKey_hidden_content_description),
+                        hiddenLabel = stringRes(R.string.exportViewingKey_reveal),
                         isRevealed = true
                     )
             )
@@ -44,8 +43,8 @@ internal data class VKDetailState(
                 content =
                     VKContentState.Key(
                         data = PREVIEW_KEY,
-                        contentDescription = stringRes("Hidden viewing key"),
-                        hiddenLabel = stringRes("Reveal key"),
+                        contentDescription = stringRes(R.string.exportViewingKey_hidden_content_description),
+                        hiddenLabel = stringRes(R.string.exportViewingKey_reveal),
                         isRevealed = false
                     ),
                 selectedTab = 1
@@ -56,8 +55,8 @@ internal data class VKDetailState(
                 content =
                     VKContentState.Key(
                         data = PREVIEW_KEY,
-                        contentDescription = stringRes("Hidden viewing key"),
-                        hiddenLabel = stringRes("Reveal key"),
+                        contentDescription = stringRes(R.string.exportViewingKey_hidden_content_description),
+                        hiddenLabel = stringRes(R.string.exportViewingKey_reveal),
                         isRevealed = true
                     ),
                 selectedTab = 1
@@ -71,23 +70,29 @@ internal data class VKDetailState(
             subtitle = stringRes(R.string.exportViewingKey_detail_subtitle_full, stringRes("Keystone")),
             tabs =
                 listOf(
-                    SegmentedControlItem(text = stringRes("QR Code"), isSelected = selectedTab == 0, onClick = {}),
-                    SegmentedControlItem(text = stringRes("Key String"), isSelected = selectedTab == 1, onClick = {}),
+                    SegmentedControlItem(
+                        text = stringRes(R.string.exportViewingKey_tab_qr),
+                        isSelected = selectedTab == 0,
+                        onClick = {}
+                    ),
+                    SegmentedControlItem(
+                        text = stringRes(R.string.exportViewingKey_tab_key),
+                        isSelected = selectedTab == 1,
+                        onClick = {}
+                    ),
                 ),
             content = content,
-            disclaimer = stringRes(
-                if (selectedTab == 0) R.string.exportViewingKey_disclaimer_qr_full
-                else R.string.exportViewingKey_disclaimer_key_full
-            ),
             secondaryButton =
                 ButtonState(
-                    text = stringRes("Share"),
+                    text = stringRes(R.string.exportViewingKey_share),
                     icon = R.drawable.ic_share,
                     isEnabled = content.isRevealed
                 ),
             primaryButton =
                 ButtonState(
-                    text = stringRes(if (content.isRevealed) "Hide key" else "Reveal key"),
+                    text = stringRes(
+                        if (content.isRevealed) R.string.exportViewingKey_hide else R.string.exportViewingKey_reveal
+                    ),
                     icon = if (content.isRevealed) R.drawable.ic_seed_hide else R.drawable.ic_seed_show
                 ),
             onBack = {}

@@ -50,7 +50,6 @@ import co.electriccoin.zcash.ui.design.component.Spacer
 import co.electriccoin.zcash.ui.design.component.ZashiButton
 import co.electriccoin.zcash.ui.design.component.ZashiButtonDefaults
 import co.electriccoin.zcash.ui.design.component.ZashiHiddenContentOverlay
-import co.electriccoin.zcash.ui.design.component.ZashiInfoText
 import co.electriccoin.zcash.ui.design.component.ZashiQr
 import co.electriccoin.zcash.ui.design.component.ZashiSmallTopAppBar
 import co.electriccoin.zcash.ui.design.component.ZashiTopAppBarBackNavigation
@@ -160,15 +159,6 @@ internal fun VKDetailView(state: VKDetailState) {
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(24.dp)
-                Spacer(1f)
-                ZashiInfoText(
-                    text = state.disclaimer.getValue(),
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.Top,
-                )
             }
         }
     }

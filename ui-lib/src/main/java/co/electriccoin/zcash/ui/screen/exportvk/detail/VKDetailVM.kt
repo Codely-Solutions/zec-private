@@ -102,7 +102,6 @@ internal class VKDetailVM(
                     )
                 },
             content = createContent(selection.material.orEmpty(), grant != null, page.tab),
-            disclaimer = stringRes(disclaimerRes(page.tab)),
             secondaryButton = createShareButton(grant, page),
             primaryButton = createRevealButton(grant, selection),
             onBack = ::onBack
@@ -162,23 +161,6 @@ internal class VKDetailVM(
             }
         )
     }
-
-    private fun disclaimerRes(tab: Tab) =
-        when (tab) {
-            Tab.QR -> {
-                when (args.type) {
-                    VKType.INCOMING -> R.string.exportViewingKey_disclaimer_qr_incoming
-                    VKType.FULL -> R.string.exportViewingKey_disclaimer_qr_full
-                }
-            }
-
-            Tab.KEY -> {
-                when (args.type) {
-                    VKType.INCOMING -> R.string.exportViewingKey_disclaimer_key_incoming
-                    VKType.FULL -> R.string.exportViewingKey_disclaimer_key_full
-                }
-            }
-        }
 
     private fun onTabClick(selected: Tab) = tab.update { if (it.tab == selected) it else Page(selected) }
 

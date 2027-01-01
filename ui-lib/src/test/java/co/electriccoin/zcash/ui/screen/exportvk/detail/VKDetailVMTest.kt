@@ -212,13 +212,10 @@ class VKDetailVMTest {
         }
 
     @Test
-    fun tabSwitchKeepsTheRevealStateAndSwapsTheDisclaimer() =
+    fun tabSwitchKeepsTheRevealStateAndAccountWarning() =
         runTest(dispatcher) {
             val vm = startedVm(type = VKType.FULL, biometricRepository = biometrics(succeeds = true))
-            assertEquals(
-                stringRes(R.string.exportViewingKey_disclaimer_qr_full),
-                requireNotNull(vm.state.value).disclaimer
-            )
+            val warning = requireNotNull(vm.state.value).subtitle
             reveal(vm)
 
             switchToKeyTab(vm)
@@ -228,7 +225,7 @@ class VKDetailVMTest {
             val content = assertIs<VKContentState.Key>(state.content)
             assertTrue(content.isRevealed)
             assertEquals(KEY, content.data)
-            assertEquals(stringRes(R.string.exportViewingKey_disclaimer_key_full), state.disclaimer)
+            assertEquals(warning, state.subtitle)
         }
 
     @Test
@@ -377,7 +374,6 @@ class VKDetailVMTest {
                 stringRes(R.string.exportViewingKey_detail_subtitle_incoming, stringRes("Wallet")),
                 incoming.subtitle
             )
-            assertEquals(stringRes(R.string.exportViewingKey_disclaimer_qr_incoming), incoming.disclaimer)
 
             val full = requireNotNull(startedVm(type = VKType.FULL).state.value)
             assertEquals(stringRes(R.string.exportViewingKey_detail_title_full), full.title)
@@ -385,7 +381,6 @@ class VKDetailVMTest {
                 stringRes(R.string.exportViewingKey_detail_subtitle_full, stringRes("Wallet")),
                 full.subtitle
             )
-            assertEquals(stringRes(R.string.exportViewingKey_disclaimer_qr_full), full.disclaimer)
         }
 
     @Test

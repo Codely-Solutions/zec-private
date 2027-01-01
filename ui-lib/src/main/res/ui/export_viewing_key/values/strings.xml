@@ -20,14 +20,10 @@
     <string name="exportViewingKey_detail_title_incoming">Your Incoming Viewing Key</string>
     <string name="exportViewingKey_detail_title_full">Your Full Viewing Key</string>
     <string name="exportViewingKey_unavailable">This key is unavailable. Go back and check the selected account.</string>
-    <string name="exportViewingKey_detail_subtitle_incoming">Shows past and future payments received by %1$s.</string>
-    <string name="exportViewingKey_detail_subtitle_full">Shows payments sent and received by %1$s.</string>
+    <string name="exportViewingKey_detail_subtitle_incoming">Anyone with this key can track past and future payments to %1$s. You can’t revoke access.</string>
+    <string name="exportViewingKey_detail_subtitle_full">Anyone with this key can track past and future payments to and from %1$s. You can’t revoke access.</string>
     <string name="exportViewingKey_tab_qr">QR Code</string>
     <string name="exportViewingKey_tab_key">Key String</string>
-    <string name="exportViewingKey_disclaimer_qr_incoming">Anyone who scans this code can keep watching your incoming payments.</string>
-    <string name="exportViewingKey_disclaimer_qr_full">Keep this code private. Anyone who scans it can track your payments.</string>
-    <string name="exportViewingKey_disclaimer_key_incoming">Only share with someone you trust. You cannot revoke their access.</string>
-    <string name="exportViewingKey_disclaimer_key_full">A copy gives lasting access to your payment history. Share only with someone you trust.</string>
     <string name="exportViewingKey_share">Share</string>
     <string name="exportViewingKey_reveal">Reveal key</string>
     <string name="exportViewingKey_hide">Hide key</string>

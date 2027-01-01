@@ -20,14 +20,10 @@
     <string name="exportViewingKey_detail_title_incoming">Tu clave de visualización de entradas</string>
     <string name="exportViewingKey_detail_title_full">Tu clave de visualización completa</string>
     <string name="exportViewingKey_unavailable">Esta clave no está disponible. Vuelve atrás y revisa la cuenta seleccionada.</string>
-    <string name="exportViewingKey_detail_subtitle_incoming">Muestra los pagos pasados y futuros que recibe %1$s.</string>
-    <string name="exportViewingKey_detail_subtitle_full">Muestra los pagos que envía y recibe %1$s.</string>
+    <string name="exportViewingKey_detail_subtitle_incoming">Quien tenga esta clave podrá ver los pagos pasados y futuros que recibe %1$s. No podrás revocar el acceso.</string>
+    <string name="exportViewingKey_detail_subtitle_full">Quien tenga esta clave podrá ver los pagos pasados y futuros que envía y recibe %1$s. No podrás revocar el acceso.</string>
     <string name="exportViewingKey_tab_qr">Código QR</string>
-    <string name="exportViewingKey_tab_key">Cadena de clave</string>
-    <string name="exportViewingKey_disclaimer_qr_incoming">Quien escanee este código podrá seguir viendo los pagos que recibas.</string>
-    <string name="exportViewingKey_disclaimer_qr_full">Mantén este código en privado. Quien lo escanee podrá ver tus pagos.</string>
-    <string name="exportViewingKey_disclaimer_key_incoming">Compártela solo con alguien de confianza. No podrás revocar el acceso.</string>
-    <string name="exportViewingKey_disclaimer_key_full">Una copia da acceso permanente a tu historial de pagos. Compártela solo con alguien de confianza.</string>
+    <string name="exportViewingKey_tab_key">Texto</string>
     <string name="exportViewingKey_share">Compartir</string>
     <string name="exportViewingKey_reveal">Mostrar clave</string>
     <string name="exportViewingKey_hide">Ocultar clave</string>
