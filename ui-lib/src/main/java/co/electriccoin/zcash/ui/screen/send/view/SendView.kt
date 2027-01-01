@@ -28,6 +28,8 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
@@ -839,15 +841,10 @@ fun SendFormMemoTextField(
     setMemoState: (MemoState) -> Unit,
     enabled: Boolean = true,
 ) {
-    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    val focused = remember { mutableStateOf(false) }
 
     Column(
-        modifier =
-            Modifier
-                // Animate error show/hide
-                .animateContentSize()
-                // Scroll TextField above ime keyboard
-                .bringIntoViewRequester(bringIntoViewRequester)
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Text(
             text = stringResource(id = R.string.send_message),
@@ -859,6 +856,7 @@ fun SendFormMemoTextField(
 
         ZashiTextField(
             minLines = if (isMemoFieldAvailable) 4 else 1,
+            maxLines = 4,
             isEnabled = isMemoFieldAvailable && enabled,
             value =
                 if (isMemoFieldAvailable) {
@@ -916,7 +914,7 @@ fun SendFormMemoTextField(
                     )
                 },
             innerModifier = ZashiTextFieldDefaults.innerModifier.testTag(SendTag.SEND_MEMO_FIELD),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().onFocusChanged { focused.value = it.isFocused },
         )
 
         if (isMemoFieldAvailable && memoState.needsReplacement) {
@@ -929,7 +927,7 @@ fun SendFormMemoTextField(
                 Text(stringResource(R.string.send_memo_discard))
             }
         } else if (isMemoFieldAvailable) {
-            MemoByteCounter(memoState.byteSize)
+            MemoByteCounter(memoState.byteSize, focused.value)
         }
     }
 }

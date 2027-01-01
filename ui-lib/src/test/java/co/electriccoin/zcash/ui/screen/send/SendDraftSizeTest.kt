@@ -3,6 +3,12 @@ package co.electriccoin.zcash.ui.screen.send
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.type.AddressType
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.test.assertIsDisplayed
@@ -39,12 +45,16 @@ class SendDraftSizeTest {
     fun counterShowsUsedBytesAndExplainsHowToRecoverFromAnOversizedMessage() {
         val memo = mutableStateOf(MemoState.new(""))
         compose.setContent {
-            ZcashTheme { SendFormMemoTextField(true, memo.value, { memo.value = it }) }
+            ZcashTheme {
+                Box(Modifier.height(260.dp)) {
+                    SendFormMemoTextField(true, memo.value, { memo.value = it })
+                }
+            }
         }
         compose.onNodeWithText("0 of 512 bytes").assertIsDisplayed()
-        compose.runOnIdle { memo.value = MemoState.new("é".repeat(257)) }
+        compose.onNode(hasSetTextAction()).performTextReplacement("é".repeat(257))
         compose.onNodeWithText("Shorten your message. 514 bytes used, 512 allowed.").assertIsDisplayed()
-        compose.runOnIdle { memo.value = MemoState.new("é".repeat(256)) }
+        compose.onNode(hasSetTextAction()).performTextReplacement("é".repeat(256))
         compose.onNodeWithText("512 of 512 bytes").assertIsDisplayed()
     }
 

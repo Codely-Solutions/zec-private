@@ -1,6 +1,5 @@
 package co.electriccoin.zcash.ui.screen.request.view
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -9,13 +8,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -57,8 +56,8 @@ internal fun RequestMemoView(
         modifier =
             Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
                 .then(modifier)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = ZcashTheme.dimens.spacingLarge),
     ) {
         Spacer(Modifier.height(ZcashTheme.dimens.spacingDefault))
@@ -142,19 +141,14 @@ private fun RequestMemoTextField(
 ) {
     val memoState = state.request.memoState
     val focusRequester = remember { FocusRequester() }
-    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    val focused = remember { mutableStateOf(false) }
 
     Column(
-        modifier =
-            modifier
-                // Animate error show/hide
-                .animateContentSize()
-                // Scroll TextField above ime keyboard
-                .bringIntoViewRequester(bringIntoViewRequester)
-                .focusRequester(focusRequester),
+        modifier = modifier.focusRequester(focusRequester),
     ) {
         ZashiTextField(
             minLines = 3,
+            maxLines = 3,
             value = memoState.text,
             // The counter explains the length error below the field.
             error = if (memoState.isValid()) null else "",
@@ -186,10 +180,10 @@ private fun RequestMemoTextField(
                         disabledPlaceholderColor = ZashiColors.Inputs.Disabled.text,
                     )
                 },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().onFocusChanged { focused.value = it.isFocused },
         )
 
-        MemoByteCounter(memoState.byteSize)
+        MemoByteCounter(memoState.byteSize, focused.value)
 
         LaunchedEffect(Unit) {
             focusRequester.requestFocus()
