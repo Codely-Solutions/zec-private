@@ -77,7 +77,7 @@ class RestartMigrationUseCase(
         migrationLiveDriver.stop(accountKeyId)
         migrationTransferStateRepository.clear(accountKeyId)
         // An unconsumed restart schedule would otherwise be reused in place of a fresh proposal.
-        restartMigrationScheduleRepository.consume(accountKeyId)
+        restartMigrationScheduleRepository.clear(accountKeyId)
         migrationNotifier.cancelStepDue(accountKeyId)
         migrationNotifier.cancel(accountKeyId)
         pendingMigrationTorFailureStorageProvider.updateRecoveryHint(accountKeyId, pending = false)

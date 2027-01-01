@@ -70,7 +70,7 @@ class MigrationNotificationVM(
     // The Tor privacy check already happened earlier in the flow (How This Works, ahead of
     // Battery/Notification).
     private fun reviewArgs() =
-        MigrationReviewArgs(MigrationMode.AUTOMATIC, args.accountKeyId, args.useTor)
+        MigrationReviewArgs(MigrationMode.AUTOMATIC, args.accountKeyId, args.useTor, args.restartId)
 
     private fun onBack() = navigationRouter.back()
 }

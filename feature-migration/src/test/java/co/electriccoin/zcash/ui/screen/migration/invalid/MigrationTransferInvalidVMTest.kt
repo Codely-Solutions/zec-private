@@ -254,7 +254,8 @@ class MigrationTransferInvalidVMTest {
         val repo = mockk<RestartMigrationScheduleRepository>(relaxed = true)
         val router = FakeNavigationRouter()
         val transport = mockk<GetMigrationPrivacyOrReviewDestinationUseCase>()
-        coEvery { transport(any(), any()) } throws IllegalStateException("Cannot read Tor preference")
+        io.mockk.every { repo.set(any(), schedule) } returns "replacement"
+        coEvery { transport(any(), any(), "replacement") } throws IllegalStateException("Cannot read Tor preference")
         val vm = vm(
             snapshot = expiredPlan(),
             getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
@@ -270,7 +271,7 @@ class MigrationTransferInvalidVMTest {
         assertEquals(0, router.replacedRoutes.size)
         coEvery { sdk.getMigrationStateUnreconciled() } returns MigrationState.NotStarted
         val next = Any()
-        coEvery { transport(any(), any()) } returns next
+        coEvery { transport(any(), any(), "replacement") } returns next
         invokeOnContinue(vm)
         advanceUntilIdle()
         coVerify(exactly = 1) { sdk.restartCurrentMigrationStep() }

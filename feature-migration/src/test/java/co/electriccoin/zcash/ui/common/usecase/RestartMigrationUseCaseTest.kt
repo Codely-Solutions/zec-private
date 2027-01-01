@@ -260,7 +260,7 @@ class RestartMigrationUseCaseTest {
             assertTrue(fakeSdk.clearMigrationCalled)
             verify { scheduler.cancel(accountKeyId) }
             coVerify { torFailure.store(accountKeyId, false) }
-            verify { restartSchedule.consume(accountKeyId) }
+            verify { restartSchedule.clear(accountKeyId) }
             assertNull(pending.peek(accountKeyId))
             assertNull(keystonePczt.get(accountKeyId))
             verify { notifier.cancelStepDue(accountKeyId) }

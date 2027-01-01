@@ -443,8 +443,10 @@ class MigrationReviewVM(
             return stored to pendingMigrationScheduleRepository.reviewedSplit(key, stored)
         }
 
-        // A replan has already been proposed by the SDK. Never replace it during review.
-        val reused = restartMigrationScheduleRepository.consume(key)
+        // An expired recovery screen must never substitute a different proposal.
+        val reused = args.restartId?.let { id ->
+            restartMigrationScheduleRepository.consume(key, id) ?: throw MigrationPlanUnavailable()
+        }
         val allowSplit = reused == null && (keystone || args.useTor == false)
         val split = if (allowSplit && sdk.isNoteSplitNeeded()) sdk.prepareNoteSplit() else null
         val schedule = when {

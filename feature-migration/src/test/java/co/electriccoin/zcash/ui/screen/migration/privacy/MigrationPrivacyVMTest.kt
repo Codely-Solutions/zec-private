@@ -58,7 +58,7 @@ class MigrationPrivacyVMTest {
             assertNotNull(vm.state.value).onConfirm()
             advanceUntilIdle()
 
-            verify(exactly = 1) { router.forward(MigrationBatteryArgs(owner, useTor = false)) }
+            verify(exactly = 1) { router.forward(MigrationBatteryArgs(owner, false, "recovery")) }
             collectJob.cancel()
         }
 
@@ -75,7 +75,7 @@ class MigrationPrivacyVMTest {
             state.onConfirm()
             advanceUntilIdle()
 
-            verify(exactly = 1) { router.forward(MigrationBatteryArgs(owner, useTor = true)) }
+            verify(exactly = 1) { router.forward(MigrationBatteryArgs(owner, true, "recovery")) }
             collectJob.cancel()
         }
 
@@ -158,7 +158,7 @@ class MigrationPrivacyVMTest {
         mode: MigrationMode = MigrationMode.AUTOMATIC,
         router: NavigationRouter = mockk(relaxed = true),
     ) = MigrationPrivacyVM(
-        args = MigrationPrivacyArgs(mode, owner),
+        args = MigrationPrivacyArgs(mode, owner, restartId = "recovery".takeIf { mode == MigrationMode.AUTOMATIC }),
         navigationRouter = router,
     )
 }

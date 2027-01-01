@@ -39,7 +39,9 @@ import co.electriccoin.zcash.ui.screen.migration.keystonesign.MigrationKeystoneS
 import co.electriccoin.zcash.ui.common.model.migration.formatMigrationDuration
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepositoryImpl
+import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleRepository
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.FinalizeMigrationScheduleUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardBalanceUseCase
@@ -229,7 +231,7 @@ class MigrationReviewVMTest {
                 )
             val restartRepo =
                 mockk<RestartMigrationScheduleRepository>(relaxed = true) {
-                    every { consume(any()) } returns restartSchedule
+                    every { consume("reviewed-account", "recovery") } returns restartSchedule
                 }
             val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
             val vm =
@@ -237,6 +239,7 @@ class MigrationReviewVMTest {
                     router = router,
                     getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
                     mode = MigrationMode.AUTOMATIC,
+                    restartId = "recovery",
                     restartMigrationScheduleRepository = restartRepo,
                 )
             val collectJob = launch { vm.state.collect {} }
@@ -249,12 +252,35 @@ class MigrationReviewVMTest {
                     ?.size
             )
             coVerify(exactly = 0) { sdk.proposeMigrationTransfers(any()) }
-            coVerify(exactly = 1) { restartRepo.consume(any()) }
+            coVerify(exactly = 1) { restartRepo.consume("reviewed-account", "recovery") }
             collectJob.cancel()
         }
 
     @Test
-    fun automaticModeProposesFreshScheduleWhenNoRestartIsPending() =
+    fun automaticModeProposesFreshScheduleWhenNoRestartIsPending() = checkFreshPlan(false)
+
+    @Test
+    fun abandonedRecoveryCannotSupplyANewSetupForTheSameAccount() = checkFreshPlan(true)
+
+    @Test
+    fun missingRecoveryNeverSubstitutesANewProposal() = runTest {
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
+        val vm = vm(
+            router = FakeNavigationRouter(),
+            mode = MigrationMode.AUTOMATIC,
+            restartId = "gone",
+            getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+            restartMigrationScheduleRepository = RestartMigrationScheduleRepositoryImpl(WalletWriteAccess()),
+        )
+        val observer = launch { vm.state.collect {} }
+        advanceUntilIdle()
+        kotlin.test.assertNull(vm.state.value.content)
+        coVerify(exactly = 1) { sdk.getMigrationStateUnreconciled() }
+        coVerify(exactly = 0) { sdk.proposeMigrationTransfers(any()) }
+        observer.cancel()
+    }
+
+    private fun checkFreshPlan(abandoned: Boolean) =
         runTest {
             val router = FakeNavigationRouter()
             val freshSchedule =
@@ -283,10 +309,20 @@ class MigrationReviewVMTest {
                 mockk<OrchardMigrationSdk>(relaxed = true) {
                     coEvery { proposeMigrationTransfers(any()) } returns freshSchedule
                 }
+            val repo = RestartMigrationScheduleRepositoryImpl(WalletWriteAccess())
+            if (abandoned) {
+                val prior = MigrationSchedule(
+                    transfers = freshSchedule.transfers.take(1),
+                    estimatedDurationHours = 1,
+                    proposalHandle = 1L,
+                )
+                repo.set("reviewed-account", prior)
+            }
             val vm =
                 vm(
                     router = router,
                     getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+                    restartMigrationScheduleRepository = repo,
                     mode = MigrationMode.AUTOMATIC,
                 )
             val collectJob = launch { vm.state.collect {} }
@@ -694,7 +730,8 @@ class MigrationReviewVMTest {
                 router = FakeNavigationRouter(),
                 getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
                 mode = MigrationMode.AUTOMATIC,
-                restartMigrationScheduleRepository = mockk { every { consume(any()) } returns schedule },
+                restartId = "recovery",
+                restartMigrationScheduleRepository = mockk { every { consume(any(), "recovery") } returns schedule },
             )
             advanceUntilIdle()
             repeat(2) {
@@ -868,6 +905,7 @@ private fun vm(
     useTor: Boolean? = false,
     mapper: ErrorMapperUseCase = mockk(relaxed = true),
     reviewOwner: String = "reviewed-account",
+    restartId: String? = null,
     stillSelected: () -> Boolean = { true },
     tor: IsMigrationTorEnabledStorageProvider = mockk(relaxed = true) {
         coEvery { this@mockk.get("reviewed-account") } returns (useTor == true)
@@ -876,10 +914,10 @@ private fun vm(
     pending: PendingMigrationScheduleRepository = mockk(relaxed = true),
     rounds: PendingKeystoneMigrationPcztsRepository = PendingKeystoneMigrationPcztsRepositoryImpl(),
     restartMigrationScheduleRepository: RestartMigrationScheduleRepository =
-        mockk<RestartMigrationScheduleRepository>(relaxed = true) { every { consume(any()) } returns null },
+        mockk<RestartMigrationScheduleRepository>(relaxed = true) { every { consume(any(), any()) } returns null },
 ) = MigrationReviewVM(
     access = mockk { every { this@mockk.capture() } returns unlocked },
-    args = MigrationReviewArgs(mode, reviewOwner, useTor),
+    args = MigrationReviewArgs(mode, reviewOwner, useTor, restartId),
     migrationTor = tor,
     getOrchardMigrationSdk = getOrchardMigrationSdk,
     pendingKeystonePczts = rounds,

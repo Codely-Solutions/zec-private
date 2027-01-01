@@ -19,6 +19,7 @@ class GetMigrationPrivacyOrReviewDestinationUseCase(
     suspend operator fun invoke(
         mode: MigrationMode,
         expectedOwner: String,
+        restartId: String? = null,
     ): Any {
         val walletUsesTor = readWalletTorChoice()
         val owner = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
@@ -26,9 +27,9 @@ class GetMigrationPrivacyOrReviewDestinationUseCase(
         return when {
             mode == MigrationMode.IMMEDIATE && walletUsesTor -> MigrationReviewArgs(mode, owner, useTor = true)
             mode == MigrationMode.IMMEDIATE -> MigrationPrivacyArgs(mode, owner)
-            automaticServerRepository.isServerCustom() -> MigrationCustomServerTorArgs(mode, owner)
-            walletUsesTor -> MigrationBatteryArgs(owner, useTor = true)
-            else -> MigrationPrivacyArgs(mode, owner)
+            automaticServerRepository.isServerCustom() -> MigrationCustomServerTorArgs(mode, owner, restartId)
+            walletUsesTor -> MigrationBatteryArgs(owner, useTor = true, restartId = restartId)
+            else -> MigrationPrivacyArgs(mode, owner, restartId)
         }
     }
 

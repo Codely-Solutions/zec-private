@@ -70,10 +70,24 @@ class MigrationHandoffAccountGuardTest {
     fun restartScheduleConsumeReturnsNullForDifferentAccount() {
         val repo = RestartMigrationScheduleRepositoryImpl(WalletWriteAccess())
         val schedule = mockk<cash.z.ecc.android.sdk.MigrationSchedule>()
-        repo.set("accountA", schedule)
-        assertNull(repo.consume("accountB"))
-        // mismatched consume clears — value is also gone for the right account
-        assertNull(repo.consume("accountA"))
+        val id = repo.set("accountA", schedule)
+        assertNull(repo.consume("accountB", id))
+        assertNull(repo.consume("accountA", id))
+    }
+
+    @Test
+    fun oldReviewCannotTakeAReplacementForTheSameAccount() {
+        val repo = RestartMigrationScheduleRepositoryImpl(WalletWriteAccess())
+        val first = repo.set("A", mockk())
+        val schedule = mockk<cash.z.ecc.android.sdk.MigrationSchedule>()
+        val second = repo.set("A", schedule)
+        assertNull(repo.consume("A", first))
+        repo.clear("B")
+        assertSame(schedule, repo.consume("A", second))
+        assertNull(repo.consume("A", second))
+        val cancelled = repo.set("A", schedule)
+        repo.clear("A")
+        assertNull(repo.consume("A", cancelled))
     }
 
     @Test
@@ -81,14 +95,14 @@ class MigrationHandoffAccountGuardTest {
         val writes = WalletWriteAccess()
         val repo = RestartMigrationScheduleRepositoryImpl(writes)
         val schedule = mockk<cash.z.ecc.android.sdk.MigrationSchedule>()
-        repo.set("accountA", schedule)
+        val old = repo.set("accountA", schedule)
         writes.beginReset()
         writes.finishReset()
         writes.replaceWallet { }
 
-        assertNull(repo.consume("accountA"))
-        repo.set("accountA", schedule)
-        assertSame(schedule, repo.consume("accountA"))
+        assertNull(repo.consume("accountA", old))
+        val fresh = repo.set("accountA", schedule)
+        assertSame(schedule, repo.consume("accountA", fresh))
     }
 
     @Test

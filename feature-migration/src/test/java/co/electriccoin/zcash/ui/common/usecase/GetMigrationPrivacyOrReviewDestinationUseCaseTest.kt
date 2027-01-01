@@ -26,6 +26,9 @@ class GetMigrationPrivacyOrReviewDestinationUseCaseTest {
     fun scheduledPlanAlwaysCarriesWalletTorOrRequiresAChoice() = runTest {
         val mode = MigrationMode.AUTOMATIC
         assertEquals(MigrationBatteryArgs(owner, useTor = true), route(true)(mode, owner))
+        assertEquals(MigrationBatteryArgs(owner, true, "id"), route(true)(mode, owner, "id"))
+        assertEquals(MigrationPrivacyArgs(mode, owner, "id"), route(false)(mode, owner, "id"))
+        assertEquals(MigrationCustomServerTorArgs(mode, owner, "id"), route(true, custom = true)(mode, owner, "id"))
         assertEquals(MigrationPrivacyArgs(mode, owner), route(false)(mode, owner))
         assertEquals(MigrationCustomServerTorArgs(mode, owner), route(true, custom = true)(mode, owner))
         assertFailsWith<IllegalStateException> { route(true)(mode, "different") }

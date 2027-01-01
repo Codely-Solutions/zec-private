@@ -63,7 +63,7 @@ class MigrationPrivacyVM(
         navigationRouter.forward(
             when (args.mode) {
                 MigrationMode.IMMEDIATE -> MigrationReviewArgs(args.mode, args.accountKeyId, tor)
-                MigrationMode.AUTOMATIC -> MigrationBatteryArgs(args.accountKeyId, tor)
+                MigrationMode.AUTOMATIC -> MigrationBatteryArgs(args.accountKeyId, tor, args.restartId)
             }
         )
     }

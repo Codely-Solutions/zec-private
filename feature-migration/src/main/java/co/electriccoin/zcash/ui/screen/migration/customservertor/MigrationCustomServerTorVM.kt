@@ -48,7 +48,7 @@ class MigrationCustomServerTorVM(
             when (args.mode) {
                 MigrationMode.IMMEDIATE -> MigrationReviewArgs(args.mode, args.accountKeyId, useTor = false)
                 MigrationMode.AUTOMATIC ->
-                    MigrationBatteryArgs(args.accountKeyId, useTor = false)
+                    MigrationBatteryArgs(args.accountKeyId, useTor = false, restartId = args.restartId)
             }
         )
     }

@@ -397,7 +397,7 @@ class MigrationReviewPlanShapeTest {
             pendingMigrationScheduleRepository = mockk<PendingMigrationScheduleRepository>(relaxed = true),
             restartMigrationScheduleRepository =
                 mockk<RestartMigrationScheduleRepository>(relaxed = true) {
-                    every { consume(any()) } returns null
+                    every { consume(any(), any()) } returns null
                 },
             finalizeMigrationSchedule = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true),
             navigationRouter = mockk<NavigationRouter>(relaxed = true),

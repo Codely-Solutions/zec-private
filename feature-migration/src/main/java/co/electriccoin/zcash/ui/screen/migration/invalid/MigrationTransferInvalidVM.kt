@@ -46,7 +46,8 @@ class MigrationTransferInvalidVM(
 ) : ViewModel() {
     private val loadLce = mutableLce<Unit>()
     private val restartLce = mutableLce<Unit>()
-    private var awaitingTransport: MigrationWriteOwner? = null
+    private class Replanned(val owner: MigrationWriteOwner, val id: String)
+    private var awaitingTransport: Replanned? = null
 
     private data class RecoveryInfo(
         val owner: MigrationWriteOwner,
@@ -116,15 +117,15 @@ class MigrationTransferInvalidVM(
             val reason = info.reason
             if (info !== recoveryInfo.value) return@execute
             // The SDK has already replaced the failed plan. Retry only its route lookup.
-            if (awaitingTransport == owner) return@execute openReplannedSchedule(owner)
+            if (awaitingTransport?.owner == owner) return@execute openReplannedSchedule(owner)
             val outcome = writes.mutate(owner, prepare = { sdk ->
                 val currentReason = (sdk.getMigrationStateUnreconciled() as? MigrationState.RequiresAttention)?.reason
                 Unit.takeIf { reason == currentReason }
             }) { sdk, _ ->
                 val restarted = sdk.restartCurrentMigrationStep()
                 if (restarted is MigrationRestartOutcome.Replanned && writes.currentAccount(owner) != null) {
-                    restartMigrationScheduleRepository.set(owner.accountKey, restarted.schedule)
-                    awaitingTransport = owner
+                    val id = restartMigrationScheduleRepository.set(owner.accountKey, restarted.schedule)
+                    awaitingTransport = Replanned(owner, id)
                 }
                 restarted
             } ?: return@execute
@@ -143,9 +144,10 @@ class MigrationTransferInvalidVM(
         }
 
     private suspend fun openReplannedSchedule(owner: MigrationWriteOwner) {
-        if (awaitingTransport != owner || writes.currentAccount(owner) == null) return
-        val next = chooseTransport(MigrationMode.AUTOMATIC, owner.accountKey)
-        if (writes.currentAccount(owner) != null) navigationRouter.replace(next)
+        val plan = awaitingTransport ?: return
+        if (plan.owner != owner || writes.currentAccount(owner) == null) return
+        val next = chooseTransport(MigrationMode.AUTOMATIC, owner.accountKey, plan.id)
+        if (awaitingTransport === plan && writes.currentAccount(owner) != null) navigationRouter.replace(next)
     }
 
     private fun onBack() = navigationRouter.back()

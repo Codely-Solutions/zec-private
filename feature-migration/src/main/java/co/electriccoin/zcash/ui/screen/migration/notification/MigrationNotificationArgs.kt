@@ -53,6 +53,7 @@ import co.electriccoin.zcash.ui.design.R as DesignR
 data class MigrationNotificationArgs(
     val accountKeyId: String,
     val useTor: Boolean,
+    val restartId: String? = null,
 )
 
 @Composable
