@@ -1466,6 +1466,7 @@
     <string name="receive_unavailable_message">We couldn’t load this address for the selected account. Go back and choose another address.</string>
     <string name="activity_empty">No activity yet</string>
     <string name="activity_empty_hint">Payments and swaps will appear here as your wallet syncs.</string>
+    <string name="activity_search_hint">Check the account and filters. For a swap, try the deposit address. For a Zcash payment, try the transaction ID.</string>
     <string name="activity_no_matches">Try a different search or change your filters.</string>
     <string name="activity_reload_history">History incomplete · Reload</string>
     <string name="activity_missing_history">Some activity couldn’t load</string>

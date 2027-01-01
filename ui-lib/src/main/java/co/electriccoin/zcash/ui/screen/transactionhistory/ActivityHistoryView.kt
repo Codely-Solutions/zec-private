@@ -227,7 +227,8 @@ fun ActivityHistoryView(
 
 @Composable
 private fun EmptyActivity(state: ActivityHistoryState.Empty, query: String, modifier: Modifier) {
-    val filtered = state.filterButton.badge != null || query.trim().length >= MIN_TEXT_FILTER_LENGTH
+    val searched = query.trim().length >= MIN_TEXT_FILTER_LENGTH
+    val filtered = state.filterButton.badge != null || searched
     val focus = LocalFocusManager.current
     CommonEmptyScreen(
         modifier = modifier,
@@ -244,6 +245,7 @@ private fun EmptyActivity(state: ActivityHistoryState.Empty, query: String, modi
                 state.retryHistory != null -> R.string.activity_missing_details
                 state.searchPending -> R.string.activity_search_pending
                 state.retryMemoSearch != null -> R.string.activity_memos_unavailable
+                searched -> R.string.activity_search_hint
                 filtered -> R.string.activity_no_matches
                 else -> R.string.activity_empty_hint
             }

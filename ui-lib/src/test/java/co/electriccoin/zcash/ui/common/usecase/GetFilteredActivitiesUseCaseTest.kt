@@ -189,7 +189,9 @@ class GetFilteredActivitiesUseCaseTest {
         val filters = TransactionFilterRepositoryImpl().apply { applyFulltext("BTC") }
         var attempts = 0
         val repo = mockk<TransactionRepository> {
-            every { observeTransactionsByMemo("unmatched") } throws java.io.IOException()
+            every { observeTransactionsByMemo("unmatched") } returns kotlinx.coroutines.flow.flow {
+                throw kotlinx.coroutines.CancellationException("lookup interrupted")
+            }
             every { observeTransactionsByMemo("BTC") } answers {
                 if (++attempts == 1) throw java.io.IOException()
                 flowOf(listOf(row.transaction.id))
@@ -211,7 +213,9 @@ class GetFilteredActivitiesUseCaseTest {
         assertEquals(2, attempts)
 
         filters.applyFulltext("unmatched")
-        val failed = results.receiveAsFlow().first { it.retryMemoSearch != null }
+        val failed = requireNotNull(kotlinx.coroutines.withTimeoutOrNull(5_000) {
+            results.receiveAsFlow().first { it.retryMemoSearch != null }
+        }) { "Interrupted memo search must offer a retry" }
         assertEquals(emptyList<ActivityData>(), failed.rows)
         assertEquals(false, failed.searchPending)
     }

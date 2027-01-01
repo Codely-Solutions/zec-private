@@ -169,6 +169,7 @@ class ActivitySearchRecoveryTest {
         compose.runOnIdle { repository.applyFulltext("BTC") }
         hint.assertDoesNotExist()
         compose.onNodeWithText("Search incomplete").assertExists()
+        compose.onNodeWithText("deposit address", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Try searching memos again").assertDoesNotExist()
         compose.onNodeWithText("Clear search and filters").performScrollTo().performClick()
         compose.onNodeWithText("No activity yet").assertIsDisplayed()
@@ -176,6 +177,7 @@ class ActivitySearchRecoveryTest {
         assertNull(repository.fulltextFilter.value)
         assertTrue(repository.filters.value.isEmpty())
         compose.runOnIdle { repository.applyFulltext("memo") }
+        compose.onNodeWithText("deposit address", substring = true).assertExists()
         compose.onNodeWithText("Clear search and filters").assertExists()
     }
 }

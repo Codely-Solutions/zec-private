@@ -21,7 +21,8 @@ import co.electriccoin.zcash.ui.common.repository.paymentRecipientHash
 import co.electriccoin.zcash.ui.design.util.getString
 import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
 import java.time.Instant
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -73,7 +74,8 @@ class GetFilteredActivitiesUseCase(
         emit(MemoMatches())
         transactionRepository.observeTransactionsByMemo(query).collect { emit(MemoMatches(it?.toSet())) }
     }.retryWhen { cause, _ ->
-        if (cause is CancellationException || cause is Error) throw cause
+        currentCoroutineContext().ensureActive()
+        if (cause is Error) throw cause
         val retry = CompletableDeferred<Unit>()
         emit(MemoMatches(emptySet()) { retry.complete(Unit) })
         retry.await()

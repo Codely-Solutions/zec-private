@@ -1425,6 +1425,7 @@
     <string name="receive_unavailable_message">No se pudo cargar esta dirección para la cuenta seleccionada. Vuelve atrás y elige otra dirección.</string>
     <string name="activity_empty">Aún no hay actividad</string>
     <string name="activity_empty_hint">Los pagos e intercambios aparecerán aquí al sincronizar tu billetera.</string>
+    <string name="activity_search_hint">Revisa la cuenta y los filtros. Para un intercambio, busca la dirección de depósito. Para un pago de Zcash, busca el ID de la transacción.</string>
     <string name="activity_no_matches">Prueba otra búsqueda o cambia los filtros.</string>
     <string name="activity_reload_history">Historial incompleto · Recargar</string>
     <string name="activity_missing_history">Falta parte de la actividad</string>
