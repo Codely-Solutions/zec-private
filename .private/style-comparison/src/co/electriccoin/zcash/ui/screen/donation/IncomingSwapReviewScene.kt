@@ -19,7 +19,7 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
 @Composable
 internal fun IncomingSwapReviewScene(screen: String): Boolean {
     val examples = setOf(
-        "incoming-underpaid", "incoming-underpaid-hidden",
+        "incoming-underpaid", "incoming-underpaid-hidden", "incoming-partial-conflict",
         "incoming-refund", "incoming-refund-hidden", "incoming-refund-unknown", "incoming-refund-conflict",
         "incoming-provider-ids", "incoming-provider-failure", "outgoing-offline", "outgoing-hidden", "incoming-hidden",
         "incoming-short", "incoming-failed-refresh", "incoming-saved-pending", "incoming-saved-completed",
@@ -32,7 +32,8 @@ internal fun IncomingSwapReviewScene(screen: String): Boolean {
     val outgoing = screen.startsWith("outgoing-")
     val short = screen == "incoming-short" || screen == "incoming-hidden"
     val underpaid = screen.startsWith("incoming-underpaid")
-    val conflict = screen == "incoming-refund-conflict"
+    val partial = screen == "incoming-partial-conflict"
+    val conflict = partial || screen == "incoming-refund-conflict"
     val canRefresh = short || providerFailure || underpaid || conflict
     val failedRefresh = screen == "incoming-failed-refresh"
     val completed = screen == "incoming-saved-completed"
@@ -46,7 +47,8 @@ internal fun IncomingSwapReviewScene(screen: String): Boolean {
                     title = stringRes(
                         when {
                             underpaid -> R.string.swapToZec_swapProcessing
-                            refund -> R.string.swapStatus_swapRefunded
+                            refund -> R.string.swapAndPay_refundTitle
+                            partial -> R.string.private_provider_output
                             outgoing || providerFailure -> R.string.swapAndPay_failedTitle
                             completed -> R.string.private_swap_saved_output
                             else -> R.string.swapAndPay_status_pendingDeposit
@@ -80,6 +82,7 @@ internal fun IncomingSwapReviewScene(screen: String): Boolean {
                     status = when {
                         underpaid -> SwapStatus.PROCESSING
                         refund -> SwapStatus.REFUNDED
+                        partial -> SwapStatus.SUCCESS
                         outgoing || providerFailure -> SwapStatus.FAILED
                         short || failedRefresh -> SwapStatus.INCOMPLETE_DEPOSIT
                         completed -> SwapStatus.SUCCESS
@@ -158,7 +161,7 @@ internal fun IncomingSwapReviewScene(screen: String): Boolean {
                         "ab".repeat(32), onOpen = null, onCopy = {},
                     )
                 ) else emptyList(),
-                showLiveDetails = refund && !unknown,
+                showLiveDetails = partial || refund && !unknown,
             ),
             appBarState = null,
         )

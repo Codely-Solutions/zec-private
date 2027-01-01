@@ -47,6 +47,19 @@ private fun SwapQuoteStatus.withConfirmedOutput(target: java.math.BigDecimal): S
 }
 
 internal fun SwapQuoteStatus.refundHash(): String? =
-    if (status == SwapStatus.REFUNDED) {
+    if (status == SwapStatus.REFUNDED || status == SwapStatus.SUCCESS) {
         refundAddress?.address?.takeIf { it.isNotBlank() }?.let(::paymentRecipientHash)
     } else null
+
+// A successful payout can return part of the deposit. Missing amounts preserve earlier refunds.
+internal fun refundConflict(
+    approved: String?,
+    reported: String?,
+    prior: Boolean,
+    status: SwapStatus?,
+    amount: java.math.BigDecimal?,
+): Boolean {
+    if (approved == null || (status == SwapStatus.SUCCESS && amount?.signum() == 0)) return false
+    val refund = status == SwapStatus.REFUNDED || amount?.signum() == 1 || prior
+    return refund && (reported?.let { it != approved } ?: prior)
+}

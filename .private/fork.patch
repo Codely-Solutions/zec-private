@@ -53912,7 +53912,7 @@ index 6127bbaef..5a9200ee1 100644
 -    val canShowShieldMessage: Boolean,
 +    val shieldingAccounts: Set<AccountUuid>,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
-index abf14322d..4b0df6fc3 100644
+index abf14322d..bf2558ffa 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -53932,10 +53932,10 @@ index abf14322d..4b0df6fc3 100644
 +    val transactionHashes: List<String> = emptyList(),
 +    val refundAddressHash: String? = null,
 +) {
-+    internal fun conflictsWith(saved: SwapMetadataV3): Boolean {
-+        val approved = saved.approvedRefundHash ?: return false
-+        return refundAddressHash?.let { it != approved } ?: saved.refundAddressConflict
-+    }
++    internal fun conflictsWith(saved: SwapMetadataV3, status: SwapStatus, amount: BigDecimal?) =
++        co.electriccoin.zcash.ui.common.repository.refundConflict(
++            saved.approvedRefundHash, refundAddressHash, saved.refundAddressConflict, status, amount
++        )
 +}
 +
 @@ -50,0 +64 @@ import kotlin.time.Duration.Companion.milliseconds
@@ -54166,15 +54166,17 @@ index abf14322d..4b0df6fc3 100644
 +                        current.blocksStaleReport(status, mode, payoutUnconfirmed)
 +                    ) return@updateMetadata null
 +                    effectiveRefund = refund ?: current.refund
-@@ -277,0 +287,7 @@ class MetadataDataSourceImpl(
+@@ -277,0 +287,9 @@ class MetadataDataSourceImpl(
 +                                                payoutUnconfirmed = payoutUnconfirmed,
 +                                                outputVerified = status == SwapStatus.SUCCESS &&
 +                                                    mode == SwapMode.EXACT_OUTPUT,
 +                                                refund = effectiveRefund,
 +                                                reportedIdHashes = references.transactionHashes,
-+                                                refundAddressConflict = references.conflictsWith(it),
++                                                refundAddressConflict = references.conflictsWith(
++                                                    it, status, effectiveRefund
++                                                ),
 +                                                providerUpdate = statusUpdatedAt?.toString() ?: it.providerUpdate,
-@@ -279 +295,7 @@ class MetadataDataSourceImpl(
+@@ -279 +297,7 @@ class MetadataDataSourceImpl(
 -                                                exactInput = mode == EXACT_INPUT,
 +                                                exactInput = if (
 +                                                    it.fundingReservation == null && it.exactInput != false
@@ -54183,10 +54185,10 @@ index abf14322d..4b0df6fc3 100644
 +                                                } else {
 +                                                    it.exactInput
 +                                                },
-@@ -295,0 +318,2 @@ class MetadataDataSourceImpl(
+@@ -295,0 +320,2 @@ class MetadataDataSourceImpl(
 +            if (written) onSaved(effectiveRefund)
 +            written
-@@ -298,31 +321,0 @@ class MetadataDataSourceImpl(
+@@ -298,31 +323,0 @@ class MetadataDataSourceImpl(
 -    // override suspend fun deleteSwap(depositAddress: String, key: MetadataKey) {
 -    //     updateMetadata(
 -    //         key = key,
@@ -54218,47 +54220,47 @@ index abf14322d..4b0df6fc3 100644
 -        )
 -    }
 -
-@@ -336 +329 @@ class MetadataDataSourceImpl(
+@@ -336 +331 @@ class MetadataDataSourceImpl(
 -    override suspend fun delete(key: MetadataKey) =
 +    override suspend fun delete() =
-@@ -339,2 +332,4 @@ class MetadataDataSourceImpl(
+@@ -339,2 +334,4 @@ class MetadataDataSourceImpl(
 -                metadataStorageProvider.deleteStorageFiles(key)
 -                metadataUpdatePipeline.emit(key to null)
 +                metadataStorageProvider.deleteStorageFiles()
 +                undecodableFiles.clear()
 +                mergedFiles.clear()
 +                metadataUpdatePipeline.emit(null to null)
-@@ -344,2 +338,0 @@ class MetadataDataSourceImpl(
+@@ -344,2 +340,0 @@ class MetadataDataSourceImpl(
 -    private suspend fun getMetadataInternal(key: MetadataKey): MetadataV3 = readMetadata(key).metadata
 -
-@@ -370 +363 @@ class MetadataDataSourceImpl(
+@@ -370 +365 @@ class MetadataDataSourceImpl(
 -    private suspend fun readMetadata(key: MetadataKey): MetadataRead =
 +    private suspend fun readMetadata(key: MetadataKey): MetadataV3 =
-@@ -386 +379 @@ class MetadataDataSourceImpl(
+@@ -386 +381 @@ class MetadataDataSourceImpl(
 -            if (canonicalRead == FileRead.Unreadable || canonicalRead == FileRead.Undecodable) {
 +            if (canonicalRead.incomplete) {
-@@ -396,4 +389,2 @@ class MetadataDataSourceImpl(
+@@ -396,4 +391,2 @@ class MetadataDataSourceImpl(
 -                return@withContext MetadataRead(
 -                    metadata = decodedOthers.map { it.second.metadata }.mergeOrDefault(),
 -                    isWritable = false
 -                )
 +                return@withContext decodedOthers.map { it.second.metadata }.mergeOrDefault()
 +                    .copy(access = MetadataAccess.READ_ONLY)
-@@ -403,0 +395 @@ class MetadataDataSourceImpl(
+@@ -403,0 +397 @@ class MetadataDataSourceImpl(
 +            val access = canonicalRead.accessWith(otherReads)
-@@ -406,4 +398 @@ class MetadataDataSourceImpl(
+@@ -406,4 +400 @@ class MetadataDataSourceImpl(
 -                return@withContext MetadataRead(
 -                    metadata = canonicalMetadata ?: defaultMetadata(),
 -                    isWritable = true
 -                )
 +                return@withContext (canonicalMetadata ?: defaultMetadata()).copy(access = access)
-@@ -417 +406 @@ class MetadataDataSourceImpl(
+@@ -417 +408 @@ class MetadataDataSourceImpl(
 -            MetadataRead(metadata = merged, isWritable = true)
 +            merged.copy(access = access)
-@@ -443 +432 @@ class MetadataDataSourceImpl(
+@@ -443 +434 @@ class MetadataDataSourceImpl(
 -    private suspend fun readOnly(files: List<File>, key: MetadataKey): MetadataRead {
 +    private suspend fun readOnly(files: List<File>, key: MetadataKey): MetadataV3 {
-@@ -447,9 +436,4 @@ class MetadataDataSourceImpl(
+@@ -447,9 +438,4 @@ class MetadataDataSourceImpl(
 -        return MetadataRead(
 -            metadata =
 -                files
@@ -54272,15 +54274,15 @@ index abf14322d..4b0df6fc3 100644
 +            val fingerprint = keyFingerprint.takeIf { file.name != canonicalName }
 +            readWithRetry(file, key, fingerprint).decoded()
 +        }.mergeOrDefault().copy(access = MetadataAccess.READ_ONLY)
-@@ -541 +525 @@ class MetadataDataSourceImpl(
+@@ -541 +527 @@ class MetadataDataSourceImpl(
 -        if (read == FileRead.Unreadable || read == FileRead.Undecodable) {
 +        if (read?.incomplete == true) {
-@@ -580 +564,3 @@ class MetadataDataSourceImpl(
+@@ -580 +566,3 @@ class MetadataDataSourceImpl(
 -                metadataProvider.writeMetadataToFile(file, metadata, key)
 +                val edit = currentCoroutineContext()[AccountEdit]
 +                edit?.requireCurrent()
 +                metadataProvider.writeMetadataToFile(file, metadata, key, edit?.let { { it.requireCurrent() } })
-@@ -585,21 +570,0 @@ class MetadataDataSourceImpl(
+@@ -585,21 +572,0 @@ class MetadataDataSourceImpl(
 -    private suspend fun updateMetadataAnnotation(
 -        txId: String,
 -        key: MetadataKey,
@@ -54302,7 +54304,7 @@ index abf14322d..4b0df6fc3 100644
 -        }
 -    )
 -
-@@ -627,25 +591,0 @@ class MetadataDataSourceImpl(
+@@ -627,25 +593,0 @@ class MetadataDataSourceImpl(
 -    private suspend fun prependSwapAssetToHistory(
 -        tokenTicker: String,
 -        chainTicker: String,
@@ -54328,37 +54330,37 @@ index abf14322d..4b0df6fc3 100644
 -        )
 -    }
 -
-@@ -654 +594,2 @@ class MetadataDataSourceImpl(
+@@ -654 +596,2 @@ class MetadataDataSourceImpl(
 -        transform: (AccountMetadataV3) -> AccountMetadataV3
 +        rejectTransientReadFailure: Boolean = false,
 +        transform: (AccountMetadataV3) -> AccountMetadataV3?
-@@ -657,2 +598,2 @@ class MetadataDataSourceImpl(
+@@ -657,2 +600,2 @@ class MetadataDataSourceImpl(
 -            val read = readMetadata(key)
 -            if (!read.isWritable) {
 +            val metadata = readMetadata(key)
 +            if (!metadata.isWritable) {
-@@ -662 +602,0 @@ class MetadataDataSourceImpl(
+@@ -662 +604,0 @@ class MetadataDataSourceImpl(
 -            val metadata = read.metadata
-@@ -663,0 +604,5 @@ class MetadataDataSourceImpl(
+@@ -663,0 +606,5 @@ class MetadataDataSourceImpl(
 +            // An unreadable sibling can hide a newer note or a deposit that is already reserved.
 +            if (rejectTransientReadFailure && metadata.access == MetadataAccess.RETRYABLE) {
 +                metadataUpdatePipeline.emit(key to metadata)
 +                return@withContext false
 +            }
-@@ -669 +614,4 @@ class MetadataDataSourceImpl(
+@@ -669 +616,4 @@ class MetadataDataSourceImpl(
 -                    accountMetadata = transform(accountMetadata)
 +                    accountMetadata = transform(accountMetadata) ?: run {
 +                        if (rejectTransientReadFailure) metadataUpdatePipeline.emit(key to metadata)
 +                        return@withContext false
 +                    }
-@@ -694,6 +641,0 @@ class MetadataDataSourceImpl(
+@@ -694,6 +643,0 @@ class MetadataDataSourceImpl(
 -    private fun Set<String>.toSimpleAssetSet() =
 -        this
 -            .map {
 -                val data = it.split(":")
 -                simpleSwapAssetProvider.get(data[0], data[1])
 -            }.toSet()
-@@ -713,10 +654,0 @@ private data class FileSignature(
+@@ -713,10 +656,0 @@ private data class FileSignature(
 -/**
 - * The metadata a read produced and whether it may be written back, which it may not when the
 - * files could not be listed, the canonical file could not be created, the canonical file does not
@@ -54369,10 +54371,10 @@ index abf14322d..4b0df6fc3 100644
 -    val isWritable: Boolean
 -)
 -
-@@ -726,0 +659,2 @@ private sealed interface FileRead {
+@@ -726,0 +661,2 @@ private sealed interface FileRead {
 +    fun decoded(): MetadataV3? = (this as? Decoded)?.metadata
 +
-@@ -751 +685,8 @@ private sealed interface FileRead {
+@@ -751 +687,8 @@ private sealed interface FileRead {
 -private fun FileRead.decoded(): MetadataV3? = (this as? FileRead.Decoded)?.metadata
 +private fun FileRead.accessWith(others: List<Pair<File, FileRead>>) = when {
 +    others.any { it.second == FileRead.Unreadable } -> MetadataAccess.RETRYABLE
@@ -54382,7 +54384,7 @@ index abf14322d..4b0df6fc3 100644
 +
 +private val FileRead.incomplete: Boolean
 +    get() = this == FileRead.Unreadable || this == FileRead.Undecodable
-@@ -835 +776 @@ private fun AccountMetadataV3.merge(other: AccountMetadataV3, otherIsNewer: Bool
+@@ -835 +778 @@ private fun AccountMetadataV3.merge(other: AccountMetadataV3, otherIsNewer: Bool
 - * [MetadataDataSourceImpl.markTxAsSwap], which [MetadataDataSourceImpl.updateSwap] keeps because it
 + * [MetadataDataSourceImpl.reserveSwap], which [MetadataDataSourceImpl.updateSwap] keeps because it
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MultiEndpointTransactionSubmitter.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MultiEndpointTransactionSubmitter.kt
@@ -55907,7 +55909,7 @@ index b7227e48f..e2caaf401 100644
 +    else -> defaultTitle
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
-index befe3b652..0382e43f6 100644
+index befe3b652..35ec6145a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
 @@ -2,0 +3,5 @@ package co.electriccoin.zcash.ui.common.mapper
@@ -56023,7 +56025,7 @@ index befe3b652..0382e43f6 100644
 -                SwapStatus.REFUNDED,
 -                SwapStatus.FAILED,
 -                SwapStatus.EXPIRED -> true
-+    private fun supportButton(onClick: () -> Unit) =
++    internal fun supportButton(onClick: () -> Unit) =
 +        ButtonState(
 +            text = stringRes(R.string.errorPage_action_contactSupport),
 +            style = ButtonStyle.TERTIARY,
@@ -61449,10 +61451,10 @@ index 549fbf800..000000000
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ExactPaymentSettlement.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ExactPaymentSettlement.kt
 new file mode 100644
-index 000000000..0c8ccd88a
+index 000000000..53c550d11
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ExactPaymentSettlement.kt
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,65 @@
 +package co.electriccoin.zcash.ui.common.repository
 +
 +import co.electriccoin.zcash.ui.common.model.SwapMode
@@ -61502,9 +61504,22 @@ index 000000000..0c8ccd88a
 +}
 +
 +internal fun SwapQuoteStatus.refundHash(): String? =
-+    if (status == SwapStatus.REFUNDED) {
++    if (status == SwapStatus.REFUNDED || status == SwapStatus.SUCCESS) {
 +        refundAddress?.address?.takeIf { it.isNotBlank() }?.let(::paymentRecipientHash)
 +    } else null
++
++// A successful payout can return part of the deposit. Missing amounts preserve earlier refunds.
++internal fun refundConflict(
++    approved: String?,
++    reported: String?,
++    prior: Boolean,
++    status: SwapStatus?,
++    amount: java.math.BigDecimal?,
++): Boolean {
++    if (approved == null || (status == SwapStatus.SUCCESS && amount?.signum() == 0)) return false
++    val refund = status == SwapStatus.REFUNDED || amount?.signum() == 1 || prior
++    return refund && (reported?.let { it != approved } ?: prior)
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ExchangeRateRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ExchangeRateRepository.kt
 index c4fa1b5f3..7012893a5 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ExchangeRateRepository.kt
@@ -100960,7 +100975,7 @@ index 22fac8c3b..54b7a4a2c 100644
 +    val showExchangePreview get() = showLiveDetails && !status.status.quoteInDetails(message)
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
-index a874453ef..a73abb06b 100644
+index a874453ef..39fa25250 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 @@ -3,0 +4 @@ import androidx.lifecycle.ViewModel
@@ -100990,13 +101005,15 @@ index a874453ef..a73abb06b 100644
 @@ -40 +53 @@ import kotlinx.coroutines.flow.stateIn
 -import java.time.ZoneId
 +import kotlinx.coroutines.isActive
-@@ -53,0 +67,5 @@ class SwapDetailVM(
+@@ -53,0 +67,7 @@ class SwapDetailVM(
 +                val hasDetails = swapData.status != null || swapData.savedMetadata != null
 +                val incoming = swapData.savedMetadata?.takeIf {
 +                    it.destination is ZecSimpleSwapAsset && !it.hasFundingReservation &&
 +                        it.depositAddress == args.depositAddress
 +                }
-@@ -65,3 +83,10 @@ class SwapDetailVM(
++                val conflict = swapData.conflictingRefund(incoming)
++                val conflictSupport = if (conflict) getSwapMessage.supportButton(supportAction()) else null
+@@ -65,3 +85,10 @@ class SwapDetailVM(
 -                            title = stringRes(R.string.swapAndPay_status),
 -                            status = swapData.status?.status,
 -                            mode = SWAP_INTO_ZEC
@@ -101010,15 +101027,15 @@ index a874453ef..a73abb06b 100644
 +                            status = swapData.status?.status ?: swapData.savedMetadata?.status,
 +                            mode = if (swapData.isOutgoingAttempt()) Mode.SWAP_FROM_ZEC else Mode.SWAP_INTO_ZEC,
 +                            pendingLabel = swapData.savedPendingLabel(),
-@@ -69 +94 @@ class SwapDetailVM(
+@@ -69 +96 @@ class SwapDetailVM(
 -                    depositTo =
 +                    depositTo = incoming?.let { saved ->
-@@ -71,2 +96,2 @@ class SwapDetailVM(
+@@ -71,2 +98,2 @@ class SwapDetailVM(
 -                            title = stringRes(R.string.swapToZec_depositTo),
 -                            message = stringResByAddress(args.depositAddress),
 +                            title = stringRes(R.string.private_past_deposit),
 +                            message = stringResByAddress(saved.depositAddress, Ellipsize.NONE),
-@@ -74,2 +99,29 @@ class SwapDetailVM(
+@@ -74,2 +101,29 @@ class SwapDetailVM(
 -                            onClick = ::onCopyDepositAddressClick
 -                        ),
 +                            onClick = copyDisplayed(saved.depositAddress),
@@ -101041,7 +101058,7 @@ index a874453ef..a73abb06b 100644
 +                    },
 +                    refresh = if (swapData.error == null &&
 +                        (getSwapMessage.canRefreshReport(swapData.status, swapData.savedWarning(args.depositAddress)) ||
-+                            swapData.data.hasIdleRefund(args.depositAddress))
++                            swapData.data.hasIdleRefund(args.depositAddress) || conflict)
 +                    ) {
 +                        ButtonState(
 +                            text = stringRes(R.string.private_refresh_swap),
@@ -101050,10 +101067,10 @@ index a874453ef..a73abb06b 100644
 +                            onClick = { swapData.handle.requestReload() },
 +                        )
 +                    } else null,
-@@ -77 +129 @@ class SwapDetailVM(
+@@ -77 +131 @@ class SwapDetailVM(
 -                    totalFees = createTotalFeesState(swapData),
 +                    outputDetail = createOutputDetail(swapData),
-@@ -79,19 +131,20 @@ class SwapDetailVM(
+@@ -79,20 +133,24 @@ class SwapDetailVM(
 -                    timestamp =
 -                        TransactionDetailInfoRowState(
 -                            title = stringRes(R.string.transactionHistory_timestamp),
@@ -101073,8 +101090,9 @@ index a874453ef..a73abb06b 100644
 -                    infoFooter =
 -                        stringRes(R.string.deposits_info)
 -                            .takeIf { swapData.status?.status == PENDING },
+-                    primaryButton = createPrimaryButtonState(swapData, swapData.error),
 +                    timestamp = swapData.updateTimeRow(),
-+                    message = if (swapData.conflictingRefund(incoming)) {
++                    message = if (conflict) {
 +                        co.electriccoin.zcash.ui.common.mapper.refundConflictMessage()
 +                    } else getSwapMessage.getMessage(
 +                        swapData.status,
@@ -101092,8 +101110,12 @@ index a874453ef..a73abb06b 100644
 +                        swapData.status?.status == PENDING -> stringRes(R.string.deposits_info)
 +                        else -> null
 +                    },
-+                    offlineSupport = offlineSupport(swapData),
-@@ -99,0 +153,24 @@ class SwapDetailVM(
++                    offlineSupport = conflictSupport?.takeIf { swapData.error != null }
++                        ?: offlineSupport(swapData),
++                    primaryButton = if (conflict && swapData.error == null) {
++                        conflictSupport
++                    } else createPrimaryButtonState(swapData, swapData.error),
+@@ -99,0 +158,24 @@ class SwapDetailVM(
 +                    showLiveDetails = swapData.status != null || !hasDetails && swapData.error == null,
 +                    explorerLinks = swapData.status?.let { status ->
 +                        val testnet = co.electriccoin.zcash.ui.common.model.VersionInfo.NETWORK ==
@@ -101116,12 +101138,12 @@ index a874453ef..a73abb06b 100644
 +                    }.orEmpty(),
 +                    refundedAmount = swapData.refundRow(),
 +                    donationBasisZec = swapData.status?.takeIf {
-+                        it.status == SUCCESS && it.destinationAsset.tokenTicker == "ZEC"
++                        !conflict && it.status == SUCCESS && it.destinationAsset.tokenTicker == "ZEC"
 +                    }?.executedAmountOut?.takeIf { it.signum() > 0 }?.toPlainString(),
-@@ -103 +180 @@ class SwapDetailVM(
+@@ -103 +185 @@ class SwapDetailVM(
 -                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 +                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, kotlin.time.Duration.ZERO),
-@@ -107,2 +184,12 @@ class SwapDetailVM(
+@@ -107,2 +189,12 @@ class SwapDetailVM(
 -    private fun onContactSupport(depositAddress: String) {
 -        navigationRouter.forward(SwapSupportArgs(depositAddress))
 +    private fun supportAction(): () -> Unit = object : () -> Unit {
@@ -101136,7 +101158,7 @@ index a874453ef..a73abb06b 100644
 +                NavigationCommand.Forward(listOf(SwapSupportArgs(args.depositAddress)))
 +            }
 +        }
-@@ -111,18 +198,17 @@ class SwapDetailVM(
+@@ -111,18 +203,17 @@ class SwapDetailVM(
 -    private fun createTotalFeesState(swapData: SwapData): TransactionDetailInfoRowState =
 -        TransactionDetailInfoRowState(
 -            title = stringRes(R.string.swapAndPay_totalFees),
@@ -101172,15 +101194,15 @@ index a874453ef..a73abb06b 100644
 +            } else {
 +                null
 +            }
-@@ -129,0 +216 @@ class SwapDetailVM(
+@@ -129,0 +221 @@ class SwapDetailVM(
 +    }
-@@ -132,4 +219 @@ class SwapDetailVM(
+@@ -132,4 +224 @@ class SwapDetailVM(
 -        val destinationAddress =
 -            swapData.status
 -                ?.destinationAddress
 -                ?.address
 +        val destinationAddress = swapData.data.recipientAddress
-@@ -138,8 +222,3 @@ class SwapDetailVM(
+@@ -138,8 +227,3 @@ class SwapDetailVM(
 -            message = destinationAddress?.let { stringResByAddress(it) },
 -            trailingIcon = R.drawable.ic_transaction_detail_info_copy,
 -            onClick =
@@ -101192,7 +101214,7 @@ index a874453ef..a73abb06b 100644
 +            message = destinationAddress?.let { stringResByAddress(it, Ellipsize.NONE) },
 +            trailingIcon = destinationAddress?.let { R.drawable.ic_transaction_detail_info_copy },
 +            onClick = destinationAddress?.let { address -> copyDisplayed(address) }
-@@ -164,0 +244,10 @@ class SwapDetailVM(
+@@ -164,0 +249,10 @@ class SwapDetailVM(
 +    private fun offlineSupport(data: SwapData): ButtonState? {
 +        val live = data.status
 +        val saved = data.savedMetadata?.takeIf {
@@ -101203,7 +101225,7 @@ index a874453ef..a73abb06b 100644
 +        return getSwapMessage.savedButton(saved.status, live, saved.payoutUnconfirmed, supportAction())
 +    }
 +
-@@ -168,0 +258,15 @@ class SwapDetailVM(
+@@ -168,0 +263,15 @@ class SwapDetailVM(
 +        if (swapData.error != null && (swapData.status != null || swapData.savedMetadata != null)) {
 +            return ButtonState(
 +                text = stringRes(
@@ -101219,15 +101241,15 @@ index a874453ef..a73abb06b 100644
 +                style = ButtonStyle.SECONDARY,
 +            )
 +        }
-@@ -170,2 +274,2 @@ class SwapDetailVM(
+@@ -170,2 +279,2 @@ class SwapDetailVM(
 -            getSwapMessage.getButton(swapData.status) {
 -                onContactSupport(it)
 +            swapData.status?.takeIf { it.depositAddress.address == args.depositAddress }?.let {
 +                getSwapMessage.getButton(it, supportAction())
-@@ -179 +283 @@ class SwapDetailVM(
+@@ -179 +288 @@ class SwapDetailVM(
 -                return mapper.createTransactionDetailErrorButtonState(
 +                mapper.createTransactionDetailErrorButtonState(
-@@ -193,15 +297,3 @@ class SwapDetailVM(
+@@ -193,15 +302,3 @@ class SwapDetailVM(
 -            title =
 -                when (swapData.status?.status) {
 -                    EXPIRED -> stringRes(R.string.swapStatus_swapExpired)
@@ -101246,7 +101268,7 @@ index a874453ef..a73abb06b 100644
 +            title = createHeaderTitle(swapData),
 +            ticker = swapData.headlineTicker(),
 +            amount = swapData.headlineAmount(),
-@@ -212,3 +304,8 @@ class SwapDetailVM(
+@@ -212,3 +309,8 @@ class SwapDetailVM(
 -                        ?.tokenIcon ?: loadingImageRes(),
 -                    imageRes(R.drawable.ic_transaction_received),
 -                    imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_zec),
@@ -101258,7 +101280,7 @@ index a874453ef..a73abb06b 100644
 +                    }),
 +                    swapData.status?.destinationAsset?.tokenIcon ?: swapData.savedMetadata?.destination?.tokenIcon
 +                        ?: imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_zec),
-@@ -217,0 +315,24 @@ class SwapDetailVM(
+@@ -217,0 +320,24 @@ class SwapDetailVM(
 +    private fun createHeaderTitle(swapData: SwapData): StringResource? =
 +        when (swapData.status?.status ?: swapData.savedMetadata?.status) {
 +            EXPIRED -> stringRes(R.string.swapStatus_swapExpired)
@@ -101278,12 +101300,12 @@ index a874453ef..a73abb06b 100644
 +                        R.string.private_estimated_output
 +                    }
 +                )
-+            REFUNDED -> stringRes(R.string.swapStatus_swapRefunded)
++            REFUNDED -> stringRes(R.string.swapAndPay_refundTitle)
 +            FAILED -> stringRes(R.string.swapStatus_swapFailed)
 +            null -> null
 +        }
 +
-@@ -220 +341,99 @@ class SwapDetailVM(
+@@ -220 +346,102 @@ class SwapDetailVM(
 -    private fun onCopyDepositAddressClick() = copyToClipboard(args.depositAddress)
 +    internal var captureDetailVisit: HistoryVisit? = null
 +
@@ -101301,7 +101323,10 @@ index a874453ef..a73abb06b 100644
 +private fun SwapData.conflictingRefund(incoming: TransactionSwapMetadata?): Boolean {
 +    val approved = incoming?.approvedRefundHash ?: return false
 +    val reported = status?.takeIf { it.depositAddress.address == incoming.depositAddress }?.refundHash()
-+    return reported?.let { it != approved } ?: incoming.refundAddressConflict
++    return co.electriccoin.zcash.ui.common.repository.refundConflict(
++        approved, reported, incoming.refundAddressConflict, status?.status ?: incoming.status,
++        status?.refundedFormatted ?: data.refund
++    )
 +}
 +
 +private fun SwapData.verifiedRefund(incoming: TransactionSwapMetadata?): String? {
@@ -101384,7 +101409,7 @@ index a874453ef..a73abb06b 100644
 +    else -> (status?.amountOutFormatted ?: savedMetadata?.amountOutFormatted?.takeIf { it.signum() > 0 })
 +        ?.let { stringResByNumber(it) }
 +}
-@@ -222 +441,8 @@ class SwapDetailVM(
+@@ -222 +449,8 @@ class SwapDetailVM(
 -    private fun onCopyRecipientAddressClick(recipient: String) = copyToClipboard(recipient)
 +private fun SwapData.refundRow(): TransactionDetailInfoRowState? {
 +    val amount = data.refund
@@ -106221,7 +106246,7 @@ index 13b042bd7..4424a747a 100644
 -                ZashiHorizontalDivider(thickness = 2.dp)
 +                if (hasRecipient || isExpanded) ZashiHorizontalDivider(thickness = 2.dp)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt
-index ad8bc8549..ece7a389a 100644
+index ad8bc8549..22a3e5c1b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt
 @@ -6,0 +7 @@ import androidx.compose.foundation.layout.Column
@@ -106322,7 +106347,7 @@ index ad8bc8549..ece7a389a 100644
 @@ -167 +167 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -        state.message?.let {
 +        state.message?.takeUnless { state.status.warningFirst(it) }?.let {
-@@ -170,0 +171,45 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -170,0 +171,47 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 +        if (isExpanded) {
 +            state.diagnostics?.let {
 +                Spacer(8.dp)
@@ -106350,10 +106375,12 @@ index ad8bc8549..ece7a389a 100644
 +}
 +
 +// A quote cannot establish how much arrived. Keep the warning visible above the saved details.
-+internal fun SwapStatus?.warningFirst(message: ZashiMessageState?) =
-+    this == SwapStatus.INCOMPLETE_DEPOSIT ||
-+        (this == SwapStatus.REFUNDED && message?.type == ZashiMessageState.Type.ERROR) ||
-+        (this == SwapStatus.PROCESSING && message?.type == ZashiMessageState.Type.WARNING)
++internal fun SwapStatus?.warningFirst(message: ZashiMessageState?) = when (this) {
++    SwapStatus.INCOMPLETE_DEPOSIT -> true
++    SwapStatus.REFUNDED, SwapStatus.SUCCESS -> message?.type == ZashiMessageState.Type.ERROR
++    SwapStatus.PROCESSING -> message?.type == ZashiMessageState.Type.WARNING
++    else -> false
++}
 +
 +internal fun SwapStatus?.quoteInDetails(message: ZashiMessageState?) =
 +    this == SwapStatus.REFUNDED || warningFirst(message)
@@ -106368,7 +106395,7 @@ index ad8bc8549..ece7a389a 100644
 +    } else if (!status.quoteInDetails(message) && quote != null) {
 +        ZashiSwapQuoteHeader(state = quote)
 +        Spacer(20.dp)
-@@ -191 +235,0 @@ private fun Preview() =
+@@ -191 +237,0 @@ private fun Preview() =
 -                        onDepositAddressClick = {},
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendTransparent.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendTransparent.kt
 index 4dc191b75..d3b1bd6e5 100644
@@ -120458,7 +120485,7 @@ index 000000000..9275c830d
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt
-index aa5a81f8c..b81566b48 100644
+index aa5a81f8c..7264a6a9b 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt
 @@ -5,0 +6 @@ import co.electriccoin.zcash.ui.common.model.SimpleSwapAsset
@@ -120655,7 +120682,7 @@ index aa5a81f8c..b81566b48 100644
 +            mode = SwapMode.EXACT_INPUT,
 +            origin = swapAsset("zec", "zec"),
 +            destination = swapAsset("usdc", "near"),
-@@ -292,0 +407,156 @@ class MetadataDataSourceFileTest {
+@@ -292,0 +407,160 @@ class MetadataDataSourceFileTest {
 +        assertEquals(false, storedSwaps().swapIds.single().exactInput)
 +    }
 +
@@ -120736,23 +120763,27 @@ index aa5a81f8c..b81566b48 100644
 +        assertEquals(deadline, record.originalDepositDeadlineMillis)
 +        assertEquals(BigDecimal("0.12345678"), record.originalMinimumDeposit)
 +        assertEquals("synthetic-hash", record.approvedRefundHash)
-+        suspend fun refund(hash: String?, seconds: Long) = dataSource().updateSwap(
-+            depositAddress = "deposit",
-+            amountOutFormatted = BigDecimal.ONE,
-+            status = SwapStatus.REFUNDED,
-+            mode = SwapMode.FLEX_INPUT,
-+            origin = input,
-+            destination = output,
-+            key = key,
-+            statusUpdatedAt = record.lastUpdated.plusSeconds(seconds),
-+            references = SwapReportReferences(refundAddressHash = hash),
-+        )
++        suspend fun refund(hash: String?, seconds: Long, outcome: SwapStatus = SwapStatus.REFUNDED) =
++            dataSource().updateSwap(
++                depositAddress = "deposit",
++                amountOutFormatted = BigDecimal.ONE,
++                status = outcome,
++                refund = BigDecimal.ONE,
++                mode = SwapMode.FLEX_INPUT,
++                origin = input,
++                destination = output,
++                key = key,
++                statusUpdatedAt = record.lastUpdated.plusSeconds(seconds),
++                references = SwapReportReferences(refundAddressHash = hash),
++            )
 +        assertTrue(refund("different", 2))
 +        assertFalse(refund("synthetic-hash", 1))
 +        assertTrue(refund(null, 3))
 +        assertTrue(storedSwaps().swapIds.single().refundAddressConflict)
-+        assertTrue(refund("synthetic-hash", 4))
++        assertTrue(refund("synthetic-hash", 4, SwapStatus.SUCCESS))
 +        assertFalse(storedSwaps().swapIds.single().refundAddressConflict)
++        assertTrue(refund("different", 5, SwapStatus.SUCCESS))
++        assertTrue(storedSwaps().swapIds.single().refundAddressConflict)
 +    }
 +
 +    @Test
@@ -157417,10 +157448,10 @@ index 000000000..42a2acd64
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
 new file mode 100644
-index 000000000..20497796e
+index 000000000..1c1073d85
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
-@@ -0,0 +1,779 @@
+@@ -0,0 +1,803 @@
 +package co.electriccoin.zcash.ui.screen.swap.detail
 +
 +import androidx.lifecycle.viewModelScope
@@ -157566,6 +157597,30 @@ index 000000000..20497796e
 +        runCurrent()
 +        val verified = assertNotNull(harness.state().message)
 +        assertTrue(verified.text != verified.visibleText(balancesAvailable = false))
++    }
++
++    @Test
++    fun partialRefundConflictOnSuccessCanBeCheckedAndCorrected() = runTest {
++        val saved = saved(SwapStatus.SUCCESS).copy(approvedRefundHash = paymentRecipientHash("approved"))
++        fun report(address: String) = status(SwapStatus.SUCCESS).also {
++            every { it.refundedFormatted } returns BigDecimal.ONE
++            every { it.refundAddress } returns DynamicSwapAddress(address)
++        }
++        val data = SwapQuoteStatusData(status = report("other"), isLoading = false, savedMetadata = saved)
++        val details = harness(data)
++        assertTrue(details.state().warningFirst)
++        assertNotNull(details.state().refresh).onClick()
++        assertEquals(1, details.reloadRequests())
++        assertNotNull(details.state().primaryButton)
++        val conflict = saved.copy(refundAddressConflict = true, refund = BigDecimal.ONE)
++        details.emit(data.copy(status = null, savedMetadata = conflict, error = unavailable()))
++        runCurrent()
++        assertTrue(details.state().warningFirst)
++        assertNotNull(details.state().offlineSupport)
++        details.emit(data.copy(status = report("approved"), savedMetadata = conflict))
++        runCurrent()
++        assertNotNull(details.state().refundAddress)
++        assertNull(details.state().message)
 +    }
 +
 +    @Test
@@ -158118,34 +158173,34 @@ index 000000000..20497796e
 +        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
 +        return Harness(vm, upstream, reload, router, collector, clipboard) { requests }.also(harnesses::add)
 +    }
++}
 +
-+    private data class Harness(
-+        val vm: SwapDetailVM,
-+        val upstream: MutableStateFlow<SwapData>,
-+        val reload: ReloadHandle,
-+        val router: NavigationRouter,
-+        val collector: Job,
-+        val clipboard: CopyToClipboardUseCase,
-+        val reloadRequests: () -> Int,
-+    ) {
-+        fun state(assetId: String? = null): SwapDetailState = assertNotNull(vm.state.value, assetId)
-+        fun emit(data: SwapQuoteStatusData) {
-+            upstream.value = SwapData(data, reload)
-+        }
++private data class Harness(
++    val vm: SwapDetailVM,
++    val upstream: MutableStateFlow<SwapData>,
++    val reload: ReloadHandle,
++    val router: NavigationRouter,
++    val collector: Job,
++    val clipboard: CopyToClipboardUseCase,
++    val reloadRequests: () -> Int,
++) {
++    fun state(assetId: String? = null): SwapDetailState = assertNotNull(vm.state.value, assetId)
++    fun emit(data: SwapQuoteStatusData) {
++        upstream.value = SwapData(data, reload)
++    }
 +
-+        fun supportRoute(button: co.electriccoin.zcash.ui.design.component.ButtonState): () -> NavigationCommand? {
-+            val entry = mockk<NavBackStackEntry> { every { id } returns "detail" }
-+            val commands = mutableListOf<(NavBackStackEntry?) -> NavigationCommand?>()
-+            every { router.custom(capture(commands)) } returns Unit
-+            button.onClick()
-+            val pending = commands.single()(entry) as? NavigationCommand.FromEntry
-+            return { pending?.resolve(entry) }
-+        }
++    fun supportRoute(button: co.electriccoin.zcash.ui.design.component.ButtonState): () -> NavigationCommand? {
++        val entry = mockk<NavBackStackEntry> { every { id } returns "detail" }
++        val commands = mutableListOf<(NavBackStackEntry?) -> NavigationCommand?>()
++        every { router.custom(capture(commands)) } returns Unit
++        button.onClick()
++        val pending = commands.single()(entry) as? NavigationCommand.FromEntry
++        return { pending?.resolve(entry) }
++    }
 +
-+        fun close() {
-+            collector.cancel()
-+            vm.viewModelScope.cancel()
-+        }
++    fun close() {
++        collector.cancel()
++        vm.viewModelScope.cancel()
 +    }
 +}
 +

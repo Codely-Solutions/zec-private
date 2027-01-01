@@ -117,7 +117,7 @@ class SwapSupportMapper {
             SwapStatus.PROCESSING, SwapStatus.PENDING, SwapStatus.SUCCESS, null -> false
         }
 
-    private fun supportButton(onClick: () -> Unit) =
+    internal fun supportButton(onClick: () -> Unit) =
         ButtonState(
             text = stringRes(R.string.errorPage_action_contactSupport),
             style = ButtonStyle.TERTIARY,

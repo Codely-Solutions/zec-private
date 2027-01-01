@@ -146,6 +146,30 @@ class SwapDetailVMTest {
     }
 
     @Test
+    fun partialRefundConflictOnSuccessCanBeCheckedAndCorrected() = runTest {
+        val saved = saved(SwapStatus.SUCCESS).copy(approvedRefundHash = paymentRecipientHash("approved"))
+        fun report(address: String) = status(SwapStatus.SUCCESS).also {
+            every { it.refundedFormatted } returns BigDecimal.ONE
+            every { it.refundAddress } returns DynamicSwapAddress(address)
+        }
+        val data = SwapQuoteStatusData(status = report("other"), isLoading = false, savedMetadata = saved)
+        val details = harness(data)
+        assertTrue(details.state().warningFirst)
+        assertNotNull(details.state().refresh).onClick()
+        assertEquals(1, details.reloadRequests())
+        assertNotNull(details.state().primaryButton)
+        val conflict = saved.copy(refundAddressConflict = true, refund = BigDecimal.ONE)
+        details.emit(data.copy(status = null, savedMetadata = conflict, error = unavailable()))
+        runCurrent()
+        assertTrue(details.state().warningFirst)
+        assertNotNull(details.state().offlineSupport)
+        details.emit(data.copy(status = report("approved"), savedMetadata = conflict))
+        runCurrent()
+        assertNotNull(details.state().refundAddress)
+        assertNull(details.state().message)
+    }
+
+    @Test
     fun conflictingRefundNeedsAttentionAndKeepsRefreshAndSupport() = runTest {
         val approved = saved(SwapStatus.REFUNDED).copy(approvedRefundHash = paymentRecipientHash("expected"))
         val report = status(SwapStatus.REFUNDED)
@@ -695,34 +719,34 @@ class SwapDetailVMTest {
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
         return Harness(vm, upstream, reload, router, collector, clipboard) { requests }.also(harnesses::add)
     }
+}
 
-    private data class Harness(
-        val vm: SwapDetailVM,
-        val upstream: MutableStateFlow<SwapData>,
-        val reload: ReloadHandle,
-        val router: NavigationRouter,
-        val collector: Job,
-        val clipboard: CopyToClipboardUseCase,
-        val reloadRequests: () -> Int,
-    ) {
-        fun state(assetId: String? = null): SwapDetailState = assertNotNull(vm.state.value, assetId)
-        fun emit(data: SwapQuoteStatusData) {
-            upstream.value = SwapData(data, reload)
-        }
+private data class Harness(
+    val vm: SwapDetailVM,
+    val upstream: MutableStateFlow<SwapData>,
+    val reload: ReloadHandle,
+    val router: NavigationRouter,
+    val collector: Job,
+    val clipboard: CopyToClipboardUseCase,
+    val reloadRequests: () -> Int,
+) {
+    fun state(assetId: String? = null): SwapDetailState = assertNotNull(vm.state.value, assetId)
+    fun emit(data: SwapQuoteStatusData) {
+        upstream.value = SwapData(data, reload)
+    }
 
-        fun supportRoute(button: co.electriccoin.zcash.ui.design.component.ButtonState): () -> NavigationCommand? {
-            val entry = mockk<NavBackStackEntry> { every { id } returns "detail" }
-            val commands = mutableListOf<(NavBackStackEntry?) -> NavigationCommand?>()
-            every { router.custom(capture(commands)) } returns Unit
-            button.onClick()
-            val pending = commands.single()(entry) as? NavigationCommand.FromEntry
-            return { pending?.resolve(entry) }
-        }
+    fun supportRoute(button: co.electriccoin.zcash.ui.design.component.ButtonState): () -> NavigationCommand? {
+        val entry = mockk<NavBackStackEntry> { every { id } returns "detail" }
+        val commands = mutableListOf<(NavBackStackEntry?) -> NavigationCommand?>()
+        every { router.custom(capture(commands)) } returns Unit
+        button.onClick()
+        val pending = commands.single()(entry) as? NavigationCommand.FromEntry
+        return { pending?.resolve(entry) }
+    }
 
-        fun close() {
-            collector.cancel()
-            vm.viewModelScope.cancel()
-        }
+    fun close() {
+        collector.cancel()
+        vm.viewModelScope.cancel()
     }
 }
 

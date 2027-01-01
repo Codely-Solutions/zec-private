@@ -69,6 +69,8 @@ class SwapDetailVM(
                     it.destination is ZecSimpleSwapAsset && !it.hasFundingReservation &&
                         it.depositAddress == args.depositAddress
                 }
+                val conflict = swapData.conflictingRefund(incoming)
+                val conflictSupport = if (conflict) getSwapMessage.supportButton(supportAction()) else null
                 SwapDetailState(
                     transactionHeader = createTransactionHeaderState(swapData),
                     quoteHeader =
@@ -116,7 +118,7 @@ class SwapDetailVM(
                     },
                     refresh = if (swapData.error == null &&
                         (getSwapMessage.canRefreshReport(swapData.status, swapData.savedWarning(args.depositAddress)) ||
-                            swapData.data.hasIdleRefund(args.depositAddress))
+                            swapData.data.hasIdleRefund(args.depositAddress) || conflict)
                     ) {
                         ButtonState(
                             text = stringRes(R.string.private_refresh_swap),
@@ -129,7 +131,7 @@ class SwapDetailVM(
                     outputDetail = createOutputDetail(swapData),
                     maxSlippage = createSlippageState(swapData),
                     timestamp = swapData.updateTimeRow(),
-                    message = if (swapData.conflictingRefund(incoming)) {
+                    message = if (conflict) {
                         co.electriccoin.zcash.ui.common.mapper.refundConflictMessage()
                     } else getSwapMessage.getMessage(
                         swapData.status,
@@ -147,8 +149,11 @@ class SwapDetailVM(
                         swapData.status?.status == PENDING -> stringRes(R.string.deposits_info)
                         else -> null
                     },
-                    offlineSupport = offlineSupport(swapData),
-                    primaryButton = createPrimaryButtonState(swapData, swapData.error),
+                    offlineSupport = conflictSupport?.takeIf { swapData.error != null }
+                        ?: offlineSupport(swapData),
+                    primaryButton = if (conflict && swapData.error == null) {
+                        conflictSupport
+                    } else createPrimaryButtonState(swapData, swapData.error),
                     onBack = ::onBack,
                     showLiveDetails = swapData.status != null || !hasDetails && swapData.error == null,
                     explorerLinks = swapData.status?.let { status ->
@@ -172,7 +177,7 @@ class SwapDetailVM(
                     }.orEmpty(),
                     refundedAmount = swapData.refundRow(),
                     donationBasisZec = swapData.status?.takeIf {
-                        it.status == SUCCESS && it.destinationAsset.tokenTicker == "ZEC"
+                        !conflict && it.status == SUCCESS && it.destinationAsset.tokenTicker == "ZEC"
                     }?.executedAmountOut?.takeIf { it.signum() > 0 }?.toPlainString(),
                 )
             }.stateIn(
@@ -331,7 +336,7 @@ class SwapDetailVM(
                         R.string.private_estimated_output
                     }
                 )
-            REFUNDED -> stringRes(R.string.swapStatus_swapRefunded)
+            REFUNDED -> stringRes(R.string.swapAndPay_refundTitle)
             FAILED -> stringRes(R.string.swapStatus_swapFailed)
             null -> null
         }
@@ -354,7 +359,10 @@ class SwapDetailVM(
 private fun SwapData.conflictingRefund(incoming: TransactionSwapMetadata?): Boolean {
     val approved = incoming?.approvedRefundHash ?: return false
     val reported = status?.takeIf { it.depositAddress.address == incoming.depositAddress }?.refundHash()
-    return reported?.let { it != approved } ?: incoming.refundAddressConflict
+    return co.electriccoin.zcash.ui.common.repository.refundConflict(
+        approved, reported, incoming.refundAddressConflict, status?.status ?: incoming.status,
+        status?.refundedFormatted ?: data.refund
+    )
 }
 
 private fun SwapData.verifiedRefund(incoming: TransactionSwapMetadata?): String? {

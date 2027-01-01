@@ -51,10 +51,10 @@ data class SwapReportReferences(
     val transactionHashes: List<String> = emptyList(),
     val refundAddressHash: String? = null,
 ) {
-    internal fun conflictsWith(saved: SwapMetadataV3): Boolean {
-        val approved = saved.approvedRefundHash ?: return false
-        return refundAddressHash?.let { it != approved } ?: saved.refundAddressConflict
-    }
+    internal fun conflictsWith(saved: SwapMetadataV3, status: SwapStatus, amount: BigDecimal?) =
+        co.electriccoin.zcash.ui.common.repository.refundConflict(
+            saved.approvedRefundHash, refundAddressHash, saved.refundAddressConflict, status, amount
+        )
 }
 
 /**
@@ -289,7 +289,9 @@ class MetadataDataSourceImpl(
                                                     mode == SwapMode.EXACT_OUTPUT,
                                                 refund = effectiveRefund,
                                                 reportedIdHashes = references.transactionHashes,
-                                                refundAddressConflict = references.conflictsWith(it),
+                                                refundAddressConflict = references.conflictsWith(
+                                                    it, status, effectiveRefund
+                                                ),
                                                 providerUpdate = statusUpdatedAt?.toString() ?: it.providerUpdate,
                                                 amountOutFormatted = amountOutFormatted,
                                                 exactInput = if (

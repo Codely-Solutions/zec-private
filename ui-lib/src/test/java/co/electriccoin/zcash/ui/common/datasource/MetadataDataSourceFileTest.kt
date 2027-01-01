@@ -484,23 +484,27 @@ class MetadataDataSourceFileTest {
         assertEquals(deadline, record.originalDepositDeadlineMillis)
         assertEquals(BigDecimal("0.12345678"), record.originalMinimumDeposit)
         assertEquals("synthetic-hash", record.approvedRefundHash)
-        suspend fun refund(hash: String?, seconds: Long) = dataSource().updateSwap(
-            depositAddress = "deposit",
-            amountOutFormatted = BigDecimal.ONE,
-            status = SwapStatus.REFUNDED,
-            mode = SwapMode.FLEX_INPUT,
-            origin = input,
-            destination = output,
-            key = key,
-            statusUpdatedAt = record.lastUpdated.plusSeconds(seconds),
-            references = SwapReportReferences(refundAddressHash = hash),
-        )
+        suspend fun refund(hash: String?, seconds: Long, outcome: SwapStatus = SwapStatus.REFUNDED) =
+            dataSource().updateSwap(
+                depositAddress = "deposit",
+                amountOutFormatted = BigDecimal.ONE,
+                status = outcome,
+                refund = BigDecimal.ONE,
+                mode = SwapMode.FLEX_INPUT,
+                origin = input,
+                destination = output,
+                key = key,
+                statusUpdatedAt = record.lastUpdated.plusSeconds(seconds),
+                references = SwapReportReferences(refundAddressHash = hash),
+            )
         assertTrue(refund("different", 2))
         assertFalse(refund("synthetic-hash", 1))
         assertTrue(refund(null, 3))
         assertTrue(storedSwaps().swapIds.single().refundAddressConflict)
-        assertTrue(refund("synthetic-hash", 4))
+        assertTrue(refund("synthetic-hash", 4, SwapStatus.SUCCESS))
         assertFalse(storedSwaps().swapIds.single().refundAddressConflict)
+        assertTrue(refund("different", 5, SwapStatus.SUCCESS))
+        assertTrue(storedSwaps().swapIds.single().refundAddressConflict)
     }
 
     @Test
