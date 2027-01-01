@@ -114,7 +114,8 @@ class TransactionDetailVM(
         val ordinary = !metadata.incompleteRead && swap == null && metadata.swapMetadata == null
         return metadata.noteOwner?.takeIf {
             ordinary && it.accountUuid == transaction.accountUuid &&
-                transaction.id.txIdString() == transactionDetailArgs.transactionId && transaction.overview.awaitingDetails
+                transaction.id.txIdString() == transactionDetailArgs.transactionId &&
+                transaction.overview.awaitingDetails
         }
     }
 
