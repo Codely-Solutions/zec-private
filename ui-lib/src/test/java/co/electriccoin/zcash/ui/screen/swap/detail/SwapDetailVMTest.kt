@@ -465,6 +465,12 @@ class SwapDetailVMTest {
         details.emit(SwapQuoteStatusData(savedMetadata = saved(SwapStatus.SUCCESS)))
         runCurrent()
         assertEquals(stringRes(R.string.private_swap_saved_update), details.state().timestamp.title)
+        val saved = saved(SwapStatus.REFUNDED).copy(lastDatedReport = latest.statusUpdatedAt)
+        details.emit(SwapQuoteStatusData(savedMetadata = saved))
+        runCurrent()
+        val offline = details.state().timestamp
+        assertEquals(stringRes(R.string.private_swap_dated_report), offline.title)
+        assertEquals(updated.message, offline.message)
     }
 
     @Test

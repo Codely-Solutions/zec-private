@@ -379,12 +379,14 @@ private fun SwapData.minimumRow(incoming: TransactionSwapMetadata?): Transaction
 private fun SwapData.updateTimeRow(): TransactionDetailInfoRowState {
     val report = status
     val updated = report?.statusUpdatedAt
+    val savedReport = savedMetadata?.lastDatedReport
     val label = when {
         updated != null -> R.string.private_swap_provider_update
         report != null -> R.string.private_swap_quote_created
+        savedReport != null -> R.string.private_swap_dated_report
         else -> R.string.private_swap_saved_update
     }
-    val date = updated ?: report?.timestamp ?: savedMetadata?.lastUpdated
+    val date = updated ?: report?.timestamp ?: savedReport ?: savedMetadata?.lastUpdated
     return TransactionDetailInfoRowState(
         title = stringRes(label),
         message = date?.atZone(ZoneId.systemDefault())?.let { stringResByDateTime(it, true).withStyle() },

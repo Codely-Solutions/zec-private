@@ -104,7 +104,11 @@ internal fun IncomingSwapReviewScene(screen: String): Boolean {
                 outputDetail = empty,
                 maxSlippage = empty,
                 timestamp = TransactionDetailInfoRowState(
-                    stringRes(if (withIds) R.string.private_swap_provider_update else R.string.private_swap_saved_update),
+                    stringRes(when {
+                        withIds -> R.string.private_swap_provider_update
+                        completed -> R.string.private_swap_dated_report
+                        else -> R.string.private_swap_saved_update
+                    }),
                     stringRes("20 November 2026, 12:00").withStyle()
                 ),
                 message = if (underpaid) {

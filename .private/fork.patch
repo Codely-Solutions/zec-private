@@ -45387,7 +45387,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..ac5db0763 100644
+index 7b9af8bf7..8fadceb32 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -13 +13 @@
@@ -46239,7 +46239,7 @@ index 7b9af8bf7..ac5db0763 100644
 -    <string name="migrationTipUnavailable_message">Zodl debe terminar de sincronizar antes de planificar una migración. Inténtalo de nuevo en un momento.</string>
 +    <string name="migrationTipUnavailable_title">ZEC Private sigue sincronizando</string>
 +    <string name="migrationTipUnavailable_message">ZEC Private debe terminar de sincronizar antes de planificar una migración. Inténtalo de nuevo en un momento.</string>
-@@ -1337,0 +1418,31 @@
+@@ -1337,0 +1418,32 @@
 +    <string name="rejected_expired">Transacción rechazada: caducada</string>
 +    <string name="rejected_too_large">Transacción rechazada: demasiado grande</string>
 +    <string name="rejected_invalid">Transacción rechazada: no válida</string>
@@ -46266,7 +46266,8 @@ index 7b9af8bf7..ac5db0763 100644
 +    <string name="private_swap_saved_status">Estado guardado</string>
 +    <string name="private_swap_provider_update">Último cambio del proveedor</string>
 +    <string name="private_swap_quote_created">Cotización creada</string>
-+    <string name="private_swap_saved_update">Última actualización guardada</string>
++    <string name="private_swap_saved_update">Primer registro del intercambio</string>
++    <string name="private_swap_dated_report">Último informe con fecha del proveedor</string>
 +    <string name="private_swap_saved_output">Monto de destino guardado</string>
 +    <string name="private_swap_refresh_unavailable">No se puede actualizar el estado.</string>
 +    <string name="private_payout_checked">Consulta de la billetera del %1$s. El pago completo sigue sin confirmarse.</string>
@@ -46311,7 +46312,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..54dc65d02 100644
+index f41234151..951f26050 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -14 +14 @@
@@ -47427,7 +47428,7 @@ index f41234151..54dc65d02 100644
 +    <string name="migrationHome_expiredRange">Transfer %1$s expired</string>
 +    <string name="migrationHome_expired">A migration plan needs review</string>
 +    <string name="migrationHome_ready">Transfer %1$d is ready to send</string>
-@@ -1629,0 +1445,35 @@ Your vote can no longer be submitted.</string>
+@@ -1629,0 +1445,36 @@ Your vote can no longer be submitted.</string>
 +    <string name="private_refresh_swap">Refresh status</string>
 +    <string name="private_original_deposit_deadline">Original deposit deadline</string>
 +    <string name="private_original_minimum">Original minimum deposit</string>
@@ -47436,7 +47437,8 @@ index f41234151..54dc65d02 100644
 +    <string name="private_swap_saved_status">Saved status</string>
 +    <string name="private_swap_provider_update">Last provider update</string>
 +    <string name="private_swap_quote_created">Quote created</string>
-+    <string name="private_swap_saved_update">Last saved update</string>
++    <string name="private_swap_saved_update">Swap first saved</string>
++    <string name="private_swap_dated_report">Last dated provider report</string>
 +    <string name="private_swap_saved_output">Saved output</string>
 +    <string name="private_swap_refresh_unavailable">Status refresh unavailable.</string>
 +    <string name="private_payout_checked">Wallet checked %1$s. Full payment still unconfirmed.</string>
@@ -56394,7 +56396,7 @@ index 000000000..3f33ebd02
 +    private fun SwapAsset.foundationId() = AssetId("mainnet:${blockchain.chainTicker}", assetId)
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/metadata/MetadataV3.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/metadata/MetadataV3.kt
-index 6e2aa5e3f..5ee0ccf84 100644
+index 6e2aa5e3f..4b3249682 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/metadata/MetadataV3.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/metadata/MetadataV3.kt
 @@ -6,0 +7,3 @@ import cash.z.ecc.android.sdk.model.Zatoshi
@@ -56447,16 +56449,17 @@ index 6e2aa5e3f..5ee0ccf84 100644
 +    val approvedDestination: ApprovedSwapAsset? = null,
 +    // Keep provider precision. lastUpdated belongs to the original quote and metadata merge.
 +    val providerUpdate: String? = null,
-@@ -135,0 +178,22 @@ data class SwapMetadataV3(
+@@ -135,0 +178,23 @@ data class SwapMetadataV3(
 +
-+    internal fun newerThan(incoming: Instant?): Boolean {
-+        if (incoming == null || providerUpdate == null) return false
-+        return try {
-+            Instant.parse(providerUpdate) > incoming
++    internal val lastDatedReport: Instant?
++        get() = try {
++            providerUpdate?.let(Instant::parse)
 +        } catch (_: java.time.format.DateTimeParseException) {
-+            false
++            null
 +        }
-+    }
++
++    internal fun newerThan(incoming: Instant?): Boolean =
++        incoming != null && lastDatedReport?.isAfter(incoming) == true
 +
 +    // Fresh exact-output reports can correct older clients' unverified Paid label.
 +    internal fun blocksStaleReport(next: SwapStatus, mode: SwapMode, unconfirmed: Boolean): Boolean {
@@ -61198,7 +61201,7 @@ index f9a562c53..003b0b875 100644
 -    val error: Exception? = null
 -)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
-index a4216cc0a..6ef65972e 100644
+index a4216cc0a..60d51b17a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
 @@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.common.repository
@@ -61866,7 +61869,7 @@ index a4216cc0a..6ef65972e 100644
 @@ -456 +603 @@ data class TransactionSwapMetadata(
 -    val status: SwapStatus,
 +    val recordedStatus: SwapStatus?,
-@@ -458 +605,77 @@ data class TransactionSwapMetadata(
+@@ -458 +605,79 @@ data class TransactionSwapMetadata(
 -)
 +    val fundingNotSubmitted: Boolean = false,
 +    val hasFundingReservation: Boolean = false,
@@ -61881,6 +61884,7 @@ index a4216cc0a..6ef65972e 100644
 +    val approvedRecipientHash: String? = null,
 +    val unverifiedPayment: Boolean = false,
 +    val payoutUnconfirmed: Boolean = false,
++    val lastDatedReport: Instant? = null,
 +) {
 +    // Recheck a legacy report only when the user opens its details.
 +    internal val needsBackgroundRefresh get() = !unverifiedPayment && !status.isTerminal
@@ -61928,6 +61932,7 @@ index a4216cc0a..6ef65972e 100644
 +        recordedStatus = status.takeUnless { unchecked },
 +        unverifiedPayment = unchecked,
 +        payoutUnconfirmed = payoutUnconfirmed && status == SwapStatus.PROCESSING,
++        lastDatedReport = lastDatedReport,
 +        amountOutFormatted = amountOutFormatted ?: BigDecimal(0),
 +        provider = provider,
 +        totalFees = totalFees,
@@ -99162,7 +99167,7 @@ index 22fac8c3b..54b7a4a2c 100644
 +    val showExchangePreview get() = showLiveDetails && !status.status.quoteInDetails(message)
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
-index a874453ef..8f5c7d921 100644
+index a874453ef..7c9d8bd1b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 @@ -3,0 +4 @@ import androidx.lifecycle.ViewModel
@@ -99482,7 +99487,7 @@ index a874453ef..8f5c7d921 100644
 +            null -> null
 +        }
 +
-@@ -220 +338,91 @@ class SwapDetailVM(
+@@ -220 +338,93 @@ class SwapDetailVM(
 -    private fun onCopyDepositAddressClick() = copyToClipboard(args.depositAddress)
 +    internal var captureDetailVisit: HistoryVisit? = null
 +
@@ -99528,12 +99533,14 @@ index a874453ef..8f5c7d921 100644
 +private fun SwapData.updateTimeRow(): TransactionDetailInfoRowState {
 +    val report = status
 +    val updated = report?.statusUpdatedAt
++    val savedReport = savedMetadata?.lastDatedReport
 +    val label = when {
 +        updated != null -> R.string.private_swap_provider_update
 +        report != null -> R.string.private_swap_quote_created
++        savedReport != null -> R.string.private_swap_dated_report
 +        else -> R.string.private_swap_saved_update
 +    }
-+    val date = updated ?: report?.timestamp ?: savedMetadata?.lastUpdated
++    val date = updated ?: report?.timestamp ?: savedReport ?: savedMetadata?.lastUpdated
 +    return TransactionDetailInfoRowState(
 +        title = stringRes(label),
 +        message = date?.atZone(ZoneId.systemDefault())?.let { stringResByDateTime(it, true).withStyle() },
@@ -99575,7 +99582,7 @@ index a874453ef..8f5c7d921 100644
 +    else -> (status?.amountOutFormatted ?: savedMetadata?.amountOutFormatted?.takeIf { it.signum() > 0 })
 +        ?.let { stringResByNumber(it) }
 +}
-@@ -222 +430,8 @@ class SwapDetailVM(
+@@ -222 +432,8 @@ class SwapDetailVM(
 -    private fun onCopyRecipientAddressClick(recipient: String) = copyToClipboard(recipient)
 +private fun SwapData.refundRow(): TransactionDetailInfoRowState? {
 +    val amount = data.refund
@@ -118479,7 +118486,7 @@ index 000000000..9275c830d
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt
-index aa5a81f8c..97fcc3209 100644
+index aa5a81f8c..3a7d43adb 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt
 @@ -5,0 +6 @@ import co.electriccoin.zcash.ui.common.model.SimpleSwapAsset
@@ -118554,7 +118561,7 @@ index aa5a81f8c..97fcc3209 100644
 +            ))
 @@ -263 +273,0 @@ class MetadataDataSourceFileTest {
 -            simpleSwapAssetProvider = simpleSwapAssetProvider,
-@@ -280,2 +290,75 @@ class MetadataDataSourceFileTest {
+@@ -280,2 +290,77 @@ class MetadataDataSourceFileTest {
 -    private suspend fun markSwap(dataSource: MetadataDataSourceImpl, provider: String, mode: SwapMode) =
 -        dataSource.markTxAsSwap(
 +    @Test
@@ -118614,6 +118621,8 @@ index aa5a81f8c..97fcc3209 100644
 +        assertTrue(report(later.plusSeconds(1), BigDecimal.ZERO))
 +        val saved = storedSwaps().swapIds.single()
 +        assertEquals(initial, saved.lastUpdated)
++        assertEquals(later.plusSeconds(1), saved.lastDatedReport)
++        assertNull(saved.copy(providerUpdate = "unknown").lastDatedReport)
 +        assertEquals(BigDecimal.ZERO, saved.refund)
 +        assertEquals(listOf(BigDecimal.TEN, BigDecimal.TEN, BigDecimal.ONE, BigDecimal.ZERO), delivered)
 +    }
@@ -118632,12 +118641,12 @@ index aa5a81f8c..97fcc3209 100644
 +        val refund = BigDecimal("0.1")
 +        val delivered = mutableListOf<BigDecimal?>()
 +        suspend fun report(status: SwapStatus, amount: String, returned: BigDecimal?) = source.updateSwap(
-@@ -283 +366,3 @@ class MetadataDataSourceFileTest {
+@@ -283 +368,3 @@ class MetadataDataSourceFileTest {
 -            provider = provider,
 +            amountOutFormatted = BigDecimal(amount),
 +            status = status,
 +            mode = SwapMode.EXACT_OUTPUT,
-@@ -286,3 +371,27 @@ class MetadataDataSourceFileTest {
+@@ -286,3 +373,27 @@ class MetadataDataSourceFileTest {
 -            totalFees = Zatoshi(1),
 -            totalFeesUsd = BigDecimal.ONE,
 -            mode = mode,
@@ -118668,7 +118677,7 @@ index aa5a81f8c..97fcc3209 100644
 +        markSwap(source, "near", SwapMode.EXACT_OUTPUT)
 +        source.updateSwap(
 +            depositAddress = "deposit",
-@@ -290 +399,20 @@ class MetadataDataSourceFileTest {
+@@ -290 +401,20 @@ class MetadataDataSourceFileTest {
 -            status = SwapStatus.PENDING,
 +            status = SwapStatus.PROCESSING,
 +            mode = SwapMode.EXACT_INPUT,
@@ -118690,7 +118699,7 @@ index aa5a81f8c..97fcc3209 100644
 +            mode = SwapMode.EXACT_INPUT,
 +            origin = swapAsset("zec", "zec"),
 +            destination = swapAsset("usdc", "near"),
-@@ -292,0 +421,99 @@ class MetadataDataSourceFileTest {
+@@ -292,0 +423,99 @@ class MetadataDataSourceFileTest {
 +        val restored = storedSwaps().swapIds.single()
 +        assertFalse(restored.payoutUnconfirmed)
 +        assertEquals("recipient-hash", restored.approvedRecipientHash)
@@ -155006,10 +155015,10 @@ index 000000000..42a2acd64
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
 new file mode 100644
-index 000000000..37a6c379d
+index 000000000..79a228e58
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
-@@ -0,0 +1,745 @@
+@@ -0,0 +1,751 @@
 +package co.electriccoin.zcash.ui.screen.swap.detail
 +
 +import androidx.lifecycle.viewModelScope
@@ -155477,6 +155486,12 @@ index 000000000..37a6c379d
 +        details.emit(SwapQuoteStatusData(savedMetadata = saved(SwapStatus.SUCCESS)))
 +        runCurrent()
 +        assertEquals(stringRes(R.string.private_swap_saved_update), details.state().timestamp.title)
++        val saved = saved(SwapStatus.REFUNDED).copy(lastDatedReport = latest.statusUpdatedAt)
++        details.emit(SwapQuoteStatusData(savedMetadata = saved))
++        runCurrent()
++        val offline = details.state().timestamp
++        assertEquals(stringRes(R.string.private_swap_dated_report), offline.title)
++        assertEquals(updated.message, offline.message)
 +    }
 +
 +    @Test

@@ -344,6 +344,8 @@ class MetadataDataSourceFileTest {
         assertTrue(report(later.plusSeconds(1), BigDecimal.ZERO))
         val saved = storedSwaps().swapIds.single()
         assertEquals(initial, saved.lastUpdated)
+        assertEquals(later.plusSeconds(1), saved.lastDatedReport)
+        assertNull(saved.copy(providerUpdate = "unknown").lastDatedReport)
         assertEquals(BigDecimal.ZERO, saved.refund)
         assertEquals(listOf(BigDecimal.TEN, BigDecimal.TEN, BigDecimal.ONE, BigDecimal.ZERO), delivered)
     }

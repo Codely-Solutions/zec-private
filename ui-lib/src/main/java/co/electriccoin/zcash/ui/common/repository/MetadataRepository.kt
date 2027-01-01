@@ -615,6 +615,7 @@ data class TransactionSwapMetadata(
     val approvedRecipientHash: String? = null,
     val unverifiedPayment: Boolean = false,
     val payoutUnconfirmed: Boolean = false,
+    val lastDatedReport: Instant? = null,
 ) {
     // Recheck a legacy report only when the user opens its details.
     internal val needsBackgroundRefresh get() = !unverifiedPayment && !status.isTerminal
@@ -662,6 +663,7 @@ internal fun SwapMetadataV3.toBusinessObject(
         recordedStatus = status.takeUnless { unchecked },
         unverifiedPayment = unchecked,
         payoutUnconfirmed = payoutUnconfirmed && status == SwapStatus.PROCESSING,
+        lastDatedReport = lastDatedReport,
         amountOutFormatted = amountOutFormatted ?: BigDecimal(0),
         provider = provider,
         totalFees = totalFees,

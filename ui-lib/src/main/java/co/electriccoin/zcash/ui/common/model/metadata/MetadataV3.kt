@@ -176,14 +176,15 @@ data class SwapMetadataV3(
     @Transient
     val totalFeesUsd: BigDecimal = checkNotNull(totalFeesUsdInternal ?: totalUSDFeesInternal)
 
-    internal fun newerThan(incoming: Instant?): Boolean {
-        if (incoming == null || providerUpdate == null) return false
-        return try {
-            Instant.parse(providerUpdate) > incoming
+    internal val lastDatedReport: Instant?
+        get() = try {
+            providerUpdate?.let(Instant::parse)
         } catch (_: java.time.format.DateTimeParseException) {
-            false
+            null
         }
-    }
+
+    internal fun newerThan(incoming: Instant?): Boolean =
+        incoming != null && lastDatedReport?.isAfter(incoming) == true
 
     // Fresh exact-output reports can correct older clients' unverified Paid label.
     internal fun blocksStaleReport(next: SwapStatus, mode: SwapMode, unconfirmed: Boolean): Boolean {

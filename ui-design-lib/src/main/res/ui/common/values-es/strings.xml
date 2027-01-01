@@ -1441,7 +1441,8 @@
     <string name="private_swap_saved_status">Estado guardado</string>
     <string name="private_swap_provider_update">Último cambio del proveedor</string>
     <string name="private_swap_quote_created">Cotización creada</string>
-    <string name="private_swap_saved_update">Última actualización guardada</string>
+    <string name="private_swap_saved_update">Primer registro del intercambio</string>
+    <string name="private_swap_dated_report">Último informe con fecha del proveedor</string>
     <string name="private_swap_saved_output">Monto de destino guardado</string>
     <string name="private_swap_refresh_unavailable">No se puede actualizar el estado.</string>
     <string name="private_payout_checked">Consulta de la billetera del %1$s. El pago completo sigue sin confirmarse.</string>
