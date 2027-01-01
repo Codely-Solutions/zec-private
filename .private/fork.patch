@@ -100975,7 +100975,7 @@ index 22fac8c3b..54b7a4a2c 100644
 +    val showExchangePreview get() = showLiveDetails && !status.status.quoteInDetails(message)
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
-index a874453ef..39fa25250 100644
+index a874453ef..67a069e96 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 @@ -3,0 +4 @@ import androidx.lifecycle.ViewModel
@@ -101005,15 +101005,17 @@ index a874453ef..39fa25250 100644
 @@ -40 +53 @@ import kotlinx.coroutines.flow.stateIn
 -import java.time.ZoneId
 +import kotlinx.coroutines.isActive
-@@ -53,0 +67,7 @@ class SwapDetailVM(
+@@ -53,0 +67,9 @@ class SwapDetailVM(
 +                val hasDetails = swapData.status != null || swapData.savedMetadata != null
 +                val incoming = swapData.savedMetadata?.takeIf {
 +                    it.destination is ZecSimpleSwapAsset && !it.hasFundingReservation &&
 +                        it.depositAddress == args.depositAddress
 +                }
 +                val conflict = swapData.conflictingRefund(incoming)
++                val refreshable = conflict || swapData.data.hasIdleRefund(args.depositAddress) ||
++                    getSwapMessage.canRefreshReport(swapData.status, swapData.savedWarning(args.depositAddress))
 +                val conflictSupport = if (conflict) getSwapMessage.supportButton(supportAction()) else null
-@@ -65,3 +85,10 @@ class SwapDetailVM(
+@@ -65,3 +87,10 @@ class SwapDetailVM(
 -                            title = stringRes(R.string.swapAndPay_status),
 -                            status = swapData.status?.status,
 -                            mode = SWAP_INTO_ZEC
@@ -101027,15 +101029,15 @@ index a874453ef..39fa25250 100644
 +                            status = swapData.status?.status ?: swapData.savedMetadata?.status,
 +                            mode = if (swapData.isOutgoingAttempt()) Mode.SWAP_FROM_ZEC else Mode.SWAP_INTO_ZEC,
 +                            pendingLabel = swapData.savedPendingLabel(),
-@@ -69 +96 @@ class SwapDetailVM(
+@@ -69 +98 @@ class SwapDetailVM(
 -                    depositTo =
 +                    depositTo = incoming?.let { saved ->
-@@ -71,2 +98,2 @@ class SwapDetailVM(
+@@ -71,2 +100,2 @@ class SwapDetailVM(
 -                            title = stringRes(R.string.swapToZec_depositTo),
 -                            message = stringResByAddress(args.depositAddress),
 +                            title = stringRes(R.string.private_past_deposit),
 +                            message = stringResByAddress(saved.depositAddress, Ellipsize.NONE),
-@@ -74,2 +101,29 @@ class SwapDetailVM(
+@@ -74,2 +103,26 @@ class SwapDetailVM(
 -                            onClick = ::onCopyDepositAddressClick
 -                        ),
 +                            onClick = copyDisplayed(saved.depositAddress),
@@ -101056,10 +101058,7 @@ index a874453ef..39fa25250 100644
 +                            onClick = copyDisplayed(address),
 +                        )
 +                    },
-+                    refresh = if (swapData.error == null &&
-+                        (getSwapMessage.canRefreshReport(swapData.status, swapData.savedWarning(args.depositAddress)) ||
-+                            swapData.data.hasIdleRefund(args.depositAddress) || conflict)
-+                    ) {
++                    refresh = if (swapData.error == null && refreshable) {
 +                        ButtonState(
 +                            text = stringRes(R.string.private_refresh_swap),
 +                            isEnabled = !swapData.data.checkingPayout,
@@ -101067,10 +101066,10 @@ index a874453ef..39fa25250 100644
 +                            onClick = { swapData.handle.requestReload() },
 +                        )
 +                    } else null,
-@@ -77 +131 @@ class SwapDetailVM(
+@@ -77 +130 @@ class SwapDetailVM(
 -                    totalFees = createTotalFeesState(swapData),
 +                    outputDetail = createOutputDetail(swapData),
-@@ -79,20 +133,24 @@ class SwapDetailVM(
+@@ -79,20 +132,24 @@ class SwapDetailVM(
 -                    timestamp =
 -                        TransactionDetailInfoRowState(
 -                            title = stringRes(R.string.transactionHistory_timestamp),
@@ -101115,7 +101114,7 @@ index a874453ef..39fa25250 100644
 +                    primaryButton = if (conflict && swapData.error == null) {
 +                        conflictSupport
 +                    } else createPrimaryButtonState(swapData, swapData.error),
-@@ -99,0 +158,24 @@ class SwapDetailVM(
+@@ -99,0 +157,24 @@ class SwapDetailVM(
 +                    showLiveDetails = swapData.status != null || !hasDetails && swapData.error == null,
 +                    explorerLinks = swapData.status?.let { status ->
 +                        val testnet = co.electriccoin.zcash.ui.common.model.VersionInfo.NETWORK ==
@@ -101140,10 +101139,10 @@ index a874453ef..39fa25250 100644
 +                    donationBasisZec = swapData.status?.takeIf {
 +                        !conflict && it.status == SUCCESS && it.destinationAsset.tokenTicker == "ZEC"
 +                    }?.executedAmountOut?.takeIf { it.signum() > 0 }?.toPlainString(),
-@@ -103 +185 @@ class SwapDetailVM(
+@@ -103 +184 @@ class SwapDetailVM(
 -                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 +                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, kotlin.time.Duration.ZERO),
-@@ -107,2 +189,12 @@ class SwapDetailVM(
+@@ -107,2 +188,12 @@ class SwapDetailVM(
 -    private fun onContactSupport(depositAddress: String) {
 -        navigationRouter.forward(SwapSupportArgs(depositAddress))
 +    private fun supportAction(): () -> Unit = object : () -> Unit {
@@ -101158,7 +101157,7 @@ index a874453ef..39fa25250 100644
 +                NavigationCommand.Forward(listOf(SwapSupportArgs(args.depositAddress)))
 +            }
 +        }
-@@ -111,18 +203,17 @@ class SwapDetailVM(
+@@ -111,18 +202,17 @@ class SwapDetailVM(
 -    private fun createTotalFeesState(swapData: SwapData): TransactionDetailInfoRowState =
 -        TransactionDetailInfoRowState(
 -            title = stringRes(R.string.swapAndPay_totalFees),
@@ -101194,15 +101193,15 @@ index a874453ef..39fa25250 100644
 +            } else {
 +                null
 +            }
-@@ -129,0 +221 @@ class SwapDetailVM(
+@@ -129,0 +220 @@ class SwapDetailVM(
 +    }
-@@ -132,4 +224 @@ class SwapDetailVM(
+@@ -132,4 +223 @@ class SwapDetailVM(
 -        val destinationAddress =
 -            swapData.status
 -                ?.destinationAddress
 -                ?.address
 +        val destinationAddress = swapData.data.recipientAddress
-@@ -138,8 +227,3 @@ class SwapDetailVM(
+@@ -138,8 +226,3 @@ class SwapDetailVM(
 -            message = destinationAddress?.let { stringResByAddress(it) },
 -            trailingIcon = R.drawable.ic_transaction_detail_info_copy,
 -            onClick =
@@ -101214,7 +101213,7 @@ index a874453ef..39fa25250 100644
 +            message = destinationAddress?.let { stringResByAddress(it, Ellipsize.NONE) },
 +            trailingIcon = destinationAddress?.let { R.drawable.ic_transaction_detail_info_copy },
 +            onClick = destinationAddress?.let { address -> copyDisplayed(address) }
-@@ -164,0 +249,10 @@ class SwapDetailVM(
+@@ -164,0 +248,10 @@ class SwapDetailVM(
 +    private fun offlineSupport(data: SwapData): ButtonState? {
 +        val live = data.status
 +        val saved = data.savedMetadata?.takeIf {
@@ -101225,7 +101224,7 @@ index a874453ef..39fa25250 100644
 +        return getSwapMessage.savedButton(saved.status, live, saved.payoutUnconfirmed, supportAction())
 +    }
 +
-@@ -168,0 +263,15 @@ class SwapDetailVM(
+@@ -168,0 +262,15 @@ class SwapDetailVM(
 +        if (swapData.error != null && (swapData.status != null || swapData.savedMetadata != null)) {
 +            return ButtonState(
 +                text = stringRes(
@@ -101241,15 +101240,15 @@ index a874453ef..39fa25250 100644
 +                style = ButtonStyle.SECONDARY,
 +            )
 +        }
-@@ -170,2 +279,2 @@ class SwapDetailVM(
+@@ -170,2 +278,2 @@ class SwapDetailVM(
 -            getSwapMessage.getButton(swapData.status) {
 -                onContactSupport(it)
 +            swapData.status?.takeIf { it.depositAddress.address == args.depositAddress }?.let {
 +                getSwapMessage.getButton(it, supportAction())
-@@ -179 +288 @@ class SwapDetailVM(
+@@ -179 +287 @@ class SwapDetailVM(
 -                return mapper.createTransactionDetailErrorButtonState(
 +                mapper.createTransactionDetailErrorButtonState(
-@@ -193,15 +302,3 @@ class SwapDetailVM(
+@@ -193,15 +301,3 @@ class SwapDetailVM(
 -            title =
 -                when (swapData.status?.status) {
 -                    EXPIRED -> stringRes(R.string.swapStatus_swapExpired)
@@ -101268,7 +101267,7 @@ index a874453ef..39fa25250 100644
 +            title = createHeaderTitle(swapData),
 +            ticker = swapData.headlineTicker(),
 +            amount = swapData.headlineAmount(),
-@@ -212,3 +309,8 @@ class SwapDetailVM(
+@@ -212,3 +308,8 @@ class SwapDetailVM(
 -                        ?.tokenIcon ?: loadingImageRes(),
 -                    imageRes(R.drawable.ic_transaction_received),
 -                    imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_zec),
@@ -101280,7 +101279,7 @@ index a874453ef..39fa25250 100644
 +                    }),
 +                    swapData.status?.destinationAsset?.tokenIcon ?: swapData.savedMetadata?.destination?.tokenIcon
 +                        ?: imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_zec),
-@@ -217,0 +320,24 @@ class SwapDetailVM(
+@@ -217,0 +319,24 @@ class SwapDetailVM(
 +    private fun createHeaderTitle(swapData: SwapData): StringResource? =
 +        when (swapData.status?.status ?: swapData.savedMetadata?.status) {
 +            EXPIRED -> stringRes(R.string.swapStatus_swapExpired)
@@ -101305,7 +101304,7 @@ index a874453ef..39fa25250 100644
 +            null -> null
 +        }
 +
-@@ -220 +346,102 @@ class SwapDetailVM(
+@@ -220 +345,102 @@ class SwapDetailVM(
 -    private fun onCopyDepositAddressClick() = copyToClipboard(args.depositAddress)
 +    internal var captureDetailVisit: HistoryVisit? = null
 +
@@ -101409,7 +101408,7 @@ index a874453ef..39fa25250 100644
 +    else -> (status?.amountOutFormatted ?: savedMetadata?.amountOutFormatted?.takeIf { it.signum() > 0 })
 +        ?.let { stringResByNumber(it) }
 +}
-@@ -222 +449,8 @@ class SwapDetailVM(
+@@ -222 +448,8 @@ class SwapDetailVM(
 -    private fun onCopyRecipientAddressClick(recipient: String) = copyToClipboard(recipient)
 +private fun SwapData.refundRow(): TransactionDetailInfoRowState? {
 +    val amount = data.refund
@@ -157448,10 +157447,10 @@ index 000000000..42a2acd64
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
 new file mode 100644
-index 000000000..1c1073d85
+index 000000000..13ac7c95b
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
-@@ -0,0 +1,803 @@
+@@ -0,0 +1,809 @@
 +package co.electriccoin.zcash.ui.screen.swap.detail
 +
 +import androidx.lifecycle.viewModelScope
@@ -157520,8 +157519,8 @@ index 000000000..1c1073d85
 +import kotlin.test.assertNull
 +
 +@OptIn(ExperimentalCoroutinesApi::class)
-+class SwapDetailVMTest {
-+    private val harnesses = mutableListOf<Harness>()
++internal abstract class SwapDetailFixture {
++    private val harnesses = mutableListOf<SwapReceiptHarness>()
 +
 +    @BeforeTest
 +    fun setUp() {
@@ -157533,72 +157532,35 @@ index 000000000..1c1073d85
 +
 +    @AfterTest
 +    fun tearDown() {
-+        harnesses.forEach(Harness::close)
++        harnesses.forEach(SwapReceiptHarness::close)
 +        harnesses.clear()
 +        unmockkObject(FiatCurrency.USD)
 +        Dispatchers.resetMain()
 +    }
 +
-+    @Test
-+    fun pendingSavedSwapSurvivesTheFirstStatusFailure() = runTest {
-+        val saved = saved(SwapStatus.PENDING)
-+        val harness = harness(SwapQuoteStatusData(isLoading = false, error = unavailable(), savedMetadata = saved))
-+
-+        assertSaved(harness.state(), saved)
-+        assertEquals(stringRes(R.string.swapAndPay_status_pendingDeposit), harness.state().transactionHeader.title)
-+        assertNotNull(harness.state().infoFooter)
-+        assertNeutralRetry(harness)
-+    }
-+
-+    @Test
-+    fun originalDeadlineSurvivesAnOutageAndNeverComesFromAProviderRefresh() = runTest {
-+        val deadline = Instant.ofEpochMilli(1800000123456L)
-+        val incoming = saved(SwapStatus.INCOMPLETE_DEPOSIT).copy(originalDepositDeadline = deadline)
-+        val harness = harness(SwapQuoteStatusData(isLoading = false, error = unavailable(), savedMetadata = incoming))
-+        val expected = StringResource.ByDeadline(deadline.atZone(java.time.ZoneId.systemDefault())).withStyle()
-+        assertEquals(expected, harness.state().originalDeadline?.message)
-+        val live = SwapQuoteStatusData(isLoading = false, savedMetadata = incoming, status = status(SwapStatus.PENDING))
-+        harness.emit(live)
-+        runCurrent()
-+        assertEquals(expected, harness.state().originalDeadline?.message)
-+        for (other in listOf(
-+            incoming.copy(originalDepositDeadline = null),
-+            incoming.copy(depositAddress = "other"),
-+            incoming.copy(hasFundingReservation = true),
-+        )) {
-+            harness.emit(live.copy(savedMetadata = other))
-+            runCurrent()
-+            assertNull(harness.state().originalDeadline)
++    protected fun TestScope.harness(initial: SwapQuoteStatusData): SwapReceiptHarness {
++        var requests = 0
++        val reload = mockk<ReloadHandle> {
++            every { requestReload() } answers { requests += 1 }
 +        }
++        val upstream = MutableStateFlow(SwapData(initial, reload))
++        val source = mockk<GetReloadableSwapQuoteUseCase> {
++            every { observe(DEPOSIT) } returns upstream
++        }
++        val router = mockk<NavigationRouter>(relaxed = true)
++        val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
++        val vm = SwapDetailVM(
++            source, SwapDetailArgs(DEPOSIT), router, clipboard,
++            CommonTransactionDetailMapper(), SwapSupportMapper()
++        )
++        vm.captureDetailVisit = { "detail" to { true } }
++        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
++        return SwapReceiptHarness(vm, upstream, reload, router, collector, clipboard) { requests }.also(harnesses::add)
 +    }
++}
 +
-+    @Test
-+    fun changedMinimumCannotSuggestAWrongShortfall() = runTest {
-+        val saved = saved(SwapStatus.INCOMPLETE_DEPOSIT).copy(originalMinimumDeposit = BigDecimal("0.98"))
-+        val offline = SwapQuoteStatusData(isLoading = false, savedMetadata = saved, error = unavailable())
-+        val harness = harness(offline)
-+        assertFalse(harness.state().showExchangePreview)
-+        assertNotNull(harness.state().outputDetail.message)
-+        assertEquals(stringRes(R.string.private_swap_saved_output), harness.state().outputDetail.title)
-+        val original = assertNotNull(harness.state().minimumDeposit)
-+        assertEquals(stringRes(R.string.private_original_minimum), original.title)
-+        val report = status(SwapStatus.INCOMPLETE_DEPOSIT)
-+        val live = offline.copy(status = report, error = null)
-+        harness.emit(live)
-+        runCurrent()
-+        val conflict = harness.state()
-+        assertFalse(conflict.showExchangePreview)
-+        assertTrue(conflict.showQuoteInDetails)
-+        assertEquals(stringRes(R.string.private_quoted_output), conflict.outputDetail.title)
-+        assertEquals(original.message, conflict.minimumDeposit?.message)
-+        assertEquals(styledStringResource(R.string.private_deposit_minimum_conflict), conflict.message?.text)
-+        assertNotNull(conflict.refresh)
-+        harness.emit(live.copy(savedMetadata = saved.copy(originalMinimumDeposit = BigDecimal("0.9900"))))
-+        runCurrent()
-+        val verified = assertNotNull(harness.state().message)
-+        assertTrue(verified.text != verified.visibleText(balancesAvailable = false))
-+    }
-+
++@OptIn(ExperimentalCoroutinesApi::class)
++internal class SwapDetailRefundTest : SwapDetailFixture() {
 +    @Test
 +    fun partialRefundConflictOnSuccessCanBeCheckedAndCorrected() = runTest {
 +        val saved = saved(SwapStatus.SUCCESS).copy(approvedRefundHash = paymentRecipientHash("approved"))
@@ -157675,6 +157637,69 @@ index 000000000..1c1073d85
 +            copy()
 +        }
 +        verify(exactly = 1) { harness.clipboard(original) }
++    }
++}
++
++@OptIn(ExperimentalCoroutinesApi::class)
++internal class SwapDetailVMTest : SwapDetailFixture() {
++    @Test
++    fun pendingSavedSwapSurvivesTheFirstStatusFailure() = runTest {
++        val saved = saved(SwapStatus.PENDING)
++        val harness = harness(SwapQuoteStatusData(isLoading = false, error = unavailable(), savedMetadata = saved))
++
++        assertSaved(harness.state(), saved)
++        assertEquals(stringRes(R.string.swapAndPay_status_pendingDeposit), harness.state().transactionHeader.title)
++        assertNotNull(harness.state().infoFooter)
++        assertNeutralRetry(harness)
++    }
++
++    @Test
++    fun originalDeadlineSurvivesAnOutageAndNeverComesFromAProviderRefresh() = runTest {
++        val deadline = Instant.ofEpochMilli(1800000123456L)
++        val incoming = saved(SwapStatus.INCOMPLETE_DEPOSIT).copy(originalDepositDeadline = deadline)
++        val harness = harness(SwapQuoteStatusData(isLoading = false, error = unavailable(), savedMetadata = incoming))
++        val expected = StringResource.ByDeadline(deadline.atZone(java.time.ZoneId.systemDefault())).withStyle()
++        assertEquals(expected, harness.state().originalDeadline?.message)
++        val live = SwapQuoteStatusData(isLoading = false, savedMetadata = incoming, status = status(SwapStatus.PENDING))
++        harness.emit(live)
++        runCurrent()
++        assertEquals(expected, harness.state().originalDeadline?.message)
++        for (other in listOf(
++            incoming.copy(originalDepositDeadline = null),
++            incoming.copy(depositAddress = "other"),
++            incoming.copy(hasFundingReservation = true),
++        )) {
++            harness.emit(live.copy(savedMetadata = other))
++            runCurrent()
++            assertNull(harness.state().originalDeadline)
++        }
++    }
++
++    @Test
++    fun changedMinimumCannotSuggestAWrongShortfall() = runTest {
++        val saved = saved(SwapStatus.INCOMPLETE_DEPOSIT).copy(originalMinimumDeposit = BigDecimal("0.98"))
++        val offline = SwapQuoteStatusData(isLoading = false, savedMetadata = saved, error = unavailable())
++        val harness = harness(offline)
++        assertFalse(harness.state().showExchangePreview)
++        assertNotNull(harness.state().outputDetail.message)
++        assertEquals(stringRes(R.string.private_swap_saved_output), harness.state().outputDetail.title)
++        val original = assertNotNull(harness.state().minimumDeposit)
++        assertEquals(stringRes(R.string.private_original_minimum), original.title)
++        val report = status(SwapStatus.INCOMPLETE_DEPOSIT)
++        val live = offline.copy(status = report, error = null)
++        harness.emit(live)
++        runCurrent()
++        val conflict = harness.state()
++        assertFalse(conflict.showExchangePreview)
++        assertTrue(conflict.showQuoteInDetails)
++        assertEquals(stringRes(R.string.private_quoted_output), conflict.outputDetail.title)
++        assertEquals(original.message, conflict.minimumDeposit?.message)
++        assertEquals(styledStringResource(R.string.private_deposit_minimum_conflict), conflict.message?.text)
++        assertNotNull(conflict.refresh)
++        harness.emit(live.copy(savedMetadata = saved.copy(originalMinimumDeposit = BigDecimal("0.9900"))))
++        runCurrent()
++        val verified = assertNotNull(harness.state().message)
++        assertTrue(verified.text != verified.visibleText(balancesAvailable = false))
 +    }
 +
 +    @Test
@@ -158150,32 +158175,12 @@ index 000000000..1c1073d85
 +        assertNull(state.errorFooter, assetId)
 +    }
 +
-+    private fun assertNeutralRetry(harness: Harness) {
++    private fun assertNeutralRetry(harness: SwapReceiptHarness) {
 +        assertNotEquals(ButtonStyle.DESTRUCTIVE1, assertNotNull(harness.state().primaryButton).style)
-+    }
-+
-+    private fun TestScope.harness(initial: SwapQuoteStatusData): Harness {
-+        var requests = 0
-+        val reload = mockk<ReloadHandle> {
-+            every { requestReload() } answers { requests += 1 }
-+        }
-+        val upstream = MutableStateFlow(SwapData(initial, reload))
-+        val source = mockk<GetReloadableSwapQuoteUseCase> {
-+            every { observe(DEPOSIT) } returns upstream
-+        }
-+        val router = mockk<NavigationRouter>(relaxed = true)
-+        val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
-+        val vm = SwapDetailVM(
-+            source, SwapDetailArgs(DEPOSIT), router, clipboard,
-+            CommonTransactionDetailMapper(), SwapSupportMapper()
-+        )
-+        vm.captureDetailVisit = { "detail" to { true } }
-+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
-+        return Harness(vm, upstream, reload, router, collector, clipboard) { requests }.also(harnesses::add)
 +    }
 +}
 +
-+private data class Harness(
++internal data class SwapReceiptHarness(
 +    val vm: SwapDetailVM,
 +    val upstream: MutableStateFlow<SwapData>,
 +    val reload: ReloadHandle,

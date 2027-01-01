@@ -70,6 +70,8 @@ class SwapDetailVM(
                         it.depositAddress == args.depositAddress
                 }
                 val conflict = swapData.conflictingRefund(incoming)
+                val refreshable = conflict || swapData.data.hasIdleRefund(args.depositAddress) ||
+                    getSwapMessage.canRefreshReport(swapData.status, swapData.savedWarning(args.depositAddress))
                 val conflictSupport = if (conflict) getSwapMessage.supportButton(supportAction()) else null
                 SwapDetailState(
                     transactionHeader = createTransactionHeaderState(swapData),
@@ -116,10 +118,7 @@ class SwapDetailVM(
                             onClick = copyDisplayed(address),
                         )
                     },
-                    refresh = if (swapData.error == null &&
-                        (getSwapMessage.canRefreshReport(swapData.status, swapData.savedWarning(args.depositAddress)) ||
-                            swapData.data.hasIdleRefund(args.depositAddress) || conflict)
-                    ) {
+                    refresh = if (swapData.error == null && refreshable) {
                         ButtonState(
                             text = stringRes(R.string.private_refresh_swap),
                             isEnabled = !swapData.data.checkingPayout,

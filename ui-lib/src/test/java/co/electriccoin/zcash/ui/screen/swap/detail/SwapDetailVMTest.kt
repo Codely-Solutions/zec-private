@@ -66,8 +66,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class SwapDetailVMTest {
-    private val harnesses = mutableListOf<Harness>()
+internal abstract class SwapDetailFixture {
+    private val harnesses = mutableListOf<SwapReceiptHarness>()
 
     @BeforeTest
     fun setUp() {
@@ -79,72 +79,35 @@ class SwapDetailVMTest {
 
     @AfterTest
     fun tearDown() {
-        harnesses.forEach(Harness::close)
+        harnesses.forEach(SwapReceiptHarness::close)
         harnesses.clear()
         unmockkObject(FiatCurrency.USD)
         Dispatchers.resetMain()
     }
 
-    @Test
-    fun pendingSavedSwapSurvivesTheFirstStatusFailure() = runTest {
-        val saved = saved(SwapStatus.PENDING)
-        val harness = harness(SwapQuoteStatusData(isLoading = false, error = unavailable(), savedMetadata = saved))
-
-        assertSaved(harness.state(), saved)
-        assertEquals(stringRes(R.string.swapAndPay_status_pendingDeposit), harness.state().transactionHeader.title)
-        assertNotNull(harness.state().infoFooter)
-        assertNeutralRetry(harness)
-    }
-
-    @Test
-    fun originalDeadlineSurvivesAnOutageAndNeverComesFromAProviderRefresh() = runTest {
-        val deadline = Instant.ofEpochMilli(1800000123456L)
-        val incoming = saved(SwapStatus.INCOMPLETE_DEPOSIT).copy(originalDepositDeadline = deadline)
-        val harness = harness(SwapQuoteStatusData(isLoading = false, error = unavailable(), savedMetadata = incoming))
-        val expected = StringResource.ByDeadline(deadline.atZone(java.time.ZoneId.systemDefault())).withStyle()
-        assertEquals(expected, harness.state().originalDeadline?.message)
-        val live = SwapQuoteStatusData(isLoading = false, savedMetadata = incoming, status = status(SwapStatus.PENDING))
-        harness.emit(live)
-        runCurrent()
-        assertEquals(expected, harness.state().originalDeadline?.message)
-        for (other in listOf(
-            incoming.copy(originalDepositDeadline = null),
-            incoming.copy(depositAddress = "other"),
-            incoming.copy(hasFundingReservation = true),
-        )) {
-            harness.emit(live.copy(savedMetadata = other))
-            runCurrent()
-            assertNull(harness.state().originalDeadline)
+    protected fun TestScope.harness(initial: SwapQuoteStatusData): SwapReceiptHarness {
+        var requests = 0
+        val reload = mockk<ReloadHandle> {
+            every { requestReload() } answers { requests += 1 }
         }
+        val upstream = MutableStateFlow(SwapData(initial, reload))
+        val source = mockk<GetReloadableSwapQuoteUseCase> {
+            every { observe(DEPOSIT) } returns upstream
+        }
+        val router = mockk<NavigationRouter>(relaxed = true)
+        val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
+        val vm = SwapDetailVM(
+            source, SwapDetailArgs(DEPOSIT), router, clipboard,
+            CommonTransactionDetailMapper(), SwapSupportMapper()
+        )
+        vm.captureDetailVisit = { "detail" to { true } }
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
+        return SwapReceiptHarness(vm, upstream, reload, router, collector, clipboard) { requests }.also(harnesses::add)
     }
+}
 
-    @Test
-    fun changedMinimumCannotSuggestAWrongShortfall() = runTest {
-        val saved = saved(SwapStatus.INCOMPLETE_DEPOSIT).copy(originalMinimumDeposit = BigDecimal("0.98"))
-        val offline = SwapQuoteStatusData(isLoading = false, savedMetadata = saved, error = unavailable())
-        val harness = harness(offline)
-        assertFalse(harness.state().showExchangePreview)
-        assertNotNull(harness.state().outputDetail.message)
-        assertEquals(stringRes(R.string.private_swap_saved_output), harness.state().outputDetail.title)
-        val original = assertNotNull(harness.state().minimumDeposit)
-        assertEquals(stringRes(R.string.private_original_minimum), original.title)
-        val report = status(SwapStatus.INCOMPLETE_DEPOSIT)
-        val live = offline.copy(status = report, error = null)
-        harness.emit(live)
-        runCurrent()
-        val conflict = harness.state()
-        assertFalse(conflict.showExchangePreview)
-        assertTrue(conflict.showQuoteInDetails)
-        assertEquals(stringRes(R.string.private_quoted_output), conflict.outputDetail.title)
-        assertEquals(original.message, conflict.minimumDeposit?.message)
-        assertEquals(styledStringResource(R.string.private_deposit_minimum_conflict), conflict.message?.text)
-        assertNotNull(conflict.refresh)
-        harness.emit(live.copy(savedMetadata = saved.copy(originalMinimumDeposit = BigDecimal("0.9900"))))
-        runCurrent()
-        val verified = assertNotNull(harness.state().message)
-        assertTrue(verified.text != verified.visibleText(balancesAvailable = false))
-    }
-
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class SwapDetailRefundTest : SwapDetailFixture() {
     @Test
     fun partialRefundConflictOnSuccessCanBeCheckedAndCorrected() = runTest {
         val saved = saved(SwapStatus.SUCCESS).copy(approvedRefundHash = paymentRecipientHash("approved"))
@@ -221,6 +184,69 @@ class SwapDetailVMTest {
             copy()
         }
         verify(exactly = 1) { harness.clipboard(original) }
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class SwapDetailVMTest : SwapDetailFixture() {
+    @Test
+    fun pendingSavedSwapSurvivesTheFirstStatusFailure() = runTest {
+        val saved = saved(SwapStatus.PENDING)
+        val harness = harness(SwapQuoteStatusData(isLoading = false, error = unavailable(), savedMetadata = saved))
+
+        assertSaved(harness.state(), saved)
+        assertEquals(stringRes(R.string.swapAndPay_status_pendingDeposit), harness.state().transactionHeader.title)
+        assertNotNull(harness.state().infoFooter)
+        assertNeutralRetry(harness)
+    }
+
+    @Test
+    fun originalDeadlineSurvivesAnOutageAndNeverComesFromAProviderRefresh() = runTest {
+        val deadline = Instant.ofEpochMilli(1800000123456L)
+        val incoming = saved(SwapStatus.INCOMPLETE_DEPOSIT).copy(originalDepositDeadline = deadline)
+        val harness = harness(SwapQuoteStatusData(isLoading = false, error = unavailable(), savedMetadata = incoming))
+        val expected = StringResource.ByDeadline(deadline.atZone(java.time.ZoneId.systemDefault())).withStyle()
+        assertEquals(expected, harness.state().originalDeadline?.message)
+        val live = SwapQuoteStatusData(isLoading = false, savedMetadata = incoming, status = status(SwapStatus.PENDING))
+        harness.emit(live)
+        runCurrent()
+        assertEquals(expected, harness.state().originalDeadline?.message)
+        for (other in listOf(
+            incoming.copy(originalDepositDeadline = null),
+            incoming.copy(depositAddress = "other"),
+            incoming.copy(hasFundingReservation = true),
+        )) {
+            harness.emit(live.copy(savedMetadata = other))
+            runCurrent()
+            assertNull(harness.state().originalDeadline)
+        }
+    }
+
+    @Test
+    fun changedMinimumCannotSuggestAWrongShortfall() = runTest {
+        val saved = saved(SwapStatus.INCOMPLETE_DEPOSIT).copy(originalMinimumDeposit = BigDecimal("0.98"))
+        val offline = SwapQuoteStatusData(isLoading = false, savedMetadata = saved, error = unavailable())
+        val harness = harness(offline)
+        assertFalse(harness.state().showExchangePreview)
+        assertNotNull(harness.state().outputDetail.message)
+        assertEquals(stringRes(R.string.private_swap_saved_output), harness.state().outputDetail.title)
+        val original = assertNotNull(harness.state().minimumDeposit)
+        assertEquals(stringRes(R.string.private_original_minimum), original.title)
+        val report = status(SwapStatus.INCOMPLETE_DEPOSIT)
+        val live = offline.copy(status = report, error = null)
+        harness.emit(live)
+        runCurrent()
+        val conflict = harness.state()
+        assertFalse(conflict.showExchangePreview)
+        assertTrue(conflict.showQuoteInDetails)
+        assertEquals(stringRes(R.string.private_quoted_output), conflict.outputDetail.title)
+        assertEquals(original.message, conflict.minimumDeposit?.message)
+        assertEquals(styledStringResource(R.string.private_deposit_minimum_conflict), conflict.message?.text)
+        assertNotNull(conflict.refresh)
+        harness.emit(live.copy(savedMetadata = saved.copy(originalMinimumDeposit = BigDecimal("0.9900"))))
+        runCurrent()
+        val verified = assertNotNull(harness.state().message)
+        assertTrue(verified.text != verified.visibleText(balancesAvailable = false))
     }
 
     @Test
@@ -696,32 +722,12 @@ class SwapDetailVMTest {
         assertNull(state.errorFooter, assetId)
     }
 
-    private fun assertNeutralRetry(harness: Harness) {
+    private fun assertNeutralRetry(harness: SwapReceiptHarness) {
         assertNotEquals(ButtonStyle.DESTRUCTIVE1, assertNotNull(harness.state().primaryButton).style)
-    }
-
-    private fun TestScope.harness(initial: SwapQuoteStatusData): Harness {
-        var requests = 0
-        val reload = mockk<ReloadHandle> {
-            every { requestReload() } answers { requests += 1 }
-        }
-        val upstream = MutableStateFlow(SwapData(initial, reload))
-        val source = mockk<GetReloadableSwapQuoteUseCase> {
-            every { observe(DEPOSIT) } returns upstream
-        }
-        val router = mockk<NavigationRouter>(relaxed = true)
-        val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
-        val vm = SwapDetailVM(
-            source, SwapDetailArgs(DEPOSIT), router, clipboard,
-            CommonTransactionDetailMapper(), SwapSupportMapper()
-        )
-        vm.captureDetailVisit = { "detail" to { true } }
-        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
-        return Harness(vm, upstream, reload, router, collector, clipboard) { requests }.also(harnesses::add)
     }
 }
 
-private data class Harness(
+internal data class SwapReceiptHarness(
     val vm: SwapDetailVM,
     val upstream: MutableStateFlow<SwapData>,
     val reload: ReloadHandle,
