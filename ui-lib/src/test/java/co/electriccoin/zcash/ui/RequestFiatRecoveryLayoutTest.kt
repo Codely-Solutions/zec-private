@@ -71,7 +71,8 @@ class RequestFiatRecoveryLayoutTest {
                 )
             }
         }
-        compose.onNodeWithText("Shorten your message. 514 bytes used, 512 allowed.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Shorten your message. 514 bytes used, 512 allowed.")
+            .performScrollTo().assertIsDisplayed()
         compose.runOnIdle { memo.value = MemoState.new("é", "1") }
         compose.onNodeWithText("2 of 512 bytes").performScrollTo().assertIsDisplayed()
     }

@@ -115083,10 +115083,10 @@ index 000000000..fd1942759
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/RequestFiatRecoveryLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RequestFiatRecoveryLayoutTest.kt
 new file mode 100644
-index 000000000..c2a40433b
+index 000000000..b3c8db48d
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RequestFiatRecoveryLayoutTest.kt
-@@ -0,0 +1,243 @@
+@@ -0,0 +1,244 @@
 +package co.electriccoin.zcash.ui
 +
 +import androidx.compose.runtime.CompositionLocalProvider
@@ -115160,7 +115160,8 @@ index 000000000..c2a40433b
 +                )
 +            }
 +        }
-+        compose.onNodeWithText("Shorten your message. 514 bytes used, 512 allowed.").performScrollTo().assertIsDisplayed()
++        compose.onNodeWithText("Shorten your message. 514 bytes used, 512 allowed.")
++            .performScrollTo().assertIsDisplayed()
 +        compose.runOnIdle { memo.value = MemoState.new("é", "1") }
 +        compose.onNodeWithText("2 of 512 bytes").performScrollTo().assertIsDisplayed()
 +    }
