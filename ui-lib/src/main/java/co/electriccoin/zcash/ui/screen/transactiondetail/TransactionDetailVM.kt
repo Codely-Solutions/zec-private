@@ -77,7 +77,8 @@ class TransactionDetailVM(
     private val refresh: FixEnhancementUseCase,
 ) : ViewModel() {
     private enum class Refresh { READY, REQUESTING, REQUESTED, FAILED }
-    private val refreshState = MutableStateFlow(Refresh.READY)
+    private data class Request(val owner: TransactionNoteOwner, val state: Refresh)
+    private val refreshState = MutableStateFlow<Request?>(null)
     private val reload = MutableStateFlow(0L)
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -109,16 +110,21 @@ class TransactionDetailVM(
                 initialValue = createEmptyState()
             )
 
+    private fun DetailedTransactionData.refreshOwner(): TransactionNoteOwner? {
+        val ordinary = !metadata.incompleteRead && swap == null && metadata.swapMetadata == null
+        return metadata.noteOwner?.takeIf {
+            ordinary && it.accountUuid == transaction.accountUuid &&
+                transaction.id.txIdString() == transactionDetailArgs.transactionId && transaction.overview.awaitingDetails
+        }
+    }
+
     private fun TransactionDetailState.withReceiptRefresh(
         data: DetailedTransactionData,
-        request: Refresh,
+        previous: Request?,
     ): TransactionDetailState {
-        val owner = data.metadata.noteOwner ?: return this
-        if (data.metadata.incompleteRead || data.swap != null || data.metadata.swapMetadata != null ||
-            owner.accountUuid != data.transaction.accountUuid || !data.transaction.overview.awaitingDetails
-        ) return this
+        val owner = data.refreshOwner() ?: return this
         val id = data.transaction.id.txIdString()
-        if (id != transactionDetailArgs.transactionId) return this
+        val request = previous?.takeIf { it.owner == owner }?.state ?: Refresh.READY
         val ready = request == Refresh.READY || request == Refresh.FAILED
         return copy(
             infoFooter = stringRes(when (request) {
@@ -133,10 +139,12 @@ class TransactionDetailVM(
                 onClick = action@{
                     val current = captureDetailVisit?.invoke()?.second ?: return@action
                     val active = { current() && viewModelScope.isActive && transaction.value === data }
-                    if (!ready || !active() || !refreshState.compareAndSet(request, Refresh.REQUESTING)) return@action
+                    val pending = Request(owner, Refresh.REQUESTING)
+                    if (!ready || !active() || !refreshState.compareAndSet(previous, pending)) return@action
                     viewModelScope.launch {
                         val result = runCatchingWhileActive { refresh.refreshReceipt(id, owner, active) }
-                        refreshState.value = if (result.isSuccess) Refresh.REQUESTED else Refresh.FAILED
+                        val outcome = if (result.isSuccess) Refresh.REQUESTED else Refresh.FAILED
+                        refreshState.compareAndSet(pending, Request(owner, outcome))
                     }
                 },
             ),

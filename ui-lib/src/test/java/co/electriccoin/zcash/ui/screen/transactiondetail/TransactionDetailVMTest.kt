@@ -226,6 +226,11 @@ class TransactionDetailVMTest : TransactionDetailFixture() {
         request.onClick()
         runCurrent()
         assertEquals(stringRes(R.string.private_tx_requested), vm.state.value.infoFooter)
+        val other = AccountUuid.new(ByteArray(16) { 2 })
+        source.value = data(sent.copy(accountUuid = other, recipient = null))
+        runCurrent()
+        assertEquals(stringRes(R.string.private_receipt_missing), vm.state.value.infoFooter)
+        assertTrue(assertNotNull(vm.state.value.primaryButton).isEnabled)
         val resolved = mockk<TransactionOverview> {
             every { minedHeight } returns null
             every { zip318Kind } returns Zip318Kind.NOT_CLASSIFIED
