@@ -130,6 +130,7 @@ class SwapDetailVM(
                     outputDetail = createOutputDetail(swapData),
                     maxSlippage = createSlippageState(swapData),
                     timestamp = swapData.updateTimeRow(),
+                    refundConflict = conflict,
                     message = if (conflict) {
                         co.electriccoin.zcash.ui.common.mapper.refundConflictMessage()
                     } else getSwapMessage.getMessage(

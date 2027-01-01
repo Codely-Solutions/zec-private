@@ -34,8 +34,9 @@ data class SwapDetailState(
     val refresh: ButtonState? = null,
     val offlineSupport: ButtonState? = null,
     val showLiveDetails: Boolean = true,
+    val refundConflict: Boolean = false,
 ) {
-    val warningFirst get() = status.status.warningFirst(message)
+    val warningFirst get() = refundConflict || status.status.warningFirst(message)
     val showQuoteInDetails get() = showLiveDetails && !showExchangePreview && quoteHeader.from != null
-    val showExchangePreview get() = showLiveDetails && !status.status.quoteInDetails(message)
+    val showExchangePreview get() = showLiveDetails && !refundConflict && !status.status.quoteInDetails(message)
 }

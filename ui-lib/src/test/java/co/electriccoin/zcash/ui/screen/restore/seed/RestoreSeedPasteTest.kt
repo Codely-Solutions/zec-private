@@ -22,6 +22,7 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -154,15 +155,16 @@ class RestoreSeedPasteTest {
     @Test
     fun manualDraftCanChangeLengthWithoutLosingAnyWords() = runVmTest {
         val vm = vm(ValidateSeedUseCase())
+        backgroundScope.launch { vm.state.collect {} }
         val initial = vm.state.first { it != null }!!
         initial.seed.values.first().onValueChange(SeedWordInnerTextFieldState("manual"))
         advanceUntilIdle()
         val edited = checkNotNull(vm.state.value)
-        assertTrue(edited.seed.values.first().innerState.value == "manual")
+        assertEquals("manual", edited.seed.values.first().innerState.value)
         edited.onSelectLength(12)
         advanceUntilIdle()
         val shorter = checkNotNull(vm.state.value)
-        assertTrue(shorter.seed.values.size == 12)
+        assertEquals(12, shorter.seed.values.size)
         assertEquals("manual", shorter.seed.values.first().innerState.value)
         edited.onSelectLength(18)
         edited.seed.values.last().onValueChange(SeedWordInnerTextFieldState("obsolete"))

@@ -162,7 +162,12 @@ fun SwapDetailView(
                 Column(
                     modifier = Modifier.scaffoldPadding(paddingValues, top = 24.dp),
                 ) {
-                    SwapSummary(state.status.status, state.quoteHeader.takeIf { state.showLiveDetails }, state.message)
+                    SwapSummary(
+                        state.status.status,
+                        state.quoteHeader.takeIf { state.showLiveDetails },
+                        state.message,
+                        state.warningFirst,
+                    )
                     TransactionDetailRowHeader(
                         title = stringRes(R.string.swapToZec_swapDetails),
                         isExpanded = isExpanded,

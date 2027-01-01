@@ -206,8 +206,13 @@ internal fun SwapStatus?.quoteInDetails(message: ZashiMessageState?) =
     this == SwapStatus.REFUNDED || warningFirst(message)
 
 @Composable
-internal fun ColumnScope.SwapSummary(status: SwapStatus?, quote: SwapQuoteHeaderState?, message: ZashiMessageState?) {
-    if (status.warningFirst(message)) {
+internal fun ColumnScope.SwapSummary(
+    status: SwapStatus?,
+    quote: SwapQuoteHeaderState?,
+    message: ZashiMessageState?,
+    warningFirst: Boolean = status.warningFirst(message),
+) {
+    if (warningFirst) {
         message?.let {
             ZashiMessage(it)
             Spacer(16.dp)
