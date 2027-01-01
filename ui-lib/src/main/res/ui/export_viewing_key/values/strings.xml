@@ -19,8 +19,9 @@
 
     <string name="exportViewingKey_detail_title_incoming">Your Incoming Viewing Key</string>
     <string name="exportViewingKey_detail_title_full">Your Full Viewing Key</string>
-    <string name="exportViewingKey_detail_subtitle_incoming">Shows past and future payments to this account.</string>
-    <string name="exportViewingKey_detail_subtitle_full">Shows incoming and outgoing payments for this account.</string>
+    <string name="exportViewingKey_unavailable">This key is unavailable. Go back and check the selected account.</string>
+    <string name="exportViewingKey_detail_subtitle_incoming">Shows past and future payments received by %1$s.</string>
+    <string name="exportViewingKey_detail_subtitle_full">Shows payments sent and received by %1$s.</string>
     <string name="exportViewingKey_tab_qr">QR Code</string>
     <string name="exportViewingKey_tab_key">Key String</string>
     <string name="exportViewingKey_disclaimer_qr_incoming">Anyone who scans this code can keep watching your incoming payments.</string>

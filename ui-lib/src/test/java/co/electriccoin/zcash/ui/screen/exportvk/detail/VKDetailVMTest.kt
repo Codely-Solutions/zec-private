@@ -16,6 +16,7 @@ import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
 import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
 import co.electriccoin.zcash.ui.common.usecase.DeleteSharedQRImagesUseCase
+import co.electriccoin.zcash.ui.common.usecase.AccountViewingKey
 import co.electriccoin.zcash.ui.common.usecase.GetVKUseCase
 import co.electriccoin.zcash.ui.common.usecase.ShareQRUseCase
 import co.electriccoin.zcash.ui.common.usecase.ShareViewingKeyText
@@ -28,6 +29,7 @@ import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -371,12 +373,18 @@ class VKDetailVMTest {
         runTest(dispatcher) {
             val incoming = requireNotNull(startedVm(type = VKType.INCOMING).state.value)
             assertEquals(stringRes(R.string.exportViewingKey_detail_title_incoming), incoming.title)
-            assertEquals(stringRes(R.string.exportViewingKey_detail_subtitle_incoming), incoming.subtitle)
+            assertEquals(
+                stringRes(R.string.exportViewingKey_detail_subtitle_incoming, stringRes("Wallet")),
+                incoming.subtitle
+            )
             assertEquals(stringRes(R.string.exportViewingKey_disclaimer_qr_incoming), incoming.disclaimer)
 
             val full = requireNotNull(startedVm(type = VKType.FULL).state.value)
             assertEquals(stringRes(R.string.exportViewingKey_detail_title_full), full.title)
-            assertEquals(stringRes(R.string.exportViewingKey_detail_subtitle_full), full.subtitle)
+            assertEquals(
+                stringRes(R.string.exportViewingKey_detail_subtitle_full, stringRes("Wallet")),
+                full.subtitle
+            )
             assertEquals(stringRes(R.string.exportViewingKey_disclaimer_qr_full), full.disclaimer)
         }
 
@@ -406,6 +414,10 @@ class VKDetailVMTest {
             assertFalse(requireNotNull(vm.state.value).content.isRevealed)
             reveal(vm)
             assertEquals("replacement", requireNotNull(vm.state.value).content.data)
+            assertEquals(
+                stringRes(R.string.exportViewingKey_detail_subtitle_incoming, stringRes("Keystone")),
+                requireNotNull(vm.state.value).subtitle
+            )
             keys.value = KEY
             advanceUntilIdle()
             assertFalse(requireNotNull(vm.state.value).content.isRevealed)
@@ -490,7 +502,9 @@ class VKDetailVMTest {
     ): VKDetailVM {
         val getVK =
             mockk<GetVKUseCase> {
-                every { observe(type) } returns keys
+                every { observe(type) } returns keys.map { value ->
+                    value?.let { AccountViewingKey(it, stringRes(if (it == KEY) "Wallet" else "Keystone")) }
+                }
                 every { selectionChecks } returns changes
                 coEvery { confirm(type, any()) } returns owner
             }

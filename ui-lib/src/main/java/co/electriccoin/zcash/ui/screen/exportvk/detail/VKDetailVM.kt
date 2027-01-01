@@ -12,6 +12,7 @@ import co.electriccoin.zcash.ui.common.repository.BiometricRequest
 import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
 import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
 import co.electriccoin.zcash.ui.common.usecase.DeleteSharedQRImagesUseCase
+import co.electriccoin.zcash.ui.common.usecase.AccountViewingKey
 import co.electriccoin.zcash.ui.common.usecase.GetVKUseCase
 import co.electriccoin.zcash.ui.common.usecase.ShareQRUseCase
 import co.electriccoin.zcash.ui.common.usecase.ShareViewingKeyText
@@ -40,7 +41,10 @@ internal class VKDetailVM(
 ) : ViewModel() {
     private val qrPrefix = VK_QR_FILENAME_PREFIX + java.util.UUID.randomUUID() + "_"
 
-    private class Selection(val material: String?)
+    private class Selection(key: AccountViewingKey?) {
+        val material = key?.material
+        val accountName = key?.accountName
+    }
 
     private val key = MutableStateFlow<Selection?>(null)
 
@@ -87,7 +91,8 @@ internal class VKDetailVM(
     ): VKDetailState =
         VKDetailState(
             title = stringRes(args.type.titleRes),
-            subtitle = stringRes(args.type.subtitleRes),
+            subtitle = selection.accountName?.let { stringRes(args.type.subtitleRes, it) }
+                ?: stringRes(R.string.exportViewingKey_unavailable),
             tabs =
                 Tab.entries.map { item ->
                     SegmentedControlItem(

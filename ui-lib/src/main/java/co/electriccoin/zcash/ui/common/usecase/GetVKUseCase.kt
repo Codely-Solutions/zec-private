@@ -5,20 +5,27 @@ import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
 import co.electriccoin.zcash.ui.common.model.VKType
 import co.electriccoin.zcash.ui.common.model.viewingKey
 import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
+import co.electriccoin.zcash.ui.design.util.StringResource
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 
+internal class AccountViewingKey(val material: String, val accountName: StringResource)
+
 class GetVKUseCase(
     private val accounts: AccountDataSource
 ) {
-    fun observe(type: VKType): Flow<String?> =
+    internal fun observe(type: VKType): Flow<AccountViewingKey?> =
         accounts.selectedAccount
             .dropWhile { it == null }
-            .map { it?.sdkAccount?.viewingKey(type) }
-            .distinctUntilChanged()
+            .map { account ->
+                account?.sdkAccount?.viewingKey(type)?.let { AccountViewingKey(it, account.name) }
+            }
+            .distinctUntilChanged { old, new ->
+                old?.material == new?.material && old?.accountName == new?.accountName
+            }
 
     internal val selectionChecks get() = accounts.selectionChecks
 

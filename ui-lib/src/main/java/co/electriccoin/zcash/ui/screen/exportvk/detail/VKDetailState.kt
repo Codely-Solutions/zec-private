@@ -67,8 +67,8 @@ internal data class VKDetailState(
             content: VKContentState,
             selectedTab: Int = 0,
         ) = VKDetailState(
-            title = stringRes("Your Full Viewing Key"),
-            subtitle = stringRes(R.string.exportViewingKey_detail_subtitle_full),
+            title = stringRes(R.string.exportViewingKey_detail_title_full),
+            subtitle = stringRes(R.string.exportViewingKey_detail_subtitle_full, stringRes("Keystone")),
             tabs =
                 listOf(
                     SegmentedControlItem(text = stringRes("QR Code"), isSelected = selectedTab == 0, onClick = {}),

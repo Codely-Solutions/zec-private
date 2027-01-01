@@ -68076,27 +68076,37 @@ index 9910f1635..000000000
 -    val metadata: TransactionMetadata
 -)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetVKUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetVKUseCase.kt
-index 9fc5047bd..db53842dd 100644
+index 9fc5047bd..aaff439dd 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetVKUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetVKUseCase.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.usecase
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
-@@ -4,0 +7 @@ import co.electriccoin.zcash.ui.common.model.viewingKey
+@@ -4,0 +7,2 @@ import co.electriccoin.zcash.ui.common.model.viewingKey
 +import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
-@@ -5,0 +9,3 @@ import kotlinx.coroutines.flow.Flow
++import co.electriccoin.zcash.ui.design.util.StringResource
+@@ -5,0 +10,3 @@ import kotlinx.coroutines.flow.Flow
 +import kotlinx.coroutines.flow.distinctUntilChanged
 +import kotlinx.coroutines.flow.dropWhile
 +import kotlinx.coroutines.flow.filterNotNull
-@@ -9 +15 @@ class GetVKUseCase(
+@@ -7,0 +15,2 @@ import kotlinx.coroutines.flow.map
++internal class AccountViewingKey(val material: String, val accountName: StringResource)
++
+@@ -9 +18 @@ class GetVKUseCase(
 -    private val observeSelectedWalletAccount: ObserveSelectedWalletAccountUseCase
 +    private val accounts: AccountDataSource
-@@ -12 +18,14 @@ class GetVKUseCase(
+@@ -11,2 +20,19 @@ class GetVKUseCase(
+-    fun observe(type: VKType): Flow<String?> =
 -        observeSelectedWalletAccount.require().map { account -> account.sdkAccount.viewingKey(type) }
++    internal fun observe(type: VKType): Flow<AccountViewingKey?> =
 +        accounts.selectedAccount
 +            .dropWhile { it == null }
-+            .map { it?.sdkAccount?.viewingKey(type) }
-+            .distinctUntilChanged()
++            .map { account ->
++                account?.sdkAccount?.viewingKey(type)?.let { AccountViewingKey(it, account.name) }
++            }
++            .distinctUntilChanged { old, new ->
++                old?.material == new?.material && old?.accountName == new?.accountName
++            }
 +
 +    internal val selectionChecks get() = accounts.selectionChecks
 +
@@ -68107,7 +68117,7 @@ index 9fc5047bd..db53842dd 100644
 +        return runCatchingRecoverable { accounts.confirmSelection(owner) }
 +            .getOrNull()?.takeIf { revision == accounts.selectionRevision }
 +    }
-@@ -15 +34 @@ class GetVKUseCase(
+@@ -15 +41 @@ class GetVKUseCase(
 -        observeSelectedWalletAccount.require().map { account ->
 +        accounts.selectedAccount.filterNotNull().map { account ->
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetWalletAccountsUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetWalletAccountsUseCase.kt
@@ -83624,12 +83634,14 @@ index 2905ae45f..6e0b25f06 100644
 +        onDispose { vm.hide() }
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailState.kt
-index bd7341bf6..6500a1dcd 100644
+index bd7341bf6..444ce07fc 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailState.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailState.kt
-@@ -71 +71 @@ internal data class VKDetailState(
+@@ -70,2 +70,2 @@ internal data class VKDetailState(
+-            title = stringRes("Your Full Viewing Key"),
 -            subtitle = stringRes("Full visibility. Handle with care."),
-+            subtitle = stringRes(R.string.exportViewingKey_detail_subtitle_full),
++            title = stringRes(R.string.exportViewingKey_detail_title_full),
++            subtitle = stringRes(R.string.exportViewingKey_detail_subtitle_full, stringRes("Keystone")),
 @@ -78 +78,4 @@ internal data class VKDetailState(
 -            disclaimer = stringRes("Only scan in a trusted, private environment"),
 +            disclaimer = stringRes(
@@ -83637,35 +83649,39 @@ index bd7341bf6..6500a1dcd 100644
 +                else R.string.exportViewingKey_disclaimer_key_full
 +            ),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVM.kt
-index 50cce4a54..f6fbe1740 100644
+index 50cce4a54..8a8c5f809 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVM.kt
 @@ -6 +5,0 @@ import androidx.lifecycle.viewModelScope
 -import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 @@ -8,0 +8 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
-@@ -16,0 +17,2 @@ import co.electriccoin.zcash.ui.common.usecase.ShareQRUseCase
+@@ -14,0 +15 @@ import co.electriccoin.zcash.ui.common.usecase.DeleteSharedQRImagesUseCase
++import co.electriccoin.zcash.ui.common.usecase.AccountViewingKey
+@@ -16,0 +18,2 @@ import co.electriccoin.zcash.ui.common.usecase.ShareQRUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ShareViewingKeyText
 +import co.electriccoin.zcash.ui.common.usecase.VK_QR_FILENAME_PREFIX
-@@ -22 +23,0 @@ import kotlinx.coroutines.flow.SharingStarted
+@@ -22 +24,0 @@ import kotlinx.coroutines.flow.SharingStarted
 -import kotlinx.coroutines.flow.WhileSubscribed
-@@ -24 +25 @@ import kotlinx.coroutines.flow.combine
+@@ -24 +26 @@ import kotlinx.coroutines.flow.combine
 -import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.flow.merge
-@@ -32 +33,2 @@ internal class VKDetailVM(
+@@ -32 +34,2 @@ internal class VKDetailVM(
 -    getVK: GetVKUseCase,
 +    private val getVK: GetVKUseCase,
 +    private val access: AppAccessSession,
-@@ -33,0 +36 @@ internal class VKDetailVM(
+@@ -33,0 +37 @@ internal class VKDetailVM(
 +    private val shareText: ShareViewingKeyText,
-@@ -38 +41 @@ internal class VKDetailVM(
+@@ -38 +42 @@ internal class VKDetailVM(
 -    private val key = MutableStateFlow<String?>(null)
 +    private val qrPrefix = VK_QR_FILENAME_PREFIX + java.util.UUID.randomUUID() + "_"
-@@ -40 +43 @@ internal class VKDetailVM(
+@@ -40 +44,12 @@ internal class VKDetailVM(
 -    private val isRevealed = MutableStateFlow(false)
-+    private class Selection(val material: String?)
-@@ -42 +45,11 @@ internal class VKDetailVM(
--    private val tab = MutableStateFlow(Tab.QR)
++    private class Selection(key: AccountViewingKey?) {
++        val material = key?.material
++        val accountName = key?.accountName
++    }
++
 +    private val key = MutableStateFlow<Selection?>(null)
 +
 +    private class Approval(val valid: () -> Boolean)
@@ -83673,19 +83689,20 @@ index 50cce4a54..f6fbe1740 100644
 +    private val reveal = MutableStateFlow<Approval?>(null)
 +    private var prompt: Any? = null
 +    private var authenticating = false
-+
+@@ -42 +57,3 @@ internal class VKDetailVM(
+-    private val tab = MutableStateFlow(Tab.QR)
 +    private class Page(val tab: Tab)
 +
 +    private val tab = MutableStateFlow(Page(Tab.QR))
-@@ -45,2 +58,2 @@ internal class VKDetailVM(
+@@ -45,2 +62,2 @@ internal class VKDetailVM(
 -        combine(key, isRevealed, tab) { key, isRevealed, tab ->
 -            key?.let { createState(it, isRevealed, tab) }
 +        combine(key, reveal, tab) { key, grant, tab ->
 +            key?.let { createState(it, grant?.takeIf { it === reveal.value && it.valid() }, tab) }
-@@ -49 +62 @@ internal class VKDetailVM(
+@@ -49 +66 @@ internal class VKDetailVM(
 -            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 +            started = SharingStarted.Eagerly,
-@@ -55,5 +68,11 @@ internal class VKDetailVM(
+@@ -55,5 +72,11 @@ internal class VKDetailVM(
 -            val loaded = getVK.observe(args.type).first()
 -            if (loaded == null) {
 -                navigationRouter.back()
@@ -83702,17 +83719,21 @@ index 50cce4a54..f6fbe1740 100644
 +        viewModelScope.launch {
 +            merge(access.grantChanges(), getVK.selectionChecks).collect {
 +                if (reveal.value?.valid() == false) hide()
-@@ -65,3 +84,3 @@ internal class VKDetailVM(
+@@ -65,3 +88,3 @@ internal class VKDetailVM(
 -        key: String,
 -        isRevealed: Boolean,
 -        tab: Tab
 +        selection: Selection,
 +        grant: Approval?,
 +        page: Page
-@@ -76 +95 @@ internal class VKDetailVM(
+@@ -71 +94,2 @@ internal class VKDetailVM(
+-            subtitle = stringRes(args.type.subtitleRes),
++            subtitle = selection.accountName?.let { stringRes(args.type.subtitleRes, it) }
++                ?: stringRes(R.string.exportViewingKey_unavailable),
+@@ -76 +100 @@ internal class VKDetailVM(
 -                        isSelected = item == tab,
 +                        isSelected = item == page.tab,
-@@ -80,4 +99,4 @@ internal class VKDetailVM(
+@@ -80,4 +104,4 @@ internal class VKDetailVM(
 -            content = createContent(key, isRevealed, tab),
 -            disclaimer = stringRes(disclaimerRes(tab)),
 -            secondaryButton = createShareButton(isRevealed),
@@ -83721,21 +83742,21 @@ index 50cce4a54..f6fbe1740 100644
 +            disclaimer = stringRes(disclaimerRes(page.tab)),
 +            secondaryButton = createShareButton(grant, page),
 +            primaryButton = createRevealButton(grant, selection),
-@@ -112 +131 @@ internal class VKDetailVM(
+@@ -112 +136 @@ internal class VKDetailVM(
 -    private fun createShareButton(isRevealed: Boolean) =
 +    private fun createShareButton(grant: Approval?, page: Page) =
-@@ -116,2 +135,2 @@ internal class VKDetailVM(
+@@ -116,2 +140,2 @@ internal class VKDetailVM(
 -            isEnabled = isRevealed,
 -            onClick = ::onShareClick
 +            isEnabled = grant != null,
 +            onClick = { if (grant != null) onShareClick(grant, page) }
-@@ -120,2 +139,3 @@ internal class VKDetailVM(
+@@ -120,2 +144,3 @@ internal class VKDetailVM(
 -    private fun createRevealButton(isRevealed: Boolean) =
 -        ButtonState(
 +    private fun createRevealButton(grant: Approval?, selection: Selection): ButtonState {
 +        val isRevealed = grant != null
 +        return ButtonState(
-@@ -130 +150,8 @@ internal class VKDetailVM(
+@@ -130 +155,8 @@ internal class VKDetailVM(
 -            onClick = ::onRevealClick
 +            isEnabled = selection.material != null,
 +            onClick = {
@@ -83745,12 +83766,12 @@ index 50cce4a54..f6fbe1740 100644
 +                    onRevealClick(selection)
 +                }
 +            }
-@@ -131,0 +159 @@ internal class VKDetailVM(
+@@ -131,0 +164 @@ internal class VKDetailVM(
 +    }
-@@ -150 +178 @@ internal class VKDetailVM(
+@@ -150 +183 @@ internal class VKDetailVM(
 -    private fun onTabClick(selected: Tab) = tab.update { selected }
 +    private fun onTabClick(selected: Tab) = tab.update { if (it.tab == selected) it else Page(selected) }
-@@ -152 +180,10 @@ internal class VKDetailVM(
+@@ -152 +185,10 @@ internal class VKDetailVM(
 -    private fun onRevealClick() =
 +    private suspend fun confirmOwner(): Approval? {
 +        val unlocked = access.capture()
@@ -83762,7 +83783,7 @@ index 50cce4a54..f6fbe1740 100644
 +    }
 +
 +    private fun onRevealClick(selection: Selection) =
-@@ -154,10 +191,14 @@ internal class VKDetailVM(
+@@ -154,10 +196,14 @@ internal class VKDetailVM(
 -            if (!isRevealed.value) {
 -                try {
 -                    biometricRepository.requestBiometrics(
@@ -83787,7 +83808,7 @@ index 50cce4a54..f6fbe1740 100644
 +                                R.string.authentication_system_ui_subtitle,
 +                                stringRes(R.string.exportViewingKey_auth_use_case)
 +                            )
-@@ -165,5 +206,10 @@ internal class VKDetailVM(
+@@ -165,5 +211,10 @@ internal class VKDetailVM(
 -                    isRevealed.update { true }
 -                } catch (_: BiometricsFailureException) {
 -                    isRevealed.update { false }
@@ -83803,10 +83824,10 @@ index 50cce4a54..f6fbe1740 100644
 +                if (prompt === request) {
 +                    authenticating = false
 +                    prompt = null
-@@ -171,2 +216,0 @@ internal class VKDetailVM(
+@@ -171,2 +221,0 @@ internal class VKDetailVM(
 -            } else {
 -                isRevealed.update { false }
-@@ -176 +220,13 @@ internal class VKDetailVM(
+@@ -176 +225,13 @@ internal class VKDetailVM(
 -    private fun onShareClick() =
 +    // BiometricActivity pauses this screen while the original prompt is still pending.
 +    fun onPause() {
@@ -83821,7 +83842,7 @@ index 50cce4a54..f6fbe1740 100644
 +    }
 +
 +    private fun onShareClick(grant: Approval, page: Page) =
-@@ -178,2 +234,7 @@ internal class VKDetailVM(
+@@ -178,2 +239,7 @@ internal class VKDetailVM(
 -            val key = key.value ?: return@launch
 -            if (!isRevealed.value) return@launch
 +            val key = key.value?.material ?: return@launch
@@ -83831,25 +83852,25 @@ index 50cce4a54..f6fbe1740 100644
 +                shareText(key, allowed)
 +                return@launch
 +            }
-@@ -182 +243 @@ internal class VKDetailVM(
+@@ -182 +248 @@ internal class VKDetailVM(
 -                shareText = stringRes(key),
 +                shareText = null,
-@@ -184 +245 @@ internal class VKDetailVM(
+@@ -184 +250 @@ internal class VKDetailVM(
 -                filenamePrefix = VK_QR_FILENAME_PREFIX,
 +                filenamePrefix = qrPrefix,
-@@ -185,0 +247 @@ internal class VKDetailVM(
+@@ -185,0 +252 @@ internal class VKDetailVM(
 +                isAllowed = allowed,
-@@ -190 +252,2 @@ internal class VKDetailVM(
+@@ -190 +257,2 @@ internal class VKDetailVM(
 -        deleteSharedQRImages(VK_QR_FILENAME_PREFIX)
 +        hide()
 +        deleteSharedQRImages(qrPrefix)
-@@ -194 +257,4 @@ internal class VKDetailVM(
+@@ -194 +262,4 @@ internal class VKDetailVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() {
 +        hide()
 +        navigationRouter.back()
 +    }
-@@ -230,2 +295,0 @@ private const val HIDDEN_KEY_PLACEHOLDER_LENGTH = 300
+@@ -230,2 +300,0 @@ private const val HIDDEN_KEY_PLACEHOLDER_LENGTH = 300
 -
 -private const val VK_QR_FILENAME_PREFIX = "zodl_viewing_key_qr_"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailView.kt
@@ -112594,7 +112615,7 @@ index a5eeac013..5f9819afb 100644
 +    <cache-path name="diagnostic_exports" path="diagnostic_exports/" />
 +</paths>
 diff --git a/ui-lib/src/main/res/ui/export_viewing_key/values-es/strings.xml b/ui-lib/src/main/res/ui/export_viewing_key/values-es/strings.xml
-index 8e6d1c3fa..11be16811 100644
+index 8e6d1c3fa..5e39e6349 100644
 --- a/ui-lib/src/main/res/ui/export_viewing_key/values-es/strings.xml
 +++ b/ui-lib/src/main/res/ui/export_viewing_key/values-es/strings.xml
 @@ -6 +6 @@
@@ -112611,12 +112632,13 @@ index 8e6d1c3fa..11be16811 100644
 -    <string name="exportViewingKey_confirm_check_reveals">Entiendo que esto revela todas mis transacciones, pasadas y futuras</string>
 +    <string name="exportViewingKey_confirm_alert">Quien tenga una copia podrá ver los pagos recibidos y enviados por esta cuenta. No podrás revocar el acceso.</string>
 +    <string name="exportViewingKey_confirm_check_reveals">Entiendo que se revelan pagos pasados y futuros</string>
-@@ -22,2 +22,2 @@
+@@ -22,2 +22,3 @@
 -    <string name="exportViewingKey_detail_subtitle_incoming">Solo transacciones entrantes.</string>
 -    <string name="exportViewingKey_detail_subtitle_full">Visibilidad total. Manéjala con cuidado.</string>
-+    <string name="exportViewingKey_detail_subtitle_incoming">Muestra los pagos pasados y futuros que recibe esta cuenta.</string>
-+    <string name="exportViewingKey_detail_subtitle_full">Muestra los pagos recibidos y enviados por esta cuenta.</string>
-@@ -26,4 +26,4 @@
++    <string name="exportViewingKey_unavailable">Esta clave no está disponible. Vuelve atrás y revisa la cuenta seleccionada.</string>
++    <string name="exportViewingKey_detail_subtitle_incoming">Muestra los pagos pasados y futuros que recibe %1$s.</string>
++    <string name="exportViewingKey_detail_subtitle_full">Muestra los pagos que envía y recibe %1$s.</string>
+@@ -26,4 +27,4 @@
 -    <string name="exportViewingKey_disclaimer_qr_incoming">Escanéalo con cualquier billetera compatible para añadirla como solo lectura.</string>
 -    <string name="exportViewingKey_disclaimer_qr_full">Escanéalo solo en un entorno privado y de confianza</string>
 -    <string name="exportViewingKey_disclaimer_key_incoming">Esta clave es segura para compartirla con software de contabilidad o billeteras de solo lectura.</string>
@@ -112625,10 +112647,10 @@ index 8e6d1c3fa..11be16811 100644
 +    <string name="exportViewingKey_disclaimer_qr_full">Mantén este código en privado. Quien lo escanee podrá ver tus pagos.</string>
 +    <string name="exportViewingKey_disclaimer_key_incoming">Compártela solo con alguien de confianza. No podrás revocar el acceso.</string>
 +    <string name="exportViewingKey_disclaimer_key_full">Una copia da acceso permanente a tu historial de pagos. Compártela solo con alguien de confianza.</string>
-@@ -35,0 +36 @@
+@@ -35,0 +37 @@
 +    <string name="exportViewingKey_share_failed">No se pudo compartir la clave de visualización. Vuelve a intentarlo.</string>
 diff --git a/ui-lib/src/main/res/ui/export_viewing_key/values/strings.xml b/ui-lib/src/main/res/ui/export_viewing_key/values/strings.xml
-index 153e483ad..6f8ed2df8 100644
+index 153e483ad..d8ea8c5ba 100644
 --- a/ui-lib/src/main/res/ui/export_viewing_key/values/strings.xml
 +++ b/ui-lib/src/main/res/ui/export_viewing_key/values/strings.xml
 @@ -6 +6 @@
@@ -112645,12 +112667,13 @@ index 153e483ad..6f8ed2df8 100644
 -    <string name="exportViewingKey_confirm_check_reveals">I understand this reveals all my transactions, past and future</string>
 +    <string name="exportViewingKey_confirm_alert">Anyone with a copy can track payments to and from this account. You cannot revoke their access.</string>
 +    <string name="exportViewingKey_confirm_check_reveals">I understand this exposes past and future payments</string>
-@@ -22,2 +22,2 @@
+@@ -22,2 +22,3 @@
 -    <string name="exportViewingKey_detail_subtitle_incoming">Incoming transactions only.</string>
 -    <string name="exportViewingKey_detail_subtitle_full">Full visibility. Handle with care.</string>
-+    <string name="exportViewingKey_detail_subtitle_incoming">Shows past and future payments to this account.</string>
-+    <string name="exportViewingKey_detail_subtitle_full">Shows incoming and outgoing payments for this account.</string>
-@@ -26,4 +26,4 @@
++    <string name="exportViewingKey_unavailable">This key is unavailable. Go back and check the selected account.</string>
++    <string name="exportViewingKey_detail_subtitle_incoming">Shows past and future payments received by %1$s.</string>
++    <string name="exportViewingKey_detail_subtitle_full">Shows payments sent and received by %1$s.</string>
+@@ -26,4 +27,4 @@
 -    <string name="exportViewingKey_disclaimer_qr_incoming">Scan with any compatible wallet to add as watch-only.</string>
 -    <string name="exportViewingKey_disclaimer_qr_full">Only scan in a trusted, private environment</string>
 -    <string name="exportViewingKey_disclaimer_key_incoming">This key is safe to share with accounting software or watch-only wallets.</string>
@@ -112659,7 +112682,7 @@ index 153e483ad..6f8ed2df8 100644
 +    <string name="exportViewingKey_disclaimer_qr_full">Keep this code private. Anyone who scans it can track your payments.</string>
 +    <string name="exportViewingKey_disclaimer_key_incoming">Only share with someone you trust. You cannot revoke their access.</string>
 +    <string name="exportViewingKey_disclaimer_key_full">A copy gives lasting access to your payment history. Share only with someone you trust.</string>
-@@ -35,0 +36 @@
+@@ -35,0 +37 @@
 +    <string name="exportViewingKey_share_failed">Couldn’t share the viewing key. Try again.</string>
 diff --git a/ui-lib/src/main/res/ui/feedback/drawable-night/ic_feedback.xml b/ui-lib/src/main/res/ui/feedback/drawable-night/ic_feedback.xml
 deleted file mode 100644
@@ -133589,10 +133612,25 @@ index 40bfe60a6..a38cf3217 100644
 @@ -114,0 +606 @@ class GetSwapStatusUseCaseTest {
 +            every { statusUpdatedAt } returns java.time.Instant.EPOCH
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetVKUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetVKUseCaseTest.kt
-index f03b598db..7e250f958 100644
+index f03b598db..b534207d8 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetVKUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetVKUseCaseTest.kt
-@@ -104 +104 @@ class GetVKUseCaseTest {
+@@ -8,0 +9,2 @@ import co.electriccoin.zcash.ui.common.model.ZodlAccount
++import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -29,2 +31,2 @@ class GetVKUseCaseTest {
+-            assertEquals("uview1full", useCase.observe(VKType.FULL).first())
+-            assertEquals("uivk1incoming", useCase.observe(VKType.INCOMING).first())
++            assertEquals("uview1full", useCase.observe(VKType.FULL).first()?.material)
++            assertEquals("uivk1incoming", useCase.observe(VKType.INCOMING).first()?.material)
+@@ -58,2 +60,4 @@ class GetVKUseCaseTest {
+-            assertEquals("uview1keystone", useCase.observe(VKType.FULL).first())
+-            assertEquals("uivk1keystone", useCase.observe(VKType.INCOMING).first())
++            val key = checkNotNull(useCase.observe(VKType.FULL).first())
++            assertEquals("uview1keystone", key.material)
++            assertEquals(stringRes(R.string.accounts_keystone), key.accountName)
++            assertEquals("uivk1keystone", useCase.observe(VKType.INCOMING).first()?.material)
+@@ -104 +108 @@ class GetVKUseCaseTest {
 -        return GetVKUseCase(ObserveSelectedWalletAccountUseCase(accountDataSource))
 +        return GetVKUseCase(accountDataSource)
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GiftCardContactGuardTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GiftCardContactGuardTest.kt
@@ -145263,25 +145301,29 @@ index 363420b40..2d2b9450c 100644
 +            ready.onClick()
 +            assertTrue(router.replacedFrom.isEmpty())
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVMTest.kt
-index 32b7d3625..f1fd9176b 100644
+index 32b7d3625..1406c1805 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVMTest.kt
 @@ -11,0 +12,2 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
-@@ -18,0 +21 @@ import co.electriccoin.zcash.ui.common.usecase.ShareQRUseCase
+@@ -16,0 +19 @@ import co.electriccoin.zcash.ui.common.usecase.DeleteSharedQRImagesUseCase
++import co.electriccoin.zcash.ui.common.usecase.AccountViewingKey
+@@ -18,0 +22 @@ import co.electriccoin.zcash.ui.common.usecase.ShareQRUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ShareViewingKeyText
-@@ -29 +32 @@ import kotlinx.coroutines.flow.emptyFlow
+@@ -27,0 +32 @@ import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.map
+@@ -29 +34 @@ import kotlinx.coroutines.flow.emptyFlow
 -import kotlinx.coroutines.flow.flowOf
 +import kotlinx.coroutines.flow.MutableStateFlow
-@@ -48,6 +50,0 @@ import kotlin.test.assertTrue
+@@ -48,6 +52,0 @@ import kotlin.test.assertTrue
 -/**
 - * The viewing key export screen (MOB-1883): the content starts hidden behind a placeholder of a fixed length
 - * and only reveals once biometrics pass, Hide never prompts but a second Reveal does, the QR tab opens first,
 - * Share only works once revealed and always sends the key string together with its QR PNG whichever tab is
 - * open, the copy follows the exported key type, and leaving the screen deletes the shared QR PNG.
 - */
-@@ -147,0 +145,21 @@ class VKDetailVMTest {
+@@ -147,0 +147,21 @@ class VKDetailVMTest {
 +    @Test
 +    fun repeatedHideAndOldRevealNeverOpenAnotherKey() =
 +        runTest(dispatcher) {
@@ -145303,32 +145345,32 @@ index 32b7d3625..f1fd9176b 100644
 +            assertFalse(requireNotNull(vm.state.value).content.isRevealed)
 +        }
 +
-@@ -223 +241 @@ class VKDetailVMTest {
+@@ -223 +243 @@ class VKDetailVMTest {
 -            coVerify(exactly = 0) { shareQR(any(), any(), any(), any(), any()) }
 +            coVerify(exactly = 0) { shareQR(any(), any(), any(), any(), any(), any()) }
-@@ -227 +245 @@ class VKDetailVMTest {
+@@ -227 +247 @@ class VKDetailVMTest {
 -    fun shareSendsTheKeyStringWithItsQrPng() =
 +    fun qrTabSharesOnlyTheImage() =
-@@ -239 +257 @@ class VKDetailVMTest {
+@@ -239 +259 @@ class VKDetailVMTest {
 -                    shareText = stringRes(KEY),
 +                    shareText = null,
-@@ -241,2 +259,3 @@ class VKDetailVMTest {
+@@ -241,2 +261,3 @@ class VKDetailVMTest {
 -                    filenamePrefix = "zodl_viewing_key_qr_",
 -                    centerIcon = null
 +                    filenamePrefix = match { it.startsWith("zodl_viewing_key_qr_") },
 +                    centerIcon = null,
 +                    isAllowed = any()
-@@ -248 +267 @@ class VKDetailVMTest {
+@@ -248 +269 @@ class VKDetailVMTest {
 -    fun shareOnTheKeyTabSendsTheSamePayload() =
 +    fun biometricActivityCanPauseTheScreenButLaterPauseHidesTheRevealedKey() =
-@@ -250,2 +269,4 @@ class VKDetailVMTest {
+@@ -250,2 +271,4 @@ class VKDetailVMTest {
 -            val shareQR = mockk<ShareQRUseCase>(relaxed = true)
 -            val vm = startedVm(shareQR = shareQR, biometricRepository = biometrics(true))
 +            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
 +            val biometrics = mockk<BiometricRepository>()
 +            coEvery { biometrics.requestBiometrics(any()) } coAnswers { gate.await() }
 +            val vm = startedVm(biometricRepository = biometrics)
-@@ -253 +274,8 @@ class VKDetailVMTest {
+@@ -253 +276,8 @@ class VKDetailVMTest {
 -            switchToKeyTab(vm)
 +            vm.onPause()
 +            gate.complete(Unit)
@@ -145338,7 +145380,7 @@ index 32b7d3625..f1fd9176b 100644
 +            advanceUntilIdle()
 +            assertFalse(requireNotNull(vm.state.value).secondaryButton.isEnabled)
 +        }
-@@ -255 +283,14 @@ class VKDetailVMTest {
+@@ -255 +285,17 @@ class VKDetailVMTest {
 -            requireNotNull(vm.state.value).secondaryButton.onClick()
 +    @Test
 +    fun hidingWhileEncodingPermanentlyRevokesThePendingShare() =
@@ -145354,14 +145396,14 @@ index 32b7d3625..f1fd9176b 100644
 +            assertTrue(permission.captured())
 +            vm.hide()
 +            assertFalse(permission.captured())
-@@ -256,0 +298,6 @@ class VKDetailVMTest {
++            advanceUntilIdle()
 +            reveal(vm)
 +            previous.onClick()
-+            advanceUntilIdle()
+@@ -256,0 +303,3 @@ class VKDetailVMTest {
 +            assertFalse(permission.captured())
 +            coVerify(exactly = 1) { share(any(), null, any(), any(), any(), any()) }
 +        }
-@@ -258,9 +305,23 @@ class VKDetailVMTest {
+@@ -258,9 +307,23 @@ class VKDetailVMTest {
 -            coVerify(exactly = 1) {
 -                shareQR(
 -                    qrData = KEY,
@@ -145394,7 +145436,7 @@ index 32b7d3625..f1fd9176b 100644
 +            advanceUntilIdle()
 +            coVerify(exactly = 1) { text(KEY, any()) }
 +            coVerify(exactly = 0) { shareQR(any(), any(), any(), any(), any(), any()) }
-@@ -286,7 +347,20 @@ class VKDetailVMTest {
+@@ -286,7 +349,20 @@ class VKDetailVMTest {
 -            val vm = startedVm(deleteSharedQRImages = deleteSharedQRImages)
 -            val store = ViewModelStore()
 -            ViewModelProvider.create(store, viewModelFactory { initializer { vm } })[VKDetailVM::class]
@@ -145422,7 +145464,19 @@ index 32b7d3625..f1fd9176b 100644
 +            verify(exactly = 2) { deleteSharedQRImages(capture(deleted)) }
 +            assertEquals(2, created.distinct().size)
 +            assertEquals(created, deleted)
-@@ -318,0 +393,66 @@ class VKDetailVMTest {
+@@ -300 +376,4 @@ class VKDetailVMTest {
+-            assertEquals(stringRes(R.string.exportViewingKey_detail_subtitle_incoming), incoming.subtitle)
++            assertEquals(
++                stringRes(R.string.exportViewingKey_detail_subtitle_incoming, stringRes("Wallet")),
++                incoming.subtitle
++            )
+@@ -305 +384,4 @@ class VKDetailVMTest {
+-            assertEquals(stringRes(R.string.exportViewingKey_detail_subtitle_full), full.subtitle)
++            assertEquals(
++                stringRes(R.string.exportViewingKey_detail_subtitle_full, stringRes("Wallet")),
++                full.subtitle
++            )
+@@ -318,0 +401,70 @@ class VKDetailVMTest {
 +    @Test
 +    fun switchingAccountsDuringAuthenticationRequiresFreshApproval() =
 +        runTest(dispatcher) {
@@ -145439,6 +145493,10 @@ index 32b7d3625..f1fd9176b 100644
 +            assertFalse(requireNotNull(vm.state.value).content.isRevealed)
 +            reveal(vm)
 +            assertEquals("replacement", requireNotNull(vm.state.value).content.data)
++            assertEquals(
++                stringRes(R.string.exportViewingKey_detail_subtitle_incoming, stringRes("Keystone")),
++                requireNotNull(vm.state.value).subtitle
++            )
 +            keys.value = KEY
 +            advanceUntilIdle()
 +            assertFalse(requireNotNull(vm.state.value).content.isRevealed)
@@ -145489,21 +145547,23 @@ index 32b7d3625..f1fd9176b 100644
 +            assertFalse(requireNotNull(vm.state.value).content.isRevealed)
 +        }
 +
-@@ -340,0 +481,4 @@ class VKDetailVMTest {
+@@ -340,0 +493,4 @@ class VKDetailVMTest {
 +        keys: MutableStateFlow<String?> = MutableStateFlow(key),
 +        access: AppAccessSession = AppAccessSession().apply { unlock() },
 +        owner: ConfirmedAccountSelection? = ConfirmedAccountSelection { true },
 +        changes: Flow<Unit> = emptyFlow(),
-@@ -342,0 +487 @@ class VKDetailVMTest {
+@@ -342,0 +499 @@ class VKDetailVMTest {
 +        shareText: ShareViewingKeyText = mockk(relaxed = true),
-@@ -348 +493,3 @@ class VKDetailVMTest {
+@@ -348 +505,5 @@ class VKDetailVMTest {
 -                every { observe(type) } returns flowOf(key)
-+                every { observe(type) } returns keys
++                every { observe(type) } returns keys.map { value ->
++                    value?.let { AccountViewingKey(it, stringRes(if (it == KEY) "Wallet" else "Keystone")) }
++                }
 +                every { selectionChecks } returns changes
 +                coEvery { confirm(type, any()) } returns owner
-@@ -353,0 +501 @@ class VKDetailVMTest {
+@@ -353,0 +515 @@ class VKDetailVMTest {
 +                access = access,
-@@ -354,0 +503 @@ class VKDetailVMTest {
+@@ -354,0 +517 @@ class VKDetailVMTest {
 +                shareText = shareText,
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/detail/ViewingKeyContentTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/detail/ViewingKeyContentTest.kt
 new file mode 100644

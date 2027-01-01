@@ -19,8 +19,9 @@
 
     <string name="exportViewingKey_detail_title_incoming">Tu clave de visualización de entradas</string>
     <string name="exportViewingKey_detail_title_full">Tu clave de visualización completa</string>
-    <string name="exportViewingKey_detail_subtitle_incoming">Muestra los pagos pasados y futuros que recibe esta cuenta.</string>
-    <string name="exportViewingKey_detail_subtitle_full">Muestra los pagos recibidos y enviados por esta cuenta.</string>
+    <string name="exportViewingKey_unavailable">Esta clave no está disponible. Vuelve atrás y revisa la cuenta seleccionada.</string>
+    <string name="exportViewingKey_detail_subtitle_incoming">Muestra los pagos pasados y futuros que recibe %1$s.</string>
+    <string name="exportViewingKey_detail_subtitle_full">Muestra los pagos que envía y recibe %1$s.</string>
     <string name="exportViewingKey_tab_qr">Código QR</string>
     <string name="exportViewingKey_tab_key">Cadena de clave</string>
     <string name="exportViewingKey_disclaimer_qr_incoming">Quien escanee este código podrá seguir viendo los pagos que recibas.</string>

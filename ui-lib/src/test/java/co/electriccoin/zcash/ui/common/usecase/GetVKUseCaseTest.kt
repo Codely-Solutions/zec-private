@@ -6,6 +6,8 @@ import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.VKType
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
+import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.design.util.stringRes
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,8 +28,8 @@ class GetVKUseCaseTest {
         runTest {
             val useCase = useCase(ufvk = "uview1full", uivk = "uivk1incoming")
 
-            assertEquals("uview1full", useCase.observe(VKType.FULL).first())
-            assertEquals("uivk1incoming", useCase.observe(VKType.INCOMING).first())
+            assertEquals("uview1full", useCase.observe(VKType.FULL).first()?.material)
+            assertEquals("uivk1incoming", useCase.observe(VKType.INCOMING).first()?.material)
         }
 
     @Test
@@ -55,8 +57,10 @@ class GetVKUseCaseTest {
         runTest {
             val useCase = useCase(ufvk = "uview1keystone", uivk = "uivk1keystone", isKeystone = true)
 
-            assertEquals("uview1keystone", useCase.observe(VKType.FULL).first())
-            assertEquals("uivk1keystone", useCase.observe(VKType.INCOMING).first())
+            val key = checkNotNull(useCase.observe(VKType.FULL).first())
+            assertEquals("uview1keystone", key.material)
+            assertEquals(stringRes(R.string.accounts_keystone), key.accountName)
+            assertEquals("uivk1keystone", useCase.observe(VKType.INCOMING).first()?.material)
             assertEquals(
                 mapOf(VKType.INCOMING to true, VKType.FULL to true),
                 useCase.observeAvailability().first()
