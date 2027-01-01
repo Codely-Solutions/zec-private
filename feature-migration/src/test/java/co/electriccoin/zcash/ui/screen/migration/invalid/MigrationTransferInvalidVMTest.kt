@@ -6,6 +6,8 @@ import co.electriccoin.zcash.ui.common.model.migration.MigrationTransferBlocker
 import cash.z.ecc.android.sdk.MigrationRestartOutcome
 import cash.z.ecc.android.sdk.MigrationSchedule
 import cash.z.ecc.android.sdk.MigrationState
+import cash.z.ecc.android.sdk.MigrationTransferState
+import cash.z.ecc.android.sdk.MigrationTransferStates
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.TransferProposal
 import cash.z.ecc.android.sdk.fixture.AccountFixture
@@ -220,6 +222,7 @@ class MigrationTransferInvalidVMTest {
                         MigrationState.RequiresAttention(AttentionReason.TransferExpired)
                     coEvery { getMigrationStateUnreconciled() } returns
                         MigrationState.RequiresAttention(AttentionReason.TransferExpired)
+                    coEvery { getMigrationTransferStates() } returns livePlan()
                     coEvery { restartCurrentMigrationStep() } returns
                         MigrationRestartOutcome.Replanned(restartedSchedule)
                 }
@@ -243,12 +246,54 @@ class MigrationTransferInvalidVMTest {
             collectJob.cancel()
         }
 
+    private fun livePlan(id: Long = 11L) = MigrationTransferStates(
+        transfers = listOf(
+            MigrationTransferState(
+                id = id, isTransfer = true, isSent = false, isProved = true, scheduledHeight = 1_000L,
+                anchorBoundaryHeight = null, amountZatoshi = 100_000L,
+            )
+        ),
+        tipHeight = 1_001L,
+    )
+
+    @Test
+    fun changedRecoveryWithTheSameReasonCannotReplaceAnotherPlan() = checkChangedRecovery(false)
+
+    @Test
+    fun changedRecoveryAfterSyncRetiresTheOldAction() = checkChangedRecovery(true)
+
+    private fun checkChangedRecovery(resolved: Boolean) = runTest {
+        val sdk = mockk<OrchardMigrationSdk> {
+            coEvery { getMigrationStateUnreconciled() } returns
+                MigrationState.RequiresAttention(AttentionReason.TransferExpired)
+            coEvery { getMigrationTransferStates() } returns livePlan()
+            coEvery { restartCurrentMigrationStep() } returns
+                MigrationRestartOutcome.CancelledUntilNetworkUpgrade(2_000L)
+        }
+        val vm = vm(expiredPlan(), mockk { coEvery { this@mockk() } returns sdk })
+        val observer = launch { vm.state.collect {} }
+        advanceUntilIdle()
+        if (resolved) {
+            coEvery { sdk.getMigrationStateUnreconciled() } returns MigrationState.NotStarted
+        } else {
+            coEvery { sdk.getMigrationTransferStates() } returns livePlan(id = 12L)
+        }
+        val old = checkNotNull(vm.state.value.content)
+        old.onContinue()
+        advanceUntilIdle()
+        coVerify(exactly = 0) { sdk.restartCurrentMigrationStep() }
+        kotlin.test.assertNull(vm.state.value.content)
+        kotlin.test.assertNotNull(vm.state.value.error)
+        observer.cancel()
+    }
+
     @Test
     fun aFailedRouteLookupRetriesWithoutRestartingThePlan() = runTest {
         val schedule = mockk<MigrationSchedule>()
         val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
             coEvery { getMigrationStateUnreconciled() } returns
                 MigrationState.RequiresAttention(AttentionReason.TransferExpired)
+            coEvery { getMigrationTransferStates() } returns livePlan()
             coEvery { restartCurrentMigrationStep() } returns MigrationRestartOutcome.Replanned(schedule)
         }
         val repo = mockk<RestartMigrationScheduleRepository>(relaxed = true)
@@ -289,6 +334,7 @@ class MigrationTransferInvalidVMTest {
                         MigrationState.RequiresAttention(AttentionReason.TransferExpired)
                     coEvery { getMigrationStateUnreconciled() } returns
                         MigrationState.RequiresAttention(AttentionReason.TransferExpired)
+                    coEvery { getMigrationTransferStates() } returns livePlan()
                     coEvery { restartCurrentMigrationStep() } returns
                         MigrationRestartOutcome.CancelledUntilNetworkUpgrade(2_000L)
                 }
@@ -323,6 +369,7 @@ class MigrationTransferInvalidVMTest {
         val sdk = mockk<OrchardMigrationSdk> {
             coEvery { getMigrationStateUnreconciled() } returns
                 MigrationState.RequiresAttention(AttentionReason.TransferExpired)
+            coEvery { getMigrationTransferStates() } returns livePlan()
             coEvery { restartCurrentMigrationStep() } coAnswers {
                 started.complete(Unit)
                 finish.await()

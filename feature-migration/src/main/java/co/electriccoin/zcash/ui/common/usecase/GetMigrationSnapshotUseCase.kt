@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import cash.z.ecc.android.sdk.MigrationTransferStates
+import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationSnapshot
 import co.electriccoin.zcash.ui.common.model.migration.toSnapshot
 import kotlin.time.Clock
@@ -53,3 +54,22 @@ fun migrationSnapshotFrom(
         nu7ActivationHeight = nu7ActivationHeight,
         nowEpochSeconds = Clock.System.now().epochSeconds,
     )
+
+// Restart and recovery act on the displayed transfers. Time estimates and tip height change during sync.
+internal suspend fun OrchardMigrationSdk.matchesReviewedPlan(reviewed: LiveMigrationSnapshot): Boolean {
+    val rows = getMigrationTransferStates()?.transfers ?: return false
+    val current = rows.associateByTo(mutableMapOf()) { it.id }
+    if (rows.size != current.size) return false
+    val transfersMatch = reviewed.transfers.all { old ->
+        val row = current.remove(old.id) ?: return@all false
+        row.isTransfer && row.scheduledHeight == old.scheduledHeight &&
+            (row.amountZatoshi ?: 0L) == old.amountZatoshi && row.isSent == old.isSent
+    }
+    val preparationsMatch = reviewed.preparations.all { old ->
+        val row = current.remove(old.id) ?: return@all false
+        val sameStep = (row.prepLayer ?: 0) == old.layer && (row.prepIndex ?: 0) == old.index
+        !row.isTransfer && row.scheduledHeight == old.scheduledHeight && row.isSent == old.isSent &&
+            sameStep && row.dependsOn == old.dependsOn
+    }
+    return transfersMatch && preparationsMatch && current.isEmpty()
+}

@@ -25,6 +25,7 @@ import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
 import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.common.usecase.GetMigrationPrivacyOrReviewDestinationUseCase
+import co.electriccoin.zcash.ui.common.usecase.matchesReviewedPlan
 import co.electriccoin.zcash.ui.screen.migration.setup.MigrationSetupArgs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -58,6 +59,9 @@ class MigrationTransferInvalidVM(
 
     private val original = writes.captureSelected()
     private val recoveryInfo = MutableStateFlow<RecoveryInfo?>(null)
+    private val retired = MutableStateFlow(false)
+    private val currentPlan = (original?.let { writes.observeCurrent(it) } ?: flowOf(false))
+        .combine(retired) { current, expired -> current && !expired }
 
     init {
         loadLce.execute {
@@ -85,7 +89,7 @@ class MigrationTransferInvalidVM(
             .withLce(groupLce(loadLce, restartLce)) { error ->
                 errorStateMapper.mapToState(error.exitOnLoadFailure(loadLce, ::onBack))
             }
-            .combine(original?.let { writes.observeCurrent(it) } ?: flowOf(false)) { screen, current ->
+            .combine(currentPlan) { screen, current ->
                 if (current) screen else changedPlan()
             }
             .stateIn(this)
@@ -115,12 +119,12 @@ class MigrationTransferInvalidVM(
         restartLce.execute {
             val owner = info.owner
             val reason = info.reason
-            if (info !== recoveryInfo.value) return@execute
+            if (retired.value || info !== recoveryInfo.value) return@execute
             // The SDK has already replaced the failed plan. Retry only its route lookup.
             if (awaitingTransport?.owner == owner) return@execute openReplannedSchedule(owner)
             val outcome = writes.mutate(owner, prepare = { sdk ->
                 val currentReason = (sdk.getMigrationStateUnreconciled() as? MigrationState.RequiresAttention)?.reason
-                Unit.takeIf { reason == currentReason }
+                Unit.takeIf { reason == currentReason && sdk.matchesReviewedPlan(info.snapshot) }
             }) { sdk, _ ->
                 val restarted = sdk.restartCurrentMigrationStep()
                 if (restarted is MigrationRestartOutcome.Replanned && writes.currentAccount(owner) != null) {
@@ -128,7 +132,10 @@ class MigrationTransferInvalidVM(
                     awaitingTransport = Replanned(owner, id)
                 }
                 restarted
-            } ?: return@execute
+            } ?: run {
+                retired.value = true
+                return@execute
+            }
             if (writes.currentAccount(owner) == null) return@execute
             // restartCurrentMigrationStep()'s own doc requires its returned schedule to go through the
             // normal user confirmation flow rather than being discarded — hand it to MigrationReviewVM
