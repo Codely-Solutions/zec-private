@@ -54,7 +54,7 @@ def wallet_release_versions(pages):
         if not match:
             continue
         codes = [m[1] for line in version_lines(release.get('body'))
-                 if (m := re.fullmatch(r'Android versionCode: ([1-9][0-9]*)[ \t]*', line))]
+                 if (m := re.fullmatch(r'Android versionCode: 0*([1-9][0-9]*)[ \t]*', line))]
         require(len(codes) <= 1, 'Ambiguous published Android versionCode')
         versions.append((int(match[1]), int(codes[0]) if codes else 0))
     return versions

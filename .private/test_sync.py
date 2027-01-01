@@ -110,6 +110,8 @@ class SyncTests(unittest.TestCase):
         from release_metadata import wallet_release_versions
         item = dict(tag_name='v1.2.0-private.64', body='Notes\rAndroid versionCode: 3234073 \t\r')
         self.assertEqual(wallet_release_versions([[item]]), [(64, 3234073)])
+        padded = dict(item, body='Android versionCode: 03234073')
+        self.assertEqual(wallet_release_versions([[padded]]), [(64, 3234073)])
         with self.assertRaisesRegex(ValueError, 'Ambiguous'):
             wallet_release_versions([[dict(item, body=item['body'] * 2)]])
 
