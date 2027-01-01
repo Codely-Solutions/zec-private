@@ -562,7 +562,7 @@
   "feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/FinalizeMigrationScheduleUseCase.kt": "2ac14e7727d99a6a8f9a62a67eb9fa48259bbfdfcd4a93924190c59fb9f7770f",
   "feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetMigrationGateInfoUseCase.kt": "c1ebd5781ee95f38516725f693c63153b8e58b086d6de29dd8e26dbdea93e80a",
   "feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetMigrationPrivacyOrReviewDestinationUseCase.kt": "446109a016091d191e54334df2393cf1cbfdb133a1d5a8c7d01ab1d652f31d90",
-  "feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetMigrationSnapshotUseCase.kt": "d772f00272df6e2a0f163c3316259378bc78d542393a150a2ad831b7cb1753c8",
+  "feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetMigrationSnapshotUseCase.kt": "1de6acb96f90e4721c8af3726e49b0a193e47383e234551fc87471a12d7b35ce",
   "feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetOrchardMigrationSdkUseCase.kt": "8d27e6427339e35bbcd92e9f717aa41171a62dda2b603c823872134a51ae961d",
   "feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/MigrationHomeMessageSourceImpl.kt": "9e56eaa2381a7f6d0b4f5109ef2af454c5563a726f32e2c9719f10a061116a4f",
   "feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/MigrationPlanUnavailable.kt": "68f0dbf5b732ef4aedc827620e61204640301fdc828deb8cfa415f49173f36c1",

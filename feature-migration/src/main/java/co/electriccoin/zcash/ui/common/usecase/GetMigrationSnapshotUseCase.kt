@@ -1,6 +1,9 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import cash.z.ecc.android.sdk.MigrationTransferState
 import cash.z.ecc.android.sdk.MigrationTransferStates
+import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationTransfer
+import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationPreparation
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationSnapshot
 import co.electriccoin.zcash.ui.common.model.migration.toSnapshot
@@ -59,17 +62,18 @@ fun migrationSnapshotFrom(
 internal suspend fun OrchardMigrationSdk.matchesReviewedPlan(reviewed: LiveMigrationSnapshot): Boolean {
     val rows = getMigrationTransferStates()?.transfers ?: return false
     val current = rows.associateByTo(mutableMapOf()) { it.id }
-    if (rows.size != current.size) return false
-    val transfersMatch = reviewed.transfers.all { old ->
-        val row = current.remove(old.id) ?: return@all false
-        row.isTransfer && row.scheduledHeight == old.scheduledHeight &&
-            (row.amountZatoshi ?: 0L) == old.amountZatoshi && row.isSent == old.isSent
-    }
-    val preparationsMatch = reviewed.preparations.all { old ->
-        val row = current.remove(old.id) ?: return@all false
-        val sameStep = (row.prepLayer ?: 0) == old.layer && (row.prepIndex ?: 0) == old.index
-        !row.isTransfer && row.scheduledHeight == old.scheduledHeight && row.isSent == old.isSent &&
-            sameStep && row.dependsOn == old.dependsOn
-    }
-    return transfersMatch && preparationsMatch && current.isEmpty()
+    val transfersMatch = reviewed.transfers.all { current.remove(it.id)?.matchesTransfer(it) == true }
+    val preparationsMatch = reviewed.preparations.all { current.remove(it.id)?.matchesPreparation(it) == true }
+    return transfersMatch && preparationsMatch && current.isEmpty() &&
+        rows.size == reviewed.transfers.size + reviewed.preparations.size
+}
+
+private fun MigrationTransferState.matchesTransfer(old: LiveMigrationTransfer) =
+    isTransfer && scheduledHeight == old.scheduledHeight &&
+        (amountZatoshi ?: 0L) == old.amountZatoshi && isSent == old.isSent
+
+private fun MigrationTransferState.matchesPreparation(old: LiveMigrationPreparation): Boolean {
+    val sameStep = (prepLayer ?: 0) == old.layer && (prepIndex ?: 0) == old.index
+    val sameProgress = scheduledHeight == old.scheduledHeight && isSent == old.isSent
+    return !isTransfer && sameProgress && sameStep && dependsOn == old.dependsOn
 }
