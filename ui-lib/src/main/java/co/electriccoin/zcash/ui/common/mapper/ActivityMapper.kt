@@ -68,7 +68,7 @@ class ActivityMapper {
                     refreshDeposit = data.metadata.swapMetadata?.takeIf { it.needsBackgroundRefresh }?.depositAddress,
                     bigIcon = getTransactionBigIcon(data),
                     smallIcon = null,
-                    title = getTransactionTitle(data),
+                    title = data.activityTitle(),
                     subtitle = getSubtitle(data.timestamp, now),
                     isShielded = isTransactionShielded(data),
                     value = getTransactionValue(data),
@@ -174,68 +174,6 @@ class ActivityMapper {
             }
         }
 
-    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
-    private fun getTransactionTitle(data: ActivityData.ByTransaction) =
-        data.transaction.rejection?.takeIf { data.metadata.swapMetadata == null }?.failureTitle()
-                ?: when (val transaction = data.transaction) {
-            is ReceiveTransaction.Success -> {
-                stringRes(R.string.transaction_received)
-            }
-
-            is ReceiveTransaction.Pending -> {
-                stringRes(R.string.transaction_history_receiving)
-            }
-
-            is ReceiveTransaction.Failed -> {
-                stringRes(R.string.transaction_history_receiving_failed)
-            }
-
-            is ShieldTransaction.Success -> {
-                stringRes(R.string.transaction_shieldedFunds)
-            }
-
-            is ShieldTransaction.Pending -> {
-                stringRes(R.string.transaction_history_shielding)
-            }
-
-            is ShieldTransaction.Failed -> {
-                stringRes(R.string.transaction_failedShieldedFunds)
-            }
-
-            is SendTransaction -> {
-                if (data.metadata.swapMetadata == null) {
-                    when (transaction.overview.zip318Kind) {
-                        Zip318Kind.PREPARATION -> {
-                            when (transaction) {
-                                is SendTransaction.Success -> stringRes(R.string.transaction_noteSplit)
-                                is SendTransaction.Pending -> stringRes(R.string.transaction_history_noteSplitting)
-                                is SendTransaction.Failed -> stringRes(R.string.transaction_history_noteSplitFailed)
-                            }
-                        }
-
-                        Zip318Kind.TRANSFER -> {
-                            when (transaction) {
-                                is SendTransaction.Success -> stringRes(R.string.transaction_migrated)
-                                is SendTransaction.Pending -> stringRes(R.string.transaction_history_migrating)
-                                is SendTransaction.Failed -> stringRes(R.string.transaction_migrationFailed)
-                            }
-                        }
-
-                        Zip318Kind.NOT_CLASSIFIED, Zip318Kind.NONCONFORMING -> {
-                            when (transaction) {
-                                is SendTransaction.Success -> stringRes(R.string.transaction_sent)
-                                is SendTransaction.Pending -> stringRes(R.string.transaction_history_sending)
-                                is SendTransaction.Failed -> stringRes(R.string.transaction_history_sending_failed)
-                            }
-                        }
-                    }
-                } else {
-                    val status = data.metadata.swapMetadata.outgoingStatus(transaction)
-                    data.metadata.swapMetadata.activityTitle(status)
-                }
-            }
-        }
-
     internal fun getSubtitle(timestamp: Instant?, now: ZonedDateTime): StringResource? {
         val date = timestamp?.atZone(now.zone) ?: return null
         val days = ChronoUnit.DAYS.between(date.toLocalDate(), now.toLocalDate())
@@ -315,6 +253,47 @@ class ActivityMapper {
 }
 
 private const val MONTH_THRESHOLD = 30
+
+internal fun ActivityData.ByTransaction.activityTitle(): StringResource {
+    val swap = metadata.swapMetadata
+    if (swap == null) transaction.rejection?.let { return it.failureTitle() }
+    return when (transaction) {
+        is ReceiveTransaction.Success -> stringRes(R.string.transaction_received)
+        is ReceiveTransaction.Pending -> stringRes(R.string.transaction_history_receiving)
+        is ReceiveTransaction.Failed -> stringRes(R.string.transaction_history_receiving_failed)
+        is ShieldTransaction.Success -> stringRes(R.string.transaction_shieldedFunds)
+        is ShieldTransaction.Pending -> stringRes(R.string.transaction_history_shielding)
+        is ShieldTransaction.Failed -> stringRes(R.string.transaction_failedShieldedFunds)
+        is SendTransaction -> swap?.activityTitle(swap.outgoingStatus(transaction)) ?: sendTitle(transaction)
+    }
+}
+
+private fun sendTitle(transaction: SendTransaction) =
+    when (transaction.overview.zip318Kind) {
+        Zip318Kind.PREPARATION -> {
+            when (transaction) {
+                is SendTransaction.Success -> stringRes(R.string.transaction_noteSplit)
+                is SendTransaction.Pending -> stringRes(R.string.transaction_history_noteSplitting)
+                is SendTransaction.Failed -> stringRes(R.string.transaction_history_noteSplitFailed)
+            }
+        }
+
+        Zip318Kind.TRANSFER -> {
+            when (transaction) {
+                is SendTransaction.Success -> stringRes(R.string.transaction_migrated)
+                is SendTransaction.Pending -> stringRes(R.string.transaction_history_migrating)
+                is SendTransaction.Failed -> stringRes(R.string.transaction_migrationFailed)
+            }
+        }
+
+        Zip318Kind.NOT_CLASSIFIED, Zip318Kind.NONCONFORMING -> {
+            when (transaction) {
+                is SendTransaction.Success -> stringRes(R.string.transaction_sent)
+                is SendTransaction.Pending -> stringRes(R.string.transaction_history_sending)
+                is SendTransaction.Failed -> stringRes(R.string.transaction_history_sending_failed)
+            }
+        }
+    }
 
 internal fun ActivityData.activityTicker(): String = when (this) {
     is ActivityData.ByTransaction -> "ZEC" // ByZatoshi labels the displayed amount in ZEC.

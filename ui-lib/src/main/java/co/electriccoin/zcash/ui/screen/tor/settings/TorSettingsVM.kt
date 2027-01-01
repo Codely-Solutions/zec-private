@@ -21,7 +21,7 @@ class TorSettingsVM(
 
     val state =
         isTorEnabledUseCase
-            .observe()
+            .observePreference()
             .combine(choice.pending) { isEnabled, saving ->
                 TorSettingsState(
                     isOptedIn = isEnabled,

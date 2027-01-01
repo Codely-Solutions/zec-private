@@ -1,6 +1,14 @@
 package co.electriccoin.zcash.ui.screen.tor.settings
 
 import android.content.ActivityNotFoundException
+import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.ViewModelStore
+import co.electriccoin.zcash.ui.common.usecase.IsTorEnabledUseCase
+import co.electriccoin.zcash.ui.common.usecase.OptInExchangeRateAndTorUseCase
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
 import co.electriccoin.zcash.ui.screen.tor.optin.TorOptInState
 import co.electriccoin.zcash.ui.screen.tor.optin.TorOptInView
 import android.content.ContextWrapper
@@ -50,6 +58,40 @@ class TorChoiceSemanticsTest {
         compose.onNodeWithText(disclosure).assertExists()
         settings.value = true
         compose.onNodeWithText(disclosure).assertExists()
+    }
+
+    @Test
+    fun unsetTorAllowsAnExplicitOptOutWithoutEnablingTorFirst() {
+        val context = RuntimeEnvironment.getApplication()
+        val preference = MutableStateFlow<Boolean?>(null)
+        val writes = mutableListOf<Boolean>()
+        val store = ViewModelStore()
+        val saveChoice = mockk<OptInExchangeRateAndTorUseCase>()
+        coEvery { saveChoice(any()) } answers {
+            writes.add(firstArg())
+            preference.value = writes.last()
+        }
+        val vm = TorSettingsVM(
+            IsTorEnabledUseCase(mockk { every { observe() } returns preference }),
+            mockk(relaxed = true),
+            saveChoice
+        )
+        store.put("tor", vm)
+        try {
+            compose.setContent {
+                ZcashTheme { vm.state.collectAsState().value?.let { TorSettingsView(it) } }
+            }
+            compose.waitUntil(5_000) { vm.state.value != null }
+            val save = compose.onNodeWithText(context.getString(R.string.currencyConversion_saveBtn))
+            save.assertIsNotEnabled()
+            compose.onNodeWithText(context.getString(R.string.currencyConversion_learnMoreOptionDisable)).performClick()
+            save.assertIsEnabled().performClick()
+            compose.waitUntil(5_000) { writes.isNotEmpty() }
+            save.assertIsNotEnabled()
+            compose.runOnIdle { assertEquals(listOf(false), writes) }
+        } finally {
+            store.clear()
+        }
     }
 
     @Test

@@ -12,6 +12,7 @@ import co.electriccoin.zcash.ui.common.model.ZecSimpleSwapAsset
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.repository.SendTransaction
+import co.electriccoin.zcash.ui.common.repository.ShieldTransaction
 import co.electriccoin.zcash.ui.common.repository.TransactionFilter
 import co.electriccoin.zcash.ui.common.repository.TransactionFilterRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.TransactionMetadata
@@ -136,6 +137,7 @@ class GetFilteredActivitiesUseCaseTest {
     fun stalledContactsCannotHideKnownMatchesOrBlockUnrelatedFilters() = runTest {
         val row = ActivityData.ByTransaction(
             mockk<SendTransaction.Success> {
+                every { rejection } returns null
                 every { timestamp } returns Instant.EPOCH
                 every { id } returns TransactionId.new(ByteArray(32) { it.toByte() })
                 every { memoCount } returns 1
@@ -174,6 +176,7 @@ class GetFilteredActivitiesUseCaseTest {
     fun failedMemoQueryKeepsNonMemoResultsAndRetriesOnlyOnRequest() = runTest {
         val row = ActivityData.ByTransaction(
             mockk<SendTransaction.Success> {
+                every { rejection } returns null
                 every { timestamp } returns Instant.EPOCH
                 every { id } returns TransactionId.new(ByteArray(32))
                 every { recipient } returns "recipient"
@@ -217,6 +220,7 @@ class GetFilteredActivitiesUseCaseTest {
     fun slowMemoLookupReplacesPreviousMatchesAndKeepsKnownResultsVisible() = runTest {
         val row = ActivityData.ByTransaction(
             mockk<SendTransaction.Success> {
+                every { rejection } returns null
                 every { timestamp } returns Instant.EPOCH
                 every { id } returns TransactionId.new(ByteArray(32))
                 every { recipient } returns null
@@ -250,6 +254,7 @@ class GetFilteredActivitiesUseCaseTest {
     fun largeHistoryUsesOneRestoreReadAndOnlySearchesContactsOnDemand() = runTest {
         val row = ActivityData.ByTransaction(
             mockk<SendTransaction.Success> {
+                every { rejection } returns null
                 every { timestamp } returns Instant.EPOCH
                 every { memoCount } returns 1
                 every { amount } returns Zatoshi(1000)
@@ -295,6 +300,36 @@ class GetFilteredActivitiesUseCaseTest {
     }
 
     @Test
+    fun visibleFailureTitlesAreSearchable() = runTest {
+        checkFailures("failed")
+    }
+
+    @Test
+    @Config(qualifiers = "es")
+    fun visibleFailureTitlesAreSearchableInSpanish() = runTest {
+        checkFailures("Error")
+    }
+
+    private suspend fun checkFailures(query: String) {
+        val id = TransactionId.new(ByteArray(32))
+        val metadata = TransactionMetadata(false, true, null, null)
+        val shield = ShieldTransaction.Failed(id, Zatoshi(1000), 0, Instant.EPOCH, emptyList(), null, mockk(), null)
+        val row = ActivityData.ByTransaction(shield, metadata)
+        val migration = SendTransaction.Failed(
+            id, Zatoshi(1000), Instant.EPOCH, 0, null, emptyList(),
+            mockk { every { zip318Kind } returns Zip318Kind.TRANSFER }, null
+        )
+        val transfer = ActivityData.ByTransaction(migration, metadata)
+        assertEquals(listOf(row), filteredActivities(query, row, hidden = true))
+        assertEquals(listOf(transfer), filteredActivities(query, transfer))
+        val rejected = shield.copy(rejection = cash.z.ecc.android.sdk.model.SubmitRejection.INVALID)
+        val invalid = ActivityData.ByTransaction(rejected, metadata)
+        assertTrue(filteredActivities(query, invalid).isEmpty())
+        val title = RuntimeEnvironment.getApplication().getString(co.electriccoin.zcash.ui.R.string.rejected_invalid)
+        assertEquals(listOf(invalid), filteredActivities(title, invalid))
+    }
+
+    @Test
     fun swapAddressSearchNeedsAnExactSavedMatchAndVisibleBalances() = runTest {
         val refund = "ExampleRefundAddress"
         assertTrue(filteredActivities(refund).isEmpty())
@@ -309,6 +344,7 @@ class GetFilteredActivitiesUseCaseTest {
     fun fundedSwapsRemainSearchableByDepositAndDestinationAfterLinking() = runTest {
         val linked = ActivityData.ByTransaction(
             mockk<SendTransaction.Success> {
+                every { rejection } returns null
                 every { timestamp } returns Instant.EPOCH
                 every { id } returns TransactionId.new(ByteArray(32))
                 every { memoCount } returns 0
@@ -366,10 +402,12 @@ class GetFilteredActivitiesUseCaseTest {
     fun hiddenAmountsStillMatchDisplayedCurrencyAndPartialTickers() = runTest {
         val ordinary = ActivityData.ByTransaction(
             mockk<SendTransaction.Success> {
+                every { rejection } returns null
                 every { timestamp } returns Instant.EPOCH
                 every { id } returns TransactionId.new(ByteArray(32))
                 every { recipient } returns null
                 every { memoCount } returns 0
+                every { overview } returns mockk { every { zip318Kind } returns Zip318Kind.NOT_CLASSIFIED }
             },
             TransactionMetadata(false, true, null, null),
         )

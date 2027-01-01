@@ -85,7 +85,7 @@ fun TorSettingsView(state: TorSettingsState) {
             Column(Modifier.selectableGroup()) {
                 Option(
                     modifier = Modifier.fillMaxWidth(),
-                    isChecked = selected,
+                    isChecked = selected == true,
                     enabled = state.saving == null,
                     title = stringResource(R.string.torSetup_ccSheet_enable),
                     subtitle = stringResource(R.string.torSetup_enableDesc),
@@ -94,7 +94,7 @@ fun TorSettingsView(state: TorSettingsState) {
                 Spacer(modifier = Modifier.height(12.dp))
                 Option(
                     modifier = Modifier.fillMaxWidth(),
-                    isChecked = !selected,
+                    isChecked = selected == false,
                     enabled = state.saving == null,
                     title = stringResource(R.string.currencyConversion_learnMoreOptionDisable),
                     subtitle = stringResource(R.string.tor_conversion_exception),
@@ -108,8 +108,8 @@ fun TorSettingsView(state: TorSettingsState) {
                     if (state.saving != null) R.string.choose_server_saving else R.string.currencyConversion_saveBtn
                 ),
                 modifier = Modifier.fillMaxWidth(),
-                onClick = { state.onSaveClick(isOptInSelected) },
-                enabled = state.saving == null && isOptInSelected != state.isOptedIn,
+                onClick = { isOptInSelected?.let(state.onSaveClick) },
+                enabled = state.saving == null && isOptInSelected != null && isOptInSelected != state.isOptedIn,
                 colors = ZashiButtonDefaults.primaryColors(),
                 hapticFeedbackType = HapticFeedbackType.Confirm
             )

@@ -183,7 +183,8 @@ class GetFilteredActivitiesUseCase(
                     address?.contains(text, true) == true ||
                     address?.let { search.names?.get(it) }?.contains(text, true) == true ||
                     row.metadata.note?.contains(text, true) == true ||
-                    row.metadata.swapMetadata?.matchesSwap(search, hidden, row.transaction as? SendTransaction) == true
+                    (row.metadata.swapMetadata?.matchesSwap(search, hidden, row.transaction as? SendTransaction)
+                        ?: row.activityTitle().getString(context).contains(text, true))
             }
         }
         return matches || row.matchesDisplayedAmount(text, hidden)

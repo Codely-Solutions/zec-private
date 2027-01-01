@@ -54363,7 +54363,7 @@ index 996645a58..15c34f6b5 100644
 -    fun forwardToSign()
 +    fun approvedSignRoute(approvalId: String): Any
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/ActivityMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/ActivityMapper.kt
-index b7227e48f..8fd4b7b94 100644
+index b7227e48f..e2caaf401 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/ActivityMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/ActivityMapper.kt
 @@ -3 +3 @@ package co.electriccoin.zcash.ui.common.mapper
@@ -54393,8 +54393,10 @@ index b7227e48f..8fd4b7b94 100644
 +                    subtitle = getSubtitle(data.timestamp, now),
 @@ -62,0 +68 @@ class ActivityMapper {
 +                    refreshDeposit = data.metadata.swapMetadata?.takeIf { it.needsBackgroundRefresh }?.depositAddress,
-@@ -66 +72 @@ class ActivityMapper {
+@@ -65,2 +71,2 @@ class ActivityMapper {
+-                    title = getTransactionTitle(data),
 -                    subtitle = getSubtitle(data.transaction.timestamp),
++                    title = data.activityTitle(),
 +                    subtitle = getSubtitle(data.timestamp, now),
 @@ -70 +76 @@ class ActivityMapper {
 -                    isUnread = isTransactionUnread(data, restoreTimestamp),
@@ -54448,7 +54450,7 @@ index b7227e48f..8fd4b7b94 100644
 +            }
 @@ -117 +106,0 @@ class ActivityMapper {
 -    }
-@@ -166,13 +155,7 @@ class ActivityMapper {
+@@ -166,71 +155,7 @@ class ActivityMapper {
 -                    if (transaction is SendTransaction.Failed) {
 -                        when (data.metadata.swapMetadata.mode) {
 -                            EXACT_INPUT, FLEX_INPUT -> R.drawable.ic_transaction_send_failed
@@ -54462,6 +54464,64 @@ index b7227e48f..8fd4b7b94 100644
 -                                    SUCCESS -> R.drawable.ic_transaction_sent
 -                                    EXPIRED, REFUNDED, FAILED -> R.drawable.ic_transaction_send_failed
 -                                }
+-                            }
+-
+-                            EXACT_OUTPUT -> {
+-                                when (data.metadata.swapMetadata.status) {
+-                                    INCOMPLETE_DEPOSIT, PROCESSING, PENDING -> R.drawable.ic_transaction_paying
+-                                    SUCCESS -> R.drawable.ic_transaction_paid
+-                                    EXPIRED, REFUNDED, FAILED -> R.drawable.ic_transaction_pay_failed
+-                                }
+-                            }
+-                        }
+-                    }
+-                }
+-            }
+-        }
+-
+-    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
+-    private fun getTransactionTitle(data: ActivityData.ByTransaction) =
+-        when (val transaction = data.transaction) {
+-            is ReceiveTransaction.Success -> {
+-                stringRes(R.string.transaction_received)
+-            }
+-
+-            is ReceiveTransaction.Pending -> {
+-                stringRes(R.string.transaction_history_receiving)
+-            }
+-
+-            is ReceiveTransaction.Failed -> {
+-                stringRes(R.string.transaction_history_receiving_failed)
+-            }
+-
+-            is ShieldTransaction.Success -> {
+-                stringRes(R.string.transaction_shieldedFunds)
+-            }
+-
+-            is ShieldTransaction.Pending -> {
+-                stringRes(R.string.transaction_history_shielding)
+-            }
+-
+-            is ShieldTransaction.Failed -> {
+-                stringRes(R.string.transaction_failedShieldedFunds)
+-            }
+-
+-            is SendTransaction -> {
+-                if (data.metadata.swapMetadata == null) {
+-                    when (transaction.overview.zip318Kind) {
+-                        Zip318Kind.PREPARATION -> {
+-                            when (transaction) {
+-                                is SendTransaction.Success -> stringRes(R.string.transaction_noteSplit)
+-                                is SendTransaction.Pending -> stringRes(R.string.transaction_history_noteSplitting)
+-                                is SendTransaction.Failed -> stringRes(R.string.transaction_history_noteSplitFailed)
+-                            }
+-                        }
+-
+-                        Zip318Kind.TRANSFER -> {
+-                            when (transaction) {
+-                                is SendTransaction.Success -> stringRes(R.string.transaction_migrated)
+-                                is SendTransaction.Pending -> stringRes(R.string.transaction_history_migrating)
+-                                is SendTransaction.Failed -> stringRes(R.string.transaction_migrationFailed)
 +                    val status = data.metadata.swapMetadata.outgoingStatus(transaction)
 +                    when (data.metadata.swapMetadata.mode) {
 +                        EXACT_INPUT, FLEX_INPUT -> {
@@ -54469,25 +54529,16 @@ index b7227e48f..8fd4b7b94 100644
 +                                INCOMPLETE_DEPOSIT, PROCESSING, PENDING -> R.drawable.ic_transaction_send_pending
 +                                SUCCESS -> R.drawable.ic_transaction_sent
 +                                EXPIRED, REFUNDED, FAILED -> R.drawable.ic_transaction_send_failed
-@@ -179,0 +163 @@ class ActivityMapper {
-+                        }
-@@ -181,6 +165,5 @@ class ActivityMapper {
--                            EXACT_OUTPUT -> {
--                                when (data.metadata.swapMetadata.status) {
--                                    INCOMPLETE_DEPOSIT, PROCESSING, PENDING -> R.drawable.ic_transaction_paying
--                                    SUCCESS -> R.drawable.ic_transaction_paid
--                                    EXPIRED, REFUNDED, FAILED -> R.drawable.ic_transaction_pay_failed
--                                }
-+                        EXACT_OUTPUT -> {
-+                            when (status) {
-+                                INCOMPLETE_DEPOSIT, PROCESSING, PENDING -> R.drawable.ic_transaction_paying
-+                                SUCCESS -> R.drawable.ic_transaction_paid
-+                                EXPIRED, REFUNDED, FAILED -> R.drawable.ic_transaction_pay_failed
-@@ -196 +179,2 @@ class ActivityMapper {
--        when (val transaction = data.transaction) {
-+        data.transaction.rejection?.takeIf { data.metadata.swapMetadata == null }?.failureTitle()
-+                ?: when (val transaction = data.transaction) {
-@@ -249,40 +233,2 @@ class ActivityMapper {
+@@ -240,46 +165,5 @@ class ActivityMapper {
+-                        Zip318Kind.NOT_CLASSIFIED, Zip318Kind.NONCONFORMING -> {
+-                            when (transaction) {
+-                                is SendTransaction.Success -> stringRes(R.string.transaction_sent)
+-                                is SendTransaction.Pending -> stringRes(R.string.transaction_history_sending)
+-                                is SendTransaction.Failed -> stringRes(R.string.transaction_history_sending_failed)
+-                            }
+-                        }
+-                    }
+-                } else {
 -                    if (transaction is SendTransaction.Failed) {
 -                        when (data.metadata.swapMetadata.mode) {
 -                            EXACT_INPUT, FLEX_INPUT -> stringRes(R.string.swapStatus_swapFailed)
@@ -54525,12 +54576,12 @@ index b7227e48f..8fd4b7b94 100644
 -
 -                                    EXPIRED -> stringRes(R.string.swapStatus_paymentExpired)
 -                                }
--                            }
--                        }
--                    }
-+                    val status = data.metadata.swapMetadata.outgoingStatus(transaction)
-+                    data.metadata.swapMetadata.activityTitle(status)
-@@ -293,4 +239,3 @@ class ActivityMapper {
++                        EXACT_OUTPUT -> {
++                            when (status) {
++                                INCOMPLETE_DEPOSIT, PROCESSING, PENDING -> R.drawable.ic_transaction_paying
++                                SUCCESS -> R.drawable.ic_transaction_paid
++                                EXPIRED, REFUNDED, FAILED -> R.drawable.ic_transaction_pay_failed
+@@ -293,4 +177,3 @@ class ActivityMapper {
 -    private fun getSubtitle(timestamp: Instant?): StringResource? {
 -        if (timestamp == null) return null
 -        val transactionDate = timestamp.atZone(ZoneId.systemDefault())
@@ -54538,7 +54589,7 @@ index b7227e48f..8fd4b7b94 100644
 +    internal fun getSubtitle(timestamp: Instant?, now: ZonedDateTime): StringResource? {
 +        val date = timestamp?.atZone(now.zone) ?: return null
 +        val days = ChronoUnit.DAYS.between(date.toLocalDate(), now.toLocalDate())
-@@ -298,15 +243,5 @@ class ActivityMapper {
+@@ -298,15 +181,5 @@ class ActivityMapper {
 -            LocalDate.now() == transactionDate.toLocalDate() -> {
 -                stringRes(R.string.filter_today)
 -            }
@@ -54559,7 +54610,7 @@ index b7227e48f..8fd4b7b94 100644
 +            days == 1L -> stringRes(R.string.filter_yesterday)
 +            days < MONTH_THRESHOLD -> stringRes(R.string.filter_daysAgo, days.toString())
 +            else -> stringResByDateTime(date, useFullFormat = false)
-@@ -318,4 +253,4 @@ class ActivityMapper {
+@@ -318,4 +191,4 @@ class ActivityMapper {
 -        data.transaction
 -            .transactionOutputs
 -            .none { output -> output.pool == TransactionPool.TRANSPARENT } &&
@@ -54568,7 +54619,7 @@ index b7227e48f..8fd4b7b94 100644
 +            data.transaction.transactionOutputs.all { it.pool.isShieldedPool } &&
 +            data.transaction !is ShieldTransaction &&
 +            !(data.transaction is SendTransaction && data.transaction.overview.awaitingDetails)
-@@ -325,24 +259,0 @@ class ActivityMapper {
+@@ -325,24 +197,0 @@ class ActivityMapper {
 -        val stringRes =
 -            when (data.transaction) {
 -                is SendTransaction.Success,
@@ -54593,18 +54644,59 @@ index b7227e48f..8fd4b7b94 100644
 -                }
 -            }
 -
-@@ -386,4 +296,0 @@ class ActivityMapper {
+@@ -386,4 +234,0 @@ class ActivityMapper {
 -                        data.transaction is SendTransaction.Failed -> {
 -                            StringResourceColor.NEGATIVE
 -                        }
 -
-@@ -391 +298 @@ class ActivityMapper {
+@@ -391 +236 @@ class ActivityMapper {
 -                            when (data.metadata.swapMetadata.status) {
 +                            when (data.metadata.swapMetadata.outgoingStatus(data.transaction)) {
-@@ -406 +313 @@ class ActivityMapper {
+@@ -406 +251 @@ class ActivityMapper {
 -        return stringRes.withStyle(StyledStringStyle(color = color))
 +        return data.activityAmount().withStyle(StyledStringStyle(color = color))
-@@ -410,0 +318,50 @@ private const val MONTH_THRESHOLD = 30
+@@ -410,0 +256,91 @@ private const val MONTH_THRESHOLD = 30
++
++internal fun ActivityData.ByTransaction.activityTitle(): StringResource {
++    val swap = metadata.swapMetadata
++    if (swap == null) transaction.rejection?.let { return it.failureTitle() }
++    return when (transaction) {
++        is ReceiveTransaction.Success -> stringRes(R.string.transaction_received)
++        is ReceiveTransaction.Pending -> stringRes(R.string.transaction_history_receiving)
++        is ReceiveTransaction.Failed -> stringRes(R.string.transaction_history_receiving_failed)
++        is ShieldTransaction.Success -> stringRes(R.string.transaction_shieldedFunds)
++        is ShieldTransaction.Pending -> stringRes(R.string.transaction_history_shielding)
++        is ShieldTransaction.Failed -> stringRes(R.string.transaction_failedShieldedFunds)
++        is SendTransaction -> swap?.activityTitle(swap.outgoingStatus(transaction)) ?: sendTitle(transaction)
++    }
++}
++
++private fun sendTitle(transaction: SendTransaction) =
++    when (transaction.overview.zip318Kind) {
++        Zip318Kind.PREPARATION -> {
++            when (transaction) {
++                is SendTransaction.Success -> stringRes(R.string.transaction_noteSplit)
++                is SendTransaction.Pending -> stringRes(R.string.transaction_history_noteSplitting)
++                is SendTransaction.Failed -> stringRes(R.string.transaction_history_noteSplitFailed)
++            }
++        }
++
++        Zip318Kind.TRANSFER -> {
++            when (transaction) {
++                is SendTransaction.Success -> stringRes(R.string.transaction_migrated)
++                is SendTransaction.Pending -> stringRes(R.string.transaction_history_migrating)
++                is SendTransaction.Failed -> stringRes(R.string.transaction_migrationFailed)
++            }
++        }
++
++        Zip318Kind.NOT_CLASSIFIED, Zip318Kind.NONCONFORMING -> {
++            when (transaction) {
++                is SendTransaction.Success -> stringRes(R.string.transaction_sent)
++                is SendTransaction.Pending -> stringRes(R.string.transaction_history_sending)
++                is SendTransaction.Failed -> stringRes(R.string.transaction_history_sending_failed)
++            }
++        }
++    }
 +
 +internal fun ActivityData.activityTicker(): String = when (this) {
 +    is ActivityData.ByTransaction -> "ZEC" // ByZatoshi labels the displayed amount in ZEC.
@@ -66050,7 +66142,7 @@ index adf8626c5..000000000
 -    suspend operator fun invoke() = exchangeRateRepository.state.first()
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
-index 48c238fb1..1d6f0c876 100644
+index 48c238fb1..f87fff789 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
 @@ -4,0 +5 @@ import cash.z.ecc.android.sdk.model.TransactionId
@@ -66402,7 +66494,7 @@ index 48c238fb1..1d6f0c876 100644
 +        return (!hidden && search.matchesApprovedAddress(this)) ||
 +            origin.tokenTicker.equals(query, true) ||
 +            activityTitle(displayed).getString(context).contains(query, true)
-@@ -257,40 +175,12 @@ class GetFilteredActivitiesUseCase(
+@@ -257,40 +175,13 @@ class GetFilteredActivitiesUseCase(
 -    private fun hasAmountWithFulltext(activity: InternalState, fulltextFilter: String): Boolean =
 -        when (activity) {
 -            is InternalState.BySwap -> {
@@ -66454,14 +66546,15 @@ index 48c238fb1..1d6f0c876 100644
 +                    address?.contains(text, true) == true ||
 +                    address?.let { search.names?.get(it) }?.contains(text, true) == true ||
 +                    row.metadata.note?.contains(text, true) == true ||
-+                    row.metadata.swapMetadata?.matchesSwap(search, hidden, row.transaction as? SendTransaction) == true
-@@ -299,4 +189 @@ class GetFilteredActivitiesUseCase(
++                    (row.metadata.swapMetadata?.matchesSwap(search, hidden, row.transaction as? SendTransaction)
++                        ?: row.activityTitle().getString(context).contains(text, true))
+@@ -299,4 +190 @@ class GetFilteredActivitiesUseCase(
 -
 -    private fun hasContactInAddressBookWithFulltext(activity: InternalState, fulltextFilter: String): Boolean {
 -        if (activity !is InternalState.ByTransaction) return false
 -        return activity.contact?.name?.contains(fulltextFilter, ignoreCase = true) ?: false
 +        return matches || row.matchesDisplayedAmount(text, hidden)
-@@ -305,3 +192,4 @@ class GetFilteredActivitiesUseCase(
+@@ -305,3 +193,4 @@ class GetFilteredActivitiesUseCase(
 -    private fun hasMemoInFilteredIds(memoTxIds: List<TransactionId>?, activity: InternalState): Boolean {
 -        if (activity !is InternalState.ByTransaction) return false
 -        return memoTxIds?.contains(activity.activity.transaction.id) ?: false
@@ -66469,7 +66562,7 @@ index 48c238fb1..1d6f0c876 100644
 +        if (hidden) return activityTicker().contains(text, true)
 +        val amount = activityAmount().getString(context)
 +        return amount.contains(text, true) || (',' in amount && amount.replace(",", "").contains(text, true))
-@@ -311,2 +199,18 @@ class GetFilteredActivitiesUseCase(
+@@ -311,2 +200,18 @@ class GetFilteredActivitiesUseCase(
 -private sealed interface InternalState {
 -    val activity: ActivityData
 +private val TRANSACTION_TYPES = setOf(TransactionFilter.SENT, TransactionFilter.RECEIVED, TransactionFilter.SWAP)
@@ -66490,19 +66583,19 @@ index 48c238fb1..1d6f0c876 100644
 +    val retry: (() -> Unit)?,
 +) {
 +    private val addressHash by lazy { paymentRecipientHash(query) }
-@@ -314,4 +218,2 @@ private sealed interface InternalState {
+@@ -314,4 +219,2 @@ private sealed interface InternalState {
 -    data class ByTransaction(
 -        override val activity: ActivityData.ByTransaction,
 -        val contact: EnhancedABContact?,
 -    ) : InternalState
 +    fun matchesApprovedAddress(swap: TransactionSwapMetadata) =
 +        addressHash == swap.approvedRecipientHash || addressHash == swap.approvedRefundHash
-@@ -319,3 +221 @@ private sealed interface InternalState {
+@@ -319,3 +222 @@ private sealed interface InternalState {
 -    data class BySwap(
 -        override val activity: ActivityData.BySwap
 -    ) : InternalState
 +    val possibleId = query.length >= MIN_ID_FRAGMENT && query.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
-@@ -323,0 +224,2 @@ private sealed interface InternalState {
+@@ -323,0 +225,2 @@ private sealed interface InternalState {
 +private const val SEARCH_PROGRESS_DELAY_MS = 2_000L
 +private const val MIN_ID_FRAGMENT = 8
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFlexaStatusUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFlexaStatusUseCase.kt
@@ -102835,13 +102928,16 @@ index a4bff6448..a1b6c7242 100644
 +                    if (state.saving == true) R.string.choose_server_saving else R.string.torSetup_learn_btnIn
 +                ),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsState.kt
-index 70ea7f5cb..1ca856818 100644
+index 70ea7f5cb..8e6130639 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsState.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsState.kt
+@@ -4 +4 @@ data class TorSettingsState(
+-    val isOptedIn: Boolean,
++    val isOptedIn: Boolean?,
 @@ -6,0 +7 @@ data class TorSettingsState(
 +    val saving: Boolean? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsVM.kt
-index 52b18ce92..684fa1928 100644
+index 52b18ce92..8d3433244 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsVM.kt
 @@ -11 +11 @@ import kotlinx.coroutines.flow.WhileSubscribed
@@ -102853,8 +102949,10 @@ index 52b18ce92..684fa1928 100644
 @@ -19,0 +20,2 @@ class TorSettingsVM(
 +    private val choice = PreferenceChoiceSave(viewModelScope, optInExchangeRateAndTor::invoke)
 +
-@@ -23 +25 @@ class TorSettingsVM(
+@@ -22,2 +24,2 @@ class TorSettingsVM(
+-            .observe()
 -            .map { isEnabled ->
++            .observePreference()
 +            .combine(choice.pending) { isEnabled, saving ->
 @@ -26 +28,2 @@ class TorSettingsVM(
 -                    onSaveClick = ::onOptInClick,
@@ -102869,7 +102967,7 @@ index 52b18ce92..684fa1928 100644
 +        navigationRouter.back()
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsView.kt
-index 079d6db54..28a69da59 100644
+index 079d6db54..af9bb1d1b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsView.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.tor.settings
@@ -102945,7 +103043,7 @@ index 079d6db54..28a69da59 100644
 +            Column(Modifier.selectableGroup()) {
 +                Option(
 +                    modifier = Modifier.fillMaxWidth(),
-+                    isChecked = selected,
++                    isChecked = selected == true,
 +                    enabled = state.saving == null,
 +                    title = stringResource(R.string.torSetup_ccSheet_enable),
 +                    subtitle = stringResource(R.string.torSetup_enableDesc),
@@ -102954,7 +103052,7 @@ index 079d6db54..28a69da59 100644
 +                Spacer(modifier = Modifier.height(12.dp))
 +                Option(
 +                    modifier = Modifier.fillMaxWidth(),
-+                    isChecked = !selected,
++                    isChecked = selected == false,
 +                    enabled = state.saving == null,
 +                    title = stringResource(R.string.currencyConversion_learnMoreOptionDisable),
 +                    subtitle = stringResource(R.string.tor_conversion_exception),
@@ -102966,9 +103064,11 @@ index 079d6db54..28a69da59 100644
 +                text = stringResource(
 +                    if (state.saving != null) R.string.choose_server_saving else R.string.currencyConversion_saveBtn
 +                ),
-@@ -72 +112 @@ fun TorSettingsView(state: TorSettingsState) {
+@@ -71,2 +111,2 @@ fun TorSettingsView(state: TorSettingsState) {
+-                onClick = { state.onSaveClick(isOptInSelected) },
 -                enabled = !isButtonDisabled,
-+                enabled = state.saving == null && isOptInSelected != state.isOptedIn,
++                onClick = { isOptInSelected?.let(state.onSaveClick) },
++                enabled = state.saving == null && isOptInSelected != null && isOptInSelected != state.isOptedIn,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/CommonTransactionDetailMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/CommonTransactionDetailMapper.kt
 index c9e6612fa..d6b8f35bf 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/CommonTransactionDetailMapper.kt
@@ -131271,10 +131371,10 @@ index 8d1810539..10803291c 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt
 new file mode 100644
-index 000000000..1b93effb0
+index 000000000..2deea8d0a
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt
-@@ -0,0 +1,414 @@
+@@ -0,0 +1,452 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.model.TransactionId
@@ -131289,6 +131389,7 @@ index 000000000..1b93effb0
 +import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 +import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 +import co.electriccoin.zcash.ui.common.repository.SendTransaction
++import co.electriccoin.zcash.ui.common.repository.ShieldTransaction
 +import co.electriccoin.zcash.ui.common.repository.TransactionFilter
 +import co.electriccoin.zcash.ui.common.repository.TransactionFilterRepositoryImpl
 +import co.electriccoin.zcash.ui.common.repository.TransactionMetadata
@@ -131413,6 +131514,7 @@ index 000000000..1b93effb0
 +    fun stalledContactsCannotHideKnownMatchesOrBlockUnrelatedFilters() = runTest {
 +        val row = ActivityData.ByTransaction(
 +            mockk<SendTransaction.Success> {
++                every { rejection } returns null
 +                every { timestamp } returns Instant.EPOCH
 +                every { id } returns TransactionId.new(ByteArray(32) { it.toByte() })
 +                every { memoCount } returns 1
@@ -131451,6 +131553,7 @@ index 000000000..1b93effb0
 +    fun failedMemoQueryKeepsNonMemoResultsAndRetriesOnlyOnRequest() = runTest {
 +        val row = ActivityData.ByTransaction(
 +            mockk<SendTransaction.Success> {
++                every { rejection } returns null
 +                every { timestamp } returns Instant.EPOCH
 +                every { id } returns TransactionId.new(ByteArray(32))
 +                every { recipient } returns "recipient"
@@ -131494,6 +131597,7 @@ index 000000000..1b93effb0
 +    fun slowMemoLookupReplacesPreviousMatchesAndKeepsKnownResultsVisible() = runTest {
 +        val row = ActivityData.ByTransaction(
 +            mockk<SendTransaction.Success> {
++                every { rejection } returns null
 +                every { timestamp } returns Instant.EPOCH
 +                every { id } returns TransactionId.new(ByteArray(32))
 +                every { recipient } returns null
@@ -131527,6 +131631,7 @@ index 000000000..1b93effb0
 +    fun largeHistoryUsesOneRestoreReadAndOnlySearchesContactsOnDemand() = runTest {
 +        val row = ActivityData.ByTransaction(
 +            mockk<SendTransaction.Success> {
++                every { rejection } returns null
 +                every { timestamp } returns Instant.EPOCH
 +                every { memoCount } returns 1
 +                every { amount } returns Zatoshi(1000)
@@ -131572,6 +131677,36 @@ index 000000000..1b93effb0
 +    }
 +
 +    @Test
++    fun visibleFailureTitlesAreSearchable() = runTest {
++        checkFailures("failed")
++    }
++
++    @Test
++    @Config(qualifiers = "es")
++    fun visibleFailureTitlesAreSearchableInSpanish() = runTest {
++        checkFailures("Error")
++    }
++
++    private suspend fun checkFailures(query: String) {
++        val id = TransactionId.new(ByteArray(32))
++        val metadata = TransactionMetadata(false, true, null, null)
++        val shield = ShieldTransaction.Failed(id, Zatoshi(1000), 0, Instant.EPOCH, emptyList(), null, mockk(), null)
++        val row = ActivityData.ByTransaction(shield, metadata)
++        val migration = SendTransaction.Failed(
++            id, Zatoshi(1000), Instant.EPOCH, 0, null, emptyList(),
++            mockk { every { zip318Kind } returns Zip318Kind.TRANSFER }, null
++        )
++        val transfer = ActivityData.ByTransaction(migration, metadata)
++        assertEquals(listOf(row), filteredActivities(query, row, hidden = true))
++        assertEquals(listOf(transfer), filteredActivities(query, transfer))
++        val rejected = shield.copy(rejection = cash.z.ecc.android.sdk.model.SubmitRejection.INVALID)
++        val invalid = ActivityData.ByTransaction(rejected, metadata)
++        assertTrue(filteredActivities(query, invalid).isEmpty())
++        val title = RuntimeEnvironment.getApplication().getString(co.electriccoin.zcash.ui.R.string.rejected_invalid)
++        assertEquals(listOf(invalid), filteredActivities(title, invalid))
++    }
++
++    @Test
 +    fun swapAddressSearchNeedsAnExactSavedMatchAndVisibleBalances() = runTest {
 +        val refund = "ExampleRefundAddress"
 +        assertTrue(filteredActivities(refund).isEmpty())
@@ -131586,6 +131721,7 @@ index 000000000..1b93effb0
 +    fun fundedSwapsRemainSearchableByDepositAndDestinationAfterLinking() = runTest {
 +        val linked = ActivityData.ByTransaction(
 +            mockk<SendTransaction.Success> {
++                every { rejection } returns null
 +                every { timestamp } returns Instant.EPOCH
 +                every { id } returns TransactionId.new(ByteArray(32))
 +                every { memoCount } returns 0
@@ -131643,10 +131779,12 @@ index 000000000..1b93effb0
 +    fun hiddenAmountsStillMatchDisplayedCurrencyAndPartialTickers() = runTest {
 +        val ordinary = ActivityData.ByTransaction(
 +            mockk<SendTransaction.Success> {
++                every { rejection } returns null
 +                every { timestamp } returns Instant.EPOCH
 +                every { id } returns TransactionId.new(ByteArray(32))
 +                every { recipient } returns null
 +                every { memoCount } returns 0
++                every { overview } returns mockk { every { zip318Kind } returns Zip318Kind.NOT_CLASSIFIED }
 +            },
 +            TransactionMetadata(false, true, null, null),
 +        )
@@ -158527,13 +158665,21 @@ index e415d74b4..3d5f71cd5 100644
 +            }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/tor/settings/TorChoiceSemanticsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/tor/settings/TorChoiceSemanticsTest.kt
 new file mode 100644
-index 000000000..a050f194d
+index 000000000..197492eb6
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/tor/settings/TorChoiceSemanticsTest.kt
-@@ -0,0 +1,143 @@
+@@ -0,0 +1,185 @@
 +package co.electriccoin.zcash.ui.screen.tor.settings
 +
 +import android.content.ActivityNotFoundException
++import androidx.compose.runtime.collectAsState
++import androidx.lifecycle.ViewModelStore
++import co.electriccoin.zcash.ui.common.usecase.IsTorEnabledUseCase
++import co.electriccoin.zcash.ui.common.usecase.OptInExchangeRateAndTorUseCase
++import io.mockk.coEvery
++import io.mockk.every
++import io.mockk.mockk
++import kotlinx.coroutines.flow.MutableStateFlow
 +import co.electriccoin.zcash.ui.screen.tor.optin.TorOptInState
 +import co.electriccoin.zcash.ui.screen.tor.optin.TorOptInView
 +import android.content.ContextWrapper
@@ -158583,6 +158729,40 @@ index 000000000..a050f194d
 +        compose.onNodeWithText(disclosure).assertExists()
 +        settings.value = true
 +        compose.onNodeWithText(disclosure).assertExists()
++    }
++
++    @Test
++    fun unsetTorAllowsAnExplicitOptOutWithoutEnablingTorFirst() {
++        val context = RuntimeEnvironment.getApplication()
++        val preference = MutableStateFlow<Boolean?>(null)
++        val writes = mutableListOf<Boolean>()
++        val store = ViewModelStore()
++        val saveChoice = mockk<OptInExchangeRateAndTorUseCase>()
++        coEvery { saveChoice(any()) } answers {
++            writes.add(firstArg())
++            preference.value = writes.last()
++        }
++        val vm = TorSettingsVM(
++            IsTorEnabledUseCase(mockk { every { observe() } returns preference }),
++            mockk(relaxed = true),
++            saveChoice
++        )
++        store.put("tor", vm)
++        try {
++            compose.setContent {
++                ZcashTheme { vm.state.collectAsState().value?.let { TorSettingsView(it) } }
++            }
++            compose.waitUntil(5_000) { vm.state.value != null }
++            val save = compose.onNodeWithText(context.getString(R.string.currencyConversion_saveBtn))
++            save.assertIsNotEnabled()
++            compose.onNodeWithText(context.getString(R.string.currencyConversion_learnMoreOptionDisable)).performClick()
++            save.assertIsEnabled().performClick()
++            compose.waitUntil(5_000) { writes.isNotEmpty() }
++            save.assertIsNotEnabled()
++            compose.runOnIdle { assertEquals(listOf(false), writes) }
++        } finally {
++            store.clear()
++        }
 +    }
 +
 +    @Test
