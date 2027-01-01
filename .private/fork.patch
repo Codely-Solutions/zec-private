@@ -63029,7 +63029,7 @@ index ae774447d..4cb777992 100644
 +    SWAP,
 +    PENDING,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt
-index 26bf877f4..1d1df7270 100644
+index 26bf877f4..8da2b42fa 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt
 @@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.common.repository
@@ -63204,21 +63204,24 @@ index 26bf877f4..1d1df7270 100644
 -    private fun createTimestamp(overview: TransactionOverview): Instant? =
 -        overview.blockTimeEpochSeconds?.let { Instant.ofEpochSecond(it) }
 -
-@@ -373 +405,9 @@ class TransactionRepositoryImpl(
+@@ -373 +405,12 @@ class TransactionRepositoryImpl(
 -                synchronizer?.getTransactionsByMemoSubstring(memo)?.onEmpty { emit(listOf()) } ?: flowOf(null)
 +                if (synchronizer == null) return@flatMapLatest flowOf(null)
-+                flow {
++                flow<List<TransactionId>?> {
 +                    emitAll(synchronizer.getTransactionsByMemoSubstring(memo))
-+                }.onEmpty { emit(emptyList()) }.catch { failure ->
++                }.onEmpty { emit(emptyList()) }.onStart {
++                    // StateFlow can skip the disconnected state between two engines.
++                    emit(null)
++                }.catch { failure ->
 +                    // A cancelled child of flatMapLatest can otherwise leave the search waiting forever.
 +                    if (failure !is CancellationException) throw failure
 +                    currentCoroutineContext().ensureActive()
 +                    throw IllegalStateException("Memo lookup interrupted", failure)
 +                }
-@@ -375,0 +416,2 @@ class TransactionRepositoryImpl(
+@@ -375,0 +419,2 @@ class TransactionRepositoryImpl(
 +    override fun stillContains(payment: Transaction): Boolean = transactions.value?.contains(payment) == true
 +
-@@ -377,0 +420,15 @@ class TransactionRepositoryImpl(
+@@ -377,0 +423,15 @@ class TransactionRepositoryImpl(
 +    // The selected history is replayed and can still belong to a previously selected account.
 +    // CSV rows need the overview and rejection state only, never recipient metadata or memos.
 +    override suspend fun getTaxTransactions(accountUuid: AccountUuid): List<Transaction> {
@@ -63234,61 +63237,61 @@ index 26bf877f4..1d1df7270 100644
 +        return rows
 +    }
 +
-@@ -397 +454,2 @@ class TransactionRepositoryImpl(
+@@ -397 +457,2 @@ class TransactionRepositoryImpl(
 -        uuid: AccountUuid
 +        uuid: AccountUuid,
 +        ownAddressCache: MutableMap<AccountUuid, String>,
-@@ -412,0 +471 @@ sealed interface Transaction {
+@@ -412,0 +474 @@ sealed interface Transaction {
 +    val rejection: SubmitRejection? get() = null
-@@ -413,0 +473 @@ sealed interface Transaction {
+@@ -413,0 +476 @@ sealed interface Transaction {
 +    val accountUuid: AccountUuid?
-@@ -422,0 +483,2 @@ sealed interface Transaction {
+@@ -422,0 +486,2 @@ sealed interface Transaction {
 +enum class RecipientKind { PAYMENT, MULTIPLE, WALLET_ADDRESS }
 +
-@@ -423,0 +486,2 @@ sealed interface SendTransaction : Transaction {
+@@ -423,0 +489,2 @@ sealed interface SendTransaction : Transaction {
 +    val recipientKind: RecipientKind
 +
-@@ -432,0 +497,3 @@ sealed interface SendTransaction : Transaction {
+@@ -432,0 +500,3 @@ sealed interface SendTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
 +        val canRepeatPayment: Boolean = false,
 +        override val recipientKind: RecipientKind = RecipientKind.PAYMENT,
-@@ -443,0 +511,2 @@ sealed interface SendTransaction : Transaction {
+@@ -443,0 +514,2 @@ sealed interface SendTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
 +        override val recipientKind: RecipientKind = RecipientKind.PAYMENT,
-@@ -454,0 +524,3 @@ sealed interface SendTransaction : Transaction {
+@@ -454,0 +527,3 @@ sealed interface SendTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
 +        override val rejection: SubmitRejection? = null,
 +        override val recipientKind: RecipientKind = RecipientKind.PAYMENT,
-@@ -469,0 +542 @@ sealed interface ReceiveTransaction : Transaction {
+@@ -469,0 +545 @@ sealed interface ReceiveTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -479,0 +553 @@ sealed interface ReceiveTransaction : Transaction {
+@@ -479,0 +556 @@ sealed interface ReceiveTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -489,0 +564 @@ sealed interface ReceiveTransaction : Transaction {
+@@ -489,0 +567 @@ sealed interface ReceiveTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -502,0 +578 @@ sealed interface ShieldTransaction : Transaction {
+@@ -502,0 +581 @@ sealed interface ShieldTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -513,0 +590 @@ sealed interface ShieldTransaction : Transaction {
+@@ -513,0 +593 @@ sealed interface ShieldTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -524,0 +602,2 @@ sealed interface ShieldTransaction : Transaction {
+@@ -524,0 +605,2 @@ sealed interface ShieldTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
 +        override val rejection: SubmitRejection? = null,
-@@ -532,0 +612 @@ private data class TxDetails(
+@@ -532,0 +615 @@ private data class TxDetails(
 +    val recipients: List<TransactionRecipient> = emptyList(),
-@@ -533,0 +614 @@ private data class TxDetails(
+@@ -533,0 +617 @@ private data class TxDetails(
 +    val recipientKind: RecipientKind = RecipientKind.PAYMENT,
-@@ -538,3 +619,3 @@ private data class TxDetails(
+@@ -538,3 +622,3 @@ private data class TxDetails(
 - * returned to this account. Three same-account cases collapse it down to just the fee instead of
 - * the real value, and all need [TransactionOverview.totalReceived] instead:
 - * - A *mined* cross-pool transfer (e.g. a pool migration), where the scanner's change-detection
 + * returned to this account. A same-account transfer can debit only the fee. Use
 + * [TransactionOverview.totalReceived] when the following shapes identify a transfer:
 + * - A fully decoded cross-pool transfer (e.g. a pool migration), where the scanner's change-detection
-@@ -556 +637,3 @@ internal fun sentTransactionAmount(transaction: TransactionOverview): Zatoshi =
+@@ -556 +640,3 @@ internal fun sentTransactionAmount(transaction: TransactionOverview): Zatoshi =
 -    if ((transaction.sentNoteCount == 0 && transaction.receivedNoteCount == 0) ||
 +    if (transaction.awaitingDetails) {
 +        transaction.netValue
 +    } else if ((transaction.sentNoteCount == 0 && transaction.receivedNoteCount == 0) ||
-@@ -567,9 +650,31 @@ internal fun sentTransactionAmount(transaction: TransactionOverview): Zatoshi =
+@@ -567,9 +653,31 @@ internal fun sentTransactionAmount(transaction: TransactionOverview): Zatoshi =
 -/**
 - * Chooses the address to display as a transaction's recipient from its [recipients]. An external
 - * row ([TransactionRecipient.accountUuid] `== null`) is preferred regardless of list order; if
@@ -63329,7 +63332,7 @@ index 26bf877f4..1d1df7270 100644
 +        else -> ReceiptRecipient(account = payments.firstOrNull()?.accountUuid, kind = RecipientKind.WALLET_ADDRESS)
 +    }
 +}
-@@ -577,0 +683,34 @@ private const val TRANSACTIONS_RETRY_DELAY_CAP = 10L
+@@ -577,0 +686,34 @@ private const val TRANSACTIONS_RETRY_DELAY_CAP = 10L
 +
 +internal fun TransactionOverview.activeRejection(verdict: SubmitRejection?): SubmitRejection? =
 +    verdict?.takeIf { (isSentTransaction || isShielding) && minedHeight == null && transactionState == Pending }
@@ -128196,15 +128199,16 @@ index d55620b20..75b939254 100644
 +    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositoryAccountTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositoryAccountTest.kt
 new file mode 100644
-index 000000000..947608afe
+index 000000000..0e7db75ff
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositoryAccountTest.kt
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,121 @@
 +package co.electriccoin.zcash.ui.common.repository
 +
 +import cash.z.ecc.android.sdk.Synchronizer
 +import cash.z.ecc.android.sdk.model.AccountUuid
 +import cash.z.ecc.android.sdk.model.BlockHeight
++import cash.z.ecc.android.sdk.model.TransactionId
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import io.mockk.every
@@ -128223,6 +128227,26 @@ index 000000000..947608afe
 +import kotlin.test.assertFailsWith
 +
 +class TransactionRepositoryAccountTest {
++    @Test
++    fun directReplacementClearsMemoHitsBeforeNewSearchCompletes() = runTest {
++        val hits = listOf(TransactionId.new(ByteArray(32)))
++        val current = MutableStateFlow<Synchronizer?>(mockk<Synchronizer> {
++            coEvery { getTransactionsByMemoSubstring("memo") } returns flowOf(hits)
++        })
++        val repository = TransactionRepositoryImpl(
++            mockk { every { selectedAccount } returns flowOf(null) },
++            mockk { every { synchronizer } returns current },
++        )
++        val results = repository.observeTransactionsByMemo("memo").produceIn(backgroundScope)
++        assertEquals(null, results.receive())
++        assertEquals(hits, results.receive())
++        current.value = mockk<Synchronizer> {
++            coEvery { getTransactionsByMemoSubstring("memo") } returns flowOf(emptyList())
++        }
++        assertEquals(null, results.receive())
++        assertEquals(emptyList(), results.receive())
++    }
++
 +    @Test
 +    fun replacingTheSynchronizerCancelsTheOldMemoLookupAndSearchesTheNewWallet() = runTest {
 +        val started = CompletableDeferred<Unit>()

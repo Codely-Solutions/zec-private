@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.common.repository
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.BlockHeight
+import cash.z.ecc.android.sdk.model.TransactionId
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import io.mockk.every
@@ -21,6 +22,26 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class TransactionRepositoryAccountTest {
+    @Test
+    fun directReplacementClearsMemoHitsBeforeNewSearchCompletes() = runTest {
+        val hits = listOf(TransactionId.new(ByteArray(32)))
+        val current = MutableStateFlow<Synchronizer?>(mockk<Synchronizer> {
+            coEvery { getTransactionsByMemoSubstring("memo") } returns flowOf(hits)
+        })
+        val repository = TransactionRepositoryImpl(
+            mockk { every { selectedAccount } returns flowOf(null) },
+            mockk { every { synchronizer } returns current },
+        )
+        val results = repository.observeTransactionsByMemo("memo").produceIn(backgroundScope)
+        assertEquals(null, results.receive())
+        assertEquals(hits, results.receive())
+        current.value = mockk<Synchronizer> {
+            coEvery { getTransactionsByMemoSubstring("memo") } returns flowOf(emptyList())
+        }
+        assertEquals(null, results.receive())
+        assertEquals(emptyList(), results.receive())
+    }
+
     @Test
     fun replacingTheSynchronizerCancelsTheOldMemoLookupAndSearchesTheNewWallet() = runTest {
         val started = CompletableDeferred<Unit>()

@@ -403,9 +403,12 @@ class TransactionRepositoryImpl(
             .synchronizer
             .flatMapLatest { synchronizer ->
                 if (synchronizer == null) return@flatMapLatest flowOf(null)
-                flow {
+                flow<List<TransactionId>?> {
                     emitAll(synchronizer.getTransactionsByMemoSubstring(memo))
-                }.onEmpty { emit(emptyList()) }.catch { failure ->
+                }.onEmpty { emit(emptyList()) }.onStart {
+                    // StateFlow can skip the disconnected state between two engines.
+                    emit(null)
+                }.catch { failure ->
                     // A cancelled child of flatMapLatest can otherwise leave the search waiting forever.
                     if (failure !is CancellationException) throw failure
                     currentCoroutineContext().ensureActive()
