@@ -152,6 +152,42 @@ class RestoreSeedPasteTest {
     }
 
     @Test
+    fun manualDraftCanChangeLengthWithoutLosingAnyWords() = runVmTest {
+        val vm = vm(ValidateSeedUseCase())
+        val initial = vm.state.first { it != null }!!
+        initial.seed.values.first().onValueChange(SeedWordInnerTextFieldState("manual"))
+        advanceUntilIdle()
+        val edited = checkNotNull(vm.state.value)
+        assertTrue(edited.seed.values.first().innerState.value == "manual")
+        edited.onSelectLength(12)
+        advanceUntilIdle()
+        val shorter = checkNotNull(vm.state.value)
+        assertTrue(shorter.seed.values.size == 12)
+        assertEquals("manual", shorter.seed.values.first().innerState.value)
+        edited.onSelectLength(18)
+        edited.seed.values.last().onValueChange(SeedWordInnerTextFieldState("obsolete"))
+        checkNotNull(edited.pasteButton).onClick()
+        advanceUntilIdle()
+        verify(exactly = 0) { readClipboard() }
+        assertEquals(12, vm.state.value?.seed?.values?.size)
+        shorter.onSelectLength(24)
+        advanceUntilIdle()
+        val expanded = checkNotNull(vm.state.value)
+        assertEquals("manual", expanded.seed.values.first().innerState.value)
+        expanded.seed.values[12].onValueChange(SeedWordInnerTextFieldState("extra"))
+        advanceUntilIdle()
+        val sparse = checkNotNull(vm.state.value)
+        assertEquals(listOf(18, 24), sparse.seed.values.availableLengths())
+        sparse.onSelectLength(12)
+        advanceUntilIdle()
+        assertEquals("extra", vm.state.value?.seed?.values?.get(12)?.innerState?.value)
+        vm.coverDraft()
+        sparse.onSelectLength(18)
+        advanceUntilIdle()
+        assertEquals(24, vm.state.value?.seed?.values?.size)
+    }
+
+    @Test
     fun explicitLengthControlsPasteValidationAndNeverTruncatesADraft() = runVmTest {
         val vm = vm(ValidateSeedUseCase())
         for ((index, size) in listOf(12, 18, 24).withIndex()) {
@@ -167,7 +203,7 @@ class RestoreSeedPasteTest {
             pasteAction.onClick()
             val accepted = vm.state.first { it?.nextButton != null }!!
             assertTrue(accepted.seed.values.map { it.innerState.value } == phrase)
-            accepted.onSelectLength(if (size == 12) 24 else 12)
+            if (size > 12) accepted.onSelectLength(12)
             val next = checkNotNull(accepted.nextButton)
             next.onClick()
             advanceUntilIdle()

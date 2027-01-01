@@ -109,6 +109,28 @@ internal abstract class SwapDetailFixture {
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class SwapDetailRefundTest : SwapDetailFixture() {
     @Test
+    fun reportedRefundMattersEvenBeforeASuccessOrFullRefund() = runTest {
+        listOf(SwapStatus.FAILED, SwapStatus.PROCESSING).forEach { phase ->
+            val saved = saved(phase).copy(approvedRefundHash = paymentRecipientHash("approved"))
+            fun report(address: String) = status(phase).also {
+                every { it.refundedFormatted } returns BigDecimal.ONE
+                every { it.refundAddress } returns DynamicSwapAddress(address)
+            }
+            val data = SwapQuoteStatusData(status = report("other"), isLoading = false, savedMetadata = saved)
+            val details = harness(data)
+            assertTrue(details.state().warningFirst, phase.name)
+            assertNull(details.state().refundAddress)
+            val conflict = saved.copy(refundAddressConflict = true, refund = BigDecimal.ONE)
+            details.emit(data.copy(status = null, savedMetadata = conflict, error = unavailable()))
+            runCurrent()
+            assertTrue(details.state().warningFirst)
+            details.emit(data.copy(status = report("approved"), savedMetadata = conflict))
+            runCurrent()
+            assertNotNull(details.state().refundAddress)
+        }
+    }
+
+    @Test
     fun partialRefundConflictOnSuccessCanBeCheckedAndCorrected() = runTest {
         val saved = saved(SwapStatus.SUCCESS).copy(approvedRefundHash = paymentRecipientHash("approved"))
         fun report(address: String) = status(SwapStatus.SUCCESS).also {

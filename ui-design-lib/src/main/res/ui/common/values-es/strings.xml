@@ -625,7 +625,7 @@
     <!-- ===== restore ===== -->
     <string name="restore_subtitle">Frase de Recuperación</string>
     <string name="private_restore_count">%1$d palabras</string>
-    <string name="private_restore_selected">Escribe las %1$d palabras en orden. Para cambiar la cantidad, borra las palabras.</string>
+    <string name="private_restore_selected">Escribe las %1$d palabras en orden. Para elegir una frase más corta, borra las palabras que sobren al final.</string>
     <string name="restoreWallet_info">Elige la cantidad de palabras. Escríbelas en orden o pega la frase completa.</string>
     <string name="restore_seed_paste">Pegar frase de recuperación</string>
     <string name="restore_seed_check_order">Revisa cada palabra y su posición.</string>

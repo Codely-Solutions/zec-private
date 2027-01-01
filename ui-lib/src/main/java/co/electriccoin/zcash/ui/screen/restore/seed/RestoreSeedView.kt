@@ -199,9 +199,10 @@ private fun Content(
             color = ZashiColors.Text.textPrimary
         )
         Spacer(Modifier.height(20.dp))
-        if (empty) {
+        val lengths = state.seed.values.availableLengths()
+        if (lengths.size > 1) {
             ZodlTabLayout(
-                items = recoveryLengths.map { count ->
+                items = lengths.map { count ->
                     SegmentedControlItem(
                         text = stringRes(stringResource(R.string.private_restore_count, count)),
                         isSelected = count == state.seed.values.size,

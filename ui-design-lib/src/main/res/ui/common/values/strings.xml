@@ -645,7 +645,7 @@
     <string name="root_existingWallet_restore">Restore</string>
     <string name="restore_subtitle">Seed Recovery Phrase</string>
     <string name="private_restore_count">%1$d words</string>
-    <string name="private_restore_selected">Enter all %1$d words in order. To change the length, clear the fields.</string>
+    <string name="private_restore_selected">Enter all %1$d words in order. To choose a shorter phrase, clear any extra words at the end.</string>
     <string name="restoreWallet_info">Choose the number of words, then enter them in order or paste the full phrase.</string>
     <string name="restore_seed_paste">Paste recovery phrase</string>
     <string name="restore_seed_check_order">Check each word and its position.</string>

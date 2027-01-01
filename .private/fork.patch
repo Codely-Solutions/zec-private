@@ -46480,7 +46480,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..6b2f16daf 100644
+index 7b9af8bf7..2518bcf19 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -13 +13 @@
@@ -46880,7 +46880,7 @@ index 7b9af8bf7..6b2f16daf 100644
 @@ -607 +627,6 @@
 -    <string name="restoreWallet_info">Por favor, ingresa tu frase secreta de recuperación de 24 palabras en el orden correcto.</string>
 +    <string name="private_restore_count">%1$d palabras</string>
-+    <string name="private_restore_selected">Escribe las %1$d palabras en orden. Para cambiar la cantidad, borra las palabras.</string>
++    <string name="private_restore_selected">Escribe las %1$d palabras en orden. Para elegir una frase más corta, borra las palabras que sobren al final.</string>
 +    <string name="restoreWallet_info">Elige la cantidad de palabras. Escríbelas en orden o pega la frase completa.</string>
 +    <string name="restore_seed_paste">Pegar frase de recuperación</string>
 +    <string name="restore_seed_check_order">Revisa cada palabra y su posición.</string>
@@ -47427,7 +47427,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..8109c3d26 100644
+index f41234151..41a594e48 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -14 +14 @@
@@ -47853,7 +47853,7 @@ index f41234151..8109c3d26 100644
 @@ -643 +647,6 @@
 -    <string name="restoreWallet_info">Please type in your 24-word secret recovery phrase in the correct order.</string>
 +    <string name="private_restore_count">%1$d words</string>
-+    <string name="private_restore_selected">Enter all %1$d words in order. To change the length, clear the fields.</string>
++    <string name="private_restore_selected">Enter all %1$d words in order. To choose a shorter phrase, clear any extra words at the end.</string>
 +    <string name="restoreWallet_info">Choose the number of words, then enter them in order or paste the full phrase.</string>
 +    <string name="restore_seed_paste">Paste recovery phrase</string>
 +    <string name="restore_seed_check_order">Check each word and its position.</string>
@@ -61451,10 +61451,10 @@ index 549fbf800..000000000
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ExactPaymentSettlement.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ExactPaymentSettlement.kt
 new file mode 100644
-index 000000000..53c550d11
+index 000000000..4fb850606
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ExactPaymentSettlement.kt
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,63 @@
 +package co.electriccoin.zcash.ui.common.repository
 +
 +import co.electriccoin.zcash.ui.common.model.SwapMode
@@ -61504,11 +61504,9 @@ index 000000000..53c550d11
 +}
 +
 +internal fun SwapQuoteStatus.refundHash(): String? =
-+    if (status == SwapStatus.REFUNDED || status == SwapStatus.SUCCESS) {
-+        refundAddress?.address?.takeIf { it.isNotBlank() }?.let(::paymentRecipientHash)
-+    } else null
++    refundAddress?.address?.takeIf { it.isNotBlank() }?.let(::paymentRecipientHash)
 +
-+// A successful payout can return part of the deposit. Missing amounts preserve earlier refunds.
++// Any status can report a partial refund. Missing amounts preserve earlier refunds.
 +internal fun refundConflict(
 +    approved: String?,
 +    reported: String?,
@@ -92616,16 +92614,22 @@ index c19f96635..3ca89beb9 100644
 +    } else if (suggestionsState != null) {
 +        ObserveFieldPaste(vm.fieldPaste) { RestoreSeedView(current, suggestionsState) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedState.kt
-index 72904e9d0..eb78dc1d3 100644
+index 72904e9d0..77d06ab35 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedState.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedState.kt
-@@ -6,0 +7,5 @@ import co.electriccoin.zcash.ui.design.component.SeedTextFieldState
+@@ -5,0 +6,11 @@ import co.electriccoin.zcash.ui.design.component.SeedTextFieldState
++import co.electriccoin.zcash.ui.design.component.SeedWordTextFieldState
++
 +private const val WORDS_12 = 12
 +private const val WORDS_18 = 18
 +private const val WORDS_24 = 24
-+internal val recoveryLengths = listOf(WORDS_12, WORDS_18, WORDS_24)
++private val recoveryLengths = listOf(WORDS_12, WORDS_18, WORDS_24)
 +
-@@ -11 +16,5 @@ data class RestoreSeedState(
++internal fun List<SeedWordTextFieldState>.availableLengths(): List<Int> {
++    val lastWord = indexOfLast { it.innerState.value.isNotEmpty() }
++    return recoveryLengths.filter { it > lastWord }
++}
+@@ -11 +22,5 @@ data class RestoreSeedState(
 -    val nextButton: ButtonState?
 +    val nextButton: ButtonState?,
 +    val pasteButton: ButtonState? = null,
@@ -92639,7 +92643,7 @@ index 3dd8a88f2..6723c04f1 100644
 @@ -6,0 +7 @@ object RestoreSeedTag {
 +    const val PASTE = "restore_seed_paste"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt
-index b9cced4ff..b5ab43618 100644
+index b9cced4ff..a62623c28 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt
 @@ -8 +7,0 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -92693,7 +92697,7 @@ index b9cced4ff..b5ab43618 100644
 -        )
 +    private val grid = RecoveryFields(::onValueChange)
 +    private val seedWords = MutableStateFlow(grid.reset(SeedPhrase.SEED_PHRASE_SIZE))
-@@ -66,28 +65,9 @@ class RestoreSeedVM(
+@@ -66,28 +65,8 @@ class RestoreSeedVM(
 -    @OptIn(ExperimentalCoroutinesApi::class)
 -    private val seedValidations =
 -        combine(seedWords, suggestions) { seedWords, suggestions ->
@@ -92724,16 +92728,15 @@ index b9cced4ff..b5ab43618 100644
 -            }
 +    private fun selectLength(size: Int) {
 +        val fields = seedWords.value
-+        if (covered.value || size == fields.size || size !in recoveryLengths) return
-+        if (fields.any { it.innerState.value.isNotEmpty() }) return
++        if (covered.value || size == fields.size || size !in fields.availableLengths()) return
 +        restoreSession.clear()
 +        fieldPaste.onRead(null)
-+        pasteError.value = false
-+        seedWords.value = grid.reset(size)
++        if (fields.all { it.innerState.value.isEmpty() }) pasteError.value = false
++        seedWords.value = grid.reset(size, fields)
 +    }
-@@ -94,0 +75 @@ class RestoreSeedVM(
+@@ -94,0 +74 @@ class RestoreSeedVM(
 +    // Check the fields and the phrase together so a prior edit cannot supply the Next button.
-@@ -96,2 +77,15 @@ class RestoreSeedVM(
+@@ -96,2 +76,15 @@ class RestoreSeedVM(
 -        combine(seedWords, seedValidations, validSeed) { words, seedValidations, validation ->
 -            createState(words, seedValidations, validation)
 +        combine(seedWords, suggestions, pasteError) { fields, dictionary, rejected ->
@@ -92751,52 +92754,52 @@ index b9cced4ff..b5ab43618 100644
 +                isPasteError = rejected,
 +                isPhraseError = complete && !accepted && !rejected && dictionary != null,
 +            )
-@@ -104,4 +97,0 @@ class RestoreSeedVM(
+@@ -104,4 +96,0 @@ class RestoreSeedVM(
 -    /**
 -     * The complete word list that the user can choose from; useful for autocomplete
 -     */
 -    @OptIn(ExperimentalCoroutinesApi::class)
-@@ -109,3 +99 @@ class RestoreSeedVM(
+@@ -109,3 +98 @@ class RestoreSeedVM(
 -        combine(validSeed, suggestions) { seed, suggestions ->
 -            seed to suggestions
 -        }.mapLatest { (seed, suggestions) ->
 +        combine(state, suggestions) { current, dictionary ->
-@@ -113,2 +101,2 @@ class RestoreSeedVM(
+@@ -113,2 +100,2 @@ class RestoreSeedVM(
 -                isVisible = seed == null && suggestions != null,
 -                suggestions = suggestions.orEmpty()
 +                isVisible = current?.nextButton == null && dictionary != null,
 +                suggestions = dictionary.orEmpty()
-@@ -125 +113 @@ class RestoreSeedVM(
+@@ -125 +112 @@ class RestoreSeedVM(
 -        seedPhrase: SeedPhrase?
 +        accepted: Boolean
-@@ -135 +123,11 @@ class RestoreSeedVM(
+@@ -135 +122,11 @@ class RestoreSeedVM(
 -        onBack = ::onBack,
 +        onBack = {
 +            restoreSession.clear()
 +            navigationRouter.back()
 +        },
-+        onSelectLength = ::selectLength,
++        onSelectLength = { if (words === seedWords.value) selectLength(it) },
 +        pasteButton =
 +            ButtonState(
 +                text = stringRes(R.string.restore_seed_paste),
 +                style = ButtonStyle.SECONDARY,
 +                onClick = grid.pasteAction(::onPasteClicked)
 +            ),
-@@ -139 +137 @@ class RestoreSeedVM(
+@@ -139 +136 @@ class RestoreSeedVM(
 -                onClick = ::onInfoButtonClick
 +                onClick = { navigationRouter.forward(SeedInfo) }
-@@ -144,2 +142,2 @@ class RestoreSeedVM(
+@@ -144,2 +141,2 @@ class RestoreSeedVM(
 -                onClick = ::onNextClicked,
 -            ).takeIf { seedPhrase != null }
 +                onClick = { onNextClicked(words) },
 +            ).takeIf { accepted }
-@@ -148,2 +146,3 @@ class RestoreSeedVM(
+@@ -148,2 +145,3 @@ class RestoreSeedVM(
 -    private fun onBack() {
 -        navigationRouter.back()
 +    internal fun coverDraft() {
 +        fieldPaste.onRead(null)
 +        covered.value = seedWords.value.any { it.innerState.value.isNotEmpty() }
-@@ -152,2 +151,6 @@ class RestoreSeedVM(
+@@ -152,2 +150,6 @@ class RestoreSeedVM(
 -    private fun onInfoButtonClick() {
 -        navigationRouter.forward(SeedInfo)
 +    internal fun discardDraft() {
@@ -92805,16 +92808,16 @@ index b9cced4ff..b5ab43618 100644
 +        restoreSession.clear()
 +        pasteError.value = false
 +        seedWords.value = grid.reset(seedWords.value.size)
-@@ -156 +159 @@ class RestoreSeedVM(
+@@ -156 +158 @@ class RestoreSeedVM(
 -    private fun onNextClicked() {
 +    private fun onNextClicked(expected: List<SeedWordTextFieldState>) {
-@@ -158,2 +161,3 @@ class RestoreSeedVM(
+@@ -158,2 +160,3 @@ class RestoreSeedVM(
 -            val seed = validSeed.first() ?: return@launch
 -            navigationRouter.forward(RestoreHeight(seed.joinToString()))
 +            if (covered.value || pasteError.value || expected !== seedWords.value) return@launch
 +            val seed = validateSeed(seedWords.value.map { it.innerState.value.trim() }) ?: return@launch
 +            navigationRouter.forward(RestoreHeight(restoreSession.start(seed)))
-@@ -167,7 +171,4 @@ class RestoreSeedVM(
+@@ -167,7 +170,4 @@ class RestoreSeedVM(
 -        if (BuildConfig.DEBUG) {
 -            val seed = validateSeed(state.value.trim().split(" "))
 -            if (seed != null) {
@@ -92826,7 +92829,7 @@ index b9cced4ff..b5ab43618 100644
 +        val pasted = fieldPaste.take(state.value)
 +        if (state.value.trim().any { it.isWhitespace() }) {
 +            if (pasteSeed(state.value)) pasted?.let { clearClipboard(it) }
-@@ -178,0 +180,15 @@ class RestoreSeedVM(
+@@ -178,0 +179,15 @@ class RestoreSeedVM(
 +    private fun onPasteClicked() {
 +        if (covered.value) return
 +        fieldPaste.onRead(null)
@@ -92842,18 +92845,18 @@ index b9cced4ff..b5ab43618 100644
 +        return seed != null
 +    }
 +
-@@ -182,0 +199,3 @@ class RestoreSeedVM(
+@@ -182,0 +198,3 @@ class RestoreSeedVM(
 +        val value = newState.value.trim().lowercase(Locale.ROOT)
 +        val changed = seedWords.value[index].innerState.value != value
 +        if (changed) restoreSession.clear()
-@@ -185 +204 @@ class RestoreSeedVM(
+@@ -185 +203 @@ class RestoreSeedVM(
 -            newSeedWords[index] = newSeedWords[index].copy(innerState = newState.copy(value = newState.value.trim()))
 +            newSeedWords[index] = newSeedWords[index].copy(innerState = newState.copy(value = value))
-@@ -187,0 +207 @@ class RestoreSeedVM(
+@@ -187,0 +206 @@ class RestoreSeedVM(
 +        if (changed) pasteError.value = false
-@@ -190,0 +211 @@ class RestoreSeedVM(
+@@ -190,0 +210 @@ class RestoreSeedVM(
 +        if (seedWords.value.map { it.innerState.value } != seed.split) restoreSession.clear()
-@@ -199,0 +221,27 @@ class RestoreSeedVM(
+@@ -199,0 +220,27 @@ class RestoreSeedVM(
 +
 +}
 +
@@ -92865,12 +92868,12 @@ index b9cced4ff..b5ab43618 100644
 +private class RecoveryFields(private val edit: (Int, SeedWordInnerTextFieldState) -> Unit) {
 +    private var owner = Any()
 +
-+    fun reset(size: Int): List<SeedWordTextFieldState> {
++    fun reset(size: Int, draft: List<SeedWordTextFieldState> = emptyList()): List<SeedWordTextFieldState> {
 +        val token = Any()
 +        owner = token
 +        return List(size) { index ->
 +            SeedWordTextFieldState(
-+                innerState = SeedWordInnerTextFieldState(""),
++                innerState = draft.getOrNull(index)?.innerState ?: SeedWordInnerTextFieldState(""),
 +                onValueChange = { if (owner === token) edit(index, it) },
 +                isError = false,
 +            )
@@ -92882,7 +92885,7 @@ index b9cced4ff..b5ab43618 100644
 +        return { if (owner === token) paste() }
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedView.kt
-index 5d0565d6a..ac57200d4 100644
+index 5d0565d6a..aaa45479f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedView.kt
 @@ -13,0 +14,2 @@ import androidx.compose.foundation.layout.height
@@ -92943,10 +92946,11 @@ index 5d0565d6a..ac57200d4 100644
 +            } else {
 +                stringResource(R.string.private_restore_selected, state.seed.values.size)
 +            },
-@@ -154,0 +202,29 @@ private fun Content(
-+        if (empty) {
+@@ -154,0 +202,30 @@ private fun Content(
++        val lengths = state.seed.values.availableLengths()
++        if (lengths.size > 1) {
 +            ZodlTabLayout(
-+                items = recoveryLengths.map { count ->
++                items = lengths.map { count ->
 +                    SegmentedControlItem(
 +                        text = stringRes(stringResource(R.string.private_restore_count, count)),
 +                        isSelected = count == state.seed.values.size,
@@ -92973,7 +92977,7 @@ index 5d0565d6a..ac57200d4 100644
 +            )
 +            Spacer(Modifier.height(12.dp))
 +        }
-@@ -160,8 +235,0 @@ private fun Content(
+@@ -160,8 +236,0 @@ private fun Content(
 -        Spacer(Modifier.weight(1f))
 -        state.nextButton?.let {
 -            Spacer(Modifier.height(28.dp))
@@ -92982,10 +92986,10 @@ index 5d0565d6a..ac57200d4 100644
 -                modifier = Modifier.fillMaxWidth(),
 -            )
 -        }
-@@ -219 +287 @@ private fun BottomBar(
+@@ -219 +288 @@ private fun BottomBar(
 -                        index >= handle.selectedIndex && (field.innerState.value.isBlank() || field.isError)
 +                        index > handle.selectedIndex && (field.innerState.value.isBlank() || field.isError)
-@@ -227 +295,6 @@ private fun BottomBar(
+@@ -227 +296,6 @@ private fun BottomBar(
 -    if (suggestionsState.isVisible &&
 +    if (state.nextButton != null) {
 +        ZashiButton(
@@ -92993,14 +92997,14 @@ index 5d0565d6a..ac57200d4 100644
 +            modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
 +        )
 +    } else if (suggestionsState.isVisible &&
-@@ -234 +307,2 @@ private fun BottomBar(
+@@ -234 +308,2 @@ private fun BottomBar(
 -                modifier = modifier
 +                modifier = modifier,
 +                message = stringResource(R.string.restore_seed_check_word, handle.selectedIndex + 1)
-@@ -265 +339 @@ private fun BottomBar(
+@@ -265 +340 @@ private fun BottomBar(
 -                                                        index >= selectedIndex &&
 +                                                        index > selectedIndex &&
-@@ -280,0 +355,10 @@ private fun BottomBar(
+@@ -280,0 +356,10 @@ private fun BottomBar(
 +    } else if (state.isPhraseError) {
 +        val firstError = state.seed.values.indexOfFirst { it.isError }
 +        Warn(
@@ -93011,16 +93015,16 @@ index 5d0565d6a..ac57200d4 100644
 +                stringResource(R.string.restore_seed_check_order)
 +            }
 +        )
-@@ -285 +369,4 @@ private fun BottomBar(
+@@ -285 +370,4 @@ private fun BottomBar(
 -private fun Warn(modifier: Modifier = Modifier) {
 +private fun Warn(
 +    modifier: Modifier = Modifier,
 +    message: String,
 +) {
-@@ -306 +393 @@ private fun Warn(modifier: Modifier = Modifier) {
+@@ -306 +394 @@ private fun Warn(modifier: Modifier = Modifier) {
 -                text = stringResource(R.string.restore_seed_warning_suggestions)
 +                text = message
-@@ -321,6 +408,2 @@ private fun getFilteredSuggestions(
+@@ -321,6 +409,2 @@ private fun getFilteredSuggestions(
 -    val autocomplete = suggestionsState.suggestions.filter { it.startsWith(trimmed) }
 -    return when {
 -        trimmed.isBlank() -> suggestionsState.suggestions
@@ -120484,7 +120488,7 @@ index 000000000..9275c830d
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt
-index aa5a81f8c..7264a6a9b 100644
+index aa5a81f8c..6a7d05777 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt
 @@ -5,0 +6 @@ import co.electriccoin.zcash.ui.common.model.SimpleSwapAsset
@@ -120681,7 +120685,7 @@ index aa5a81f8c..7264a6a9b 100644
 +            mode = SwapMode.EXACT_INPUT,
 +            origin = swapAsset("zec", "zec"),
 +            destination = swapAsset("usdc", "near"),
-@@ -292,0 +407,160 @@ class MetadataDataSourceFileTest {
+@@ -292,0 +407,164 @@ class MetadataDataSourceFileTest {
 +        assertEquals(false, storedSwaps().swapIds.single().exactInput)
 +    }
 +
@@ -120775,6 +120779,10 @@ index aa5a81f8c..7264a6a9b 100644
 +                statusUpdatedAt = record.lastUpdated.plusSeconds(seconds),
 +                references = SwapReportReferences(refundAddressHash = hash),
 +            )
++        assertTrue(refund("different", 0, SwapStatus.PROCESSING))
++        assertTrue(storedSwaps().swapIds.single().refundAddressConflict)
++        assertTrue(refund("synthetic-hash", 1, SwapStatus.FAILED))
++        assertFalse(storedSwaps().swapIds.single().refundAddressConflict)
 +        assertTrue(refund("different", 2))
 +        assertFalse(refund("synthetic-hash", 1))
 +        assertTrue(refund(null, 3))
@@ -151912,10 +151920,10 @@ index 8a8f44aa3..a6ea44ae7 100644
 +        assertIs<RequestState.Amount>(vm.state.value).onAmount(OnAmount.Number(1))
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedPasteTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedPasteTest.kt
 new file mode 100644
-index 000000000..9561d995c
+index 000000000..ab4793f50
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedPasteTest.kt
-@@ -0,0 +1,316 @@
+@@ -0,0 +1,352 @@
 +package co.electriccoin.zcash.ui.screen.restore.seed
 +
 +import androidx.lifecycle.viewModelScope
@@ -152070,6 +152078,42 @@ index 000000000..9561d995c
 +    }
 +
 +    @Test
++    fun manualDraftCanChangeLengthWithoutLosingAnyWords() = runVmTest {
++        val vm = vm(ValidateSeedUseCase())
++        val initial = vm.state.first { it != null }!!
++        initial.seed.values.first().onValueChange(SeedWordInnerTextFieldState("manual"))
++        advanceUntilIdle()
++        val edited = checkNotNull(vm.state.value)
++        assertTrue(edited.seed.values.first().innerState.value == "manual")
++        edited.onSelectLength(12)
++        advanceUntilIdle()
++        val shorter = checkNotNull(vm.state.value)
++        assertTrue(shorter.seed.values.size == 12)
++        assertEquals("manual", shorter.seed.values.first().innerState.value)
++        edited.onSelectLength(18)
++        edited.seed.values.last().onValueChange(SeedWordInnerTextFieldState("obsolete"))
++        checkNotNull(edited.pasteButton).onClick()
++        advanceUntilIdle()
++        verify(exactly = 0) { readClipboard() }
++        assertEquals(12, vm.state.value?.seed?.values?.size)
++        shorter.onSelectLength(24)
++        advanceUntilIdle()
++        val expanded = checkNotNull(vm.state.value)
++        assertEquals("manual", expanded.seed.values.first().innerState.value)
++        expanded.seed.values[12].onValueChange(SeedWordInnerTextFieldState("extra"))
++        advanceUntilIdle()
++        val sparse = checkNotNull(vm.state.value)
++        assertEquals(listOf(18, 24), sparse.seed.values.availableLengths())
++        sparse.onSelectLength(12)
++        advanceUntilIdle()
++        assertEquals("extra", vm.state.value?.seed?.values?.get(12)?.innerState?.value)
++        vm.coverDraft()
++        sparse.onSelectLength(18)
++        advanceUntilIdle()
++        assertEquals(24, vm.state.value?.seed?.values?.size)
++    }
++
++    @Test
 +    fun explicitLengthControlsPasteValidationAndNeverTruncatesADraft() = runVmTest {
 +        val vm = vm(ValidateSeedUseCase())
 +        for ((index, size) in listOf(12, 18, 24).withIndex()) {
@@ -152085,7 +152129,7 @@ index 000000000..9561d995c
 +            pasteAction.onClick()
 +            val accepted = vm.state.first { it?.nextButton != null }!!
 +            assertTrue(accepted.seed.values.map { it.innerState.value } == phrase)
-+            accepted.onSelectLength(if (size == 12) 24 else 12)
++            if (size > 12) accepted.onSelectLength(12)
 +            val next = checkNotNull(accepted.nextButton)
 +            next.onClick()
 +            advanceUntilIdle()
@@ -157447,10 +157491,10 @@ index 000000000..42a2acd64
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
 new file mode 100644
-index 000000000..13ac7c95b
+index 000000000..656c6e89b
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
-@@ -0,0 +1,809 @@
+@@ -0,0 +1,831 @@
 +package co.electriccoin.zcash.ui.screen.swap.detail
 +
 +import androidx.lifecycle.viewModelScope
@@ -157561,6 +157605,28 @@ index 000000000..13ac7c95b
 +
 +@OptIn(ExperimentalCoroutinesApi::class)
 +internal class SwapDetailRefundTest : SwapDetailFixture() {
++    @Test
++    fun reportedRefundMattersEvenBeforeASuccessOrFullRefund() = runTest {
++        listOf(SwapStatus.FAILED, SwapStatus.PROCESSING).forEach { phase ->
++            val saved = saved(phase).copy(approvedRefundHash = paymentRecipientHash("approved"))
++            fun report(address: String) = status(phase).also {
++                every { it.refundedFormatted } returns BigDecimal.ONE
++                every { it.refundAddress } returns DynamicSwapAddress(address)
++            }
++            val data = SwapQuoteStatusData(status = report("other"), isLoading = false, savedMetadata = saved)
++            val details = harness(data)
++            assertTrue(details.state().warningFirst, phase.name)
++            assertNull(details.state().refundAddress)
++            val conflict = saved.copy(refundAddressConflict = true, refund = BigDecimal.ONE)
++            details.emit(data.copy(status = null, savedMetadata = conflict, error = unavailable()))
++            runCurrent()
++            assertTrue(details.state().warningFirst)
++            details.emit(data.copy(status = report("approved"), savedMetadata = conflict))
++            runCurrent()
++            assertNotNull(details.state().refundAddress)
++        }
++    }
++
 +    @Test
 +    fun partialRefundConflictOnSuccessCanBeCheckedAndCorrected() = runTest {
 +        val saved = saved(SwapStatus.SUCCESS).copy(approvedRefundHash = paymentRecipientHash("approved"))

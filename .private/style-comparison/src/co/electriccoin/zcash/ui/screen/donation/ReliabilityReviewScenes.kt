@@ -193,6 +193,7 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                         innerState = SeedWordInnerTextFieldState(
                             when {
                                 screen == "restore-ready" || screen == "restore-covered" -> "wideword"
+                                screen == "restore-medium" && it == 1 -> "wideword"
                                 screen == "restore-width" && it in setOf(1, 10, 24) -> "wideword"
                                 else -> ""
                             },

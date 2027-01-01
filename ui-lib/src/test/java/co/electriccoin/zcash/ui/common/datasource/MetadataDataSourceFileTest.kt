@@ -497,6 +497,10 @@ class MetadataDataSourceFileTest {
                 statusUpdatedAt = record.lastUpdated.plusSeconds(seconds),
                 references = SwapReportReferences(refundAddressHash = hash),
             )
+        assertTrue(refund("different", 0, SwapStatus.PROCESSING))
+        assertTrue(storedSwaps().swapIds.single().refundAddressConflict)
+        assertTrue(refund("synthetic-hash", 1, SwapStatus.FAILED))
+        assertFalse(storedSwaps().swapIds.single().refundAddressConflict)
         assertTrue(refund("different", 2))
         assertFalse(refund("synthetic-hash", 1))
         assertTrue(refund(null, 3))

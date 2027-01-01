@@ -64,12 +64,11 @@ class RestoreSeedVM(
 
     private fun selectLength(size: Int) {
         val fields = seedWords.value
-        if (covered.value || size == fields.size || size !in recoveryLengths) return
-        if (fields.any { it.innerState.value.isNotEmpty() }) return
+        if (covered.value || size == fields.size || size !in fields.availableLengths()) return
         restoreSession.clear()
         fieldPaste.onRead(null)
-        pasteError.value = false
-        seedWords.value = grid.reset(size)
+        if (fields.all { it.innerState.value.isEmpty() }) pasteError.value = false
+        seedWords.value = grid.reset(size, fields)
     }
 
     // Check the fields and the phrase together so a prior edit cannot supply the Next button.
@@ -124,7 +123,7 @@ class RestoreSeedVM(
             restoreSession.clear()
             navigationRouter.back()
         },
-        onSelectLength = ::selectLength,
+        onSelectLength = { if (words === seedWords.value) selectLength(it) },
         pasteButton =
             ButtonState(
                 text = stringRes(R.string.restore_seed_paste),
@@ -229,12 +228,12 @@ private fun List<String>.hasPrefix(prefix: String) =
 private class RecoveryFields(private val edit: (Int, SeedWordInnerTextFieldState) -> Unit) {
     private var owner = Any()
 
-    fun reset(size: Int): List<SeedWordTextFieldState> {
+    fun reset(size: Int, draft: List<SeedWordTextFieldState> = emptyList()): List<SeedWordTextFieldState> {
         val token = Any()
         owner = token
         return List(size) { index ->
             SeedWordTextFieldState(
-                innerState = SeedWordInnerTextFieldState(""),
+                innerState = draft.getOrNull(index)?.innerState ?: SeedWordInnerTextFieldState(""),
                 onValueChange = { if (owner === token) edit(index, it) },
                 isError = false,
             )
