@@ -111,6 +111,24 @@ class MaintenanceWatchTest(unittest.TestCase):
                 self.assertNotIn('::warning::', emit.call_args.args[0])
                 self.assertFalse((root/'output').exists())
 
+    def test_checksum_retries_only_one_timeout_and_never_accepts_a_prefix(self):
+        from io import BytesIO
+        from urllib.error import URLError
+        from maintenance_watch import official_checksum
+        digest = b'a' * 64
+        with patch('maintenance_watch.urlopen', side_effect=[URLError(TimeoutError()), BytesIO(digest + b'\n')]):
+            self.assertEqual(official_checksum('9.9.2'), digest.decode())
+        with patch('maintenance_watch.urlopen', side_effect=TimeoutError()) as fetch:
+            with self.assertRaises(TimeoutError):
+                official_checksum('9.9.2')
+            self.assertEqual(2, fetch.call_count)
+        for response, failure in [(URLError('refused'), URLError),
+                                  (BytesIO(digest + b' ' * 64 + b'other'), ValueError)]:
+            with patch('maintenance_watch.urlopen', side_effect=[response]) as fetch:
+                with self.assertRaises(failure):
+                    official_checksum('9.9.2')
+                self.assertEqual(1, fetch.call_count)
+
     def test_wrapper_patch_requires_exact_official_coordinates_and_settings(self):
         base = ('distributionUrl=https\\://services.gradle.org/distributions/gradle-9.9.1-bin.zip\n'
                 'distributionSha256Sum=' + 'a'*64 + '\nnetworkTimeout=10000\n')
@@ -187,6 +205,17 @@ class MaintenanceWatchTest(unittest.TestCase):
                 self.assertTrue(api.call_args_list[4].args[0].endswith('&per_page=100&page=2'))
                 self.assertEqual(window.call_args.args[0].tzinfo, dt.timezone.utc)
                 self.assertEqual((root/'out').read_text().splitlines(), ['proposal=42', f'proposal_head={head}'])
+
+            (root/'out').unlink()
+            with (patch.object(os, 'environ', {**os.environ, **env}),
+                  patch('maintenance_watch.pending_recovery', return_value=None),
+                  patch('maintenance_watch.api', side_effect=responses),
+                  patch('maintenance_watch.verified_wrapper', side_effect=TimeoutError()),
+                  patch('builtins.print') as output):
+                main()
+                self.assertFalse((root/'out').exists())
+                self.assertTrue(any('::warning::Skipped Gradle proposal #42' in str(call)
+                                    for call in output.call_args_list))
 
     def test_verified_wrapper_rechecks_the_proposal_after_resolving_the_checksum(self):
         base, head = 'a'*40, 'b'*40

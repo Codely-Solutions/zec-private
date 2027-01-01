@@ -7,6 +7,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
+from urllib.error import URLError
 from urllib.request import urlopen
 
 from maintenance_cadence import window
@@ -73,11 +74,19 @@ def wrapper_patch(base, proposed, published_checksum):
 
 def official_checksum(version):
     url = f'https://services.gradle.org/distributions/gradle-{version}-bin.zip.sha256'
-    with urlopen(url, timeout=15) as response:
-        value = response.read(128).decode('ascii').strip()
-    if not re.fullmatch(r'[0-9a-f]{64}', value):
-        raise ValueError('Gradle did not return a SHA-256')
-    return value
+    # A single timeout can otherwise defer an eligible patch until the next monthly window.
+    for attempt in range(2):
+        try:
+            with urlopen(url, timeout=15) as response:
+                raw = response.read(129)
+        except (TimeoutError, URLError) as error:
+            if attempt or not isinstance(getattr(error, 'reason', error), TimeoutError):
+                raise
+            continue
+        value = raw.strip()
+        if len(raw) > 128 or not re.fullmatch(rb'[0-9a-f]{64}', value):
+            raise ValueError('Gradle did not return a SHA-256')
+        return value.decode('ascii')
 
 
 def wrapper_source(prefix, sha):
@@ -261,6 +270,7 @@ def main():
                     finding = str(error)
                 except OSError:
                     finding = 'official Gradle checksum unavailable'
+                    print(f'::warning::Skipped Gradle proposal #{number}. Official checksum unavailable.')
                 else:
                     if base == os.environ['GITHUB_SHA']:
                         cutoff = window(now)
