@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.screen.restore.seed
 
 import cash.z.ecc.android.sdk.model.SeedPhrase
 import java.util.UUID
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Owned by the seed entry's ViewModel. Only the random identifier crosses a navigation boundary. */
 internal class RestoreSession(private val canResolve: () -> Boolean = { true }) {
@@ -13,11 +14,18 @@ internal class RestoreSession(private val canResolve: () -> Boolean = { true }) 
         return UUID.randomUUID().toString().also { entry = Entry(it, seed) }
     }
 
-    fun resolve(id: String): SeedPhrase? = entry?.takeIf { it.id == id && canResolve() }?.seed
+    private fun current(id: String) = entry?.takeIf { it.id == id && canResolve() }
+
+    fun resolve(id: String): SeedPhrase? = current(id)?.seed
+
+    fun torChoice(id: String) = current(id)?.tor
 
     fun clear(id: String? = null) {
         if (id == null || entry?.id == id) entry = null
     }
 
-    private class Entry(val id: String, val seed: SeedPhrase)
+    private class Entry(val id: String, val seed: SeedPhrase) {
+        // Editing the scan height reopens the Tor dialog within the same recovery.
+        val tor = MutableStateFlow(false)
+    }
 }

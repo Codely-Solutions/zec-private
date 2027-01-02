@@ -4,6 +4,8 @@ import android.app.Activity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -109,6 +111,31 @@ class RestoreNavigationScreensTest {
         compose.onNodeWithTag(RestoreHeightTags.RESTORE_BTN).performClick()
         assertScanStart(BIRTHDAY)
         compose.onNodeWithTag(RestoreTorTags.RESTORE_BTN).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertTrue(restoredWallet) }
+    }
+
+    @Test
+    fun correctingTheScanHeightPreservesTorForThisRestore() {
+        val corrected = BIRTHDAY - 1
+        coEvery { restore(any(), true, BlockHeight.new(corrected)) } coAnswers {
+            restoredWallet = firstArg<SeedPhrase>().joinToString() == fixture
+        }
+        install()
+        compose.onNodeWithText(pasteAndAwaitNext()).performClick()
+        val field = compose.onNodeWithTag(RestoreHeightTags.BLOCK_HEIGHT_FIELD)
+        field.performTextInput(BIRTHDAY.toString())
+        val review = compose.onNodeWithTag(RestoreHeightTags.RESTORE_BTN)
+        review.performClick()
+        val tor = compose.onNodeWithText(RuntimeEnvironment.getApplication().getString(R.string.torSettingsSheet_title))
+        tor.assertIsOff().performClick()
+        tor.assertIsOn()
+        compose.runOnIdle { controller.popBackStack() }
+        field.performTextClearance()
+        field.performTextInput(corrected.toString())
+        review.performClick()
+        assertScanStart(corrected)
+        tor.assertIsOn()
+        compose.onNodeWithTag(RestoreTorTags.RESTORE_BTN).performClick()
         compose.runOnIdle { assertTrue(restoredWallet) }
     }
 

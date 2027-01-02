@@ -67,6 +67,21 @@ class RestoreNavigationPrivacyTest {
     }
 
     @Test
+    fun aNewRecoveryStartsWithItsOwnTorChoice() {
+        val phrase = Mnemonics.MnemonicCode(ByteArray(32)).words.joinToString(" ") { it.concatToString() }
+        val seed = SeedPhrase.new(phrase)
+        val owner = RestoreSession()
+        val original = owner.start(seed)
+        val previous = assertNotNull(owner.torChoice(original))
+        previous.value = true
+        assertSame(previous, owner.torChoice(owner.start(seed)))
+        owner.clear(original)
+        val next = owner.start(seed)
+        assertNull(owner.torChoice(original))
+        assertFalse(assertNotNull(owner.torChoice(next)).value)
+    }
+
+    @Test
     fun navigationSavesOnlyTheOpaqueSessionAndReopensSeedAfterProcessLoss() {
         val controller = newController().also { it.graph = graph(it) }
         controller.navigate(RestoreSeedArgs)

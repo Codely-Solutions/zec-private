@@ -94189,14 +94189,15 @@ index 5d0565d6a..6d120ffc8 100644
 +    return suggestionsState.suggestions.filter { it.startsWith(trimmed) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSession.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSession.kt
 new file mode 100644
-index 000000000..28e611a63
+index 000000000..ea2aca393
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSession.kt
-@@ -0,0 +1,23 @@
+@@ -0,0 +1,31 @@
 +package co.electriccoin.zcash.ui.screen.restore.seed
 +
 +import cash.z.ecc.android.sdk.model.SeedPhrase
 +import java.util.UUID
++import kotlinx.coroutines.flow.MutableStateFlow
 +
 +/** Owned by the seed entry's ViewModel. Only the random identifier crosses a navigation boundary. */
 +internal class RestoreSession(private val canResolve: () -> Boolean = { true }) {
@@ -94208,13 +94209,20 @@ index 000000000..28e611a63
 +        return UUID.randomUUID().toString().also { entry = Entry(it, seed) }
 +    }
 +
-+    fun resolve(id: String): SeedPhrase? = entry?.takeIf { it.id == id && canResolve() }?.seed
++    private fun current(id: String) = entry?.takeIf { it.id == id && canResolve() }
++
++    fun resolve(id: String): SeedPhrase? = current(id)?.seed
++
++    fun torChoice(id: String) = current(id)?.tor
 +
 +    fun clear(id: String? = null) {
 +        if (id == null || entry?.id == id) entry = null
 +    }
 +
-+    private class Entry(val id: String, val seed: SeedPhrase)
++    private class Entry(val id: String, val seed: SeedPhrase) {
++        // Editing the scan height reopens the Tor dialog within the same recovery.
++        val tor = MutableStateFlow(false)
++    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorScreen.kt
 index c8c0c3bda..54da8058c 100644
@@ -94237,7 +94245,7 @@ index 4725b417e..33e1d0fec 100644
 @@ -7,0 +8 @@ data class RestoreTorState(
 +    val blockHeight: Long,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorVM.kt
-index e656c298f..587a72a34 100644
+index e656c298f..047b33319 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorVM.kt
 @@ -5 +4,0 @@ import cash.z.ecc.android.sdk.model.BlockHeight
@@ -94246,6 +94254,9 @@ index e656c298f..587a72a34 100644
 +import co.electriccoin.zcash.ui.screen.restore.seed.RestoreSeedVM
 @@ -23,0 +24 @@ class RestoreTorVM(
 +    private val sessionOwner: RestoreSeedVM,
+@@ -28 +29 @@ class RestoreTorVM(
+-    private val isChecked = MutableStateFlow(false)
++    private val isChecked = sessionOwner.restoreSession.torChoice(args.sessionId) ?: MutableStateFlow(false)
 @@ -34 +35,3 @@ class RestoreTorVM(
 -        }.withLce(restoreLce, errorStateMapper::mapToState)
 +        }.withLce(restoreLce) {
@@ -118142,10 +118153,10 @@ index 000000000..b3c8db48d
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationPrivacyTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationPrivacyTest.kt
 new file mode 100644
-index 000000000..07ea3c036
+index 000000000..0367ee300
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationPrivacyTest.kt
-@@ -0,0 +1,158 @@
+@@ -0,0 +1,173 @@
 +package co.electriccoin.zcash.ui
 +
 +import co.electriccoin.zcash.ui.screen.swap.orconfirmation.BoundDepositArgs
@@ -118212,6 +118223,21 @@ index 000000000..07ea3c036
 +        composable<HomeArgs> {}
 +        composable<SelectKeystoneAccount> {}
 +        composable<HWNewOrActiveArgs>(typeMap = HWWalletEnrollmentNavType.typeMap) {}
++    }
++
++    @Test
++    fun aNewRecoveryStartsWithItsOwnTorChoice() {
++        val phrase = Mnemonics.MnemonicCode(ByteArray(32)).words.joinToString(" ") { it.concatToString() }
++        val seed = SeedPhrase.new(phrase)
++        val owner = RestoreSession()
++        val original = owner.start(seed)
++        val previous = assertNotNull(owner.torChoice(original))
++        previous.value = true
++        assertSame(previous, owner.torChoice(owner.start(seed)))
++        owner.clear(original)
++        val next = owner.start(seed)
++        assertNull(owner.torChoice(original))
++        assertFalse(assertNotNull(owner.torChoice(next)).value)
 +    }
 +
 +    @Test
@@ -118306,16 +118332,18 @@ index 000000000..07ea3c036
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationScreensTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationScreensTest.kt
 new file mode 100644
-index 000000000..d8ce18e2b
+index 000000000..db965d3c1
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationScreensTest.kt
-@@ -0,0 +1,333 @@
+@@ -0,0 +1,360 @@
 +package co.electriccoin.zcash.ui
 +
 +import android.app.Activity
 +import androidx.compose.runtime.CompositionLocalProvider
 +import androidx.compose.runtime.LaunchedEffect
 +import androidx.compose.runtime.remember
++import androidx.compose.ui.test.assertIsOff
++import androidx.compose.ui.test.assertIsOn
 +import androidx.compose.ui.test.assertIsNotDisplayed
 +import androidx.compose.ui.test.assertIsDisplayed
 +import androidx.compose.ui.test.assertIsNotEnabled
@@ -118421,6 +118449,31 @@ index 000000000..d8ce18e2b
 +        compose.onNodeWithTag(RestoreHeightTags.RESTORE_BTN).performClick()
 +        assertScanStart(BIRTHDAY)
 +        compose.onNodeWithTag(RestoreTorTags.RESTORE_BTN).assertIsDisplayed().performClick()
++        compose.runOnIdle { assertTrue(restoredWallet) }
++    }
++
++    @Test
++    fun correctingTheScanHeightPreservesTorForThisRestore() {
++        val corrected = BIRTHDAY - 1
++        coEvery { restore(any(), true, BlockHeight.new(corrected)) } coAnswers {
++            restoredWallet = firstArg<SeedPhrase>().joinToString() == fixture
++        }
++        install()
++        compose.onNodeWithText(pasteAndAwaitNext()).performClick()
++        val field = compose.onNodeWithTag(RestoreHeightTags.BLOCK_HEIGHT_FIELD)
++        field.performTextInput(BIRTHDAY.toString())
++        val review = compose.onNodeWithTag(RestoreHeightTags.RESTORE_BTN)
++        review.performClick()
++        val tor = compose.onNodeWithText(RuntimeEnvironment.getApplication().getString(R.string.torSettingsSheet_title))
++        tor.assertIsOff().performClick()
++        tor.assertIsOn()
++        compose.runOnIdle { controller.popBackStack() }
++        field.performTextClearance()
++        field.performTextInput(corrected.toString())
++        review.performClick()
++        assertScanStart(corrected)
++        tor.assertIsOn()
++        compose.onNodeWithTag(RestoreTorTags.RESTORE_BTN).performClick()
 +        compose.runOnIdle { assertTrue(restoredWallet) }
 +    }
 +

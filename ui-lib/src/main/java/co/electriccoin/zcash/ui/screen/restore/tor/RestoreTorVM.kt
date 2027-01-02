@@ -26,7 +26,7 @@ class RestoreTorVM(
     private val restoreWallet: RestoreWalletUseCase,
     private val errorStateMapper: ErrorMapperUseCase,
 ) : ViewModel() {
-    private val isChecked = MutableStateFlow(false)
+    private val isChecked = sessionOwner.restoreSession.torChoice(args.sessionId) ?: MutableStateFlow(false)
     private val restoreLce = mutableLce<Unit>()
 
     val state: StateFlow<LceState<RestoreTorState>> =
