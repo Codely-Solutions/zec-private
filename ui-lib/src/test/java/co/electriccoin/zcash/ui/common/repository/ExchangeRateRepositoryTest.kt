@@ -20,6 +20,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlin.time.Clock
@@ -85,6 +88,44 @@ class ExchangeRateRepositoryTest {
             assertEquals(recovered, ready.usableConversion())
             coVerify(exactly = 2) { source.getExchangeRate(FiatCurrency.USD) }
         }
+    }
+
+    @Test
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun returningAfterOptOutWaitsForCurrentConsentBeforeLookingUpPrices() = runTest {
+        val enabled = MutableStateFlow(true)
+        val saved = flow {
+            delay(50)
+            enabled.collect { emit(it) }
+        }
+        val source = mockk<ExchangeRateDataSource> {
+            coEvery { getExchangeRate(any()) } throws ExchangeRateUnavailable()
+            every { observeSynchronizerRoute() } returns flowOf(ObserveFiatCurrencyResult(isLoading = false))
+        }
+        val sdk = mockk<Synchronizer>(relaxed = true)
+        val repository = ExchangeRateRepositoryImpl(
+            mockk<IsExchangeRateEnabledStorageProvider> { every { observe() } returns saved },
+            mockk<PreferredFiatProvider> { every { observe() } returns flowOf(FiatCurrency.USD) },
+            source,
+            mockk<SynchronizerProvider> { coEvery { getSynchronizer() } returns sdk },
+            scope = backgroundScope,
+        )
+        val first = backgroundScope.launch { repository.state.collect {} }
+        advanceTimeBy(100)
+        coVerify(exactly = 1) { source.getExchangeRate(FiatCurrency.USD) }
+        first.cancel()
+        advanceTimeBy(180_000)
+        enabled.value = false
+        val resumed = mutableListOf<ExchangeRateState>()
+        backgroundScope.launch { repository.state.collect { resumed += it } }
+        advanceTimeBy(100)
+        assertEquals(ExchangeRateState.OptedOut, resumed.last())
+        coVerify(exactly = 1) { source.getExchangeRate(FiatCurrency.USD) }
+        assertTrue(resumed.none { it is ExchangeRateState.Data })
+        enabled.value = true
+        runCurrent()
+        coVerify(exactly = 2) { source.getExchangeRate(FiatCurrency.USD) }
+        assertTrue(resumed.last() is ExchangeRateState.Data)
     }
 
     @Test

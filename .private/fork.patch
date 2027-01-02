@@ -62472,7 +62472,7 @@ index 000000000..4fb850606
 +    return refund && (reported?.let { it != approved } ?: prior)
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ExchangeRateRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ExchangeRateRepository.kt
-index c4fa1b5f3..7012893a5 100644
+index c4fa1b5f3..3ccf44e4a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ExchangeRateRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ExchangeRateRepository.kt
 @@ -11,0 +12 @@ import co.electriccoin.zcash.ui.common.wallet.ExchangeRateError
@@ -62484,32 +62484,43 @@ index c4fa1b5f3..7012893a5 100644
 @@ -36 +36 @@ import kotlinx.coroutines.flow.map
 -import kotlinx.coroutines.flow.onStart
 +import kotlinx.coroutines.flow.onSubscription
-@@ -53,0 +54 @@ class ExchangeRateRepositoryImpl(
+@@ -39,0 +40 @@ import java.net.UnknownHostException
++import kotlin.time.Duration
+@@ -53,0 +55 @@ class ExchangeRateRepositoryImpl(
 +    private val scope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
-@@ -55 +55,0 @@ class ExchangeRateRepositoryImpl(
+@@ -55 +56,0 @@ class ExchangeRateRepositoryImpl(
 -    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-@@ -71 +71 @@ class ExchangeRateRepositoryImpl(
+@@ -58,0 +60,2 @@ class ExchangeRateRepositoryImpl(
++    // On return, wait for saved consent before requesting prices. A stopped observer
++    // may have missed an opt-out while the settings screen was open.
+@@ -64 +67 @@ class ExchangeRateRepositoryImpl(
+-                started = SharingStarted.WhileSubscribed(),
++                started = SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
+@@ -71 +74 @@ class ExchangeRateRepositoryImpl(
 -            .map { it ?: FiatCurrency.USD }
 +            .map { supportedFiat(it, VersionInfo.IS_CMC_AVAILABLE) }
-@@ -88 +88,2 @@ class ExchangeRateRepositoryImpl(
+@@ -88 +91,2 @@ class ExchangeRateRepositoryImpl(
 -                                .onStart { emit(Unit) }
 +                                // Register the listener before an immediate SDK failure can expose Retry.
 +                                .onSubscription { emit(Unit) }
-@@ -104 +105 @@ class ExchangeRateRepositoryImpl(
+@@ -104 +108 @@ class ExchangeRateRepositoryImpl(
 -                                        if (shouldFallBackToSynchronizerRoute(VersionInfo.IS_CMC_AVAILABLE, fiat)) {
 +                                        if (fiat == FiatCurrency.USD) {
-@@ -128 +129,2 @@ class ExchangeRateRepositoryImpl(
+@@ -128 +132,2 @@ class ExchangeRateRepositoryImpl(
 -                    flowOf(ExchangeRateResult())
 +                    // Opt-in and rate data reach the UI independently. No lookup has finished yet.
 +                    flowOf(ExchangeRateResult(ObserveFiatCurrencyResult(isLoading = true)))
-@@ -142,5 +144 @@ class ExchangeRateRepositoryImpl(
+@@ -132 +137 @@ class ExchangeRateRepositoryImpl(
+-                started = SharingStarted.WhileSubscribed(USD_EXCHANGE_REFRESH_LOCK_THRESHOLD),
++                started = SharingStarted.WhileSubscribed(USD_EXCHANGE_REFRESH_LOCK_THRESHOLD, Duration.ZERO),
+@@ -142,5 +147 @@ class ExchangeRateRepositoryImpl(
 -    private val refreshExchangeRateUsdLock =
 -        RefreshLock(
 -            timestampToObserve = usdExchangeRateTimestamp,
 -            lockDuration = USD_EXCHANGE_REFRESH_LOCK_THRESHOLD
 -        )
 +    private val refreshEnabled = usdExchangeRateTimestamp.rateDeadlineReached(USD_EXCHANGE_REFRESH_LOCK_THRESHOLD)
-@@ -148,6 +146,7 @@ class ExchangeRateRepositoryImpl(
+@@ -148,6 +149,7 @@ class ExchangeRateRepositoryImpl(
 -    private val staleExchangeRateUsdLock =
 -        StaleLock(
 -            timestampToObserve = usdExchangeRateTimestamp,
@@ -62523,27 +62534,30 @@ index c4fa1b5f3..7012893a5 100644
 +            refreshPipeline.emit(Unit)
 +        }
 +    }
-@@ -159,2 +158,2 @@ class ExchangeRateRepositoryImpl(
+@@ -159,2 +161,2 @@ class ExchangeRateRepositoryImpl(
 -            staleExchangeRateUsdLock.state,
 -            refreshExchangeRateUsdLock.state,
 +            stale,
 +            refreshEnabled,
-@@ -190 +189,2 @@ class ExchangeRateRepositoryImpl(
+@@ -167 +169 @@ class ExchangeRateRepositoryImpl(
+-                started = SharingStarted.WhileSubscribed(5.seconds),
++                started = SharingStarted.WhileSubscribed(5.seconds, Duration.ZERO),
+@@ -190 +192,2 @@ class ExchangeRateRepositoryImpl(
 -                    isRefreshEnabled = isRefreshEnabled,
 +                    isRefreshEnabled = !exchangeRate.observed.isLoading &&
 +                        (isRefreshEnabled || exchangeRate.observed.currencyConversion == null),
-@@ -194 +194 @@ class ExchangeRateRepositoryImpl(
+@@ -194 +197 @@ class ExchangeRateRepositoryImpl(
 -                    onRefresh = ::refreshExchangeRateUsd
 +                    onRefresh = { refresh(expectedCurrency) }
-@@ -207,3 +207 @@ class ExchangeRateRepositoryImpl(
+@@ -207,3 +210 @@ class ExchangeRateRepositoryImpl(
 -    override fun refreshExchangeRateUsd() {
 -        refreshExchangeRateUsdInternal()
 -    }
 +    override fun refreshExchangeRateUsd() = refresh(requested = null)
-@@ -211 +209 @@ class ExchangeRateRepositoryImpl(
+@@ -211 +212 @@ class ExchangeRateRepositoryImpl(
 -    private fun refreshExchangeRateUsdInternal() =
 +    private fun refresh(requested: FiatCurrency?) {
-@@ -213,2 +211,10 @@ class ExchangeRateRepositoryImpl(
+@@ -213,2 +214,10 @@ class ExchangeRateRepositoryImpl(
 -            val value = state.value
 -            if (value is ExchangeRateState.Data && value.isRefreshEnabled && !value.isLoading) {
 +            val value = state.value as? ExchangeRateState.Data ?: return@launch
@@ -62556,9 +62570,9 @@ index c4fa1b5f3..7012893a5 100644
 +            }
 +            val ready = value.isRefreshEnabled && !value.isLoading
 +            if (ready && allowed && isExchangeRateOptedIn.value == true) {
-@@ -217,0 +224 @@ class ExchangeRateRepositoryImpl(
+@@ -217,0 +227 @@ class ExchangeRateRepositoryImpl(
 +    }
-@@ -220,12 +227,4 @@ class ExchangeRateRepositoryImpl(
+@@ -220,12 +230,4 @@ class ExchangeRateRepositoryImpl(
 -/**
 - * Decides whether to fall back to the SDK synchronizer route when the CMC exchange-rate lookup
 - * fails or is unavailable. The synchronizer route only provides a USD rate.
@@ -62575,10 +62589,10 @@ index c4fa1b5f3..7012893a5 100644
 +// Keep the stored preference intact and label the SDK rate in its actual currency.
 +internal fun supportedFiat(preferred: FiatCurrency?, isCmcAvailable: Boolean): FiatCurrency =
 +    preferred?.takeIf { isCmcAvailable } ?: FiatCurrency.USD
-@@ -262 +261 @@ private data class ExchangeRateResult(
+@@ -262 +264 @@ private data class ExchangeRateResult(
 -    val observed: ObserveFiatCurrencyResult = ObserveFiatCurrencyResult(),
 +    val observed: ObserveFiatCurrencyResult,
-@@ -267 +265,0 @@ private val USD_EXCHANGE_REFRESH_LOCK_THRESHOLD = 2.minutes
+@@ -267 +268,0 @@ private val USD_EXCHANGE_REFRESH_LOCK_THRESHOLD = 2.minutes
 -private val USD_EXCHANGE_STALE_LOCK_THRESHOLD = 15.minutes
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/FlexaRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/FlexaRepository.kt
 deleted file mode 100644
@@ -128807,12 +128821,12 @@ index 000000000..892dfa6c7
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/ExchangeRateRepositoryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/ExchangeRateRepositoryTest.kt
-index 64a93296c..5f1667112 100644
+index 64a93296c..119005236 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/ExchangeRateRepositoryTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/ExchangeRateRepositoryTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.repository
 +import cash.z.ecc.android.sdk.Synchronizer
-@@ -3,0 +5,21 @@ import cash.z.ecc.android.sdk.model.FiatCurrency
+@@ -3,0 +5,24 @@ import cash.z.ecc.android.sdk.model.FiatCurrency
 +import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
 +import cash.z.ecc.android.sdk.model.ObserveFiatCurrencyResult
 +import co.electriccoin.zcash.ui.common.datasource.ExchangeRateDataSource
@@ -128831,10 +128845,13 @@ index 64a93296c..5f1667112 100644
 +import kotlinx.coroutines.flow.flowOf
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.test.runCurrent
++import kotlinx.coroutines.test.advanceTimeBy
++import kotlinx.coroutines.flow.flow
++import kotlinx.coroutines.delay
 +import kotlinx.coroutines.launch
 +import kotlinx.coroutines.withTimeout
 +import kotlin.time.Clock
-@@ -28,19 +50,19 @@ class ExchangeRateRepositoryTest {
+@@ -28,12 +53,19 @@ class ExchangeRateRepositoryTest {
 -    fun fallsBackWhenCmcUnavailableAndFiatIsUsd() {
 -        assertTrue(
 -            shouldFallBackToSynchronizerRoute(isCmcAvailable = false, fiat = FiatCurrency.USD)
@@ -128847,13 +128864,6 @@ index 64a93296c..5f1667112 100644
 -        // regardless of the preferred fiat (e.g. a stale non-USD preference from a prior build).
 -        assertTrue(
 -            shouldFallBackToSynchronizerRoute(isCmcAvailable = false, fiat = FiatCurrency("EUR"))
--        )
--    }
--
--    @Test
--    fun fallsBackWhenCmcAvailableAndFiatIsUsd() {
--        assertTrue(
--            shouldFallBackToSynchronizerRoute(isCmcAvailable = true, fiat = FiatCurrency.USD)
 +    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 +    fun anExplicitRefreshCanRecoverAfterTheFirstSdkLookupFails() = runTest {
 +        val enabled = MutableStateFlow<Boolean?>(null)
@@ -128873,7 +128883,7 @@ index 64a93296c..5f1667112 100644
 +            source,
 +            mockk<SynchronizerProvider> { coEvery { getSynchronizer() } returns sdk },
 +            scope = backgroundScope,
-@@ -47,0 +70,18 @@ class ExchangeRateRepositoryTest {
+@@ -40,0 +73,18 @@ class ExchangeRateRepositoryTest {
 +        val seen = mutableListOf<ExchangeRateState.Data>()
 +        backgroundScope.launch { repository.state.filterIsInstance<ExchangeRateState.Data>().collect { seen += it } }
 +        runCurrent()
@@ -128892,7 +128902,46 @@ index 64a93296c..5f1667112 100644
 +            assertEquals(recovered, ready.usableConversion())
 +            coVerify(exactly = 2) { source.getExchangeRate(FiatCurrency.USD) }
 +        }
-@@ -51,5 +91,8 @@ class ExchangeRateRepositoryTest {
+@@ -44,3 +94,18 @@ class ExchangeRateRepositoryTest {
+-    fun fallsBackWhenCmcAvailableAndFiatIsUsd() {
+-        assertTrue(
+-            shouldFallBackToSynchronizerRoute(isCmcAvailable = true, fiat = FiatCurrency.USD)
++    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
++    fun returningAfterOptOutWaitsForCurrentConsentBeforeLookingUpPrices() = runTest {
++        val enabled = MutableStateFlow(true)
++        val saved = flow {
++            delay(50)
++            enabled.collect { emit(it) }
++        }
++        val source = mockk<ExchangeRateDataSource> {
++            coEvery { getExchangeRate(any()) } throws ExchangeRateUnavailable()
++            every { observeSynchronizerRoute() } returns flowOf(ObserveFiatCurrencyResult(isLoading = false))
++        }
++        val sdk = mockk<Synchronizer>(relaxed = true)
++        val repository = ExchangeRateRepositoryImpl(
++            mockk<IsExchangeRateEnabledStorageProvider> { every { observe() } returns saved },
++            mockk<PreferredFiatProvider> { every { observe() } returns flowOf(FiatCurrency.USD) },
++            source,
++            mockk<SynchronizerProvider> { coEvery { getSynchronizer() } returns sdk },
++            scope = backgroundScope,
+@@ -47,0 +113,16 @@ class ExchangeRateRepositoryTest {
++        val first = backgroundScope.launch { repository.state.collect {} }
++        advanceTimeBy(100)
++        coVerify(exactly = 1) { source.getExchangeRate(FiatCurrency.USD) }
++        first.cancel()
++        advanceTimeBy(180_000)
++        enabled.value = false
++        val resumed = mutableListOf<ExchangeRateState>()
++        backgroundScope.launch { repository.state.collect { resumed += it } }
++        advanceTimeBy(100)
++        assertEquals(ExchangeRateState.OptedOut, resumed.last())
++        coVerify(exactly = 1) { source.getExchangeRate(FiatCurrency.USD) }
++        assertTrue(resumed.none { it is ExchangeRateState.Data })
++        enabled.value = true
++        runCurrent()
++        coVerify(exactly = 2) { source.getExchangeRate(FiatCurrency.USD) }
++        assertTrue(resumed.last() is ExchangeRateState.Data)
+@@ -51,5 +132,8 @@ class ExchangeRateRepositoryTest {
 -    fun doesNotFallBackWhenCmcAvailableAndFiatIsNonUsd() {
 -        // The synchronizer route only provides a USD rate, so it cannot serve a non-USD fiat.
 -        assertFalse(

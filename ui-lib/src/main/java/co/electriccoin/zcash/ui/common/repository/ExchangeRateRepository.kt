@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.net.UnknownHostException
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -56,12 +57,14 @@ class ExchangeRateRepositoryImpl(
 
     private val refreshPipeline = MutableSharedFlow<Unit>()
 
+    // On return, wait for saved consent before requesting prices. A stopped observer
+    // may have missed an opt-out while the settings screen was open.
     private val isExchangeRateOptedIn =
         isExchangeRateEnabledStorageProvider
             .observe()
             .stateIn(
                 scope = scope,
-                started = SharingStarted.WhileSubscribed(),
+                started = SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
                 initialValue = null
             )
 
@@ -131,7 +134,7 @@ class ExchangeRateRepositoryImpl(
                 }
             }.stateIn(
                 scope = scope,
-                started = SharingStarted.WhileSubscribed(USD_EXCHANGE_REFRESH_LOCK_THRESHOLD),
+                started = SharingStarted.WhileSubscribed(USD_EXCHANGE_REFRESH_LOCK_THRESHOLD, Duration.ZERO),
                 initialValue = ExchangeRateResult(ObserveFiatCurrencyResult(isLoading = true))
             )
 
@@ -163,7 +166,7 @@ class ExchangeRateRepositoryImpl(
         }.distinctUntilChanged()
             .stateIn(
                 scope = scope,
-                started = SharingStarted.WhileSubscribed(5.seconds),
+                started = SharingStarted.WhileSubscribed(5.seconds, Duration.ZERO),
                 initialValue =
                     createState(
                         isOptedIn = isExchangeRateOptedIn.value,
