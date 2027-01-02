@@ -537,15 +537,14 @@
     <string name="swap_deposit_chooser_title">Swap deposit address</string>
     <string name="qr_code_share_chooser_title">My ZEC Private %s Address</string>
     <string name="qr_code_share_chooser_text">Scan this QR code to send %s to this address.</string>
-    <string name="qr_code_wallet_address_shielded_keystone">Keystone Shielded Address</string>
     <string name="qr_code_wallet_address_sapling_keystone">Keystone Sapling Address</string>
     <string name="qr_code_wallet_address_transparent_keystone">Keystone Transparent Address</string>
 
     <!-- ===== receive ===== -->
     <string name="receive_title">Receive %s</string>
     <string name="receive_clipboard_tag">Zcash Wallet Address</string>
-    <string name="accounts_keystone_shieldedAddress">Zcash Shielded Address</string>
-    <string name="accounts_keystone_transparentAddress">Zcash Transparent Address</string>
+    <string name="accounts_keystone_shieldedAddress">Keystone · Shielded address</string>
+    <string name="accounts_keystone_transparentAddress">Keystone · Transparent address</string>
     <string name="receive_help_shielded_title">Zcash Shielded Address (Rotating)</string>
     <string name="receive_info_shielded_bullet_1">Use this address to receive and store your %1$s privately. Transparent and shielded %2$s sent to this address will be received and stored as shielded %3$s.</string>
     <string name="receive_help_shielded_desc2">Receive tries to create a new shielded address each time you open it. Reusing an address can let senders link payments.</string>

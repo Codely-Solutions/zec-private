@@ -122,40 +122,7 @@ class ReceiveVM(
         val permits = { owner.permits() && isCurrentAddress(account, address, type) }
         return ReceiveAddressState(
             icon = icon,
-            title =
-                when (account) {
-                    is KeystoneAccount -> {
-                        if (type == Unified) {
-                            stringRes(R.string.accounts_keystone_shieldedAddress)
-                        } else {
-                            stringRes(R.string.accounts_keystone_transparentAddress)
-                        }
-                    }
-
-                    is LedgerAccount -> {
-                        if (type == Unified) {
-                            stringRes(R.string.accounts_ledger_shieldedAddress)
-                        } else {
-                            stringRes(R.string.accounts_ledger_transparentAddress)
-                        }
-                    }
-
-                    is ViewOnlyAccount -> {
-                        if (type == Unified) {
-                            viewOnlyContent.receiveShieldedTitle
-                        } else {
-                            viewOnlyContent.receiveTransparentTitle
-                        }
-                    }
-
-                    is ZodlAccount -> {
-                        if (type == Unified) {
-                            stringRes(R.string.accounts_zashi_shieldedAddress)
-                        } else {
-                            stringRes(R.string.accounts_zashi_transparentAddress)
-                        }
-                    }
-                },
+            title = account.receiveTitle(type, viewOnlyContent),
             subtitle = stringResByAddress(value = address, ellipsize = Ellipsize.NONE),
             isShielded = type == Unified,
             onCopyClicked = { if (permits()) copyToClipboard(value = address) },

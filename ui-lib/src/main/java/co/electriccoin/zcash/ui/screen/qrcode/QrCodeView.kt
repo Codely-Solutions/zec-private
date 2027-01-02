@@ -97,7 +97,7 @@ private fun KeystonePreview() =
         QrCodeView(
             state =
                 QrCodeState.Prepared(
-                    title = stringRes(R.string.qr_code_wallet_address_shielded_keystone),
+                    title = stringRes(R.string.accounts_keystone_shieldedAddress),
                     walletAddress = address,
                     onAddressCopy = {},
                     onQrCodeShare = {},

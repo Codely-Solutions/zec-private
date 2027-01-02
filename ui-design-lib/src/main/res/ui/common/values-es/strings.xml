@@ -516,7 +516,6 @@
     <string name="swap_deposit_chooser_title">Dirección de depósito del intercambio</string>
     <string name="qr_code_share_chooser_title">Mi Dirección %s en ZEC Private</string>
     <string name="qr_code_share_chooser_text">Escanea este código QR para enviar %s a esta dirección.</string>
-    <string name="qr_code_wallet_address_shielded_keystone">Dirección Protegida de Keystone</string>
     <string name="qr_code_wallet_address_sapling_keystone">Dirección Sapling de Keystone</string>
     <string name="qr_code_wallet_address_transparent_keystone">Dirección Transparente de Keystone</string>
 
@@ -525,8 +524,8 @@
     <string name="receive_copy">Copiar</string>
     <string name="receive_request">Solicitar</string>
     <string name="receive_clipboard_tag">Dirección de billetera Zcash</string>
-    <string name="accounts_keystone_shieldedAddress">Dirección protegida de Zcash</string>
-    <string name="accounts_keystone_transparentAddress">Dirección transparente de Zcash</string>
+    <string name="accounts_keystone_shieldedAddress">Keystone · Dirección protegida</string>
+    <string name="accounts_keystone_transparentAddress">Keystone · Dirección transparente</string>
     <string name="receive_help_shielded_title">Dirección protegida de Zcash (rotativa)</string>
     <string name="receive_info_shielded_bullet_1">Usa esta dirección para recibir y almacenar tus %1$s de forma privada. Los %2$s transparentes y protegidos enviados a esta dirección se recibirán y almacenarán como %3$s protegidos.</string>
     <string name="receive_help_shielded_desc2">Cada vez que abres Recibir, la billetera intenta crear una dirección protegida nueva. Si la reutilizas, los remitentes podrían relacionar tus pagos.</string>

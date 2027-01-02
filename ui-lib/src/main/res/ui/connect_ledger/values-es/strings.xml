@@ -14,7 +14,7 @@
     <string name="ledger_unsupported_message">Esta acción todavía no está disponible para una billetera Ledger.</string>
 
     <!-- Receive -->
-    <string name="accounts_ledger_shieldedAddress">Dirección protegida de Zcash</string>
-    <string name="accounts_ledger_transparentAddress">Dirección transparente de Zcash</string>
+    <string name="accounts_ledger_shieldedAddress">Ledger · Dirección protegida</string>
+    <string name="accounts_ledger_transparentAddress">Ledger · Dirección transparente</string>
 
 </resources>

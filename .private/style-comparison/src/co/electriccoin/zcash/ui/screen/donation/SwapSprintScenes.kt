@@ -122,8 +122,8 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                 }
             }
         }
-        "receive-qr-public", "receive-qr-shielded", "receive-qr-view" -> {
-            val public = screen == "receive-qr-public"
+        "receive-qr-public", "receive-qr-shielded", "receive-qr-view", "ledger-qr", "keystone-public" -> {
+            val public = screen == "receive-qr-public" || screen == "keystone-public"
             val address = androidx.compose.runtime.produceState<cash.z.ecc.android.sdk.model.WalletAddress?>(null) {
                 value = if (public) {
                     cash.z.ecc.android.sdk.model.WalletAddress.Transparent.new("t1" + "7".repeat(29) + "last")
@@ -133,8 +133,14 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
             }.value ?: return true
             co.electriccoin.zcash.ui.screen.qrcode.QrCodeView(
                 state = co.electriccoin.zcash.ui.screen.qrcode.QrCodeState.Prepared(
-                    title = stringRes(if (public) R.string.accounts_zashi_transparentAddress
-                        else R.string.accounts_zashi_shieldedAddress),
+                    title = stringRes(
+                        when (screen) {
+                            "ledger-qr" -> R.string.accounts_ledger_shieldedAddress
+                            "keystone-public" -> R.string.accounts_keystone_transparentAddress
+                            else -> if (public) R.string.accounts_zashi_transparentAddress
+                                else R.string.accounts_zashi_shieldedAddress
+                        }
+                    ),
                     walletAddress = address,
                     receiverNotice = if (screen == "receive-qr-view") {
                         stringRes(R.string.receive_named_notice, stringRes("Savings"), stringRes(

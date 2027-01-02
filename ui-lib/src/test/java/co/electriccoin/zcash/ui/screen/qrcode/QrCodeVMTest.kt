@@ -11,6 +11,7 @@ import co.electriccoin.zcash.ui.ScreenVisit
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
+import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
@@ -139,10 +140,37 @@ class QrCodeVMTest {
                 assertIs<QrCodeState.Prepared>(zodl.state.value).title
             )
             assertEquals(
-                stringRes(R.string.qr_code_wallet_address_shielded_keystone),
+                stringRes(R.string.accounts_keystone_shieldedAddress),
                 assertIs<QrCodeState.Prepared>(keystone.state.value).title
             )
         }
+
+    @Test
+    fun hardwareQrKeepsTheReceiverNameForBothAddressTypes() = runTest(dispatcher) {
+        val ledger = LedgerAccount(
+            sdkAccount = mockk<Account>(relaxed = true),
+            unifiedAddress = UNIFIED,
+            transparentAddress = TRANSPARENT,
+            orchardBalance = null,
+            ironwoodBalance = null,
+            transparentBalance = null,
+            isSelected = true,
+            deviceIdentity = null,
+            zip32AccountIndex = null,
+        )
+        fun title(account: WalletAccount, type: ReceiveAddressType) =
+            assertIs<QrCodeState.Prepared>(startedVm(account = account, addressType = type).state.value).title
+
+        assertEquals(stringRes(R.string.accounts_ledger_shieldedAddress), title(ledger, ReceiveAddressType.Unified))
+        assertEquals(
+            stringRes(R.string.accounts_ledger_transparentAddress),
+            title(ledger, ReceiveAddressType.Transparent)
+        )
+        assertEquals(
+            stringRes(R.string.accounts_keystone_transparentAddress),
+            title(keystoneAccount(), ReceiveAddressType.Transparent)
+        )
+    }
 
     @Test
     fun aViewOnlyAccountTitlesItsAddressesWithTheViewOnlyCopy() =
