@@ -6835,7 +6835,7 @@ index fc7d89b2b..defd33f69 100644
 +    override suspend fun store(accountKeyId: String, value: Boolean) =
 +        default(accountKeyId).putValue(preferenceHolder(), value)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/provider/MigrationNotifier.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/provider/MigrationNotifier.kt
-index 259530a9c..db724b5b3 100644
+index 259530a9c..d69d5a61e 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/provider/MigrationNotifier.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/provider/MigrationNotifier.kt
 @@ -9,0 +10 @@ import androidx.core.app.NotificationManagerCompat
@@ -6843,26 +6843,107 @@ index 259530a9c..db724b5b3 100644
 @@ -11,0 +13,2 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.model.ACCOUNT_ID_OFFSET_MASK
-@@ -12,0 +16,3 @@ import co.electriccoin.zcash.ui.common.model.accountIdOffset
+@@ -13,2 +16,3 @@ import co.electriccoin.zcash.ui.common.model.accountIdOffset
+-import co.electriccoin.zcash.ui.common.provider.MigrationNotifier.Companion.CHANNEL_ID
+-import co.electriccoin.zcash.ui.common.provider.MigrationNotifier.Companion.LEGACY_DEFAULT_IMPORTANCE_CHANNEL_ID
 +import co.electriccoin.zcash.ui.common.model.canRetireLegacyReminder
 +import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 +import co.electriccoin.zcash.ui.common.model.migrationReminderTag
-@@ -30 +36,2 @@ class MigrationNotifier(
+@@ -16,13 +20 @@ import co.electriccoin.zcash.ui.common.provider.MigrationNotifier.Companion.LEGA
+-/**
+- * Emits the system notifications that drive the background (app-closed) portion of an Orchard→
+- * Ironwood migration and let the user tap back into it. There is one instance per app process
+- * (see [ZcashApplication]); every method is keyed by an account so a Zodl and a Keystone account
+- * migrating in parallel never overwrite each other's notifications.
+- *
+- * All copy is resolved from string resources at build time via [Context.getString] (notifications
+- * need a concrete String, not a Compose `StringResource`), so it is localized like the rest of the
+- * UI.
+- *
+- * @param context an application-scoped [Context] used both to build the [PendingIntent]s and to
+- *   post/cancel notifications; must outlive individual notifications, hence application scope.
+- */
++/** Account tags distinguish concurrent migrations even when their numeric notification IDs collide. */
+@@ -30 +22,2 @@ class MigrationNotifier(
 -    private val context: Context
 +    private val context: Context,
 +    private val accounts: AccountDataSource,
-@@ -52,0 +60 @@ class MigrationNotifier(
-+                action = migrationReminderTag(accountKeyId)
-@@ -65,4 +73 @@ class MigrationNotifier(
+@@ -32,25 +25,11 @@ class MigrationNotifier(
+-    // NOTE (reviewer: "an intent for a given activity should be built ONLY by a factory in that
+-    // activity's companion object"): the two intents below target MainActivity, which lives in
+-    // ui-lib. feature-migration depends on ui-lib (not vice versa), and the extra keys
+-    // (EXTRA_OPEN_MIGRATION / EXTRA_RUN_STEP / EXTRA_ACCOUNT_KEY_ID) plus the per-account
+-    // PendingIntent request codes are migration concerns. Moving construction into
+-    // MainActivity.Companion would force ui-lib to reference feature-migration constants — a
+-    // circular dependency — so the factory stays here by necessity. See the deferred-factory note
+-    // in the review report.
+-
+-    /**
+-     * Tap target that simply opens the migration UI for [accountKeyId] on the correct account. Uses
+-     * a per-account request code so re-issuing it updates (rather than duplicates) the existing
+-     * [PendingIntent].
+-     *
+-     * @param accountKeyId storage-key id ([toStorageKeyId]) of the migrating account; carried as an
+-     *   Intent extra (String because Intents can't hold an `AccountUuid`) and used to derive the
+-     *   per-account request code.
+-     */
+-    private fun mainActivityIntent(accountKeyId: String): PendingIntent {
+-        val intent =
+-            Intent(context, MainActivity::class.java).apply {
+-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+-                putExtra(EXTRA_OPEN_MIGRATION, true)
+-                putExtra(EXTRA_ACCOUNT_KEY_ID, accountKeyId)
+-            }
++    private enum class Delivery { PROGRESS, SPLIT, STEP_DUE }
++
++    // Step reminders use their own request code and open normal recovery on warm launches.
++    private fun activityIntent(account: String, stepDue: Boolean): PendingIntent {
++        val requestBase = if (stepDue) REQUEST_CODE_TRANSFER_READY_BASE else REQUEST_CODE_MIGRATION_BASE
++        val intent = Intent(context, MainActivity::class.java).apply {
++            action = migrationReminderTag(account)
++            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
++            putExtra(if (stepDue) EXTRA_RUN_STEP else EXTRA_OPEN_MIGRATION, true)
++            putExtra(EXTRA_ACCOUNT_KEY_ID, account)
++        }
+@@ -59 +38 @@ class MigrationNotifier(
+-            REQUEST_CODE_MIGRATION_BASE + accountIdOffset(accountKeyId),
++            requestBase + accountIdOffset(account),
+@@ -65,17 +44,34 @@ class MigrationNotifier(
 -    // Distinct request code AND a distinct intent extra from mainActivityIntent()'s
 -    // EXTRA_OPEN_MIGRATION: the step-due tap must RE-KICK the worker (handleIntent schedules an
 -    // immediate run) besides opening Progress — background execution needs no UI, the app open
 -    // exists only to give the OS a live process to run the worker in.
-+    // Keep the distinct step-due intent for warm launches. Its account directs navigation only.
-@@ -71,0 +77 @@ class MigrationNotifier(
-+                action = migrationReminderTag(accountKeyId)
-@@ -83,0 +90,19 @@ class MigrationNotifier(
-+    private fun post(account: String, id: Int, notification: android.app.Notification) {
+-    private fun runStepIntent(accountKeyId: String): PendingIntent {
+-        val intent =
+-            Intent(context, MainActivity::class.java).apply {
+-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+-                putExtra(EXTRA_RUN_STEP, true)
+-                putExtra(EXTRA_ACCOUNT_KEY_ID, accountKeyId)
+-            }
+-        return PendingIntent.getActivity(
+-            context,
+-            REQUEST_CODE_TRANSFER_READY_BASE + accountIdOffset(accountKeyId),
+-            intent,
+-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+-        )
++    private fun post(
++        account: String,
++        text: String,
++        @androidx.annotation.StringRes title: Int = R.string.migration_notification_title,
++        delivery: Delivery = Delivery.PROGRESS,
++    ) {
++        val stepDue = delivery == Delivery.STEP_DUE
++        val id = if (stepDue) stepDueNotificationId(account) else progressNotificationId(account)
++        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
++            .setSmallIcon(R.drawable.ic_alert_circle)
++            .setContentTitle(context.getString(title))
++            .setContentText(text)
++            .setPriority(NotificationCompat.PRIORITY_HIGH)
++            .setContentIntent(activityIntent(account, stepDue))
++            .setAutoCancel(true)
++            // Split broadcasts can arrive a second apart. Update their count quietly after the first alert.
++            .setOnlyAlertOnce(delivery == Delivery.SPLIT)
++            .build()
 +        val manager = NotificationManagerCompat.from(context)
 +        retireLegacy(manager, account, id)
 +        manager.notify(migrationReminderTag(account), id, notification)
@@ -6879,65 +6960,347 @@ index 259530a9c..db724b5b3 100644
 +        val known = accounts.membership.value?.ids?.map { it.toStorageKeyId() } ?: return
 +        val active = MigrationWorkerHeartbeat.accountKeyIds(context)
 +        if (canRetireLegacyReminder(account, known, active)) manager.cancel(id)
-+    }
-+
-@@ -159 +184 @@ class MigrationNotifier(
+@@ -90,16 +86 @@ class MigrationNotifier(
+-    /**
+-     * Registers the notification channel every migration notification posts to. Must be called once
+-     * before any `notify*` method (done at app start). The channel name/description are user-visible
+-     * in the system Settings app, so they come from localized resources.
+-     *
+-     * [CHANNEL_ID] is a NEW id, not a re-registration of the old "migration_channel" at a higher
+-     * importance: Android does not let an app raise an EXISTING channel's importance by re-creating
+-     * it with the same id — [NotificationManager.createNotificationChannel] silently no-ops on the
+-     * importance field for a channel that already exists on the device. That is the actual reason
+-     * every migration notification never showed a heads-up popup, including the ones already setting
+-     * [NotificationCompat.PRIORITY_HIGH] at the per-notification level: channel importance, not
+-     * per-notification priority, is what gates heads-up on API 26+ (this app's entire supported
+-     * range, minSdk 27) — the per-notification priority calls are effectively dead weight there
+-     * (2026-08-06 Fable review). [LEGACY_DEFAULT_IMPORTANCE_CHANNEL_ID] is deleted so an upgrading
+-     * install doesn't leave a dead, empty "Migration" entry behind in Settings > App notifications.
+-     */
++    // Android preserves channel importance by ID. Keep the high-importance ID across upgrades.
+@@ -120,10 +100,0 @@ class MigrationNotifier(
+-    /**
+-     * Progress of the note-split (preparation) phase — splits are internal plumbing, so they never
+-     * announce crossing counts ("Transfer 0 of 11 complete" read as zero progress); they announce
+-     * their own.
+-     *
+-     * @param accountKeyId storage-key id ([toStorageKeyId]) of the migrating account.
+-     * @param completedSplits number of note-splits already done.
+-     * @param totalSplits total note-splits planned; when `<= 0` a generic "preparing" copy is shown
+-     *   instead of a count.
+-     */
+@@ -131,29 +102,6 @@ class MigrationNotifier(
+-        val contentText =
+-            if (totalSplits > 0) {
+-                context.getString(
+-                    R.string.migration_notification_noteSplitProgress,
+-                    completedSplits,
+-                    totalSplits
+-                )
+-            } else {
+-                context.getString(R.string.migration_notification_noteSplitPreparing)
+-            }
+-        val notification =
+-            NotificationCompat
+-                .Builder(context, CHANNEL_ID)
+-                .setSmallIcon(R.drawable.ic_alert_circle)
+-                .setContentTitle(context.getString(R.string.migration_notification_title))
+-                .setContentText(contentText)
+-                .setPriority(NotificationCompat.PRIORITY_HIGH)
+-                .setContentIntent(mainActivityIntent(accountKeyId))
+-                .setAutoCancel(true)
+-                // The prep fast-track chains ready split broadcasts back-to-back (PREP_FAST_TRACK_REARM,
+-                // ~1s apart) — without this, now that the channel actually heads-ups (see createChannel's
+-                // kdoc), a fast batch would pop up a fresh heads-up for every single split update on the
+-                // same notification id. onlyAlertOnce only suppresses the ALERT (sound/vibration/heads-up)
+-                // for an update to an ALREADY-SHOWING notification; the content still updates, and a
+-                // genuinely new notification (nothing showing yet) still alerts normally.
+-                .setOnlyAlertOnce(true)
+-                .build()
+-
 -        NotificationManagerCompat.from(context).notify(progressNotificationId(accountKeyId), notification)
-+        post(accountKeyId, progressNotificationId(accountKeyId), notification)
-@@ -163 +188 @@ class MigrationNotifier(
++        val text = if (totalSplits > 0) {
++            context.getString(R.string.migration_notification_noteSplitProgress, completedSplits, totalSplits)
++        } else {
++            context.getString(R.string.migration_notification_noteSplitPreparing)
++        }
++        post(accountKeyId, text, delivery = Delivery.SPLIT)
+@@ -162,19 +110,2 @@ class MigrationNotifier(
+-    /**
 -     * Announces that a migration transfer just landed.
-+     * Reports broadcast progress while the network confirms the transfers.
-@@ -166 +191 @@ class MigrationNotifier(
+-     *
+-     * @param accountKeyId storage-key id ([toStorageKeyId]) of the migrating account.
 -     * @param completed number of transfers completed so far.
-+     * @param completed number of transfers sent so far.
-@@ -169 +194 @@ class MigrationNotifier(
+-     * @param total total transfers in the plan.
+-     */
 -    fun notifyTransferComplete(accountKeyId: String, completed: Int, total: Int) {
-+    fun notifyTransferSent(accountKeyId: String, completed: Int, total: Int) {
-@@ -176 +201 @@ class MigrationNotifier(
+-        val notification =
+-            NotificationCompat
+-                .Builder(context, CHANNEL_ID)
+-                .setSmallIcon(R.drawable.ic_alert_circle)
+-                .setContentTitle(context.getString(R.string.migration_notification_title))
+-                .setContentText(
 -                    context.getString(R.string.migration_notification_transferComplete, completed, total)
-+                    context.getString(R.string.migration_notification_transferSent, completed, total)
-@@ -182 +207 @@ class MigrationNotifier(
+-                ).setPriority(NotificationCompat.PRIORITY_HIGH)
+-                .setContentIntent(mainActivityIntent(accountKeyId))
+-                .setAutoCancel(true)
+-                .build()
++    fun notifyTransferSent(accountKeyId: String, completed: Int, total: Int) =
++        post(accountKeyId, context.getString(R.string.migration_notification_transferSent, completed, total))
+@@ -182,13 +112,0 @@ class MigrationNotifier(
 -        NotificationManagerCompat.from(context).notify(progressNotificationId(accountKeyId), notification)
-+        post(accountKeyId, progressNotificationId(accountKeyId), notification)
-@@ -217 +242 @@ class MigrationNotifier(
+-    }
+-
+-    /**
+-     * Strict-order escalation: the plan's head transfer stayed unprovable across a completed sync
+-     * — with strict ordering everything behind it is blocked, so the user must reschedule (the
+-     * app-open recovery routes to the invalid/reschedule screen).
+-     *
+-     * @param accountKeyId storage-key id ([toStorageKeyId]) of the migrating account.
+-     * @param transferIndex 1-based position of the blocked transfer; when `<= 0` (together with
+-     *   [total]) a generic "blocked" copy is shown instead of a count.
+-     * @param total total transfers in the plan; see [transferIndex].
+-     */
+@@ -196,22 +114,6 @@ class MigrationNotifier(
+-        val contentText =
+-            if (total > 0 && transferIndex > 0) {
+-                context.getString(
+-                    R.string.migration_notification_rescheduleWithCounts,
+-                    transferIndex,
+-                    total
+-                )
+-            } else {
+-                context.getString(R.string.migration_notification_rescheduleGeneric)
+-            }
+-        val notification =
+-            NotificationCompat
+-                .Builder(context, CHANNEL_ID)
+-                .setSmallIcon(R.drawable.ic_alert_circle)
+-                .setContentTitle(context.getString(R.string.migration_notification_title))
+-                .setContentText(contentText)
+-                .setPriority(NotificationCompat.PRIORITY_HIGH)
+-                .setContentIntent(mainActivityIntent(accountKeyId))
+-                .setAutoCancel(true)
+-                .build()
+-
 -        NotificationManagerCompat.from(context).notify(progressNotificationId(accountKeyId), notification)
-+        post(accountKeyId, progressNotificationId(accountKeyId), notification)
-@@ -253 +278 @@ class MigrationNotifier(
++        val text = if (total > 0 && transferIndex > 0) {
++            context.getString(R.string.migration_notification_rescheduleWithCounts, transferIndex, total)
++        } else {
++            context.getString(R.string.migration_notification_rescheduleGeneric)
++        }
++        post(accountKeyId, text)
+@@ -220,8 +121,0 @@ class MigrationNotifier(
+-    /**
+-     * Prompts the user to hardware-sign / confirm the next transfer (Keystone flow).
+-     *
+-     * @param accountKeyId storage-key id ([toStorageKeyId]) of the migrating account.
+-     * @param transferIndex 1-based position of the transfer awaiting confirmation; when `<= 0`
+-     *   (together with [total]) a generic "a transfer is ready" copy is shown instead of a count.
+-     * @param total total transfers in the plan; see [transferIndex].
+-     */
+@@ -229,79 +123,6 @@ class MigrationNotifier(
+-        // F7: render real "Transfer X of Y" counts when the caller has them; fall back to generic
+-        // copy when they're unknown (total <= 0 or index <= 0) instead of the meaningless
+-        // "Transfer 0 of 0" the escalation call site used to pass.
+-        val contentText =
+-            if (total > 0 && transferIndex > 0) {
+-                context.getString(
+-                    R.string.migration_notification_manualConfirmationWithCounts,
+-                    transferIndex,
+-                    total
+-                )
+-            } else {
+-                context.getString(R.string.migration_notification_manualConfirmationGeneric)
+-            }
+-        val notification =
+-            NotificationCompat
+-                .Builder(context, CHANNEL_ID)
+-                .setSmallIcon(R.drawable.ic_alert_circle)
+-                .setContentTitle(context.getString(R.string.migration_notification_actionRequiredTitle))
+-                .setContentText(contentText)
+-                .setPriority(NotificationCompat.PRIORITY_HIGH)
+-                .setContentIntent(mainActivityIntent(accountKeyId))
+-                .setAutoCancel(true)
+-                .build()
+-
 -        NotificationManagerCompat.from(context).notify(progressNotificationId(accountKeyId), notification)
-+        post(accountKeyId, progressNotificationId(accountKeyId), notification)
-@@ -273 +298 @@ class MigrationNotifier(
+-    }
+-
+-    /**
+-     * A scheduled transfer couldn't be broadcast over Tor; the user must open the app to resolve.
+-     *
+-     * @param accountKeyId storage-key id ([toStorageKeyId]) of the migrating account.
+-     */
+-    fun notifyMigrationTorFailure(accountKeyId: String) {
+-        val notification =
+-            NotificationCompat
+-                .Builder(context, CHANNEL_ID)
+-                .setSmallIcon(R.drawable.ic_alert_circle)
+-                .setContentTitle(context.getString(R.string.migration_notification_torFailureTitle))
+-                .setContentText(context.getString(R.string.migration_notification_torFailureText))
+-                .setPriority(NotificationCompat.PRIORITY_HIGH)
+-                .setContentIntent(mainActivityIntent(accountKeyId))
+-                .setAutoCancel(true)
+-                .build()
+-
 -        NotificationManagerCompat.from(context).notify(progressNotificationId(accountKeyId), notification)
-+        post(accountKeyId, progressNotificationId(accountKeyId), notification)
-@@ -279 +304 @@ class MigrationNotifier(
+-    }
+-
+-    /**
+-     * Dead-man's-switch fallback (design 2026-07-30): the worker missed its expected run — a
+-     * migration STEP (prove or broadcast; everything is pre-signed, no user review exists) is due
 -     * and nothing is executing it. Tapping opens the app, which silently re-kicks the worker; the
-+     * and nothing is executing it. Tapping opens the app for normal recovery; the
-@@ -297 +322 @@ class MigrationNotifier(
+-     * worker's own next run start cancels this via [cancelStepDue].
+-     *
+-     * @param accountKeyId storage-key id ([toStorageKeyId]) of the migrating account; also selects
+-     *   the per-account notification id so [cancelStepDue] can dismiss exactly this one.
+-     */
+-    fun notifyMigrationStepDue(accountKeyId: String) {
+-        val notification =
+-            NotificationCompat
+-                .Builder(context, CHANNEL_ID)
+-                .setSmallIcon(R.drawable.ic_alert_circle)
+-                .setContentTitle(context.getString(R.string.migration_notification_title))
+-                .setContentText(context.getString(R.string.migration_notification_stepDueText))
+-                .setPriority(NotificationCompat.PRIORITY_HIGH)
+-                .setContentIntent(runStepIntent(accountKeyId))
+-                .setAutoCancel(true)
+-                .build()
+-
 -        NotificationManagerCompat.from(context).notify(stepDueNotificationId(accountKeyId), notification)
-+        post(accountKeyId, stepDueNotificationId(accountKeyId), notification)
-@@ -307 +332 @@ class MigrationNotifier(
+-    }
+-
+-    /**
+-     * The worker ran — the step-due fallback (if showing) is obsolete.
+-     *
+-     * @param accountKeyId storage-key id ([toStorageKeyId]) of the account whose step-due
+-     *   notification (posted by [notifyMigrationStepDue]) should be dismissed.
+-     */
+-    fun cancelStepDue(accountKeyId: String) {
 -        NotificationManagerCompat.from(context).cancel(stepDueNotificationId(accountKeyId))
-+        retire(accountKeyId, stepDueNotificationId(accountKeyId))
-@@ -334 +359 @@ class MigrationNotifier(
++        val text = if (total > 0 && transferIndex > 0) {
++            context.getString(R.string.migration_notification_manualConfirmationWithCounts, transferIndex, total)
++        } else {
++            context.getString(R.string.migration_notification_manualConfirmationGeneric)
++        }
++        post(accountKeyId, text, R.string.migration_notification_actionRequiredTitle)
+@@ -310,23 +131,6 @@ class MigrationNotifier(
+-    // Spec §6.2 (Migration Plan Update) — notes were spent outside the migration flow, invalidating
+-    // the plan. Kept distinct from notifyTransferExpired() below (spec §6.3) even though both
+-    // currently deliver through the same TransferResult.InvalidNote/Expired branch in
+-    // MigrationWorker — the two causes read differently to the user, matching the distinct
+-    // Transfer Invalid screen copy (see MigrationAttentionKind).
+-
+-    /**
+-     * The migration plan was invalidated (notes spent outside the flow); the user must reopen the
+-     * app to review/rebuild it.
+-     *
+-     * @param accountKeyId storage-key id ([toStorageKeyId]) of the migrating account.
+-     */
+-    fun notifyMigrationPlanInvalid(accountKeyId: String) {
+-        val notification =
+-            NotificationCompat
+-                .Builder(context, CHANNEL_ID)
+-                .setSmallIcon(R.drawable.ic_alert_circle)
+-                .setContentTitle(context.getString(R.string.migration_notification_title))
+-                .setContentText(context.getString(R.string.migration_notification_planInvalidText))
+-                .setPriority(NotificationCompat.PRIORITY_HIGH)
+-                .setContentIntent(mainActivityIntent(accountKeyId))
+-                .setAutoCancel(true)
+-                .build()
++    fun notifyMigrationTorFailure(accountKeyId: String) =
++        post(
++            accountKeyId,
++            context.getString(R.string.migration_notification_torFailureText),
++            R.string.migration_notification_torFailureTitle,
++        )
+@@ -334,2 +138,6 @@ class MigrationNotifier(
 -        NotificationManagerCompat.from(context).notify(progressNotificationId(accountKeyId), notification)
-+        post(accountKeyId, progressNotificationId(accountKeyId), notification)
-@@ -358 +383,9 @@ class MigrationNotifier(
+-    }
++    fun notifyMigrationStepDue(accountKeyId: String) =
++        post(
++            accountKeyId,
++            context.getString(R.string.migration_notification_stepDueText),
++            delivery = Delivery.STEP_DUE,
++        )
+@@ -337,2 +145 @@ class MigrationNotifier(
+-    // Spec §6.3 (Transfer(s) Expired) — one or more transfers expired without executing (the app
+-    // wasn't opened in time to broadcast them before their anchor expired).
++    fun cancelStepDue(accountKeyId: String) = retire(accountKeyId, stepDueNotificationId(accountKeyId))
+@@ -340,17 +147,2 @@ class MigrationNotifier(
+-    /**
+-     * One or more transfers expired unexecuted (app wasn't opened before their anchor expired); the
+-     * user must reopen the app to continue.
+-     *
+-     * @param accountKeyId storage-key id ([toStorageKeyId]) of the migrating account.
+-     */
+-    fun notifyTransferExpired(accountKeyId: String) {
+-        val notification =
+-            NotificationCompat
+-                .Builder(context, CHANNEL_ID)
+-                .setSmallIcon(R.drawable.ic_alert_circle)
+-                .setContentTitle(context.getString(R.string.migration_notification_title))
+-                .setContentText(context.getString(R.string.migration_notification_transferExpiredText))
+-                .setPriority(NotificationCompat.PRIORITY_HIGH)
+-                .setContentIntent(mainActivityIntent(accountKeyId))
+-                .setAutoCancel(true)
+-                .build()
++    fun notifyMigrationPlanInvalid(accountKeyId: String) =
++        post(accountKeyId, context.getString(R.string.migration_notification_planInvalidText))
+@@ -358,2 +150,2 @@ class MigrationNotifier(
 -        NotificationManagerCompat.from(context).notify(progressNotificationId(accountKeyId), notification)
-+        post(accountKeyId, progressNotificationId(accountKeyId), notification)
-+    }
-+
+-    }
++    fun notifyTransferExpired(accountKeyId: String) =
++        post(accountKeyId, context.getString(R.string.migration_notification_transferExpiredText))
+@@ -361,12 +153,6 @@ class MigrationNotifier(
+-    /**
+-     * Dismisses whatever migration notification is currently showing for [accountKeyId]. All
+-     * notify* methods above share the single per-account [progressNotificationId], so one cancel
+-     * covers them all — used when the migration itself is discarded (debug "Migration restart"),
+-     * where a leftover "ready to send"/"Tor failure" notification would tap into a migration that
+-     * no longer exists.
+-     *
+-     * @param accountKeyId storage-key id ([toStorageKeyId]) of the account whose progress
+-     *   notification should be dismissed.
+-     */
+-    fun cancel(accountKeyId: String) {
+-        NotificationManagerCompat.from(context).cancel(progressNotificationId(accountKeyId))
 +    /** Only after all wallet workers and foreground migration operations have drained. */
 +    internal fun cancelWalletAlerts() {
 +        val manager = context.getSystemService(NotificationManager::class.java) ?: return
 +        manager.activeNotifications.filter {
 +            isMigrationAlert(it.notification.channelId, it.id)
 +        }.forEach { manager.cancel(it.tag, it.id) }
-@@ -372 +405 @@ class MigrationNotifier(
--        NotificationManagerCompat.from(context).cancel(progressNotificationId(accountKeyId))
-+        retire(accountKeyId, progressNotificationId(accountKeyId))
-@@ -392 +425 @@ class MigrationNotifier(
+@@ -375,16 +161,2 @@ class MigrationNotifier(
+-    /**
+-     * Terminal success notification: the whole migration finished.
+-     *
+-     * @param accountKeyId storage-key id ([toStorageKeyId]) of the migrated account.
+-     */
+-    fun notifyMigrationComplete(accountKeyId: String) {
+-        val notification =
+-            NotificationCompat
+-                .Builder(context, CHANNEL_ID)
+-                .setSmallIcon(R.drawable.ic_alert_circle)
+-                .setContentTitle(context.getString(R.string.migration_notification_completeTitle))
+-                .setContentText(context.getString(R.string.migration_notification_completeText))
+-                .setPriority(NotificationCompat.PRIORITY_HIGH)
+-                .setContentIntent(mainActivityIntent(accountKeyId))
+-                .setAutoCancel(true)
+-                .build()
++    /** Progress and step reminders are dismissed independently. */
++    fun cancel(accountKeyId: String) = retire(accountKeyId, progressNotificationId(accountKeyId))
+@@ -392,2 +164,6 @@ class MigrationNotifier(
 -        NotificationManagerCompat.from(context).notify(progressNotificationId(accountKeyId), notification)
-+        post(accountKeyId, progressNotificationId(accountKeyId), notification)
-@@ -397,0 +431,7 @@ class MigrationNotifier(
+-    }
++    fun notifyMigrationComplete(accountKeyId: String) =
++        post(
++            accountKeyId,
++            context.getString(R.string.migration_notification_completeText),
++            R.string.migration_notification_completeTitle,
++        )
+@@ -397,0 +174,7 @@ class MigrationNotifier(
 +        internal fun isMigrationAlert(channel: String?, id: Int): Boolean =
 +            channel in setOf(CHANNEL_ID, LEGACY_DEFAULT_IMPORTANCE_CHANNEL_ID) &&
 +                (id - NOTIFICATION_ID_PROGRESS_BASE in ACCOUNT_OFFSETS ||
@@ -15771,6 +16134,99 @@ index 642600f0c..983157c26 100644
 - * the SDK-surface behaviour that routing is built on.
 - */
 +/** A Tor failure leaves the transfer unsent and eligible for a later protected attempt. */
+diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/provider/MigrationNotifierTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/provider/MigrationNotifierTest.kt
+new file mode 100644
+index 000000000..7880fd80c
+--- /dev/null
++++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/provider/MigrationNotifierTest.kt
+@@ -0,0 +1,87 @@
++package co.electriccoin.zcash.ui.common.provider
++
++import android.app.Notification
++import android.app.NotificationManager
++import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
++import co.electriccoin.zcash.ui.common.model.accountIdOffset
++import co.electriccoin.zcash.ui.common.model.migrationReminderTag
++import io.mockk.every
++import io.mockk.mockk
++import kotlinx.coroutines.flow.MutableStateFlow
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.Shadows.shadowOf
++import org.robolectric.annotation.Config
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertTrue
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34])
++class MigrationNotifierTest {
++    @Test
++    fun accountAndStepStayDistinctWhenNotificationIdsCollide() {
++        val context = RuntimeEnvironment.getApplication()
++        val manager = checkNotNull(context.getSystemService(NotificationManager::class.java))
++        val accounts = mockk<AccountDataSource> { every { membership } returns MutableStateFlow(null) }
++        val alerts = MigrationNotifier(context, accounts)
++        alerts.createChannel()
++        val first = "Aa"
++        val second = "BB"
++        assertEquals(accountIdOffset(first), accountIdOffset(second))
++        alerts.notifyNoteSplitProgress(first, 1, 2)
++        alerts.notifyMigrationTorFailure(second)
++        alerts.notifyMigrationStepDue(first)
++        val active = manager.activeNotifications
++        assertEquals(3, active.size)
++        for (entry in active) {
++            val notification = entry.notification
++            val intent = shadowOf(notification.contentIntent).savedIntent
++            val owner = intent.getStringExtra(MigrationNotifier.EXTRA_ACCOUNT_KEY_ID)
++            assertEquals(entry.tag, migrationReminderTag(checkNotNull(owner)))
++            assertEquals(entry.tag, intent.action)
++            val step = intent.getBooleanExtra(MigrationNotifier.EXTRA_RUN_STEP, false)
++            assertEquals(!step, intent.getBooleanExtra(MigrationNotifier.EXTRA_OPEN_MIGRATION, false))
++            assertEquals(MigrationNotifier.CHANNEL_ID, notification.channelId)
++            assertTrue(notification.flags and Notification.FLAG_AUTO_CANCEL != 0)
++            assertEquals(owner == first && !step, notification.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
++            val expected = when {
++                step -> context.getString(R.string.migration_notification_stepDueText)
++                owner == second -> context.getString(R.string.migration_notification_torFailureText)
++                else -> context.getString(R.string.migration_notification_noteSplitProgress, 1, 2)
++            }
++            assertEquals(expected, notification.extras.getString(Notification.EXTRA_TEXT))
++        }
++        alerts.cancelStepDue(first)
++        assertEquals(2, manager.activeNotifications.size)
++        alerts.cancel(first)
++        assertEquals(migrationReminderTag(second), manager.activeNotifications.single().tag)
++        fun expectProgress(expected: String) {
++            val current = manager.activeNotifications.single()
++            assertEquals(migrationReminderTag(second), current.tag)
++            assertEquals(expected, current.notification.extras.getString(Notification.EXTRA_TEXT))
++        }
++        alerts.notifyTransferSent(second, 1, 3)
++        expectProgress(context.getString(R.string.migration_notification_transferSent, 1, 3))
++        alerts.notifyRescheduleRequired(second, 2, 3)
++        expectProgress(context.getString(R.string.migration_notification_rescheduleWithCounts, 2, 3))
++        alerts.notifyManualConfirmationRequired(second, 0, 0)
++        expectProgress(context.getString(R.string.migration_notification_manualConfirmationGeneric))
++        alerts.notifyMigrationPlanInvalid(second)
++        expectProgress(context.getString(R.string.migration_notification_planInvalidText))
++        alerts.notifyTransferExpired(second)
++        expectProgress(context.getString(R.string.migration_notification_transferExpiredText))
++        alerts.notifyMigrationComplete(second)
++        val done = manager.activeNotifications.single().notification
++        assertEquals(
++            context.getString(R.string.migration_notification_completeTitle),
++            done.extras.getString(Notification.EXTRA_TITLE)
++        )
++        assertFalse(done.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
++        alerts.cancelWalletAlerts()
++        assertTrue(manager.activeNotifications.isEmpty())
++    }
++}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/provider/MigrationTorPreferenceAccountScopingTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/provider/MigrationTorPreferenceAccountScopingTest.kt
 index 0f4dd1930..6b148eacc 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/provider/MigrationTorPreferenceAccountScopingTest.kt
