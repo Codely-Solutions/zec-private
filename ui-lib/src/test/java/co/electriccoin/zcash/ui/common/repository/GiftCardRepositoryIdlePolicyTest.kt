@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.repository
 
 import co.electriccoin.zcash.ui.common.model.GiftDestination
+import co.electriccoin.zcash.ui.fixture.giftReceiptAccount
 import co.electriccoin.zcash.ui.common.datasource.GiftCardDataSource
 import co.electriccoin.zcash.ui.common.datasource.ParsedGiftCard
 import co.electriccoin.zcash.ui.common.datasource.StoredCardWallet
@@ -49,7 +50,9 @@ class GiftCardRepositoryIdlePolicyTest {
             val linkId = store.stash(LINK)
             val observer = observe(repository.observeSession(linkId))
             runCurrent()
-            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
+            repository.redeem(linkId, observer.latest().phase) {
+                GiftDestination(ADDRESS, giftReceiptAccount) { true }
+            }
             runCurrent()
 
             observer.job.cancel()
@@ -62,7 +65,7 @@ class GiftCardRepositoryIdlePolicyTest {
             assertEquals(listOf(HANDLE), dataSource.closed)
             val again = observe(repository.observeSession(linkId))
             runCurrent()
-            assertEquals(GiftCardPhase.Redeemed(dataSource.redemption), again.latest().phase)
+            assertEquals(GiftCardPhase.Redeemed(dataSource.redemption, giftReceiptAccount), again.latest().phase)
             again.job.cancel()
         }
 
@@ -76,7 +79,9 @@ class GiftCardRepositoryIdlePolicyTest {
             val linkId = store.stash(LINK)
             val observer = observe(repository.observeSession(linkId))
             runCurrent()
-            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
+            repository.redeem(linkId, observer.latest().phase) {
+                GiftDestination(ADDRESS, giftReceiptAccount) { true }
+            }
             runCurrent()
             observer.job.cancel()
             advanceTimeBy(IDLE + 1.seconds)
@@ -257,7 +262,9 @@ class GiftCardRepositoryIdlePolicyTest {
             val linkId = store.stash(LINK)
             val observer = observe(repository.observeSession(linkId))
             runCurrent()
-            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
+            repository.redeem(linkId, observer.latest().phase) {
+                GiftDestination(ADDRESS, giftReceiptAccount) { true }
+            }
             runCurrent()
             observer.job.cancel()
             runCurrent()
@@ -279,7 +286,9 @@ class GiftCardRepositoryIdlePolicyTest {
             val redeemingId = store.stash(LINK)
             val redeeming = observe(repository.observeSession(redeemingId))
             runCurrent()
-            repository.redeem(redeemingId, redeeming.latest().phase) { GiftDestination(ADDRESS) { true } }
+            repository.redeem(redeemingId, redeeming.latest().phase) {
+                GiftDestination(ADDRESS, giftReceiptAccount) { true }
+            }
             dataSource.walletAlias = "giftcard_other"
             val otherId = store.stash(OTHER_LINK)
             val other = observe(repository.observeSession(otherId))
@@ -310,7 +319,9 @@ class GiftCardRepositoryIdlePolicyTest {
                 val observer = observe(repository.observeSession(linkId))
                 runCurrent()
                 if (redeems) {
-                    repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
+                    repository.redeem(linkId, observer.latest().phase) {
+                        GiftDestination(ADDRESS, giftReceiptAccount) { true }
+                    }
                     runCurrent()
                 }
 
@@ -389,7 +400,9 @@ class GiftCardRepositoryIdlePolicyTest {
 
             assertEquals(listOf(GiftCardHandle("fixture-2")), dataSource.closed)
             assertIs<GiftCardPhase.Ready>(live.latest().phase)
-            repository.redeem(liveId, live.latest().phase) { GiftDestination(ADDRESS) { true } }
+            repository.redeem(liveId, live.latest().phase) {
+                GiftDestination(ADDRESS, giftReceiptAccount) { true }
+            }
             runCurrent()
             assertIs<GiftCardPhase.Redeemed>(live.latest().phase)
             live.job.cancel()

@@ -603,9 +603,10 @@
     <string name="redeemGift_redeeming_title">Redeeming your gift…</string>
     <string name="redeemGift_redeeming_subtitle">Sending the gift card\'s funds to your wallet.</string>
     <string name="redeemGift_copy_id">Copy transaction ID</string>
+    <string name="redeemGift_viewingAccount">%1$s (view only)</string>
     <string name="redeemGift_success_title">Gift redeemed!</string>
-    <string name="redeemGift_success_subtitle"><xliff:g id="amount" example="0.1 ZEC">%1$s</xliff:g> is on its way to your wallet.\nIt will show up in your activity shortly.</string>
-    <string name="redeemGift_success_subtitle_noAmount">Your gift is on its way to your wallet.\nIt will show up in your activity shortly.</string>
+    <string name="redeemGift_success_subtitle">%1$s is on its way to %2$s.\nAfter sync, open Activity in that account to see the payment.</string>
+    <string name="redeemGift_success_subtitle_noAmount">Your gift is on its way to %1$s.\nAfter sync, open Activity in that account to see the payment.</string>
     <string name="redeemGift_failure_title">Redemption not confirmed</string>
     <string name="redeemGift_failure_subtitle">We couldn\'t confirm redemption. Tap Try again to check the card\'s current status.</string>
     <string name="redeemGift_retry">Try again</string>

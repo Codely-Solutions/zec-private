@@ -184,6 +184,7 @@ class RedeemGiftVM(
             is GiftCardPhase.Redeemed -> {
                 RedeemGiftState.redeemed(
                     received = phase.redemption.received,
+                    account = phase.account,
                     onDone = actions::done,
                     onCopyId = { actions.copyReceipt(phase) },
                 )

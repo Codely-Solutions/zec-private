@@ -538,7 +538,7 @@ class GiftCardRepositoryImpl(
         val phase =
             try {
                 val destination = resolveDestination(toAddress)
-                GiftCardPhase.Redeemed(giftCardDataSource.redeem(handle, destination))
+                GiftCardPhase.Redeemed(giftCardDataSource.redeem(handle, destination), destination.account)
             } catch (_: CancellationException) {
                 currentCoroutineContext().ensureActive()
                 Twig.error { "Redeeming a gift card was cancelled from within" }

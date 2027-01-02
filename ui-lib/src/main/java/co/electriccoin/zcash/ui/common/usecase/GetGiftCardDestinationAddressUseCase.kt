@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import co.electriccoin.zcash.ui.common.model.GiftReceiptAccount
 import co.electriccoin.zcash.ui.common.model.GiftDestination
 import cash.z.ecc.android.sdk.model.UnifiedAddressRequest
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -30,7 +31,7 @@ class GetGiftCardDestinationAddressUseCase(
             check(permits() && synchronizerProvider.isCurrentSynchronizer(engine))
             val address = engine.getCustomUnifiedAddress(displayed.sdkAccount, UnifiedAddressRequest.Orchard)
             check(permits())
-            GiftDestination(address, permits)
+            GiftDestination(address, GiftReceiptAccount(displayed.name, !displayed.isSpendable), permits)
         }
     }
 }

@@ -583,9 +583,10 @@
     <string name="redeemGift_redeeming_title">Canjeando tu regalo…</string>
     <string name="redeemGift_redeeming_subtitle">Enviando los fondos de la tarjeta de regalo a tu billetera.</string>
     <string name="redeemGift_copy_id">Copiar ID de transacción</string>
+    <string name="redeemGift_viewingAccount">%1$s (solo lectura)</string>
     <string name="redeemGift_success_title">¡Regalo canjeado!</string>
-    <string name="redeemGift_success_subtitle"><xliff:g id="amount" example="0.1 ZEC">%1$s</xliff:g> está en camino a tu billetera.\nAparecerá en tu actividad en breve.</string>
-    <string name="redeemGift_success_subtitle_noAmount">Tu regalo está en camino a tu billetera.\nAparecerá en tu actividad en breve.</string>
+    <string name="redeemGift_success_subtitle">%1$s en camino a %2$s.\nTras la sincronización, abre Actividad en esa cuenta para ver el pago.</string>
+    <string name="redeemGift_success_subtitle_noAmount">Tu regalo va en camino a %1$s.\nTras la sincronización, abre Actividad en esa cuenta para ver el pago.</string>
     <string name="redeemGift_failure_title">Canje no confirmado</string>
     <string name="redeemGift_failure_subtitle">No pudimos confirmar el canje. Toca Intentar de nuevo para comprobar el estado actual de la tarjeta.</string>
     <string name="redeemGift_retry">Intentar de nuevo</string>

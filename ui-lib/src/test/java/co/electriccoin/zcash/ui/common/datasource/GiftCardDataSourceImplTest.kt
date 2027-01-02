@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.datasource
 
 import co.electriccoin.zcash.ui.common.model.GiftDestination
+import co.electriccoin.zcash.ui.fixture.giftReceiptAccount
 import android.app.Application
 import cash.z.ecc.sdk.model.WalletRelay
 import cash.z.ecc.android.sdk.GiftCardRedeemer
@@ -480,7 +481,7 @@ internal class GiftCardDataSourceImplTest : GiftCardFixture() {
         val dataSource = dataSource(this)
         val handle = dataSource.parse(LINK).summary.handle
         assertFailsWith<GiftCardException.DestinationUnavailable> {
-            dataSource.redeem(handle, GiftDestination(ADDRESS) { false })
+            dataSource.redeem(handle, GiftDestination(ADDRESS, giftReceiptAccount) { false })
         }
         coVerify(exactly = 0) { redeemer.redeem(any(), any(), any()) }
         assertEquals(1, newRedeemerCalls)
@@ -873,7 +874,7 @@ private const val CARD_ID = "0123456789abcdef0123456789abcdef"
 private const val ALIAS = "giftcard_$CARD_ID"
 private const val OTHER_ALIAS = "giftcard_fedcba9876543210fedcba9876543210"
 private const val ADDRESS = "u1destination"
-private val allowedDestination = GiftDestination(ADDRESS) { true }
+private val allowedDestination = GiftDestination(ADDRESS, giftReceiptAccount) { true }
 private const val BIRTHDAY = 3_100_000L
 private const val AMOUNT = 10_000_000L
 private const val FEE = 10_000L

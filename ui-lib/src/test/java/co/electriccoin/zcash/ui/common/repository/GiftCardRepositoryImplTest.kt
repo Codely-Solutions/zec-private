@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.repository
 
 import co.electriccoin.zcash.ui.common.model.GiftDestination
+import co.electriccoin.zcash.ui.fixture.giftReceiptAccount
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.common.model.GiftCardException
 import co.electriccoin.zcash.ui.common.model.GiftCardFailure
@@ -248,7 +249,9 @@ class GiftCardRepositoryImplTest {
             val observer = observe(repository.observeSession(linkId))
             runCurrent()
 
-            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
+            repository.redeem(linkId, observer.latest().phase) {
+                GiftDestination(ADDRESS, giftReceiptAccount) { true }
+            }
             runCurrent()
             assertEquals(GiftCardPhase.Redeeming, observer.latest().phase)
             observer.job.cancel()
@@ -261,7 +264,7 @@ class GiftCardRepositoryImplTest {
             assertEquals(listOf(GiftCardHandle("fixture-1")), dataSource.closed)
             val again = observe(repository.observeSession(linkId))
             runCurrent()
-            assertEquals(GiftCardPhase.Redeemed(dataSource.redemption), again.latest().phase)
+            assertEquals(GiftCardPhase.Redeemed(dataSource.redemption, giftReceiptAccount), again.latest().phase)
             assertEquals(1, dataSource.parsedLinks.size)
             assertEquals(1, dataSource.checkCount)
             again.job.cancel()
@@ -276,8 +279,12 @@ class GiftCardRepositoryImplTest {
             val observer = observe(repository.observeSession(linkId))
             runCurrent()
 
-            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
-            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
+            repository.redeem(linkId, observer.latest().phase) {
+                GiftDestination(ADDRESS, giftReceiptAccount) { true }
+            }
+            repository.redeem(linkId, observer.latest().phase) {
+                GiftDestination(ADDRESS, giftReceiptAccount) { true }
+            }
             runCurrent()
             dataSource.redeemGate?.complete(Unit)
             runCurrent()
@@ -295,7 +302,9 @@ class GiftCardRepositoryImplTest {
             val observer = observe(repository.observeSession(linkId))
             runCurrent()
 
-            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
+            repository.redeem(linkId, observer.latest().phase) {
+                GiftDestination(ADDRESS, giftReceiptAccount) { true }
+            }
             runCurrent()
 
             val redeemed = assertIs<GiftCardPhase.Redeemed>(observer.latest().phase)
@@ -314,7 +323,9 @@ class GiftCardRepositoryImplTest {
             val observer = observe(repository.observeSession(linkId))
             runCurrent()
 
-            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
+            repository.redeem(linkId, observer.latest().phase) {
+                GiftDestination(ADDRESS, giftReceiptAccount) { true }
+            }
             runCurrent()
             assertEquals(GiftCardPhase.Failed(GiftCardFailure.REDEEM_FAILED), observer.latest().phase)
 
@@ -337,7 +348,9 @@ class GiftCardRepositoryImplTest {
             val observer = observe(repository.observeSession(linkId))
             runCurrent()
 
-            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
+            repository.redeem(linkId, observer.latest().phase) {
+                GiftDestination(ADDRESS, giftReceiptAccount) { true }
+            }
             runCurrent()
 
             assertEquals(2, dataSource.checkCount)
@@ -354,7 +367,9 @@ class GiftCardRepositoryImplTest {
             val observer = observe(repository.observeSession(linkId))
             runCurrent()
 
-            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
+            repository.redeem(linkId, observer.latest().phase) {
+                GiftDestination(ADDRESS, giftReceiptAccount) { true }
+            }
             runCurrent()
 
             assertEquals(GiftCardPhase.Failed(GiftCardFailure.REDEEM_FAILED), observer.latest().phase)

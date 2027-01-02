@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.model
 
 import cash.z.ecc.android.sdk.model.Zatoshi
+import co.electriccoin.zcash.ui.design.util.StringResource
 
 /**
  * Joins the "Gift Card" label and the card's message in the redeem memo; the redeem screen shows the message the same
@@ -199,7 +200,8 @@ sealed interface GiftCardPhase {
 
     /** The redemption was submitted. */
     data class Redeemed(
-        val redemption: GiftCardRedemption
+        val redemption: GiftCardRedemption,
+        val account: GiftReceiptAccount,
     ) : GiftCardPhase
 
     /** The session failed; [GiftCardFailure.isRetryable] tells whether it can be retried. */
@@ -236,5 +238,12 @@ enum class GiftCardFailure(
     REDEEM_FAILED(isRetryable = true)
 }
 
+/** Keep only the reviewed destination label for the life of the receipt. */
+class GiftReceiptAccount(val name: StringResource, val viewOnly: Boolean)
+
 /** An Orchard receiver and the account and unlock checks required up to SDK admission. */
-class GiftDestination(val address: String, val permits: () -> Boolean)
+class GiftDestination(
+    val address: String,
+    val account: GiftReceiptAccount,
+    val permits: () -> Boolean,
+)

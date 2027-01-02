@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.repository
 
 import co.electriccoin.zcash.ui.common.model.GiftDestination
+import co.electriccoin.zcash.ui.fixture.giftReceiptAccount
 import co.electriccoin.zcash.ui.common.datasource.GiftCardDataSource
 import co.electriccoin.zcash.ui.common.datasource.ParsedGiftCard
 import co.electriccoin.zcash.ui.common.datasource.StoredCardWallet
@@ -165,7 +166,9 @@ class GiftCardRepositorySessionLifecycleTest {
             val linkId = store.stash(LINK)
             val observer = observe(repository.observeSession(linkId))
             runCurrent()
-            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
+            repository.redeem(linkId, observer.latest().phase) {
+                GiftDestination(ADDRESS, giftReceiptAccount) { true }
+            }
             runCurrent()
 
             repository.checkAgain(linkId)
@@ -215,8 +218,12 @@ class GiftCardRepositorySessionLifecycleTest {
             val observer = observe(repository.observeSession(linkId))
             runCurrent()
 
-            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
-            repository.redeem("missing", observer.latest().phase) { GiftDestination(ADDRESS) { true } }
+            repository.redeem(linkId, observer.latest().phase) {
+                GiftDestination(ADDRESS, giftReceiptAccount) { true }
+            }
+            repository.redeem("missing", observer.latest().phase) {
+                GiftDestination(ADDRESS, giftReceiptAccount) { true }
+            }
             runCurrent()
 
             assertTrue(dataSource.redeemedTo.isEmpty())
@@ -487,7 +494,9 @@ class GiftCardRepositorySessionLifecycleTest {
             val observer = observe(repository.observeSession(linkId))
             runCurrent()
 
-            repository.redeem(linkId, observer.latest().phase) { GiftDestination(ADDRESS) { true } }
+            repository.redeem(linkId, observer.latest().phase) {
+                GiftDestination(ADDRESS, giftReceiptAccount) { true }
+            }
             runCurrent()
             assertEquals(GiftCardPhase.Empty(isDust = true), observer.latest().phase)
 

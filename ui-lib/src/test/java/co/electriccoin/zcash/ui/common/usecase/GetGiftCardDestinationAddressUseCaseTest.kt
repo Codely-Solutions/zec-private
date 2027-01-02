@@ -30,6 +30,8 @@ import kotlin.test.assertNull
 class GetGiftCardDestinationAddressUseCaseTest {
     private val account = mockk<Account>(relaxed = true)
     private val walletAccount = mockk<WalletAccount> {
+        every { name } returns co.electriccoin.zcash.ui.design.util.stringRes("Savings")
+        every { isSpendable } returns false
         every { sdkAccount } returns account
         every { isSelected } returns true
     }
@@ -82,6 +84,8 @@ class GetGiftCardDestinationAddressUseCaseTest {
         val resolve = checkNotNull(destination.prepare(walletAccount))
         val bound = resolve()
         assertEquals(ORCHARD_ADDRESS, bound.address)
+        assertEquals(walletAccount.name, bound.account.name)
+        assertEquals(true, bound.account.viewOnly)
         assertEquals(true, bound.permits())
         sameEngine = false
         assertFalse(bound.permits())

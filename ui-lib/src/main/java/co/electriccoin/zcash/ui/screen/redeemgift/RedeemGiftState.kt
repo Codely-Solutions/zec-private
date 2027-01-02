@@ -5,6 +5,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.GIFT_CARD_MEMO_SEPARATOR
+import co.electriccoin.zcash.ui.common.model.GiftReceiptAccount
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.CheckboxState
 import co.electriccoin.zcash.ui.design.component.ButtonStyle
@@ -104,7 +105,12 @@ sealed interface RedeemGiftState {
         val previewRedeeming: RedeemGiftState = redeeming()
 
         val previewSuccess: RedeemGiftState =
-            redeemed(received = Zatoshi(PREVIEW_AMOUNT), onDone = {}, onCopyId = {})
+            redeemed(
+                received = Zatoshi(PREVIEW_AMOUNT),
+                account = GiftReceiptAccount(stringRes("Savings"), viewOnly = false),
+                onDone = {},
+                onCopyId = {},
+            )
 
         /**
          * A card that can be redeemed now. [message] is the sender's note and [walletName] the wallet the funds go to;
@@ -232,21 +238,26 @@ sealed interface RedeemGiftState {
             )
         }
 
+        private fun receiptText(received: Zatoshi?, account: GiftReceiptAccount): StringResource {
+            val name =
+                if (account.viewOnly) stringRes(R.string.redeemGift_viewingAccount, account.name) else account.name
+            return received?.let { stringRes(R.string.redeemGift_success_subtitle, stringRes(it), name) }
+                ?: stringRes(R.string.redeemGift_success_subtitle_noAmount, name)
+        }
+
         /**
          * The card was redeemed; [received] is `null` when the amount is not known.
          */
         fun redeemed(
             received: Zatoshi?,
+            account: GiftReceiptAccount,
             onDone: () -> Unit,
             onCopyId: () -> Unit,
         ) = cardStatus(
             background = GiftCardStatusState.Background.SUCCESS,
             image = imageRes(R.drawable.ic_gift_open),
             title = stringRes(R.string.redeemGift_success_title),
-            subtitle =
-                received
-                    ?.let { stringRes(R.string.redeemGift_success_subtitle, stringRes(it)) }
-                    ?: stringRes(R.string.redeemGift_success_subtitle_noAmount),
+            subtitle = receiptText(received, account),
             primaryButton =
                 ButtonState(
                     text = stringRes(R.string.general_close),

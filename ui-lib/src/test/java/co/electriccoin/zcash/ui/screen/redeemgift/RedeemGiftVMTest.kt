@@ -267,6 +267,17 @@ internal class RedeemGiftVMTest : GiftVmFixture() {
         assertIs<RedeemGiftState.Ready>(vm.state.value).redeemButton.onClick()
         runCurrent()
         assertEquals(listOf(ORCHARD_ADDRESS), env.dataSource.redeemedTo)
+        env.accounts.value = wallet
+        runCurrent()
+        val receipt = cardStatusOf(vm)
+        assertEquals(
+            stringRes(
+                R.string.redeemGift_success_subtitle,
+                stringRes(Zatoshi(GiftCardSummaryFixture.RECEIVED)),
+                stringRes(R.string.redeemGift_viewingAccount, viewing.name),
+            ).withStyle(),
+            receipt.subtitle
+        )
     }
 
     @Test
@@ -382,7 +393,8 @@ internal class RedeemGiftVMTest : GiftVmFixture() {
             assertEquals(
                 stringRes(
                     R.string.redeemGift_success_subtitle,
-                    stringRes(Zatoshi(GiftCardSummaryFixture.RECEIVED))
+                    stringRes(Zatoshi(GiftCardSummaryFixture.RECEIVED)),
+                    zashiAccount().name,
                 ).withStyle(),
                 progress.subtitle
             )
@@ -399,7 +411,7 @@ internal class RedeemGiftVMTest : GiftVmFixture() {
             runCurrent()
 
             assertEquals(
-                stringRes(R.string.redeemGift_success_subtitle_noAmount).withStyle(),
+                stringRes(R.string.redeemGift_success_subtitle_noAmount, zashiAccount().name).withStyle(),
                 cardStatusOf(vm).subtitle
             )
         }
