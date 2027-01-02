@@ -12,6 +12,7 @@ import co.electriccoin.zcash.ui.screen.error.ErrorArgs
 import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 import co.electriccoin.zcash.ui.screen.viewingkey.remove.RemoveVKAccountArgs
 import co.electriccoin.zcash.ui.screen.viewingkey.remove.RemoveVKAccountVM
+import io.mockk.every
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -48,7 +49,7 @@ import kotlin.test.assertTrue
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RemoveVKAccountVMTest {
-    private val navigationRouter = mockk<NavigationRouter>(relaxed = true)
+    private val navigationRouter = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
 
     private val navigateToError = mockk<NavigateToErrorUseCase>(relaxed = true)
 
@@ -231,6 +232,7 @@ class RemoveVKAccountVMTest {
     private fun vm(accountKeyId: String = ViewOnlyAccountFixtures.viewOnlyKeyId) =
         RemoveVKAccountVM(
             args = RemoveVKAccountArgs(accountKeyId),
+            entryId = "remove",
             getViewOnlyAccount = GetViewOnlyAccountUseCase(ViewOnlyAccountFixtures.getWalletAccounts(accounts)),
             removeViewOnlyAccount = removeViewOnlyAccount,
             navigateToError = navigateToError,

@@ -162,6 +162,30 @@ class NavigationRouterImplTest {
         }
     }
 
+    @Test
+    fun returnAfterRemovalRechecksTheEntryWhileTheKeyboardCloses() = runTest(dispatcher) {
+        val router = NavigationRouterImpl()
+        val visits = router.origins.enrollmentVisits
+        val commands = collectedCommands(router)
+        val entry = io.mockk.mockk<androidx.navigation.NavBackStackEntry>()
+        io.mockk.every { entry.id } returns "remove"
+        val back = NavigationCommand.BackTo(co.electriccoin.zcash.ui.screen.accountlist.AccountListArgs::class)
+        visits.value = NavigationOrigin("remove") { true }
+        val pending = launch { router.finishAccountRemoval("remove", back) }
+        runCurrent()
+        val first = (commands.single() as CustomNavigationCommand).block(entry) as NavigationCommand.FromEntry
+        visits.value = NavigationOrigin("scanner") { true }
+        assertNull(first.resolve(entry))
+        advanceTimeBy(2500)
+        assertEquals(1, commands.size)
+        visits.value = NavigationOrigin("remove") { true }
+        runCurrent()
+        val second = (commands.last() as CustomNavigationCommand).block(entry) as NavigationCommand.FromEntry
+        assertEquals(back, second.resolve(entry))
+        pending.join()
+        assertEquals(2, commands.size)
+    }
+
     private fun TestScope.collectedCommands(router: NavigationRouter): List<BaseNavigationCommand> {
         val commands = mutableListOf<BaseNavigationCommand>()
         backgroundScope.launch { router.observePipeline().collect { commands += it } }

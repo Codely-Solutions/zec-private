@@ -25669,6 +25669,15 @@ index a958b4ec7..79d2df94f 100644
 @@ -128 +137 @@ internal class NameVKVM(
 -                            importViewOnlyAccount()
 +                            importViewOnlyAccount(named)
+diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountScreen.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountScreen.kt
+index 609089817..787f1dcf6 100644
+--- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountScreen.kt
++++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountScreen.kt
+@@ -11,2 +11,2 @@ import org.koin.core.parameter.parametersOf
+-internal fun RemoveVKAccountScreen(args: RemoveVKAccountArgs) {
+-    val vm = koinViewModel<RemoveVKAccountVM> { parametersOf(args) }
++internal fun RemoveVKAccountScreen(args: RemoveVKAccountArgs, entryId: String) {
++    val vm = koinViewModel<RemoveVKAccountVM> { parametersOf(args, entryId) }
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountState.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountState.kt
 index a32173b42..d94a9f8bb 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountState.kt
@@ -25691,25 +25700,37 @@ index a32173b42..d94a9f8bb 100644
 @@ -65,0 +70 @@ internal data class RemoveVKAccountState(
 +                accountName = stringRes("Savings"),
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountVM.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountVM.kt
-index 75b1e6866..05f08730d 100644
+index 75b1e6866..9411eb730 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountVM.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountVM.kt
-@@ -5,0 +6 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -4,0 +5 @@ import androidx.lifecycle.viewModelScope
++import co.electriccoin.zcash.ui.NavigationCommand
+@@ -5,0 +7,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.finishAccountRemoval
 +import co.electriccoin.zcash.ui.design.util.StringResource
-@@ -44,0 +46 @@ internal class RemoveVKAccountVM(
+@@ -35,0 +39 @@ internal class RemoveVKAccountVM(
++    private val entryId: String,
+@@ -44,0 +49 @@ internal class RemoveVKAccountVM(
 +    private val accountName = MutableStateFlow<StringResource?>(null)
-@@ -50 +52 @@ internal class RemoveVKAccountVM(
+@@ -50 +55 @@ internal class RemoveVKAccountVM(
 -        combine(isRemoving, isHidden) { isRemoving, isHidden ->
 +        combine(isRemoving, isHidden, accountName) { isRemoving, isHidden, name ->
-@@ -54,0 +57 @@ internal class RemoveVKAccountVM(
+@@ -54,0 +60 @@ internal class RemoveVKAccountVM(
 +                    accountName = name,
-@@ -65 +68,2 @@ internal class RemoveVKAccountVM(
+@@ -65 +71,6 @@ internal class RemoveVKAccountVM(
 -            if (getViewOnlyAccount(accountKeyId) == null) navigationRouter.back()
 +            val account = getViewOnlyAccount(accountKeyId)
-+            if (account == null) navigationRouter.back() else accountName.value = account.name
-@@ -71 +75 @@ internal class RemoveVKAccountVM(
++            if (account == null) {
++                navigationRouter.finishAccountRemoval(entryId, NavigationCommand.Back)
++            } else {
++                accountName.value = account.name
++            }
+@@ -71 +82 @@ internal class RemoveVKAccountVM(
 -        if (removeJob?.isActive == true) return
 +        if (removeJob?.isActive == true || isHidden.value || accountName.value == null) return
+@@ -92 +103 @@ internal class RemoveVKAccountVM(
+-                navigationRouter.backTo(AccountListArgs::class)
++                navigationRouter.finishAccountRemoval(entryId, NavigationCommand.BackTo(AccountListArgs::class))
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKScreen.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKScreen.kt
 index 51193fc1e..3c53fd21e 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKScreen.kt
@@ -25870,7 +25891,7 @@ index 3fcfe6745..294c58e8d 100644
 +        checkJob.cancelChildren()
 +        exitJob = navigationRouter.queueFromVisit(viewModelScope, entryId, origin.isCurrent) { NavigationCommand.Back }
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/FeatureViewingKeyImpls.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/FeatureViewingKeyImpls.kt
-index 38c9b840b..e993be0cf 100644
+index 38c9b840b..8d5901990 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/FeatureViewingKeyImpls.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/FeatureViewingKeyImpls.kt
 @@ -13,0 +14 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyNavigator
@@ -25910,8 +25931,10 @@ index 38c9b840b..e993be0cf 100644
 -            composable<ScanVKArgs> { ScanVKScreen() }
 +            composable<ImportVKArgs> { ImportVKScreen(it.id) }
 +            composable<ScanVKArgs> { ScanVKScreen(it.id) }
-@@ -128,0 +136 @@ internal class ViewOnlyNavContributorImpl : ViewOnlyNavContributor {
+@@ -129 +136,2 @@ internal class ViewOnlyNavContributorImpl : ViewOnlyNavContributor {
+-            dialogComposable<RemoveVKAccountArgs> { RemoveVKAccountScreen(it.toRoute()) }
 +            dialogComposable<SelectionFailedVKArgs> { AlreadyImportedVKScreen(selectionFailed = true) }
++            dialogComposable<RemoveVKAccountArgs> { RemoveVKAccountScreen(it.toRoute(), it.id) }
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/di/FeatureViewingKeyModule.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/di/FeatureViewingKeyModule.kt
 index a5518e202..dd8686d1d 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/di/FeatureViewingKeyModule.kt
@@ -26011,7 +26034,7 @@ index 0aa3a0379..596f81efe 100644
 +            "pnqej5wzj6ereyfe4nej4nm6um766vtlyqyygnu8cp02h7dwv0l4d6zz9m0e0x0ue29edhdkctp04h6wzx93jmyl7dgpqfpf" +
 +            "a85"
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/di/ViewingKeyKoinGraphSmokeTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/di/ViewingKeyKoinGraphSmokeTest.kt
-index bab9de9e3..8a84aa52b 100644
+index bab9de9e3..40f626ba1 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/di/ViewingKeyKoinGraphSmokeTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/di/ViewingKeyKoinGraphSmokeTest.kt
 @@ -122,2 +122,2 @@ class ViewingKeyKoinGraphSmokeTest {
@@ -26019,6 +26042,9 @@ index bab9de9e3..8a84aa52b 100644
 -        koin.koin.get<ScanVKVM>()
 +        koin.koin.get<ImportVKVM> { parametersOf("import-source") }
 +        koin.koin.get<ScanVKVM> { parametersOf("import-source") }
+@@ -127 +127 @@ class ViewingKeyKoinGraphSmokeTest {
+-        koin.koin.get<RemoveVKAccountVM> { parametersOf(RemoveVKAccountArgs(ACCOUNT_KEY_ID)) }
++        koin.koin.get<RemoveVKAccountVM> { parametersOf(RemoveVKAccountArgs(ACCOUNT_KEY_ID), "remove") }
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCaseTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCaseTest.kt
 index e528212fd..fcaa312f4 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCaseTest.kt
@@ -26737,18 +26763,23 @@ index 5faf35c95..459b778fd 100644
 -            coVerify(exactly = 0) { importViewOnlyAccount.invoke() }
 +            coVerify(exactly = 0) { importViewOnlyAccount.invoke(any()) }
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/RemoveVKAccountVMTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/RemoveVKAccountVMTest.kt
-index bef983ac4..7d625a951 100644
+index bef983ac4..bf63395bf 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/RemoveVKAccountVMTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/RemoveVKAccountVMTest.kt
-@@ -34,0 +35 @@ import kotlin.test.Test
+@@ -14,0 +15 @@ import co.electriccoin.zcash.ui.screen.viewingkey.remove.RemoveVKAccountVM
++import io.mockk.every
+@@ -34,0 +36 @@ import kotlin.test.Test
 +import kotlin.test.assertEquals
-@@ -35,0 +37,2 @@ import kotlin.test.assertFalse
+@@ -35,0 +38,2 @@ import kotlin.test.assertFalse
 +import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.viewingkey.R
-@@ -78,0 +82,2 @@ class RemoveVKAccountVMTest {
+@@ -48 +52 @@ class RemoveVKAccountVMTest {
+-    private val navigationRouter = mockk<NavigationRouter>(relaxed = true)
++    private val navigationRouter = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
+@@ -78,0 +83,2 @@ class RemoveVKAccountVMTest {
 +            assertEquals(stringRes(R.string.view_only_remove_named_title, stringRes("Zodl Vault")), state.title)
 +            assertFalse(state.toString().contains("Zodl Vault"))
-@@ -194,0 +200,13 @@ class RemoveVKAccountVMTest {
+@@ -194,0 +201,13 @@ class RemoveVKAccountVMTest {
 +    @Test
 +    fun noRemovalBeforeTheNamedAccountLoads() = runTest {
 +        accounts.value = null
@@ -26762,6 +26793,8 @@ index bef983ac4..7d625a951 100644
 +        coVerify(exactly = 0) { removeViewOnlyAccount(any()) }
 +    }
 +
+@@ -215,0 +235 @@ class RemoveVKAccountVMTest {
++            entryId = "remove",
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ScanVKVMTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ScanVKVMTest.kt
 index a559fccaa..a9815a843 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ScanVKVMTest.kt
@@ -51740,10 +51773,10 @@ index dadb429fd..f62bd80e1 100644
 +        else -> BiometricResult.Failure(requestCode, this)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/EnrollmentReturn.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/EnrollmentReturn.kt
 new file mode 100644
-index 000000000..7cebdf0cb
+index 000000000..683b22983
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/EnrollmentReturn.kt
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,77 @@
 +package co.electriccoin.zcash.ui
 +
 +import androidx.compose.runtime.Composable
@@ -51751,6 +51784,7 @@ index 000000000..7cebdf0cb
 +import androidx.compose.runtime.rememberUpdatedState
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.filterNotNull
 +import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.isActive
 +
@@ -51767,27 +51801,41 @@ index 000000000..7cebdf0cb
 +        if (visits == null) {
 +            if (replace) router.replaceAll(route) else router.forward(route)
 +        } else if (entryId != null) {
-+            deliver(entryId, visits, route, replace, owns)
++            val routes = listOf(route)
++            val command = if (replace) NavigationCommand.ReplaceAll(routes) else NavigationCommand.Forward(routes)
++            router.deliverAccountResult(entryId, visits, command, owns)
 +        }
 +    }
++}
 +
-+    private suspend fun deliver(
-+        owner: String,
-+        visits: StateFlow<NavigationOrigin?>,
-+        route: Any,
-+        replace: Boolean,
-+        owns: () -> Boolean,
-+    ) {
-+        val caller = currentCoroutineContext()
-+        val routes = listOf(route)
-+        val command = if (replace) NavigationCommand.ReplaceAll(routes) else NavigationCommand.Forward(routes)
-+        var previous: NavigationOrigin? = null
-+        while (caller.isActive && owns()) {
-+            val visit = visits.first { it != null && it !== previous && it.entryId == owner && it.isCurrent() }
-+            val active = { caller.isActive && owns() && visits.value === visit && isCurrent() }
-+            if (router.deliverFromVisit(owner, active, waitForHost = true) { command }) return
-+            previous = visit
-+        }
++/** A completed removal belongs to its original screen, even if the host was locked during deletion. */
++suspend fun NavigationRouter.finishAccountRemoval(entryId: String, command: NavigationCommand) {
++    val visits = origins?.enrollmentVisits
++    if (visits != null) {
++        deliverAccountResult(entryId, visits, command) { true }
++        return
++    }
++    when (command) {
++        NavigationCommand.Back -> back()
++        NavigationCommand.BackToRoot -> backToRoot()
++        is NavigationCommand.BackTo -> backTo(command.route)
++        else -> error("Expected an account return")
++    }
++}
++
++private suspend fun NavigationRouter.deliverAccountResult(
++    owner: String,
++    visits: StateFlow<NavigationOrigin?>,
++    command: NavigationCommand,
++    owns: () -> Boolean,
++) {
++    val caller = currentCoroutineContext()
++    var previous: NavigationOrigin? = null
++    while (caller.isActive && owns()) {
++        val visit = visits.filterNotNull().first { it !== previous && it.entryId == owner && it.isCurrent() }
++        val active = { caller.isActive && owns() && visits.value === visit && visit.isCurrent() }
++        if (deliverFromVisit(owner, active, waitForHost = true) { command }) return
++        previous = visit
 +    }
 +}
 +
@@ -52864,7 +52912,7 @@ index 000000000..ad5b310f6
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
-index 4b540bea1..78500fda3 100644
+index 4b540bea1..92139b3eb 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui
@@ -53065,6 +53113,9 @@ index 4b540bea1..78500fda3 100644
 +        dialogComposable<EnhancementHotfixArgs> { EnhancementHotfixScreen(it) }
 +        dialogComposable<EphemeralLockArgs> { ExpiredPaymentScreen(it, navigationRouter) }
 +        debugWalletRoutes()
+@@ -395 +416 @@ fun NavGraphBuilder.walletNavGraph(
+-        composable<DisconnectArgs> { DisconnectScreen(it.toRoute()) }
++        composable<DisconnectArgs> { DisconnectScreen(it.toRoute(), it.id) }
 @@ -401,5 +421,0 @@ fun NavGraphBuilder.walletNavGraph(
 -        // Voting destinations are contributed by the feature-voting module — see
 -        // VotingNavContributor in VotingContracts.kt (wired via Koin in the app module).
@@ -82291,20 +82342,38 @@ index 000000000..647673e2b
 +        )
 +    }
 +}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectScreen.kt
+index bab188180..c5858634e 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectScreen.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectScreen.kt
+@@ -13,2 +13,2 @@ import org.koin.core.parameter.parametersOf
+-fun DisconnectScreen(args: DisconnectArgs) {
+-    val vm = koinViewModel<DisconnectVM> { parametersOf(args) }
++fun DisconnectScreen(args: DisconnectArgs, entryId: String) {
++    val vm = koinViewModel<DisconnectVM> { parametersOf(args, entryId) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectVM.kt
-index a8e2524a5..26ad64fc3 100644
+index a8e2524a5..23559710f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectVM.kt
-@@ -15,0 +16,2 @@ import co.electriccoin.zcash.ui.common.model.withLce
+@@ -4,0 +5 @@ import androidx.lifecycle.viewModelScope
++import co.electriccoin.zcash.ui.NavigationCommand
+@@ -5,0 +7 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.finishAccountRemoval
+@@ -15,0 +18,2 @@ import co.electriccoin.zcash.ui.common.model.withLce
 +import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
 +import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
-@@ -60 +62 @@ class DisconnectVM(
+@@ -42,0 +47 @@ class DisconnectVM(
++    private val entryId: String,
+@@ -60 +65 @@ class DisconnectVM(
 -                    getWalletAccounts.require().first().findByKeyId(accountKeyId)
 +                    getWalletAccounts.resolvedRows(accountKeyId).first().findByKeyId(accountKeyId)
-@@ -71 +73 @@ class DisconnectVM(
+@@ -62 +67 @@ class DisconnectVM(
+-            if (account !is HWWalletAccount) navigationRouter.back()
++            if (account !is HWWalletAccount) navigationRouter.finishAccountRemoval(entryId, NavigationCommand.Back)
+@@ -71 +76 @@ class DisconnectVM(
 -    private val hwAccount: Flow<HWWalletAccount> =
 +    private val target: Flow<WalletAccount?> =
-@@ -76 +78,15 @@ class DisconnectVM(
+@@ -76 +81,15 @@ class DisconnectVM(
 -        }.mapNotNull { it as? HWWalletAccount }
 +        }
 +
@@ -82321,7 +82390,7 @@ index a8e2524a5..26ad64fc3 100644
 +
 +    private fun HWWalletAccount.matches(row: WalletAccount?): Boolean =
 +        row is HWWalletAccount && row::class == this::class && row.sdkAccount.accountUuid == sdkAccount.accountUuid
-@@ -159,4 +175,3 @@ class DisconnectVM(
+@@ -159,4 +178,3 @@ class DisconnectVM(
 -    private fun onBack() = navigationRouter.back()
 -
 -    private fun onDisconnectClick(hwAccount: HWWalletAccount) {
@@ -82329,27 +82398,27 @@ index a8e2524a5..26ad64fc3 100644
 +    private fun onBack() {
 +        // Once admitted, deletion continues even if this screen closes. Let the result navigate.
 +        if (!disconnectLce.state.value.loading) navigationRouter.back()
-@@ -165,2 +180,4 @@ class DisconnectVM(
+@@ -165,2 +183,4 @@ class DisconnectVM(
 -    private fun createConfirmationState(hwAccount: HWWalletAccount): ZashiConfirmationState =
 -        ZashiConfirmationState.destructive(
 +    private fun onDisconnectClick(hwAccount: HWWalletAccount) {
 +        if (!hwAccount.matches(current) || disconnectLce.state.value.loading) return
 +        lateinit var sheet: ZashiConfirmationState
 +        sheet = ZashiConfirmationState.destructive(
-@@ -171,2 +188,4 @@ class DisconnectVM(
+@@ -171,2 +191,4 @@ class DisconnectVM(
 -            onPrimary = { onConfirmDisconnect(hwAccount) },
 -            onBack = ::onCancelConfirmation,
 +            onPrimary = {
 +                if (confirmationDialogFlow.compareAndSet(sheet, null)) onConfirmDisconnect(hwAccount)
 +            },
 +            onBack = { confirmationDialogFlow.compareAndSet(sheet, null) },
-@@ -176,0 +196,3 @@ class DisconnectVM(
+@@ -176,0 +199,3 @@ class DisconnectVM(
 +        confirmationDialogFlow.value = sheet
 +    }
 +
-@@ -178 +199,0 @@ class DisconnectVM(
+@@ -178 +202,0 @@ class DisconnectVM(
 -        confirmationDialogFlow.value = null
-@@ -180 +201,10 @@ class DisconnectVM(
+@@ -180 +204,10 @@ class DisconnectVM(
 -            disconnect(hwAccount)
 +            // Retry also passes through here. Revalidate before opening a system prompt.
 +            if (!hwAccount.matches(target.first())) return@execute
@@ -82361,7 +82430,13 @@ index a8e2524a5..26ad64fc3 100644
 +                // The approval prompt already explains the failure. No deletion was attempted.
 +                return@execute
 +            }
-@@ -188,4 +217,0 @@ class DisconnectVM(
+@@ -182 +215 @@ class DisconnectVM(
+-                navigationRouter.backToRoot()
++                navigationRouter.finishAccountRemoval(entryId, NavigationCommand.BackToRoot)
+@@ -184 +217 @@ class DisconnectVM(
+-                navigationRouter.backTo(AccountListArgs::class)
++                navigationRouter.finishAccountRemoval(entryId, NavigationCommand.BackTo(AccountListArgs::class))
+@@ -188,4 +220,0 @@ class DisconnectVM(
 -
 -    private fun onCancelConfirmation() {
 -        confirmationDialogFlow.value = null
@@ -117584,7 +117659,7 @@ index 000000000..c7aabf0cd
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt
-index b983bc0a2..02e5ec450 100644
+index b983bc0a2..36e7f8249 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt
 @@ -3,0 +4 @@ import co.electriccoin.zcash.ui.common.model.VKType
@@ -117603,7 +117678,7 @@ index b983bc0a2..02e5ec450 100644
 -import kotlin.test.BeforeTest
 -import kotlin.test.Test
 -import kotlin.test.assertEquals
-@@ -78,0 +83,82 @@ class NavigationRouterImplTest {
+@@ -78,0 +83,106 @@ class NavigationRouterImplTest {
 +    @Test
 +    fun releasesCapturedScreensAfterBackoffWithoutExpiringANewerRepeat() =
 +        runTest(dispatcher) {
@@ -117684,6 +117759,30 @@ index b983bc0a2..02e5ec450 100644
 +            assertEquals(expected, delivery.resolve(entry))
 +            completion.join()
 +        }
++    }
++
++    @Test
++    fun returnAfterRemovalRechecksTheEntryWhileTheKeyboardCloses() = runTest(dispatcher) {
++        val router = NavigationRouterImpl()
++        val visits = router.origins.enrollmentVisits
++        val commands = collectedCommands(router)
++        val entry = io.mockk.mockk<androidx.navigation.NavBackStackEntry>()
++        io.mockk.every { entry.id } returns "remove"
++        val back = NavigationCommand.BackTo(co.electriccoin.zcash.ui.screen.accountlist.AccountListArgs::class)
++        visits.value = NavigationOrigin("remove") { true }
++        val pending = launch { router.finishAccountRemoval("remove", back) }
++        runCurrent()
++        val first = (commands.single() as CustomNavigationCommand).block(entry) as NavigationCommand.FromEntry
++        visits.value = NavigationOrigin("scanner") { true }
++        assertNull(first.resolve(entry))
++        advanceTimeBy(2500)
++        assertEquals(1, commands.size)
++        visits.value = NavigationOrigin("remove") { true }
++        runCurrent()
++        val second = (commands.last() as CustomNavigationCommand).block(entry) as NavigationCommand.FromEntry
++        assertEquals(back, second.resolve(entry))
++        pending.join()
++        assertEquals(2, commands.size)
 +    }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt
@@ -146152,20 +146251,27 @@ index 000000000..dfe7d1e8d
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectVMTest.kt
-index dcd6df2ab..cf256d14b 100644
+index dcd6df2ab..97a6fc1ce 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectVMTest.kt
-@@ -8,0 +9 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+@@ -5,0 +6,4 @@ import cash.z.ecc.android.sdk.model.Zip32AccountIndex
++import co.electriccoin.zcash.ui.BaseNavigationCommand
++import co.electriccoin.zcash.ui.CustomNavigationCommand
++import co.electriccoin.zcash.ui.NavigationCommand
++import co.electriccoin.zcash.ui.NavigationOrigin
+@@ -6,0 +11 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.NavigationRouterImpl
+@@ -8,0 +14 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.migration.MigrationAppHooks
-@@ -14,0 +16,2 @@ import co.electriccoin.zcash.ui.common.model.toStorageKeyId
+@@ -14,0 +21,2 @@ import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 +import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
 +import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
-@@ -128,0 +132,27 @@ class DisconnectVMTest {
+@@ -128,0 +137,27 @@ class DisconnectVMTest {
 +    @Test
 +    fun anUnapprovedDisconnectStaysOnScreenWithoutOfferingSupportAndAllowsRetry() = runTest {
 +        val account = ledger(isSelected = true)
 +        val disconnect = mockk<DisconnectUseCase>()
-+        val router = mockk<NavigationRouter>(relaxed = true)
++        val router = testRouter()
 +        val vm = vm(MutableStateFlow(account), disconnect, router)
 +        collect(vm)
 +
@@ -146188,7 +146294,13 @@ index dcd6df2ab..cf256d14b 100644
 +        verify(exactly = 1) { router.back() }
 +    }
 +
-@@ -188 +218,33 @@ class DisconnectVMTest {
+@@ -137 +172 @@ class DisconnectVMTest {
+-            val navigationRouter = mockk<NavigationRouter>(relaxed = true)
++            val navigationRouter = testRouter()
+@@ -166 +201 @@ class DisconnectVMTest {
+-            val navigationRouter = mockk<NavigationRouter>(relaxed = true)
++            val navigationRouter = testRouter()
+@@ -188 +223,33 @@ class DisconnectVMTest {
 -    fun confirmingDisconnectDeletesTheLedgerAccountAndUnwinds() =
 +    fun aDismissedOrReplacedConfirmationCannotStartOrRestartDisconnect() = runTest {
 +        val first = keystone(isSelected = true)
@@ -146223,32 +146335,79 @@ index dcd6df2ab..cf256d14b 100644
 +
 +    @Test
 +    fun backCannotLeaveMidDisconnectAndSuccessUnwindsOnce() =
-@@ -191 +253,3 @@ class DisconnectVMTest {
+@@ -191,2 +258,4 @@ class DisconnectVMTest {
 -            val disconnect = mockk<DisconnectUseCase>(relaxed = true)
+-            val navigationRouter = mockk<NavigationRouter>(relaxed = true)
 +            val done = kotlinx.coroutines.CompletableDeferred<Unit>()
 +            val disconnect = mockk<DisconnectUseCase>()
 +            coEvery { disconnect(account) } coAnswers { done.await() }
-@@ -196 +260,2 @@ class DisconnectVMTest {
++            val navigationRouter = testRouter()
+@@ -196 +265,2 @@ class DisconnectVMTest {
 -            assertNotNull(vm.state.value.content).disconnectButton.onClick()
 +            val initial = assertNotNull(vm.state.value.content)
 +            initial.disconnectButton.onClick()
-@@ -198,3 +263 @@ class DisconnectVMTest {
+@@ -198,3 +268 @@ class DisconnectVMTest {
 -            assertNotNull(
 -                assertNotNull(vm.state.value.content).confirmationDialog
 -            ).primaryAction.onClick()
 +            assertNotNull(assertNotNull(vm.state.value.content).confirmationDialog).primaryAction.onClick()
-@@ -201,0 +265,4 @@ class DisconnectVMTest {
+@@ -201,0 +270,4 @@ class DisconnectVMTest {
 +            initial.onBack()
 +            assertNotNull(vm.state.value.content).onBack()
 +            verify(exactly = 0) { navigationRouter.back() }
 +            verify(exactly = 0) { navigationRouter.backToRoot() }
-@@ -202,0 +270,2 @@ class DisconnectVMTest {
+@@ -202,0 +275,2 @@ class DisconnectVMTest {
 +            done.complete(Unit)
 +            runCurrent()
-@@ -283 +352 @@ class DisconnectVMTest {
+@@ -216 +290 @@ class DisconnectVMTest {
+-            val navigationRouter = mockk<NavigationRouter>(relaxed = true)
++            val navigationRouter = testRouter()
+@@ -231,0 +306,35 @@ class DisconnectVMTest {
++    @Test
++    fun completedDisconnectWaitsForItsOwnScreenAfterUnlock() = runTest {
++        val account = ledger(isSelected = true)
++        val router = NavigationRouterImpl()
++        val visits = router.origins.enrollmentVisits
++        visits.value = NavigationOrigin("disconnect") { true }
++        val done = kotlinx.coroutines.CompletableDeferred<Unit>()
++        val disconnect = mockk<DisconnectUseCase>()
++        coEvery { disconnect(account) } coAnswers { done.await() }
++        val vm = vm(MutableStateFlow(account), disconnect, router)
++        collect(vm)
++        assertNotNull(vm.state.value.content).disconnectButton.onClick()
++        runCurrent()
++        assertNotNull(assertNotNull(vm.state.value.content).confirmationDialog).primaryAction.onClick()
++        runCurrent()
++
++        visits.value = null
++        done.complete(Unit)
++        runCurrent()
++        val commands = mutableListOf<BaseNavigationCommand>()
++        backgroundScope.launch { router.observePipeline().collect { commands += it } }
++        visits.value = NavigationOrigin("scanner") { true }
++        runCurrent()
++        assertEquals(0, commands.size)
++        visits.value = NavigationOrigin("disconnect") { true }
++        runCurrent()
++        assertEquals(1, commands.size)
++        val entry = mockk<androidx.navigation.NavBackStackEntry>()
++        every { entry.id } returns "disconnect"
++        val result = (commands.single() as CustomNavigationCommand).block(entry)
++        assertEquals(NavigationCommand.BackToRoot, assertIs<NavigationCommand.FromEntry>(result).resolve(entry))
++        runCurrent()
++        coVerify(exactly = 1) { disconnect(account) }
++    }
++
+@@ -238 +347 @@ class DisconnectVMTest {
+-            val navigationRouter = mockk<NavigationRouter>(relaxed = true)
++            val navigationRouter = testRouter()
+@@ -269 +378 @@ class DisconnectVMTest {
+-                    val navigationRouter = mockk<NavigationRouter>(relaxed = true)
++                    val navigationRouter = testRouter()
+@@ -283 +392 @@ class DisconnectVMTest {
 -    fun theDisconnectUseCaseDeletesTheSelectedAccountAndSelectsTheSoftwareWallet() =
 +    fun disconnectLeavesSelectionToTheDataSourceEvenForASelectedSnapshot() =
-@@ -286,23 +355 @@ class DisconnectVMTest {
+@@ -286,23 +395 @@ class DisconnectVMTest {
 -            val zodl = zodl()
 -            val accountDataSource =
 -                mockk<AccountDataSource>(relaxed = true) {
@@ -146273,7 +146432,7 @@ index dcd6df2ab..cf256d14b 100644
 -                    coEvery { getZashiAccount() } returns zodl
 -                }
 +            val accountDataSource = mockk<AccountDataSource>(relaxed = true)
-@@ -317,16 +363,0 @@ class DisconnectVMTest {
+@@ -317,16 +403,0 @@ class DisconnectVMTest {
 -    @Test
 -    fun theSelectionIsReadAgainRatherThanTakenFromTheStaleAccount() =
 -        runTest {
@@ -146290,12 +146449,20 @@ index dcd6df2ab..cf256d14b 100644
 -            coVerify(exactly = 1) { accountDataSource.selectAccount(zodl) }
 -        }
 -
-@@ -337 +368,3 @@ class DisconnectVMTest {
+@@ -337 +408,3 @@ class DisconnectVMTest {
 -            migrationAppHooks = mockk(relaxed = true),
 +            migrationAppHooks = mockk<MigrationAppHooks> {
 +                coEvery { removeAccount(any(), any()) } coAnswers { secondArg<suspend () -> Unit>().invoke() }
 +            },
-@@ -356,0 +390 @@ class DisconnectVMTest {
+@@ -339,0 +413,2 @@ class DisconnectVMTest {
++    private fun testRouter() = mockk<NavigationRouter>(relaxed = true) { every { origins } returns null }
++
+@@ -343 +418 @@ class DisconnectVMTest {
+-        navigationRouter: NavigationRouter = mockk(relaxed = true),
++        navigationRouter: NavigationRouter = testRouter(),
+@@ -346,0 +422 @@ class DisconnectVMTest {
++        entryId = "disconnect",
+@@ -356,0 +433 @@ class DisconnectVMTest {
 +                every { resolvedRows(any()) } returns accounts.filterNotNull()
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/donation/DonationMessageTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/donation/DonationMessageTest.kt
 new file mode 100644

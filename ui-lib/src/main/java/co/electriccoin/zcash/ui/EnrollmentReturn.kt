@@ -5,6 +5,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 
@@ -21,27 +22,41 @@ class EnrollmentReturn(private val router: NavigationRouter) {
         if (visits == null) {
             if (replace) router.replaceAll(route) else router.forward(route)
         } else if (entryId != null) {
-            deliver(entryId, visits, route, replace, owns)
+            val routes = listOf(route)
+            val command = if (replace) NavigationCommand.ReplaceAll(routes) else NavigationCommand.Forward(routes)
+            router.deliverAccountResult(entryId, visits, command, owns)
         }
     }
+}
 
-    private suspend fun deliver(
-        owner: String,
-        visits: StateFlow<NavigationOrigin?>,
-        route: Any,
-        replace: Boolean,
-        owns: () -> Boolean,
-    ) {
-        val caller = currentCoroutineContext()
-        val routes = listOf(route)
-        val command = if (replace) NavigationCommand.ReplaceAll(routes) else NavigationCommand.Forward(routes)
-        var previous: NavigationOrigin? = null
-        while (caller.isActive && owns()) {
-            val visit = visits.first { it != null && it !== previous && it.entryId == owner && it.isCurrent() }
-            val active = { caller.isActive && owns() && visits.value === visit && isCurrent() }
-            if (router.deliverFromVisit(owner, active, waitForHost = true) { command }) return
-            previous = visit
-        }
+/** A completed removal belongs to its original screen, even if the host was locked during deletion. */
+suspend fun NavigationRouter.finishAccountRemoval(entryId: String, command: NavigationCommand) {
+    val visits = origins?.enrollmentVisits
+    if (visits != null) {
+        deliverAccountResult(entryId, visits, command) { true }
+        return
+    }
+    when (command) {
+        NavigationCommand.Back -> back()
+        NavigationCommand.BackToRoot -> backToRoot()
+        is NavigationCommand.BackTo -> backTo(command.route)
+        else -> error("Expected an account return")
+    }
+}
+
+private suspend fun NavigationRouter.deliverAccountResult(
+    owner: String,
+    visits: StateFlow<NavigationOrigin?>,
+    command: NavigationCommand,
+    owns: () -> Boolean,
+) {
+    val caller = currentCoroutineContext()
+    var previous: NavigationOrigin? = null
+    while (caller.isActive && owns()) {
+        val visit = visits.filterNotNull().first { it !== previous && it.entryId == owner && it.isCurrent() }
+        val active = { caller.isActive && owns() && visits.value === visit && visit.isCurrent() }
+        if (deliverFromVisit(owner, active, waitForHost = true) { command }) return
+        previous = visit
     }
 }
 

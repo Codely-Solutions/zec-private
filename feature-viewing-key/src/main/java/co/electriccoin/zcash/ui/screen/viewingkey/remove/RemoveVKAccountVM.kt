@@ -2,7 +2,9 @@ package co.electriccoin.zcash.ui.screen.viewingkey.remove
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.finishAccountRemoval
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
@@ -34,6 +36,7 @@ import kotlin.time.Duration.Companion.milliseconds
  */
 internal class RemoveVKAccountVM(
     args: RemoveVKAccountArgs,
+    private val entryId: String,
     private val getViewOnlyAccount: GetViewOnlyAccountUseCase,
     private val removeViewOnlyAccount: RemoveViewOnlyAccountUseCase,
     private val navigateToError: NavigateToErrorUseCase,
@@ -66,7 +69,11 @@ internal class RemoveVKAccountVM(
     init {
         viewModelScope.launch {
             val account = getViewOnlyAccount(accountKeyId)
-            if (account == null) navigationRouter.back() else accountName.value = account.name
+            if (account == null) {
+                navigationRouter.finishAccountRemoval(entryId, NavigationCommand.Back)
+            } else {
+                accountName.value = account.name
+            }
         }
     }
 
@@ -93,7 +100,7 @@ internal class RemoveVKAccountVM(
                 }
                 isHidden.update { true }
                 delay(350.milliseconds)
-                navigationRouter.backTo(AccountListArgs::class)
+                navigationRouter.finishAccountRemoval(entryId, NavigationCommand.BackTo(AccountListArgs::class))
             }
     }
 

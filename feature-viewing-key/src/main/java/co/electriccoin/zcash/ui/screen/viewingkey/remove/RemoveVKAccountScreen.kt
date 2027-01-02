@@ -8,8 +8,8 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 @Composable
-internal fun RemoveVKAccountScreen(args: RemoveVKAccountArgs) {
-    val vm = koinViewModel<RemoveVKAccountVM> { parametersOf(args) }
+internal fun RemoveVKAccountScreen(args: RemoveVKAccountArgs, entryId: String) {
+    val vm = koinViewModel<RemoveVKAccountVM> { parametersOf(args, entryId) }
     val state by vm.state.collectAsStateWithLifecycle()
     RemoveVKAccountView(state)
 }

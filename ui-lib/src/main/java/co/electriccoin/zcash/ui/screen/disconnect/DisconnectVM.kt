@@ -2,7 +2,9 @@ package co.electriccoin.zcash.ui.screen.disconnect
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.finishAccountRemoval
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.component.destructive
 import co.electriccoin.zcash.ui.common.model.HWWalletAccount
@@ -42,6 +44,7 @@ import kotlinx.coroutines.launch
  */
 class DisconnectVM(
     args: DisconnectArgs,
+    private val entryId: String,
     observeSelectedWalletAccount: ObserveSelectedWalletAccountUseCase,
     getWalletAccounts: GetWalletAccountsUseCase,
     private val disconnect: DisconnectUseCase,
@@ -61,7 +64,7 @@ class DisconnectVM(
                 } else {
                     getWalletAccounts.resolvedRows(accountKeyId).first().findByKeyId(accountKeyId)
                 }
-            if (account !is HWWalletAccount) navigationRouter.back()
+            if (account !is HWWalletAccount) navigationRouter.finishAccountRemoval(entryId, NavigationCommand.Back)
         }
     }
 
@@ -209,9 +212,9 @@ class DisconnectVM(
                 return@execute
             }
             if (accountKeyId == null) {
-                navigationRouter.backToRoot()
+                navigationRouter.finishAccountRemoval(entryId, NavigationCommand.BackToRoot)
             } else {
-                navigationRouter.backTo(AccountListArgs::class)
+                navigationRouter.finishAccountRemoval(entryId, NavigationCommand.BackTo(AccountListArgs::class))
             }
         }
     }
