@@ -60,32 +60,6 @@ class NavigateToErrorUseCase(
         return true
     }
 
-    @Suppress("MagicNumber")
-    private fun isSyncError(synchronizerError: SynchronizerError): Boolean =
-        synchronizerError.cause
-            ?.getCausesAsSequence()
-            .orEmpty()
-            .any { e ->
-                when {
-                    e is ResponseException && e.code in 500..599 -> true
-
-                    e is ResponseException &&
-                        e.code == 3200 &&
-                        (500..599)
-                            .any { e.message.orEmpty().contains("$it", true) }
-                    -> true
-
-                    e is ResponseException &&
-                        e.code == 3200 &&
-                        e.message.orEmpty().contains("Tonic error: transport error", true)
-                    -> true
-
-                    e is UninitializedTorClientException -> true
-
-                    else -> false
-                }
-            }
-
     fun queueFromVisit(scope: CoroutineScope, entryId: String, permits: () -> Boolean, failure: ErrorArgs.General) {
         navigationRouter.queueFromVisit(scope, entryId, permits) {
             NavigationCommand.Forward(listOf(routeFor(failure)))
@@ -118,6 +92,32 @@ class NavigateToErrorUseCase(
             NavigationCommand.Forward(listOf(routeFor(failure)))
         }
 }
+
+@Suppress("MagicNumber")
+private fun isSyncError(synchronizerError: SynchronizerError): Boolean =
+    synchronizerError.cause
+        ?.getCausesAsSequence()
+        .orEmpty()
+        .any { e ->
+            when {
+                e is ResponseException && e.code in 500..599 -> true
+
+                e is ResponseException &&
+                    e.code == 3200 &&
+                    (500..599)
+                        .any { e.message.orEmpty().contains("$it", true) }
+                -> true
+
+                e is ResponseException &&
+                    e.code == 3200 &&
+                    e.message.orEmpty().contains("Tonic error: transport error", true)
+                -> true
+
+                e is UninitializedTorClientException -> true
+
+                else -> false
+            }
+        }
 
 sealed interface ErrorArgs {
     data class SyncError(

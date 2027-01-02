@@ -1958,7 +1958,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/ErrorEntry.kt": "2c8024a82bff871431fa1679640403afb055d3fbad887495d0096cba863f7ff5",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/ErrorState.kt": "353796717bd970bf7a3dda2993ded46bc6bde303af4efe0fe801b8e3c122a390",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/ErrorVM.kt": "5c9f9e5755da97ebe8967a60d24c30e89a1c4ed0a8e078c84a99aede7bd7c70b",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/NavigateToErrorUseCase.kt": "4cf5020a0c71efae7d46538fd2a0e1d2fd2964a1bb0f2ac2f48485c3c8814d43",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/NavigateToErrorUseCase.kt": "cf12efe9c4561314e0707e7e88bb13174299e634ebf000c61233e5421fae2045",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/SyncErrorScreen.kt": "642b8e1605b4de00d578ed6be35ab343bd0309b562fcd310a773a758eb6c603d",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/SyncErrorState.kt": "c03e30fd35212a490b733e339738db233467df50243491f2a91d7c5a72240103",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/SyncErrorVM.kt": "c09128156fc20c4efe6727f7df102fc7f6851730cf4a58fd7373810e00000c2e",
