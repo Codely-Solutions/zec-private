@@ -119,7 +119,7 @@ class SwapSupportMapper {
 
     internal fun supportButton(onClick: () -> Unit) =
         ButtonState(
-            text = stringRes(R.string.errorPage_action_contactSupport),
+            text = stringRes(R.string.reportSwap_title),
             style = ButtonStyle.TERTIARY,
             onClick = onClick
         )

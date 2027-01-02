@@ -755,7 +755,7 @@ internal class SwapDetailVMTest : SwapDetailFixture() {
             assertEquals(settlement, harness.state().status.status)
             assertEquals(type, assertNotNull(harness.state().message).type)
             assertEquals(
-                stringRes(R.string.errorPage_action_contactSupport),
+                stringRes(R.string.reportSwap_title),
                 assertNotNull(harness.state().primaryButton).text,
             )
             val refresh = assertNotNull(harness.state().refresh)

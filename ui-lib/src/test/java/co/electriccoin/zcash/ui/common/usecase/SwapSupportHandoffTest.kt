@@ -1,6 +1,10 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import android.content.Intent
+import androidx.navigation.NavBackStackEntry
+import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.screen.ExternalUrl
+import io.mockk.slot
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SwapQuoteMismatchType
@@ -100,12 +104,15 @@ class SwapSupportHandoffTest {
             coEvery { accounts.confirmSelection(tracked.account) } returns ConfirmedAccountSelection { permitted }
             val router = mockk<NavigationRouter>(relaxed = true)
             val access = AppAccessSession().apply { unlock() }
+            val copy = mockk<CopyToClipboardUseCase>(relaxed = true)
             val vm = SwapSupportVM(
-                SwapSupportArgs("test-deposit"), metadata, accounts, access, WalletWriteAccess(), router,
+                SwapSupportArgs("test-deposit"), metadata, accounts, access, WalletWriteAccess(), router, copy,
                 SendEmailUseCase(context, diagnostics, mockk(), access, mockk()),
             )
             val visit = ScreenVisit()
-            val report = vm.state("support", visit, ReportStatus.READY).reportIssueButton.onClick
+            val state = vm.state("support", visit, ReportStatus.READY)
+            assertTrue(state.message.getString(context).contains("NEAR"))
+            val report = state.reportIssueButton.onClick
             report()
             runCurrent()
             assertEquals(ReportStatus.FAILED, vm.status.value)
@@ -144,7 +151,39 @@ class SwapSupportHandoffTest {
             assertFalse(shared.hasExtra(Intent.EXTRA_EMAIL))
             assertNull(app.nextStartedActivity)
             verify(exactly = 1) { router.custom(any()) }
+            io.mockk.clearMocks(router, answers = false)
+            every { saved.provider } returns "other"
+            state.openSupport()
+            runCurrent()
+            verify(exactly = 0) { router.custom(any()) }
+            every { saved.provider } returns "near"
+            permitted = false
+            state.copyAddress()
+            runCurrent()
+            verify(exactly = 0) { copy(any()) }
+            permitted = true
+            state.copyAddress()
+            runCurrent()
+            verify(exactly = 1) { copy("test-deposit") }
+            assertNull(app.nextStartedActivity)
+            state.openSupport()
+            runCurrent()
+            val launch = slot<(NavBackStackEntry?) -> NavigationCommand?>()
+            verify(exactly = 1) { router.custom(capture(launch)) }
+            val entry = mockk<NavBackStackEntry> { every { id } returns "support" }
+            val pending = launch.captured(entry) as NavigationCommand.FromEntry
+            val command = pending.resolve(entry) as NavigationCommand.Forward
+            assertEquals(ExternalUrl("https://near.com/support"), command.routes.single())
+            access.lock()
+            assertNull(pending.resolve(entry))
+            access.unlock()
+            state.copyAddress()
+            runCurrent()
+            val fresh = vm.state("support", visit, ReportStatus.READY)
             visit.end()
+            fresh.copyAddress()
+            runCurrent()
+            verify(exactly = 1) { copy(any()) }
             report()
             runCurrent()
             coVerify(exactly = 0) { diagnostics() }

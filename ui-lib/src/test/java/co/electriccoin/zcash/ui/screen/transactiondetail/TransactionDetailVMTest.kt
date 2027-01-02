@@ -894,7 +894,7 @@ class SwapTransactionDetailVMTest : TransactionDetailFixture() {
         assertEquals(stringRes(R.string.swapAndPay_failedTitle), info.message?.title)
         assertNull(info.donationBasisZec)
         assertNull(state.errorFooter)
-        assertEquals(stringRes(R.string.errorPage_action_contactSupport), assertNotNull(info.diagnostics).text)
+        assertEquals(stringRes(R.string.reportSwap_title), assertNotNull(info.diagnostics).text)
         val refresh = assertNotNull(state.primaryButton)
         assertEquals(stringRes(R.string.private_refresh_swap), refresh.text)
         refresh.onClick()

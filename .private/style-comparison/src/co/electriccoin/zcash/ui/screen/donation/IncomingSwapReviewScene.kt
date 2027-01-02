@@ -147,13 +147,13 @@ internal fun IncomingSwapReviewScene(screen: String): Boolean {
                 infoFooter = if (canRefresh) null else stringRes(R.string.private_swap_refresh_unavailable),
                 primaryButton = ButtonState(
                     text = stringRes(
-                        if (canRefresh) R.string.errorPage_action_contactSupport
+                        if (canRefresh) R.string.reportSwap_title
                         else co.electriccoin.zcash.ui.design.R.string.disconnectHWWallet_tryAgain
                     ),
                     onClick = {}, style = ButtonStyle.SECONDARY,
                 ),
                 offlineSupport = if (outgoing || failedRefresh) ButtonState(
-                    text = stringRes(R.string.errorPage_action_contactSupport), style = ButtonStyle.TERTIARY,
+                    text = stringRes(R.string.reportSwap_title), style = ButtonStyle.TERTIARY,
                 ) else null,
                 onBack = {},
                 explorerLinks = if (withIds) listOf(

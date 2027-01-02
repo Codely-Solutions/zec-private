@@ -1,6 +1,8 @@
 package co.electriccoin.zcash.ui.screen.donation
 
 import androidx.compose.runtime.Composable
+import co.electriccoin.zcash.ui.screen.swap.detail.support.SwapSupportView
+import co.electriccoin.zcash.ui.screen.swap.detail.support.SwapSupportState
 import co.electriccoin.zcash.ui.screen.exportvk.detail.VKDetailView
 import co.electriccoin.zcash.ui.screen.exportvk.detail.VKDetailState
 import androidx.compose.foundation.layout.padding
@@ -35,6 +37,17 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
     val zec = SwapTokenAmountState(stringRes("0.01"), stringRes("$0.40"), stringRes("ZEC"), stringRes("Zcash"), imageRes(R.drawable.ic_zec_round_full), imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_shielded))
     val btc = SwapTokenAmountState(stringRes("0.000004"), stringRes("$0.39"), stringRes("BTC"), stringRes("Bitcoin"), imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_btc), imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_btc))
     when (screen) {
+        "swap-help" -> SwapSupportView(
+            SwapSupportState(
+                title = stringRes(R.string.reportSwap_title),
+                message = stringRes(R.string.reportSwap_msg),
+                reportIssueButton = ButtonState(text = stringRes(R.string.reportSwap_report), onClick = {}),
+                failed = false,
+                copyAddress = {},
+                openSupport = {},
+                onBack = onBack,
+            ),
+        )
         "viewing-account" -> VKDetailView(VKDetailState.preview.copy(onBack = onBack))
         "qr-file-check" -> CheckQrHandoff()
         "activity-filters" -> {
@@ -287,7 +300,7 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                     ),
                     info = SendSwapState(
                         diagnostics = if (conflict) {
-                            ButtonState(text = stringRes(R.string.errorPage_action_contactSupport), onClick = {})
+                            ButtonState(text = stringRes(R.string.reportSwap_title), onClick = {})
                         } else null,
                         refundWarning = if (conflict) {
                             co.electriccoin.zcash.ui.common.mapper.refundConflictMessage()

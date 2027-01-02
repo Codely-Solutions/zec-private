@@ -32,8 +32,14 @@ internal class SwapReport(
             isLoading = state == ReportStatus.PREPARING,
             onClick = { handoff.open(current, { share(current) }, dismiss) },
         )
-        return Actions(button, dismiss)
+        return Actions(button, dismiss) { action ->
+            handoff.open(current, { action(current) }, {})
+        }
     }
 
-    data class Actions(val button: ButtonState, val dismiss: () -> Unit)
+    data class Actions(
+        val button: ButtonState,
+        val dismiss: () -> Unit,
+        val runOnVisit: (suspend (() -> Boolean) -> Boolean) -> Unit,
+    )
 }
