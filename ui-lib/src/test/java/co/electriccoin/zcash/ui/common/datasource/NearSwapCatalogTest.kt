@@ -256,6 +256,29 @@ class NearSwapCatalogTest {
     }
 
     @Test
+    fun newFundingRequiresTheSameRequestedAtomicAmountAcrossModes() = runBlocking {
+        val routes = listOf(
+            Route(bitcoin, zec, SwapType.FLEX_INPUT) to SwapMode.FLEX_INPUT,
+            Route(zec, bitcoin, SwapType.EXACT_INPUT) to SwapMode.EXACT_INPUT,
+            Route(zec, bitcoin, SwapType.EXACT_OUTPUT) to SwapMode.EXACT_OUTPUT,
+        )
+        for ((route, mode) in routes) {
+            val status = statusResponse(route, ProviderSwapStatus.INCOMPLETE_DEPOSIT)
+            val original = status.quoteResponse
+            val request = original.quoteRequest
+            val equal = original.copy(quoteRequest = request.copy(amount = request.amount.setScale(2)))
+            coEvery { nearApiProvider.requestQuote(any()) } returns equal
+            assertEquals(mode, requestQuote(route, mode).mode)
+            val changed = original.copy(quoteRequest = request.copy(amount = request.amount + BigDecimal.ONE))
+            coEvery { nearApiProvider.requestQuote(any()) } returns changed
+            val error = assertFailsWith<SwapQuoteMismatchException.Rejected> { requestQuote(route, mode) }
+            assertEquals(SwapQuoteMismatchType.REQUESTED_AMOUNT, error.type)
+            coEvery { nearApiProvider.checkSwapStatus(route.deposit) } returns status.copy(quoteResponse = changed)
+            assertEquals(SwapStatus.INCOMPLETE_DEPOSIT, dataSource.checkSwapStatus(route.deposit, catalog).status)
+        }
+    }
+
+    @Test
     fun malformedMinimumBlocksNewFundingButKeepsExistingHistoryReadable() = runBlocking {
         val route = Route(bitcoin, zec, SwapType.FLEX_INPUT)
         val status = statusResponse(route, ProviderSwapStatus.INCOMPLETE_DEPOSIT)

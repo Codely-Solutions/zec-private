@@ -55358,7 +55358,7 @@ index c38424cc6..e90704f4a 100644
 +                            )
 +                        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt
-index a5bcffdcd..20b7cea9c 100644
+index a5bcffdcd..cc8538afa 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/NearSwapDataSource.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -55512,24 +55512,24 @@ index a5bcffdcd..20b7cea9c 100644
 -    // The 1Click API normalises asset IDs for routing (e.g. "nep141:btc.omft.near" →
 -    // "1cs_v1:btc:native:coin"). Try an exact match first; fall back to extracting the ticker
 -    // from the normalised "1cs_v1:<ticker>:..." format and matching by tokenTicker.
-@@ -224,4 +228 @@ class NearSwapDataSource(
+@@ -224,9 +228 @@ class NearSwapDataSource(
 -        supportedTokens.find { it.assetId == echoedId }
 -            ?: echoedId.split(":").getOrNull(1)?.let { ticker ->
 -                supportedTokens.find { it.tokenTicker.equals(ticker, ignoreCase = true) }
 -            }
-+        co.electriccoin.zcash.ui.common.model.near.resolveNearAsset(supportedTokens, echoedId)
-@@ -229,4 +230 @@ class NearSwapDataSource(
+-
 -    private suspend fun getDepositAddress(response: QuoteResponseDto, originAsset: SwapAsset): SwapAddress {
 -        val address = response.quote.depositAddress
 -        return if (originAsset.isZCashAsset) getZcashSwapAddress(address) else DynamicSwapAddress(address)
 -    }
-+    private data class Addresses(val deposit: SwapAddress, val destination: SwapAddress, val refund: SwapAddress)
-@@ -234,8 +232,28 @@ class NearSwapDataSource(
++        co.electriccoin.zcash.ui.common.model.near.resolveNearAsset(supportedTokens, echoedId)
+@@ -234,4 +230 @@ class NearSwapDataSource(
 -    private suspend fun getDestinationAddress(response: QuoteResponseDto, originAsset: SwapAsset): SwapAddress {
 -        val address = response.quoteRequest.recipient
 -        return if (originAsset.isZCashAsset) DynamicSwapAddress(address) else getZcashSwapAddress(address)
 -    }
--
++    private data class Addresses(val deposit: SwapAddress, val destination: SwapAddress, val refund: SwapAddress)
+@@ -239,3 +232,28 @@ class NearSwapDataSource(
 -    private suspend fun getRefundAddress(response: QuoteResponseDto, originAsset: SwapAsset): SwapAddress {
 -        val address = response.quoteRequest.refundTo
 -        return if (originAsset.isZCashAsset) getZcashSwapAddress(address) else DynamicSwapAddress(address)
@@ -55575,7 +55575,7 @@ index a5bcffdcd..20b7cea9c 100644
 +            } else {
 +                ZcashShieldedSwapAddress(address)
 +            }
-@@ -256,2 +281,28 @@ class NearSwapDataSource(
+@@ -256,2 +281,34 @@ class NearSwapDataSource(
 -const val AFFILIATE_FEE_BPS = 67
 -const val AFFILIATE_ADDRESS = "d78abd5477432c9d9c5e32c4a1a0056cd7b8be6580d3c49e1f97185b786592db"
 +private fun QuoteResponseDto.requireExternalDeposit(origin: SwapAsset) {
@@ -55592,6 +55592,12 @@ index a5bcffdcd..20b7cea9c 100644
 +// Only new funding is gated. Existing deposits must remain visible even when terms change.
 +private fun QuoteResponseDto.requireFundingTerms(request: QuoteRequest) {
 +    val echo = quoteRequest
++    if (echo.amount.compareTo(request.amount) != 0) {
++        throw SwapQuoteMismatchException.Rejected(
++            type = SwapQuoteMismatchType.REQUESTED_AMOUNT,
++            message = "Swap provider returned a different requested amount"
++        )
++    }
 +    val unsupportedDeposit = quote.depositMemo != null ||
 +        (echo.depositMode != null && echo.depositMode != "SIMPLE")
 +    // Older responses omit chain types. Reject a supplied value that changes a route.
@@ -55606,9 +55612,9 @@ index a5bcffdcd..20b7cea9c 100644
 +        )
 +    }
 +}
-@@ -261,0 +313 @@ internal const val NEAR_SWAP_PROVIDER = "near"
+@@ -261,0 +319 @@ internal const val NEAR_SWAP_PROVIDER = "near"
 +private val WALLET_WAIT = 2.minutes
-@@ -262,0 +315,4 @@ private const val QUOTE_WAITING_TIME = 3000
+@@ -262,0 +321,4 @@ private const val QUOTE_WAITING_TIME = 3000
 +
 +// Extract only a positive integer in atomic units. Never render free-form service text.
 +private val bridgeMinimum =
@@ -122637,10 +122643,10 @@ index 6cb0997ff..a3357ffbe 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapCatalogTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapCatalogTest.kt
 new file mode 100644
-index 000000000..f64a33f71
+index 000000000..01f938585
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/NearSwapCatalogTest.kt
-@@ -0,0 +1,479 @@
+@@ -0,0 +1,502 @@
 +package co.electriccoin.zcash.ui.common.datasource
 +
 +import cash.z.ecc.android.sdk.Synchronizer
@@ -122895,6 +122901,29 @@ index 000000000..f64a33f71
 +                val error = assertFailsWith<SwapQuoteMismatchException.Rejected> { requestQuote(route, mode) }
 +                assertEquals(SwapQuoteMismatchType.OUTPUT_AMOUNT, error.type)
 +            }
++        }
++    }
++
++    @Test
++    fun newFundingRequiresTheSameRequestedAtomicAmountAcrossModes() = runBlocking {
++        val routes = listOf(
++            Route(bitcoin, zec, SwapType.FLEX_INPUT) to SwapMode.FLEX_INPUT,
++            Route(zec, bitcoin, SwapType.EXACT_INPUT) to SwapMode.EXACT_INPUT,
++            Route(zec, bitcoin, SwapType.EXACT_OUTPUT) to SwapMode.EXACT_OUTPUT,
++        )
++        for ((route, mode) in routes) {
++            val status = statusResponse(route, ProviderSwapStatus.INCOMPLETE_DEPOSIT)
++            val original = status.quoteResponse
++            val request = original.quoteRequest
++            val equal = original.copy(quoteRequest = request.copy(amount = request.amount.setScale(2)))
++            coEvery { nearApiProvider.requestQuote(any()) } returns equal
++            assertEquals(mode, requestQuote(route, mode).mode)
++            val changed = original.copy(quoteRequest = request.copy(amount = request.amount + BigDecimal.ONE))
++            coEvery { nearApiProvider.requestQuote(any()) } returns changed
++            val error = assertFailsWith<SwapQuoteMismatchException.Rejected> { requestQuote(route, mode) }
++            assertEquals(SwapQuoteMismatchType.REQUESTED_AMOUNT, error.type)
++            coEvery { nearApiProvider.checkSwapStatus(route.deposit) } returns status.copy(quoteResponse = changed)
++            assertEquals(SwapStatus.INCOMPLETE_DEPOSIT, dataSource.checkSwapStatus(route.deposit, catalog).status)
 +        }
 +    }
 +

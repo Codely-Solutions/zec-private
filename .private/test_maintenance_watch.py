@@ -70,6 +70,42 @@ class MaintenanceWatchTest(unittest.TestCase):
                 else:
                     gh.assert_called_once()
 
+    def test_retry_push_after_failed_delivery_then_stay_quiet(self):
+        env = dict(GITHUB_REPOSITORY='owner/example', GITHUB_RUN_ID='92', MAKE_ISSUE='true',
+                   NTFY_URL='https://example.invalid/topic', DISCOVERY_JOB='maintenance')
+        script = str(Path(__file__).with_name('notify.py'))
+        issues = []
+
+        def github(cmd, **kwargs):
+            if cmd[1:3] == ['issue', 'create']:
+                issues.append(dict(number=3, title=cmd[cmd.index('--title')+1],
+                                   user={'login': 'github-actions[bot]', 'type': 'Bot'}))
+                return b''
+            if 'PATCH' in cmd:
+                self.assertIn('repos/owner/example/issues/3', cmd)
+                issues[0]['title'] = next(part[6:] for part in cmd if part.startswith('title='))
+                return b''
+            self.assertIn('api', cmd)
+            return json.dumps([issues])
+
+        with (patch.object(os, 'environ', env), patch('subprocess.check_output', side_effect=github),
+              patch('urllib.request.urlopen') as push, patch('builtins.print')):
+            push.return_value.__enter__.return_value.status = 503
+            with self.assertRaisesRegex(SystemExit, 'notification failed'):
+                runpy.run_path(script)
+            self.assertEqual(len(issues), 1)
+            push.return_value.__enter__.return_value.status = 200
+            for run in ('93', '94'):
+                os.environ['GITHUB_RUN_ID'] = run
+                try:
+                    runpy.run_path(script)
+                except SystemExit as stop:
+                    self.assertEqual(stop.code, 0)
+            self.assertEqual(push.call_count, 2)
+            self.assertIn(b'/actions/runs/93', push.call_args.args[0].data)
+            self.assertEqual(len(issues), 1)
+            self.assertEqual(issues[0]['title'], 'ZEC Private maintenance check failed')
+
     def test_proposal_watch_uses_the_default_branch_without_pr_code_or_artifacts(self):
         workflows = Path(__file__).resolve().parents[1] / '.github/workflows'
         watch = (workflows / 'maintenance-watch.yml').read_text()

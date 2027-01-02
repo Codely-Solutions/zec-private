@@ -17,28 +17,52 @@ else:
     message = sys.argv[1]
 repo=os.environ['GITHUB_REPOSITORY']
 link=f'https://github.com/{repo}/actions/runs/{os.environ["GITHUB_RUN_ID"]}'
-if os.environ.get('MAKE_ISSUE')=='true':
+make_issue = os.environ.get('MAKE_ISSUE') == 'true'
+pending = title + ' (push pending)'
+existing = None
+if make_issue:
     found = subprocess.check_output([
         'gh', 'api', f'repos/{repo}/issues?creator=github-actions%5Bbot%5D&state=open&per_page=100',
         '--paginate', '--slurp'], text=True, encoding='utf-8', timeout=45)
-    existing = next((item['number'] for page in json.loads(found) for item in page
-                     if 'pull_request' not in item and item['title'] == title
-                     and item['user']['login'] == 'github-actions[bot]' and item['user']['type'] == 'Bot'), None)
-    if existing is None:
-        subprocess.check_output(['gh', 'issue', 'create', '--repo', repo, '--title', title,
-                                 '--body', message + '\n\nWorkflow evidence: ' + link], timeout=45)
-    elif job:
+    issues = {item['title']: item['number'] for page in json.loads(found) for item in page
+              if item['title'] in (title, pending) and 'pull_request' not in item
+              and (item.get('user') or {}).get('login') == 'github-actions[bot]'
+              and item['user']['type'] == 'Bot'}
+    existing = issues.get(title)
+    if job and existing is not None:
         print(f'{message} Already tracked in #{existing}. Current run: {link}')
         sys.exit(0)
-url=os.environ.get('NTFY_URL','').strip()
+    if job:
+        existing = issues.get(pending)
+
+
+def open_issue(subject):
+    subprocess.check_output(['gh', 'issue', 'create', '--repo', repo, '--title', subject,
+                             '--body', message + '\n\nWorkflow evidence: ' + link], timeout=45)
+
+
+url = os.environ.get('NTFY_URL', '').strip()
+if make_issue and not job and existing is None:
+    open_issue(title)
 if url:
-    request=urllib.request.Request(url,data=(message+' '+link).encode(),headers={'Title':'ZEC Private','Priority':'default'},method='POST')
     # Suppress exceptions containing the secret topic URL.
     try:
-        with urllib.request.urlopen(request,timeout=20) as response:
-            if response.status!=200: raise RuntimeError('notification rejected')
+        request = urllib.request.Request(url, data=(message+' '+link).encode(),
+                                         headers={'Title':'ZEC Private','Priority':'default'}, method='POST')
+        with urllib.request.urlopen(request, timeout=20) as response:
+            if response.status != 200:
+                raise RuntimeError('notification rejected')
     except Exception as error:
-        raise SystemExit('ntfy notification failed: '+type(error).__name__)
+        if make_issue and job and existing is None:
+            open_issue(pending)
+        raise SystemExit('ntfy notification failed: '+type(error).__name__) from None
     print('Push notification accepted by ntfy; phone delivery requires subscription.')
 else:
     print('ntfy is not configured; use GitHub workflow and issue notifications.')
+
+if make_issue and job:
+    if existing is None:
+        open_issue(title)
+    elif url:
+        subprocess.check_output(['gh', 'api', '--method', 'PATCH', f'repos/{repo}/issues/{existing}',
+                                 '-f', 'title=' + title], timeout=45)

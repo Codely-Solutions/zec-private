@@ -292,6 +292,12 @@ private fun QuoteResponseDto.requireExternalDeposit(origin: SwapAsset) {
 // Only new funding is gated. Existing deposits must remain visible even when terms change.
 private fun QuoteResponseDto.requireFundingTerms(request: QuoteRequest) {
     val echo = quoteRequest
+    if (echo.amount.compareTo(request.amount) != 0) {
+        throw SwapQuoteMismatchException.Rejected(
+            type = SwapQuoteMismatchType.REQUESTED_AMOUNT,
+            message = "Swap provider returned a different requested amount"
+        )
+    }
     val unsupportedDeposit = quote.depositMemo != null ||
         (echo.depositMode != null && echo.depositMode != "SIMPLE")
     // Older responses omit chain types. Reject a supplied value that changes a route.
