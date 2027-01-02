@@ -162,7 +162,7 @@ class FixtureDownloadTests(unittest.TestCase):
                 self.assertEqual(pending_pair(metadata, root), '')
 
     def test_hosted_binding_record_refuses_replacement_and_downgrade(self):
-        from hosted_fixture import REGISTRY, record
+        from hosted_fixture import REGISTRY, prepare, record
 
         apk = 'a'*64
         core = dict(build_source_sha='b'*40, candidate_version_code=22,
@@ -176,13 +176,22 @@ class FixtureDownloadTests(unittest.TestCase):
             (root/'.private').mkdir()
             selected = root/'.private/hosted-fixture.json'
             selected.write_text('{"version_code":21}')
-            with patch('hosted_fixture.recorded_pair', return_value=({'apk_sha256': apk}, core)), \
+            with patch('hosted_fixture.recorded_pair', return_value=({'apk_sha256': apk, 'versionCode': 22}, core)), \
                     patch('hosted_fixture.Metadata.api', return_value={
-                        'tag_name': binding['release'],
-                        'assets': [{'name': 'zec-private-latest.apk', 'digest': 'sha256:'+apk}]}):
+                        'tag_name': binding['release'], 'draft': False,
+                        'assets': [{'name': 'zec-private-latest.apk', 'digest': 'sha256:'+apk}]}) as api:
                 from release_metadata import Metadata
 
                 metadata = Metadata()
+                line = 'Android versionCode: 22'
+                for body in (None, line + '0', line + '\n' + line):
+                    api.return_value['body'] = body
+                    with self.subTest(body=body, step='prepare'), self.assertRaisesRegex(ValueError, 'versionCode'):
+                        prepare(binding['release'], root/'download', root/'pair', metadata)
+                    with self.subTest(body=body, step='record'), self.assertRaisesRegex(ValueError, 'versionCode'):
+                        record(binding, metadata, root)
+                    self.assertEqual(json.loads(selected.read_text()), {'version_code': 21})
+                api.return_value['body'] = 'Notes\r' + line + '\r'
                 self.assertTrue(record(binding, metadata, root))
                 self.assertEqual(binding, json.loads(selected.read_text()))
                 self.assertFalse(record(binding, metadata, root))
