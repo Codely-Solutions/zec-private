@@ -140,12 +140,6 @@ class MigrationReviewVM(
     @Volatile
     private var rateReferenceTip: Long? = null
 
-    private fun secondsBetween(
-        fromHeight: Long,
-        toHeight: Long,
-        rateHeight: Long = rateReferenceTip ?: fromHeight,
-    ): Long = estimatedSecondsBetweenHeights(fromHeight, toHeight, secondsPerBlock, nu7ActivationHeight, rateHeight)
-
     private val proposeLce = mutableLce<ReviewProposal>()
     private val confirmLce = mutableLce<Unit>()
     @Volatile private var visit: Any? = null
@@ -668,10 +662,12 @@ class MigrationReviewVM(
         }
     }
 
-    // A retained plan may be several blocks older than the review the signer just opened.
+    // Even a fresh proposal can use an anchor older than the current tip.
     private fun remainingSeconds(anchor: Long, target: Long): Long {
-        val start = if (resuming != null) rateReferenceTip ?: anchor else anchor
-        return secondsBetween(start, target).coerceAtLeast(0L)
+        val rateHeight = rateReferenceTip ?: anchor
+        return estimatedSecondsBetweenHeights(
+            maxOf(anchor, rateHeight), target, secondsPerBlock, nu7ActivationHeight, rateHeight
+        ).coerceAtLeast(0L)
     }
 
     private fun scheduledLabel(t: TransferProposal): StringResource {

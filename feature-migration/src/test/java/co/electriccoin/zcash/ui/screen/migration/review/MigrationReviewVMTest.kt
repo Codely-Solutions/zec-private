@@ -843,10 +843,8 @@ private suspend fun TestScope.verifyRecovery(
         if (changeAmount) amount++
         val review = assertNotNull(vm.state.value.content)
         assertEquals(complete, review.alreadySigned)
-        if (!fresh) {
-            assertEquals(stringRes(DesignR.string.migrationTimeline_ready), review.transfers.single().scheduledLabel)
-            assertEquals(stringRes(formatMigrationDuration(0L)), review.estimatedDuration)
-        }
+        assertEquals(stringRes(DesignR.string.migrationTimeline_ready), review.transfers.single().scheduledLabel)
+        assertEquals(stringRes(formatMigrationDuration(0L)), review.estimatedDuration)
         review.onConfirm()
         advanceUntilIdle()
     }

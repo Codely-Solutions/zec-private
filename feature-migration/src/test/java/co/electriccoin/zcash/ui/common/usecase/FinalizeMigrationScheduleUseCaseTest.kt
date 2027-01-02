@@ -85,6 +85,21 @@ class FinalizeMigrationScheduleUseCaseTest {
         }
 
     @Test
+    fun firstWakeOnlyWaitsForBlocksStillAheadAtSigning() = runTest {
+        val cases = listOf(205L to 0L, 180L to 20L, 90L to 100L, 0L to 100L, -1L to 100L)
+        for ((tip, remaining) in cases) {
+            val scheduler = mockk<MigrationScheduler>(relaxed = true)
+            val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
+                coEvery { estimatedChainTip() } returns tip
+                coEvery { estimatedSecondsPerBlock() } returns 75L
+                every { nu7ActivationHeight } returns null
+            }
+            useCase(scheduler).arm(sdk)
+            coVerify(exactly = 1) { scheduler.scheduleAndAwait("owner", (remaining * 75L).seconds) }
+        }
+    }
+
+    @Test
     fun refusedAnchorRestartKeepsCommittedPlanRetryable() = runTest {
         val engine = mockEngine(restarted = false)
         val scheduler = mockk<MigrationScheduler>(relaxed = true)

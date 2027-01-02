@@ -59,39 +59,24 @@ class FinalizeMigrationScheduleUseCase(
         requireAnchorEngine(engine)
         check(engine.restartSyncSession()) { "The migration wallet connection did not restart" }
         migrationLog("FinalizeMigrationSchedule: restarted the sync session for anchor retention.")
-        // The measured block rate keeps the first worker near the scheduled height.
         val secondsPerBlock = sdk.estimatedSecondsPerBlock()
-        val tipHeight =
-            sched.transfers.minOfOrNull { it.anchorHeight }
-                ?: (sched.preparations.minOfOrNull { it.broadcastHeight } ?: 0L)
+        val anchor = sched.transfers.minOfOrNull { it.anchorHeight }
+            ?: (sched.preparations.minOfOrNull { it.broadcastHeight } ?: 0L)
+        val rateHeight = rateReferenceHeight(sdk.estimatedChainTip(), anchor)
         val delay = delayUntilFirstStep(
             sched = sched,
             secondsPerBlock = secondsPerBlock,
-            tipHeight = tipHeight,
+            tipHeight = maxOf(anchor, rateHeight),
             nu7ActivationHeight = sdk.nu7ActivationHeight,
-            rateHeight = rateReferenceHeight(sdk.estimatedChainTip(), tipHeight),
+            rateHeight = rateHeight,
         )
         check(ownsPlan()) { "The migration wallet changed" }
         requireAnchorEngine(engine)
         migrationScheduler.scheduleAndAwait(accountKeyId, delay)
     }
 
-    // The first step (preparation or transfer) is never "ready now" (same anchor/proposal round
-    // trip as any other step, per proposeMigrationTransfers()) — the very first WorkManager job
-    // must wait for it just like every job scheduled after it, not fire immediately.
-    //
-    // broadcastHeight/nextExecutableAfterHeight/anchorHeight/expiryHeight are block heights, not
-    // timestamps — see estimatedSecondsBetweenHeights for why they must never be used directly as
-    // (or against) epoch seconds (this previously made every transfer look ~56 years overdue on a
-    // live device).
-    //
-    // [tipHeight] is the commit-tip baseline (= the min anchorHeight across transfers, which the
-    // SDK always draws from the same committed chain tip). Preparations and transfers share this
-    // one origin, so the delay to a preparation's broadcastHeight and the delay to a transfer's
-    // nextExecutableAfterHeight are comparable block-count deltas from the same point.
-    //
-    // [rateHeight] is the height [secondsPerBlock] was measured at: the estimated chain tip, which is above
-    // [tipHeight] (the commit anchor) by up to a bucket. See rateReferenceHeight.
+    // Signing may outlast the scheduled height. Wake the worker to check readiness once due.
+    // A missing or lagging tip must not add a wait for blocks already covered by the plan.
     internal fun delayUntilFirstStep(
         sched: MigrationSchedule,
         secondsPerBlock: Long,
