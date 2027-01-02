@@ -157,7 +157,7 @@ class MigrationScheduledVMTest {
         }
         val vm = vm(getSelectedWalletAccount = selected, navigationRouter = router)
         advanceUntilIdle()
-        assertNotNull(vm.visibleFailure.first()).onDismiss()
+        assertNotNull(vm.failures.visible.first()).onDismiss()
         assertEquals(1, router.exits)
     }
 
@@ -305,20 +305,20 @@ class MigrationScheduledVMTest {
         val router = FakeNavigationRouter().apply { deliver = false }
         val screen = vm(getSelectedWalletAccount = selected, navigationRouter = router)
         advanceUntilIdle()
-        val missed = assertNotNull(screen.visibleFailure.first())
+        val missed = assertNotNull(screen.failures.visible.first())
         missed.onDismiss()
         missed.onRetry?.invoke()
         advanceUntilIdle()
         assertTrue(screen.isFinalizing.value)
         assertNotNull(screen.failureSheet.value)
-        screen.setVisit(null)
-        screen.setVisit("schedule")
+        screen.failures.setVisit(null)
+        screen.failures.setVisit("schedule")
         router.deliver = true
         missed.onDismiss()
         missed.onRetry?.invoke()
         assertEquals(0, router.exits)
         coVerify(exactly = 1) { selected() }
-        assertNotNull(screen.visibleFailure.first()).onDismiss()
+        assertNotNull(screen.failures.visible.first()).onDismiss()
         assertEquals(1, router.exits)
         assertNull(screen.failureSheet.value)
     }
@@ -487,7 +487,7 @@ class MigrationScheduledVMTest {
 
             advanceUntilIdle()
 
-            val failure = assertNotNull(vm.visibleFailure.first())
+            val failure = assertNotNull(vm.failures.visible.first())
             failure.onDismiss()
             failure.onRetry?.invoke()
             advanceUntilIdle()
@@ -538,7 +538,7 @@ class MigrationScheduledVMTest {
         pendingKeystonePczts = pendingKeystonePczts,
         finalizeMigrationSchedule = finalizeMigrationSchedule,
         isMigrationTorEnabledStorageProvider = isMigrationTorEnabledStorageProvider,
-    ).also { it.setVisit("schedule") }
+    ).also { it.failures.setVisit("schedule") }
 
     private fun stepsAwaitingSignature(
         id: Long,

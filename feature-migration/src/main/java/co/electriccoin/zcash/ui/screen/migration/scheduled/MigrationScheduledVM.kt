@@ -79,24 +79,7 @@ class MigrationScheduledVM(
     // Defaults true so the snapshot flow below never races the init{} check below it.
     val isFinalizing = MutableStateFlow(true)
     internal val failureSheet = MutableStateFlow<MigrationTransferFailureState?>(null)
-    private class Visit(val id: String) {
-        var leaving = false
-    }
-
-    private val visits = MutableStateFlow<Visit?>(null)
-
-    internal fun setVisit(entryId: String?) {
-        visits.value = entryId?.let(::Visit)
-    }
-
-    internal val visibleFailure = combine(visits, failureSheet) { visit, failure ->
-        if (visit == null || failure == null) return@combine null
-        fun current() = visits.value === visit && failureSheet.value === failure && !visit.leaving
-        failure.copy(
-            onRetry = failure.onRetry?.let { retry -> { if (current()) retry() } },
-            onDismiss = { if (current()) failure.onDismiss() },
-        )
-    }
+    internal val failures = ScheduleFailureVisits(failureSheet, navigationRouter, viewModelScope)
 
     init {
         viewModelScope.launch { finalizeIfPendingKeystoneBatch() }
@@ -257,20 +240,9 @@ class MigrationScheduledVM(
                     }
                 }
             },
-            onDismiss = { dismissFailure(failure) },
+            onDismiss = { failures.dismiss(failure) },
         )
         failureSheet.value = failure
-    }
-
-    // Keep the only exit visible until the navigator accepts it for this visit.
-    private fun dismissFailure(failure: MigrationTransferFailureState) {
-        val visit = visits.value ?: return
-        if (visit.leaving || failureSheet.value !== failure) return
-        visit.leaving = true
-        val delivery = navigationRouter.queueFromVisit(viewModelScope, visit.id, { visits.value === visit }) {
-            if (failureSheet.compareAndSet(failure, null)) NavigationCommand.BackToRoot else null
-        }
-        delivery.invokeOnCompletion { visit.leaving = false }
     }
 
     private data class BatchResult(val result: TransferResult?)
@@ -340,3 +312,39 @@ private fun MigrationTransferState.needsSignature(): Boolean =
         }
         else -> error("Reviewed migration step cannot be reconciled")
     }
+
+internal class ScheduleFailureVisits(
+    private val failureSheet: MutableStateFlow<MigrationTransferFailureState?>,
+    private val navigationRouter: NavigationRouter,
+    private val scope: kotlinx.coroutines.CoroutineScope,
+) {
+    private class Visit(val id: String) {
+        var leaving = false
+    }
+
+    private val visits = MutableStateFlow<Visit?>(null)
+
+    fun setVisit(entryId: String?) {
+        visits.value = entryId?.let(::Visit)
+    }
+
+    val visible = combine(visits, failureSheet) { visit, failure ->
+        if (visit == null || failure == null) return@combine null
+        fun current() = visits.value === visit && failureSheet.value === failure && !visit.leaving
+        failure.copy(
+            onRetry = failure.onRetry?.let { retry -> { if (current()) retry() } },
+            onDismiss = { if (current()) failure.onDismiss() },
+        )
+    }
+
+    // Keep the only exit visible until the navigator accepts it for this visit.
+    fun dismiss(failure: MigrationTransferFailureState) {
+        val visit = visits.value ?: return
+        if (visit.leaving || failureSheet.value !== failure) return
+        visit.leaving = true
+        val delivery = navigationRouter.queueFromVisit(scope, visit.id, { visits.value === visit }) {
+            if (failureSheet.compareAndSet(failure, null)) NavigationCommand.BackToRoot else null
+        }
+        delivery.invokeOnCompletion { visit.leaving = false }
+    }
+}

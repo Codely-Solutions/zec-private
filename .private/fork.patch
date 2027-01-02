@@ -12643,7 +12643,7 @@ index 000000000..1416e7ccc
 +    return paid
 +}
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledState.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledState.kt
-index d80cbcdb3..21f02da2c 100644
+index d80cbcdb3..cf370bd8d 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledState.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledState.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.migration.scheduled
@@ -12654,16 +12654,16 @@ index d80cbcdb3..21f02da2c 100644
 @@ -61 +62,6 @@ fun MigrationScheduledScreen() {
 -    val failureSheet by vm.failureSheet.collectAsStateWithLifecycle()
 +    androidx.lifecycle.compose.LifecycleResumeEffect(vm, entryId) {
-+        vm.setVisit(entryId)
-+        onPauseOrDispose { vm.setVisit(null) }
++        vm.failures.setVisit(entryId)
++        onPauseOrDispose { vm.failures.setVisit(null) }
 +    }
-+    val failureSheet by vm.visibleFailure.collectAsStateWithLifecycle(initialValue = null)
++    val failureSheet by vm.failures.visible.collectAsStateWithLifecycle(initialValue = null)
 +    BackHandler { vm.onSystemBack() }
 @@ -70 +76 @@ fun MigrationScheduledScreen() {
 -    MigrationFailureBottomSheet(failureSheet)
 +    MigrationFailureBottomSheet(failureSheet, confirmDismissal = true)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVM.kt
-index c53b8b4a0..7dcb3b8d6 100644
+index c53b8b4a0..5520dbd7c 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVM.kt
 @@ -4,0 +5,3 @@ import androidx.lifecycle.viewModelScope
@@ -12713,31 +12713,14 @@ index c53b8b4a0..7dcb3b8d6 100644
 +    private var origin: MigrationWriteOwner? = null
 +    private var originalPlan: MigrationSchedule? = null
 +    private var originalBatch: PendingKeystoneMigrationPczts? = null
-@@ -62 +81,19 @@ class MigrationScheduledVM(
+@@ -62 +81,2 @@ class MigrationScheduledVM(
 -    val failureSheet = MutableStateFlow<MigrationTransferFailureState?>(null)
 +    internal val failureSheet = MutableStateFlow<MigrationTransferFailureState?>(null)
-+    private class Visit(val id: String) {
-+        var leaving = false
-+    }
-+
-+    private val visits = MutableStateFlow<Visit?>(null)
-+
-+    internal fun setVisit(entryId: String?) {
-+        visits.value = entryId?.let(::Visit)
-+    }
-+
-+    internal val visibleFailure = combine(visits, failureSheet) { visit, failure ->
-+        if (visit == null || failure == null) return@combine null
-+        fun current() = visits.value === visit && failureSheet.value === failure && !visit.leaving
-+        failure.copy(
-+            onRetry = failure.onRetry?.let { retry -> { if (current()) retry() } },
-+            onDismiss = { if (current()) failure.onDismiss() },
-+        )
-+    }
-@@ -69 +106 @@ class MigrationScheduledVM(
++    internal val failures = ScheduleFailureVisits(failureSheet, navigationRouter, viewModelScope)
+@@ -69 +89 @@ class MigrationScheduledVM(
 -            loadLce.execute { getMigrationSnapshot() }
 +            loadLce.execute { readSummary() }
-@@ -72,0 +110,16 @@ class MigrationScheduledVM(
+@@ -72,0 +93,16 @@ class MigrationScheduledVM(
 +    private suspend fun readSummary(): LiveMigrationSnapshot {
 +        val owner = checkNotNull(origin)
 +        check(migrationWrites.currentAccount(owner) != null)
@@ -12754,7 +12737,7 @@ index c53b8b4a0..7dcb3b8d6 100644
 +    }
 +
 +    @Suppress("TooGenericExceptionCaught") // SDK finalization failures are retryable while the caller is active.
-@@ -75,6 +128,14 @@ class MigrationScheduledVM(
+@@ -75,6 +111,14 @@ class MigrationScheduledVM(
 -            val accountKeyId = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
 -            val sched = pendingSchedule.get(accountKeyId)
 -            val pending = pendingKeystonePczts.get(accountKeyId)
@@ -12775,7 +12758,7 @@ index c53b8b4a0..7dcb3b8d6 100644
 +            val schedule = originalPlan
 +            val pending = originalBatch
 +            if (schedule == null || pending == null) {
-@@ -84,28 +145,3 @@ class MigrationScheduledVM(
+@@ -84,28 +128,3 @@ class MigrationScheduledVM(
 -            val sdk = getOrchardMigrationSdk()
 -            val splitSignedPczt = pending.accumulatedSplitSigned
 -            if (splitSignedPczt != null) {
@@ -12807,7 +12790,7 @@ index c53b8b4a0..7dcb3b8d6 100644
 +            if (!ownsBatch(owner, schedule, pending)) {
 +                showExpired()
 +                return
-@@ -113,25 +149,13 @@ class MigrationScheduledVM(
+@@ -113,25 +132,13 @@ class MigrationScheduledVM(
 -            // Kind-agnostic per-id signature application — extra PREPARATIONS of the note-split
 -            // tree go through the same call as the transfers.
 -            sdk.storeSignedSchedulePczts(
@@ -12846,7 +12829,7 @@ index c53b8b4a0..7dcb3b8d6 100644
 +            showExpired()
 +        } catch (e: Exception) {
 +            currentCoroutineContext().ensureActive()
-@@ -144,11 +168,2 @@ class MigrationScheduledVM(
+@@ -144,11 +151,52 @@ class MigrationScheduledVM(
 -            migrationLog("MigrationScheduled: finalizeIfPendingKeystoneBatch failed: $e")
 -            failureSheet.update {
 -                MigrationTransferFailureState(
@@ -12860,7 +12843,9 @@ index c53b8b4a0..7dcb3b8d6 100644
 -            }
 +            migrationLog("MigrationScheduled: finalization failed (${e.javaClass.simpleName})")
 +            showFinalizationError(stringRes(DesignR.string.migrationScheduled_finalizeErrorMessage))
-@@ -157,0 +173,105 @@ class MigrationScheduledVM(
++        }
++    }
++
 +    private fun ownsBatch(
 +        owner: MigrationWriteOwner,
 +        schedule: MigrationSchedule,
@@ -12908,7 +12893,7 @@ index c53b8b4a0..7dcb3b8d6 100644
 +            isFinalizing.value = false
 +        } else {
 +            showExpired()
-+        }
+@@ -155,0 +204,42 @@ class MigrationScheduledVM(
 +        return BatchResult(null)
 +    }
 +
@@ -12948,28 +12933,16 @@ index c53b8b4a0..7dcb3b8d6 100644
 +                    }
 +                }
 +            },
-+            onDismiss = { dismissFailure(failure) },
++            onDismiss = { failures.dismiss(failure) },
 +        )
 +        failureSheet.value = failure
-+    }
-+
-+    // Keep the only exit visible until the navigator accepts it for this visit.
-+    private fun dismissFailure(failure: MigrationTransferFailureState) {
-+        val visit = visits.value ?: return
-+        if (visit.leaving || failureSheet.value !== failure) return
-+        visit.leaving = true
-+        val delivery = navigationRouter.queueFromVisit(viewModelScope, visit.id, { visits.value === visit }) {
-+            if (failureSheet.compareAndSet(failure, null)) NavigationCommand.BackToRoot else null
-+        }
-+        delivery.invokeOnCompletion { visit.leaving = false }
-+    }
-+
+@@ -157,0 +248,2 @@ class MigrationScheduledVM(
 +    private data class BatchResult(val result: TransferResult?)
 +
-@@ -162,2 +281,0 @@ class MigrationScheduledVM(
+@@ -162,2 +253,0 @@ class MigrationScheduledVM(
 -                // Transient null (still loading, or SDK not resolved yet) keeps the LCE loading
 -                // instead of rendering zeroed stats (review L3).
-@@ -187 +305,13 @@ class MigrationScheduledVM(
+@@ -187 +277,13 @@ class MigrationScheduledVM(
 -            }.withLce(loadLce, errorStateMapper::mapToState)
 +            }.withLce(loadLce) { error ->
 +                val unsigned = error.cause is SignatureRequired
@@ -12984,19 +12957,19 @@ index c53b8b4a0..7dcb3b8d6 100644
 +                    recoveryAccess = { access.capture() != null },
 +                )
 +            }
-@@ -189,0 +320,4 @@ class MigrationScheduledVM(
+@@ -189,0 +292,4 @@ class MigrationScheduledVM(
 +    internal fun onSystemBack() {
 +        if (!isFinalizing.value && failureSheet.value == null) onDone()
 +    }
 +
-@@ -190,0 +325,6 @@ class MigrationScheduledVM(
+@@ -190,0 +297,53 @@ class MigrationScheduledVM(
 +
 +    private class SignatureRequired : IllegalStateException()
 +
 +    private companion object {
 +        val SUMMARY_WAIT = 10.seconds
 +    }
-@@ -191,0 +332,11 @@ class MigrationScheduledVM(
++}
 +
 +private fun MigrationTransferState.needsSignature(): Boolean =
 +    when (blocker) {
@@ -13007,6 +12980,41 @@ index c53b8b4a0..7dcb3b8d6 100644
 +            false
 +        }
 +        else -> error("Reviewed migration step cannot be reconciled")
++    }
++
++internal class ScheduleFailureVisits(
++    private val failureSheet: MutableStateFlow<MigrationTransferFailureState?>,
++    private val navigationRouter: NavigationRouter,
++    private val scope: kotlinx.coroutines.CoroutineScope,
++) {
++    private class Visit(val id: String) {
++        var leaving = false
++    }
++
++    private val visits = MutableStateFlow<Visit?>(null)
++
++    fun setVisit(entryId: String?) {
++        visits.value = entryId?.let(::Visit)
++    }
++
++    val visible = combine(visits, failureSheet) { visit, failure ->
++        if (visit == null || failure == null) return@combine null
++        fun current() = visits.value === visit && failureSheet.value === failure && !visit.leaving
++        failure.copy(
++            onRetry = failure.onRetry?.let { retry -> { if (current()) retry() } },
++            onDismiss = { if (current()) failure.onDismiss() },
++        )
++    }
++
++    // Keep the only exit visible until the navigator accepts it for this visit.
++    fun dismiss(failure: MigrationTransferFailureState) {
++        val visit = visits.value ?: return
++        if (visit.leaving || failureSheet.value !== failure) return
++        visit.leaving = true
++        val delivery = navigationRouter.queueFromVisit(scope, visit.id, { visits.value === visit }) {
++            if (failureSheet.compareAndSet(failure, null)) NavigationCommand.BackToRoot else null
++        }
++        delivery.invokeOnCompletion { visit.leaving = false }
 +    }
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingScreen.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingScreen.kt
 deleted file mode 100644
@@ -21871,7 +21879,7 @@ index 000000000..65c31d0e3
 +    }
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVMTest.kt
-index a914d8998..af701925b 100644
+index a914d8998..b4b235404 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVMTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVMTest.kt
 @@ -3,0 +4 @@ import androidx.navigation.NavBackStackEntry
@@ -21984,7 +21992,7 @@ index a914d8998..af701925b 100644
 +        }
 +        val vm = vm(getSelectedWalletAccount = selected, navigationRouter = router)
 +        advanceUntilIdle()
-+        assertNotNull(vm.visibleFailure.first()).onDismiss()
++        assertNotNull(vm.failures.visible.first()).onDismiss()
 +        assertEquals(1, router.exits)
 +    }
 +
@@ -22066,20 +22074,20 @@ index a914d8998..af701925b 100644
 +        val router = FakeNavigationRouter().apply { deliver = false }
 +        val screen = vm(getSelectedWalletAccount = selected, navigationRouter = router)
 +        advanceUntilIdle()
-+        val missed = assertNotNull(screen.visibleFailure.first())
++        val missed = assertNotNull(screen.failures.visible.first())
 +        missed.onDismiss()
 +        missed.onRetry?.invoke()
 +        advanceUntilIdle()
 +        assertTrue(screen.isFinalizing.value)
 +        assertNotNull(screen.failureSheet.value)
-+        screen.setVisit(null)
-+        screen.setVisit("schedule")
++        screen.failures.setVisit(null)
++        screen.failures.setVisit("schedule")
 +        router.deliver = true
 +        missed.onDismiss()
 +        missed.onRetry?.invoke()
 +        assertEquals(0, router.exits)
 +        coVerify(exactly = 1) { selected() }
-+        assertNotNull(screen.visibleFailure.first()).onDismiss()
++        assertNotNull(screen.failures.visible.first()).onDismiss()
 +        assertEquals(1, router.exits)
 +        assertNull(screen.failureSheet.value)
 +    }
@@ -22188,7 +22196,7 @@ index a914d8998..af701925b 100644
 +                    navigationRouter = router,
 @@ -250 +490,7 @@ class MigrationScheduledVMTest {
 -            assertNotNull(vm.failureSheet.value)
-+            val failure = assertNotNull(vm.visibleFailure.first())
++            val failure = assertNotNull(vm.failures.visible.first())
 +            failure.onDismiss()
 +            failure.onRetry?.invoke()
 +            advanceUntilIdle()
@@ -22223,7 +22231,7 @@ index a914d8998..af701925b 100644
 @@ -290,2 +541,25 @@ class MigrationScheduledVMTest {
 -        synchronizerProvider = synchronizerProvider,
 -    )
-+    ).also { it.setVisit("schedule") }
++    ).also { it.failures.setVisit("schedule") }
 +
 +    private fun stepsAwaitingSignature(
 +        id: Long,

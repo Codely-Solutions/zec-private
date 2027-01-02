@@ -60,10 +60,10 @@ fun MigrationScheduledScreen(entryId: String) {
     val state by vm.state.collectAsStateWithLifecycle()
     val isFinalizing by vm.isFinalizing.collectAsStateWithLifecycle()
     androidx.lifecycle.compose.LifecycleResumeEffect(vm, entryId) {
-        vm.setVisit(entryId)
-        onPauseOrDispose { vm.setVisit(null) }
+        vm.failures.setVisit(entryId)
+        onPauseOrDispose { vm.failures.setVisit(null) }
     }
-    val failureSheet by vm.visibleFailure.collectAsStateWithLifecycle(initialValue = null)
+    val failureSheet by vm.failures.visible.collectAsStateWithLifecycle(initialValue = null)
     BackHandler { vm.onSystemBack() }
     if (isFinalizing) {
         MigrationSchedulingView()
