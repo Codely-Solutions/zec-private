@@ -2,17 +2,11 @@ package co.electriccoin.zcash.ui.screen.resync.date
 
 import android.app.Application
 import androidx.lifecycle.ViewModel
-import androidx.navigation.NavDestination.Companion.hasRoute
-import androidx.navigation.toRoute
-import cash.z.ecc.android.sdk.SdkSynchronizer
 import cash.z.ecc.android.sdk.model.BlockHeight
-import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
-import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.model.exitOnLoadFailure
 import co.electriccoin.zcash.ui.common.model.groupLce
-import co.electriccoin.zcash.ui.common.model.guardLoading
 import co.electriccoin.zcash.ui.common.model.mutableLce
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.model.withLce
@@ -23,12 +17,10 @@ import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.component.YearMonthWheelConfirmation
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.common.BirthdayPickerState
-import co.electriccoin.zcash.ui.screen.common.recoveryStart
+import co.electriccoin.zcash.ui.screen.common.estimateBirthday
 import co.electriccoin.zcash.ui.screen.heightinfo.HeightInfoArgs
 import co.electriccoin.zcash.ui.screen.resync.estimation.ResyncEstimationArgs
 import co.electriccoin.zcash.ui.screen.resync.height.ResyncHeightArgs
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
@@ -95,33 +87,12 @@ class ResyncDateVM(
     )
 
     private fun onEstimateClick(yearMonth: YearMonth, stillSelected: () -> Boolean) =
-        estimateLce.guardLoading {
-            val canEstimate = {
+        estimateLce.estimateBirthday(
+            application, navigationRouter, args, yearMonth,
+            stillSelected = {
                 yearMonth == (selectionOverride.value ?: initLce.state.value.success) && stillSelected()
-            }
-            if (!canEstimate()) return@guardLoading
-            estimateLce.execute {
-                if (!canEstimate()) return@execute
-                val height =
-                    SdkSynchronizer.estimateBirthdayHeight(
-                        context = application,
-                        date = yearMonth.recoveryStart(),
-                        network = VersionInfo.NETWORK
-                    )
-                currentCoroutineContext().ensureActive()
-                if (!canEstimate()) return@execute
-                navigationRouter.custom { current ->
-                    if (current?.destination?.hasRoute<ResyncDateArgs>() == true &&
-                        current.toRoute<ResyncDateArgs>() == args && canEstimate()
-                    ) {
-                        val next = ResyncEstimationArgs(uuid = args.uuid, blockHeight = height.value)
-                        NavigationCommand.Forward(listOf(next))
-                    } else {
-                        null
-                    }
-                }
-            }
-        }
+            },
+        ) { height -> ResyncEstimationArgs(uuid = args.uuid, blockHeight = height) }
 
     private fun onBack() = navigationRouter.back()
 

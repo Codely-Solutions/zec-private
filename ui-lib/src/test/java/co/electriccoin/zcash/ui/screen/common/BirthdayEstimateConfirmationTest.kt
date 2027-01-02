@@ -150,6 +150,11 @@ class BirthdayEstimateConfirmationTest {
                     verify(exactly = 1) { router.custom(capture(route)) }
                     assertEquals(NavigationCommand.Forward(listOf(picker.estimate)), route.captured(current))
                     assertNull(route.captured(null))
+                    assertNotNull(states.value.content).onYearMonthChange(YearMonth.of(2026, 10))
+                    runCurrent()
+                    assertNull(route.captured(current))
+                    assertNotNull(states.value.content).onYearMonthChange(YearMonth.of(2026, 11))
+                    runCurrent()
                     navHost.navigate(RestoreDateArgs("different synthetic request"))
                     assertNull(route.captured(navHost.currentBackStackEntry))
                     settled = false

@@ -2,15 +2,9 @@ package co.electriccoin.zcash.ui.screen.restore.date
 
 import android.app.Application
 import androidx.lifecycle.ViewModel
-import androidx.navigation.NavDestination.Companion.hasRoute
-import androidx.navigation.toRoute
-import cash.z.ecc.android.sdk.SdkSynchronizer
-import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.LceState
-import co.electriccoin.zcash.ui.common.model.VersionInfo
-import co.electriccoin.zcash.ui.common.model.guardLoading
 import co.electriccoin.zcash.ui.common.model.mutableLce
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.model.withLce
@@ -21,11 +15,9 @@ import co.electriccoin.zcash.ui.design.component.YearMonthWheelConfirmation
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.fixture.WalletFixture
 import co.electriccoin.zcash.ui.screen.common.BirthdayPickerState
-import co.electriccoin.zcash.ui.screen.common.recoveryStart
+import co.electriccoin.zcash.ui.screen.common.estimateBirthday
 import co.electriccoin.zcash.ui.screen.restore.estimation.RestoreEstimationArgs
 import co.electriccoin.zcash.ui.screen.restore.info.SeedInfo
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -73,31 +65,10 @@ class RestoreDateVM(
         )
 
     private fun onEstimateClick(yearMonth: YearMonth, stillSelected: () -> Boolean) =
-        estimateLce.guardLoading {
-            val canEstimate = { yearMonth == selection.value && stillSelected() }
-            if (!canEstimate()) return@guardLoading
-            estimateLce.execute {
-                if (!canEstimate()) return@execute
-                val bday =
-                    SdkSynchronizer.estimateBirthdayHeight(
-                        context = application,
-                        date = yearMonth.recoveryStart(),
-                        network = VersionInfo.NETWORK
-                    )
-                currentCoroutineContext().ensureActive()
-                if (!canEstimate()) return@execute
-                navigationRouter.custom { current ->
-                    if (current?.destination?.hasRoute<RestoreDateArgs>() == true &&
-                        current.toRoute<RestoreDateArgs>() == args && canEstimate()
-                    ) {
-                        val next = RestoreEstimationArgs(sessionId = args.sessionId, blockHeight = bday.value)
-                        NavigationCommand.Forward(listOf(next))
-                    } else {
-                        null
-                    }
-                }
-            }
-        }
+        estimateLce.estimateBirthday(
+            application, navigationRouter, args, yearMonth,
+            stillSelected = { yearMonth == selection.value && stillSelected() },
+        ) { height -> RestoreEstimationArgs(sessionId = args.sessionId, blockHeight = height) }
 
     private fun onBack() = navigationRouter.back()
 

@@ -150,8 +150,8 @@ class GetSwapStatusUseCase(
 internal fun TransactionSwapMetadata?.conflictingRefund(address: String?, report: SwapQuoteStatusData?): Boolean {
     val approved = this?.approvedRefundHash ?: return false
     val live = report?.status
-    if (address != depositAddress || (live != null && live.depositAddress.address != address)) return false
-    return co.electriccoin.zcash.ui.common.repository.refundConflict(
+    val matches = address == depositAddress && (live == null || live.depositAddress.address == address)
+    return matches && co.electriccoin.zcash.ui.common.repository.refundConflict(
         approved, live?.refundHash(), refundAddressConflict, live?.status ?: status,
         live?.refundedFormatted ?: report?.refund ?: refund
     )
