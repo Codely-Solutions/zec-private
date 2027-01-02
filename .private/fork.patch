@@ -46773,7 +46773,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..35120aa8a 100644
+index 7b9af8bf7..561e6b581 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -13 +13 @@
@@ -47347,11 +47347,13 @@ index 7b9af8bf7..35120aa8a 100644
 @@ -846 +872 @@
 -    <string name="swapAndPay_swapQuoteSlippageWarn">Podrías recibir hasta %s menos según el deslizamiento %s que configuraste.</string>
 +    <string name="swapAndPay_swapQuoteSlippageWarn">Podrías recibir hasta %1$s menos según el deslizamiento %2$s que configuraste.</string>
-@@ -853,2 +879,2 @@
+@@ -852,3 +878,3 @@
+-    <string name="swap_to_zec_footer">Usa tu wallet %s \n para depositar fondos. Depositar otros activos puede resultar en pérdida de fondos.</string>
 -    <string name="swapToZec_info2">%s en %s</string>
 -    <string name="swap_to_zec_share_text">Dirección de depósito para %1$s %2$s en %3$s swap a %4$s en Zodl</string>
++    <string name="swap_to_zec_footer">Envía solo %s. Puedes perder otros activos. La imagen del QR incluye el importe cotizado, el mínimo y la fecha límite.</string>
 +    <string name="swapToZec_info2">%1$s en %2$s</string>
-+    <string name="swap_to_zec_share_text">Depósito de un solo uso para cambiar a %4$s. La cotización es de %1$s %2$s en %3$s. Ten en cuenta las comisiones para que lleguen al menos %5$s %2$s antes del límite (%6$s UTC). No reutilices este código QR.</string>
++    <string name="swap_to_zec_share_text">Depósito único de %2$s en %3$s para recibir %4$s\nCotización: %1$s %2$s\nMínimo tras comisiones: %5$s %2$s\nDebe llegar antes de %6$s UTC.\nNo reutilices este código.</string>
 @@ -857,5 +883,5 @@
 -    <string name="swap_refund_address_info_message_empty">Si el swap falla o cambian las condiciones del mercado, tu transacción puede ser reembolsada menos las comisiones de red.\n\nLos reembolsos solo se aplican a swaps de $300 o más. Los swaps de menos de $300 no son elegibles para reembolso.\n\nEl monto reembolsado será devuelto a tu wallet en la moneda de origen. Por favor, ingresa una dirección válida para evitar la pérdida de fondos.</string>
 -    <string name="swap_refund_address_info_message">Si el swap falla o cambian las condiciones del mercado, tu transacción puede ser reembolsada menos las comisiones de red.\n\nLos reembolsos solo se aplican a swaps de $300 o más. Los swaps de menos de $300 no son elegibles para reembolso.\n\nEl monto reembolsado será devuelto a tu wallet en la moneda de origen en la misma red. Por favor, ingresa una dirección válida para evitar la pérdida de fondos.</string>
@@ -47732,7 +47734,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..a43ff95a3 100644
+index f41234151..31834e062 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -14 +14 @@
@@ -48366,11 +48368,13 @@ index f41234151..a43ff95a3 100644
 @@ -916 +896 @@
 -    <string name="swapAndPay_swapQuoteSlippageWarn">You could receive up to %s less based on the %s slippage you set.</string>
 +    <string name="swapAndPay_swapQuoteSlippageWarn">You could receive up to %1$s less based on the %2$s slippage you set.</string>
-@@ -923,2 +903,2 @@
+@@ -922,3 +902,3 @@
+-    <string name="swap_to_zec_footer">Use your %s wallet \n to deposit funds. Depositing other assets may result in loss of funds.</string>
 -    <string name="swapToZec_info2">%s on %s</string>
 -    <string name="swap_to_zec_share_text">Deposit address for %1$s %2$s on %3$s swap to %4$s in Zodl</string>
++    <string name="swap_to_zec_footer">Send only %s. Other assets may be lost. The shared QR image includes the quote amount, minimum and deadline.</string>
 +    <string name="swapToZec_info2">%1$s on %2$s</string>
-+    <string name="swap_to_zec_share_text">One-time deposit for a swap to %4$s. The quote is for %1$s %2$s on %3$s. Allow for fees so at least %5$s %2$s arrives before %6$s UTC. Never reuse this QR code.</string>
++    <string name="swap_to_zec_share_text">One-time %2$s deposit on %3$s for %4$s\nQuote: %1$s %2$s\nMinimum after fees: %5$s %2$s\nMust arrive before %6$s UTC.\nNever reuse this code.</string>
 @@ -927,5 +907,5 @@
 -    <string name="swap_refund_address_info_message_empty">If the swap fails or market conditions change, your transaction may be refunded minus network fees.\n\nRefunds only apply to swaps of $300 or more. Swaps under $300 aren\'t eligible for a refund.\n\nThe refunded amount will be returned to your wallet in the source currency. Please enter a valid address to avoid loss of funds.</string>
 -    <string name="swap_refund_address_info_message">If the swap fails or market conditions change, your transaction may be refunded minus network fees.\n\nRefunds only apply to swaps of $300 or more. Swaps under $300 aren\'t eligible for a refund.\n\nThe refunded amount will be returned to your wallet in the source currency on the same network. Please enter a valid address to avoid loss of funds.</string>
@@ -73494,32 +73498,54 @@ index 0fe0198d2..000000000
 -    }
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShareQRUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShareQRUseCase.kt
-index a893e714e..9c7a568ea 100644
+index a893e714e..d4bce8f4b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShareQRUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShareQRUseCase.kt
 @@ -3,0 +4,3 @@ import android.content.Context
 +import android.widget.Toast
 +import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
-@@ -22 +24,0 @@ class ShareQRUseCase(
+@@ -5,0 +9,3 @@ import android.graphics.Canvas
++import android.graphics.Paint
++import android.text.StaticLayout
++import android.text.TextPaint
+@@ -14,0 +21 @@ import co.electriccoin.zcash.ui.design.util.getString
++import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -22 +28,0 @@ class ShareQRUseCase(
 -    @Suppress("MagicNumber")
-@@ -25 +27 @@ class ShareQRUseCase(
--        shareText: StringResource,
+@@ -23,0 +30,9 @@ class ShareQRUseCase(
++        qrData: String,
 +        shareText: StringResource?,
-@@ -28,2 +30,31 @@ class ShareQRUseCase(
--        @DrawableRes centerIcon: Int? = null
--    ) = withContext(Dispatchers.Default) {
++        sharePickerText: StringResource,
++        filenamePrefix: String,
 +        @DrawableRes centerIcon: Int? = null,
 +        isAllowed: (() -> Boolean)? = null,
++    ): Boolean = share(shareText, sharePickerText, filenamePrefix, isAllowed) { render(qrData, centerIcon) }
++
++    internal suspend fun shareDeposit(
+@@ -25,0 +41,7 @@ class ShareQRUseCase(
++        isAllowed: () -> Boolean,
++    ): Boolean = share(shareText, stringRes(R.string.swap_deposit_chooser_title), "swap_deposit_address_", isAllowed) {
++        depositImage(render(qrData, null), requireNotNull(it))
++    }
++
++    private suspend fun share(
++        shareText: StringResource?,
+@@ -28,2 +50,32 @@ class ShareQRUseCase(
+-        @DrawableRes centerIcon: Int? = null
+-    ) = withContext(Dispatchers.Default) {
++        isAllowed: (() -> Boolean)?,
++        image: (String?) -> Bitmap,
 +    ): Boolean {
 +        val walletToken = shareImageBitmap.captureWalletToken()
 +        val launched = runCatchingRecoverable {
 +            withContext(Dispatchers.Default) {
++                val caption = shareText?.getString(context)
 +                shareImageBitmap(
-+                    shareImageBitmap = render(qrData, centerIcon),
++                    shareImageBitmap = image(caption),
 +                    filePrefix = filenamePrefix,
 +                    fileSuffix = ".png",
-+                    shareText = shareText?.getString(context),
++                    shareText = caption,
 +                    sharePickerText = sharePickerText.getString(context),
 +                    isAllowed = isAllowed,
 +                    walletToken = walletToken,
@@ -73540,7 +73566,7 @@ index a893e714e..9c7a568ea 100644
 +
 +    @Suppress("MagicNumber")
 +    private fun render(qrData: String, @DrawableRes centerIcon: Int?): Bitmap {
-@@ -57,11 +88 @@ class ShareQRUseCase(
+@@ -57,11 +109 @@ class ShareQRUseCase(
 -
 -        shareImageBitmap(
 -            shareImageBitmap =
@@ -73553,6 +73579,29 @@ index a893e714e..9c7a568ea 100644
 -            sharePickerText = sharePickerText.getString(context),
 -        )
 +        return if (centerIcon != null) bitmap.copy(Bitmap.Config.ARGB_8888, false) else bitmap
+@@ -76,0 +119,22 @@ class ShareQRUseCase(
++// Image-only targets can drop Android's separate text. Leave the QR and its quiet zone intact.
++internal fun depositImage(code: Bitmap, instructions: String): Bitmap {
++    val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
++        color = Color.Black.toArgb()
++        textSize = DEPOSIT_TEXT_PX
++    }
++    val width = code.width - DEPOSIT_MARGIN_PX * 2
++    val label = StaticLayout.Builder.obtain(instructions, 0, instructions.length, paint, width).build()
++    require(label.height in 1..code.height)
++    val height = code.height + label.height + DEPOSIT_MARGIN_PX
++    val card = Bitmap.createBitmap(code.width, height, Bitmap.Config.ARGB_8888)
++    Canvas(card).apply {
++        drawColor(Color.White.toArgb())
++        drawBitmap(code, 0f, 0f, null)
++        translate(DEPOSIT_MARGIN_PX.toFloat(), code.height.toFloat())
++        label.draw(this)
++    }
++    return card
++}
++
++private const val DEPOSIT_MARGIN_PX = 64
++private const val DEPOSIT_TEXT_PX = 48f
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShareViewingKeyText.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShareViewingKeyText.kt
 new file mode 100644
 index 000000000..8acff6c2d
@@ -102753,7 +102802,7 @@ index 0a91712e5..0b037140a 100644
 +    shareButton = shareButton.copy(onClick = { if (isCurrent()) onShareFundingQr?.invoke(isCurrent) }),
 +    expiredBackButton = expiredBackButton?.copy(onClick = { onExpiredBack?.invoke(entryId, isCurrent) }),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVM.kt
-index f13816997..3b53108b6 100644
+index f13816997..cc3bf8e10 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVM.kt
 @@ -4,0 +5 @@ import androidx.compose.ui.text.font.FontWeight
@@ -102931,13 +102980,14 @@ index f13816997..3b53108b6 100644
 -        chainName: StringResource
 +        displayed: SwapQuoteData.Success,
 +        isCurrent: () -> Boolean,
-@@ -161,0 +230,4 @@ class ORSwapConfirmationVM(
+@@ -162,2 +230,6 @@ class ORSwapConfirmationVM(
+-        shareQR(
+-            qrData = qrData,
 +        val canShare = { isCurrent() && canFund(displayed) }
 +        if (!canShare()) return@launch
 +        val quote = displayed.quote
 +        val minimum = quote.minimumAmountIn ?: return@launch
-@@ -163 +235 @@ class ORSwapConfirmationVM(
--            qrData = qrData,
++        shareQR.shareDeposit(
 +            qrData = quote.depositAddress.address,
 @@ -167,4 +239,6 @@ class ORSwapConfirmationVM(
 -                    stringResByNumber(amount),
@@ -102950,13 +103000,11 @@ index f13816997..3b53108b6 100644
 +                    CURRENCY_TICKER,
 +                    minimum.toPlainString(),
 +                    quote.deadline.toString().removeSuffix("Z").replace('T', ' ')
-@@ -172,2 +246,3 @@ class ORSwapConfirmationVM(
+@@ -172,2 +246 @@ class ORSwapConfirmationVM(
 -            sharePickerText = stringRes("Swap Deposit Address"),
 -            filenamePrefix = "swap_deposit_address_"
-+            sharePickerText = stringRes(R.string.swap_deposit_chooser_title),
-+            filenamePrefix = "swap_deposit_address_",
 +            isAllowed = canShare,
-@@ -176,0 +252,2 @@ class ORSwapConfirmationVM(
+@@ -176,0 +250,2 @@ class ORSwapConfirmationVM(
 +
 +private const val FUNDING_CLOCK_INTERVAL_MILLIS = 1_000L
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationView.kt
@@ -140976,6 +141024,84 @@ index 000000000..2507cc4c3
 +
 +    private fun ActivityState.amountColor() = assertIs<StyledStringResource.ByStringResource>(value).style.color
 +}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapDepositImageTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapDepositImageTest.kt
+new file mode 100644
+index 000000000..037e09460
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapDepositImageTest.kt
+@@ -0,0 +1,72 @@
++package co.electriccoin.zcash.ui.common.usecase
++
++import android.graphics.Bitmap
++import android.net.Uri
++import co.electriccoin.zcash.ui.screen.scan.ImageToQrCodeResult
++import co.electriccoin.zcash.ui.screen.scan.ImageUriToQrCodeConverter
++import java.io.File
++import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.design.util.stringRes
++import com.google.zxing.BinaryBitmap
++import com.google.zxing.RGBLuminanceSource
++import com.google.zxing.common.HybridBinarizer
++import com.google.zxing.qrcode.QRCodeReader
++import io.mockk.coEvery
++import io.mockk.mockk
++import io.mockk.slot
++import kotlinx.coroutines.runBlocking
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.GraphicsMode
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertTrue
++
++@RunWith(RobolectricTestRunner::class)
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++@Config(sdk = [34])
++class SwapDepositImageTest {
++    @Test
++    fun savedImageKeepsInstructionsOutsideTheScannableAddress() = runBlocking {
++        val context = RuntimeEnvironment.getApplication()
++        val share = mockk<ShareImageUseCase>(relaxed = true)
++        val image = slot<Bitmap>()
++        val caption = slot<String>()
++        coEvery { share(capture(image), capture(caption), any(), any(), any(), any(), any()) } returns true
++        val send = ShareQRUseCase(share, context)
++        val address = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
++        val picker = stringRes(R.string.swap_deposit_chooser_title)
++        val text = stringRes(
++            R.string.swap_to_zec_share_text, "0.12123456", "BTC", "Bitcoin", "ZEC", "0.12", "2030-01-01 12:30:00"
++        )
++        assertTrue(send.shareDeposit(address, text) { true })
++        val card = image.captured
++        assertTrue(caption.captured.contains("2030-01-01 12:30:00"))
++        assertEquals(address, decode(card))
++        val file = File.createTempFile("deposit", ".png", context.cacheDir)
++        try {
++            file.outputStream().use { assertTrue(card.compress(Bitmap.CompressFormat.PNG, 100, it)) }
++            val result = ImageUriToQrCodeConverter()(context, Uri.fromFile(file))
++            assertEquals(ImageToQrCodeResult.SingleCode(address), result)
++        } finally {
++            file.delete()
++        }
++        assertTrue(card.height > card.width, "The saved image has no space below the code for instructions")
++        assertTrue(send(address, text, picker, "address_", isAllowed = { true }))
++        val ordinary = image.captured
++        assertEquals(ordinary.width, ordinary.height)
++        assertTrue(Bitmap.createBitmap(card, 0, 0, ordinary.width, ordinary.height).sameAs(ordinary))
++        val footer = IntArray(card.width * (card.height - ordinary.height))
++        card.getPixels(footer, 0, card.width, 0, ordinary.height, card.width, card.height - ordinary.height)
++        assertTrue(footer.any { it == android.graphics.Color.BLACK })
++    }
++
++    private fun decode(image: Bitmap): String {
++        val pixels = IntArray(image.width * image.height)
++        image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
++        val source = RGBLuminanceSource(image.width, image.height, pixels)
++        return QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source))).text
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapSupportHandoffTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapSupportHandoffTest.kt
 new file mode 100644
 index 000000000..8c5791495
@@ -159506,7 +159632,7 @@ index c7e01026d..3f9f9e42d 100644
 +        args, navigationRouter, sendEmailUseCase, AppAccessSession().apply { unlock() }, selection, WalletWriteAccess(),
 +    )
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVMTest.kt
-index 5d715d6d1..946e4cb2c 100644
+index 5d715d6d1..98f9612c7 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVMTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.swap.orconfirmation
@@ -159536,6 +159662,9 @@ index 5d715d6d1..946e4cb2c 100644
 +            assertEquals(DEPOSIT_ADDRESS, funding.qr)
 +            funding.shareButton.onClick()
 +            runCurrent()
+@@ -81 +92 @@ class ORSwapConfirmationVMTest {
+-                shareQR(
++                shareQR.shareDeposit(
 @@ -86 +97 @@ class ORSwapConfirmationVMTest {
 -                            stringResByNumber(AMOUNT_IN),
 +                            AMOUNT_IN.toPlainString(),
@@ -159544,14 +159673,12 @@ index 5d715d6d1..946e4cb2c 100644
 +                            CURRENCY_TICKER,
 +                            "0.49999",
 +                            "2100-01-01 00:00:00"
-@@ -91 +104 @@ class ORSwapConfirmationVMTest {
+@@ -91,3 +104 @@ class ORSwapConfirmationVMTest {
 -                    sharePickerText = stringRes("Swap Deposit Address"),
-+                    sharePickerText = stringRes(R.string.swap_deposit_chooser_title),
-@@ -93 +106,2 @@ class ORSwapConfirmationVMTest {
+-                    filenamePrefix = "swap_deposit_address_",
 -                    centerIcon = null
-+                    centerIcon = null,
 +                    isAllowed = any(),
-@@ -97,0 +112,20 @@ class ORSwapConfirmationVMTest {
+@@ -97,0 +109,20 @@ class ORSwapConfirmationVMTest {
 +    @Test
 +    fun stagedSharingDoesNotAuthorizeAReplacementWithTheSameAddress() = runTest(dispatcher) {
 +        val quotes = MutableStateFlow<SwapQuoteData?>(null)
@@ -159561,7 +159688,7 @@ index 5d715d6d1..946e4cb2c 100644
 +        requireNotNull(vm.state.value).withFundingPermission("deposit", visit::isCurrent).shareButton.onClick()
 +        runCurrent()
 +        val permit = slot<() -> Boolean>()
-+        coVerify(exactly = 1) { share(any(), any(), any(), any(), any(), capture(permit)) }
++        coVerify(exactly = 1) { share.shareDeposit(any(), any(), capture(permit)) }
 +        assertEquals(true, permit.captured())
 +
 +        val original = quotes.value
@@ -159572,9 +159699,9 @@ index 5d715d6d1..946e4cb2c 100644
 +        assertFalse(permit.captured())
 +    }
 +
-@@ -104,0 +139 @@ class ORSwapConfirmationVMTest {
+@@ -104,0 +136 @@ class ORSwapConfirmationVMTest {
 +            requireNotNull(state.minimumDeposit?.subtitle)
-@@ -111,0 +147,151 @@ class ORSwapConfirmationVMTest {
+@@ -111,0 +144,151 @@ class ORSwapConfirmationVMTest {
 +    @Test
 +    fun staleButtonsCannotCopyAfterSameAddressReplacementOrReturn() = runTest(dispatcher) {
 +        val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
@@ -159723,17 +159850,17 @@ index 5d715d6d1..946e4cb2c 100644
 +        state.onAmountClick()
 +        runCurrent()
 +        verify(exactly = 0) { copy(any<String>()) }
-+        coVerify(exactly = 0) { share(any(), any(), any(), any(), any(), any()) }
++        coVerify(exactly = 0) { share.shareDeposit(any(), any(), any()) }
 +    }
 +
-@@ -115,0 +302,6 @@ class ORSwapConfirmationVMTest {
+@@ -115,0 +299,6 @@ class ORSwapConfirmationVMTest {
 +        saveORSwap: SaveORSwapUseCase = mockk(relaxed = true),
 +        deadline: Instant = Instant.parse("2100-01-01T00:00:00Z"),
 +        quotes: MutableStateFlow<SwapQuoteData?> = MutableStateFlow(null),
 +        legacy: Boolean = false,
 +        cancel: CancelSwapQuoteUseCase = mockk(relaxed = true),
 +        onCollect: (kotlinx.coroutines.Job) -> Unit = {},
-@@ -117,16 +309,2 @@ class ORSwapConfirmationVMTest {
+@@ -117,16 +306,2 @@ class ORSwapConfirmationVMTest {
 -        val quote =
 -            FakeSwapQuote(
 -                originAsset = SwapAssetTestFixture.asset(tokenTicker = "btc", chainTicker = "btc"),
@@ -159752,7 +159879,7 @@ index 5d715d6d1..946e4cb2c 100644
 -            }
 +        quotes.value = SwapQuoteData.Success(fundingQuote(AMOUNT_IN, deadline), IncomingOwner(mockk()) { true })
 +        val swapRepository = mockk<SwapRepository> { every { quote } returns quotes }
-@@ -136 +314,6 @@ class ORSwapConfirmationVMTest {
+@@ -136 +311,6 @@ class ORSwapConfirmationVMTest {
 -                cancelSwapQuote = mockk<CancelSwapQuoteUseCase>(relaxed = true),
 +                savedState = SavedStateHandle(
 +                    if (legacy) emptyMap() else mapOf(
@@ -159760,15 +159887,15 @@ index 5d715d6d1..946e4cb2c 100644
 +                    )
 +                ),
 +                cancelSwapQuote = cancel,
-@@ -139 +322 @@ class ORSwapConfirmationVMTest {
+@@ -139 +319 @@ class ORSwapConfirmationVMTest {
 -                saveORSwap = mockk<SaveORSwapUseCase>(relaxed = true),
 +                saveORSwap = saveORSwap,
-@@ -142,2 +325,2 @@ class ORSwapConfirmationVMTest {
+@@ -142,2 +322,2 @@ class ORSwapConfirmationVMTest {
 -        backgroundScope.launch { vm.state.collect { } }
 -        advanceUntilIdle()
 +        onCollect(backgroundScope.launch { vm.state.collect { } })
 +        runCurrent()
-@@ -145,0 +329,15 @@ class ORSwapConfirmationVMTest {
+@@ -145,0 +326,15 @@ class ORSwapConfirmationVMTest {
 +
 +    private fun fundingQuote(amount: BigDecimal, deadline: Instant = Instant.parse("2100-01-01T00:00:00Z")) =
 +        FakeSwapQuote(
@@ -159784,7 +159911,7 @@ index 5d715d6d1..946e4cb2c 100644
 +            refundAddress = "bc1refund",
 +            deadline = deadline,
 +        )
-@@ -148 +346 @@ class ORSwapConfirmationVMTest {
+@@ -148 +343 @@ class ORSwapConfirmationVMTest {
 -private const val DEPOSIT_ADDRESS = "bc1depositaddress"
 +private const val DEPOSIT_ADDRESS = "bc1syntheticdepositaddresswithaspecificending"
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapAssetPickerViewTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/picker/SwapAssetPickerViewTest.kt

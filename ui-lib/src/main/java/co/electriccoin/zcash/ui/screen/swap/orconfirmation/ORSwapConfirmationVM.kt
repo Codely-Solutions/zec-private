@@ -231,7 +231,7 @@ class ORSwapConfirmationVM(
         if (!canShare()) return@launch
         val quote = displayed.quote
         val minimum = quote.minimumAmountIn ?: return@launch
-        shareQR(
+        shareQR.shareDeposit(
             qrData = quote.depositAddress.address,
             shareText =
                 stringRes(
@@ -243,8 +243,6 @@ class ORSwapConfirmationVM(
                     minimum.toPlainString(),
                     quote.deadline.toString().removeSuffix("Z").replace('T', ' ')
                 ),
-            sharePickerText = stringRes(R.string.swap_deposit_chooser_title),
-            filenamePrefix = "swap_deposit_address_",
             isAllowed = canShare,
         )
     }

@@ -89,7 +89,7 @@ class ORSwapConfirmationVMTest {
             runCurrent()
 
             coVerify(exactly = 1) {
-                shareQR(
+                shareQR.shareDeposit(
                     qrData = DEPOSIT_ADDRESS,
                     shareText =
                         stringRes(
@@ -101,9 +101,6 @@ class ORSwapConfirmationVMTest {
                             "0.49999",
                             "2100-01-01 00:00:00"
                         ),
-                    sharePickerText = stringRes(R.string.swap_deposit_chooser_title),
-                    filenamePrefix = "swap_deposit_address_",
-                    centerIcon = null,
                     isAllowed = any(),
                 )
             }
@@ -118,7 +115,7 @@ class ORSwapConfirmationVMTest {
         requireNotNull(vm.state.value).withFundingPermission("deposit", visit::isCurrent).shareButton.onClick()
         runCurrent()
         val permit = slot<() -> Boolean>()
-        coVerify(exactly = 1) { share(any(), any(), any(), any(), any(), capture(permit)) }
+        coVerify(exactly = 1) { share.shareDeposit(any(), any(), capture(permit)) }
         assertEquals(true, permit.captured())
 
         val original = quotes.value
@@ -292,7 +289,7 @@ class ORSwapConfirmationVMTest {
         state.onAmountClick()
         runCurrent()
         verify(exactly = 0) { copy(any<String>()) }
-        coVerify(exactly = 0) { share(any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { share.shareDeposit(any(), any(), any()) }
     }
 
     private fun TestScope.startedVm(

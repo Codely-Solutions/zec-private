@@ -1,6 +1,8 @@
 package co.electriccoin.zcash.ui.screen.donation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.asImageBitmap
+import co.electriccoin.zcash.ui.common.usecase.depositImage
 import co.electriccoin.zcash.ui.screen.swap.detail.support.SwapSupportView
 import co.electriccoin.zcash.ui.screen.swap.detail.support.SwapSupportState
 import co.electriccoin.zcash.ui.screen.exportvk.detail.VKDetailView
@@ -37,6 +39,21 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
     val zec = SwapTokenAmountState(stringRes("0.01"), stringRes("$0.40"), stringRes("ZEC"), stringRes("Zcash"), imageRes(R.drawable.ic_zec_round_full), imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_shielded))
     val btc = SwapTokenAmountState(stringRes("0.000004"), stringRes("$0.39"), stringRes("BTC"), stringRes("Bitcoin"), imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_btc), imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_btc))
     when (screen) {
+        "swap-share-card" -> {
+            val caption = androidx.compose.ui.res.stringResource(
+                R.string.swap_to_zec_share_text, "0.12123456", "BTC", "Bitcoin", "ZEC", "0.12", "2030-01-01 12:30:00",
+            )
+            val image = androidx.compose.runtime.remember(caption) {
+                val bits = JvmQrCodeGenerator.generate(
+                    data = "synthetic-deposit-address-for-test-only", sizePixels = 1280,
+                )
+                val qr = AndroidQrCodeImageGenerator.generate(
+                    bits, 1280, android.graphics.Color.WHITE, android.graphics.Color.BLACK,
+                )
+                depositImage(qr, caption).asImageBitmap()
+            }
+            androidx.compose.foundation.Image(image, caption, Modifier.fillMaxSize())
+        }
         "swap-help", "swap-help-hidden" -> androidx.compose.runtime.CompositionLocalProvider(
             co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable provides !screen.endsWith("-hidden")
         ) {

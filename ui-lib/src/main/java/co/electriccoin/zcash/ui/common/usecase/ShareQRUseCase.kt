@@ -6,6 +6,9 @@ import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
+import android.text.StaticLayout
+import android.text.TextPaint
 import androidx.annotation.DrawableRes
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -15,6 +18,7 @@ import co.electriccoin.zcash.ui.design.util.JvmQrCodeGenerator
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.createConfiguration
 import co.electriccoin.zcash.ui.design.util.getString
+import co.electriccoin.zcash.ui.design.util.stringRes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -29,15 +33,32 @@ class ShareQRUseCase(
         filenamePrefix: String,
         @DrawableRes centerIcon: Int? = null,
         isAllowed: (() -> Boolean)? = null,
+    ): Boolean = share(shareText, sharePickerText, filenamePrefix, isAllowed) { render(qrData, centerIcon) }
+
+    internal suspend fun shareDeposit(
+        qrData: String,
+        shareText: StringResource,
+        isAllowed: () -> Boolean,
+    ): Boolean = share(shareText, stringRes(R.string.swap_deposit_chooser_title), "swap_deposit_address_", isAllowed) {
+        depositImage(render(qrData, null), requireNotNull(it))
+    }
+
+    private suspend fun share(
+        shareText: StringResource?,
+        sharePickerText: StringResource,
+        filenamePrefix: String,
+        isAllowed: (() -> Boolean)?,
+        image: (String?) -> Bitmap,
     ): Boolean {
         val walletToken = shareImageBitmap.captureWalletToken()
         val launched = runCatchingRecoverable {
             withContext(Dispatchers.Default) {
+                val caption = shareText?.getString(context)
                 shareImageBitmap(
-                    shareImageBitmap = render(qrData, centerIcon),
+                    shareImageBitmap = image(caption),
                     filePrefix = filenamePrefix,
                     fileSuffix = ".png",
-                    shareText = shareText?.getString(context),
+                    shareText = caption,
                     sharePickerText = sharePickerText.getString(context),
                     isAllowed = isAllowed,
                     walletToken = walletToken,
@@ -95,4 +116,26 @@ class ShareQRUseCase(
     }
 }
 
+// Image-only targets can drop Android's separate text. Leave the QR and its quiet zone intact.
+internal fun depositImage(code: Bitmap, instructions: String): Bitmap {
+    val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.Black.toArgb()
+        textSize = DEPOSIT_TEXT_PX
+    }
+    val width = code.width - DEPOSIT_MARGIN_PX * 2
+    val label = StaticLayout.Builder.obtain(instructions, 0, instructions.length, paint, width).build()
+    require(label.height in 1..code.height)
+    val height = code.height + label.height + DEPOSIT_MARGIN_PX
+    val card = Bitmap.createBitmap(code.width, height, Bitmap.Config.ARGB_8888)
+    Canvas(card).apply {
+        drawColor(Color.White.toArgb())
+        drawBitmap(code, 0f, 0f, null)
+        translate(DEPOSIT_MARGIN_PX.toFloat(), code.height.toFloat())
+        label.draw(this)
+    }
+    return card
+}
+
+private const val DEPOSIT_MARGIN_PX = 64
+private const val DEPOSIT_TEXT_PX = 48f
 private const val QR_SIZE_PX = 1280
