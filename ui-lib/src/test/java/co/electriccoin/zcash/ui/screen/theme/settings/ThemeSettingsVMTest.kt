@@ -1,20 +1,14 @@
 package co.electriccoin.zcash.ui.screen.theme.settings
 
-import androidx.navigation.NavBackStackEntry
-import co.electriccoin.zcash.ui.BaseNavigationCommand
-import co.electriccoin.zcash.ui.NavigationCommand
-import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.common.provider.AppearanceModeStorageProvider
-import co.electriccoin.zcash.ui.common.provider.IsOledEnabledStorageProvider
-import co.electriccoin.zcash.ui.common.usecase.SetAppearanceModeUseCase
+import co.electriccoin.zcash.ui.screen.theme.fixture.FakeAppearanceModeStorageProvider
+import co.electriccoin.zcash.ui.screen.theme.fixture.FakeIsOledEnabledStorageProvider
+import co.electriccoin.zcash.ui.screen.theme.fixture.FakeNavigationRouter
+import co.electriccoin.zcash.ui.screen.theme.fixture.themeSave
 import co.electriccoin.zcash.ui.design.theme.AppearanceMode
 import co.electriccoin.zcash.ui.screen.more.MoreArgs
 import co.electriccoin.zcash.ui.screen.theme.darklook.ThemeDarkLookArgs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
@@ -23,7 +17,6 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlin.reflect.KClass
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -189,84 +182,10 @@ class ThemeSettingsVMTest {
             ThemeSettingsVM(
                 navigationRouter = router,
                 appearanceModeStorageProvider = modeProvider,
-                setAppearanceMode = SetAppearanceModeUseCase(router, modeProvider, oledProvider)
+                setAppearanceMode = themeSave(router, modeProvider, oledProvider)
             )
         backgroundScope.launch { vm.state.collect { } }
         advanceUntilIdle()
         return vm
     }
-}
-
-private class FakeAppearanceModeStorageProvider(
-    stored: AppearanceMode?
-) : AppearanceModeStorageProvider {
-    private val state = MutableStateFlow(stored)
-
-    val stored: AppearanceMode?
-        get() = state.value
-
-    override suspend fun get(): AppearanceMode? = state.value
-
-    override suspend fun store(amount: AppearanceMode) {
-        state.value = amount
-    }
-
-    override fun observe(): Flow<AppearanceMode?> = state
-
-    override suspend fun clear() {
-        state.value = null
-    }
-}
-
-private class FakeIsOledEnabledStorageProvider(
-    stored: Boolean?
-) : IsOledEnabledStorageProvider {
-    private val state = MutableStateFlow(stored)
-
-    val stored: Boolean?
-        get() = state.value
-
-    override suspend fun get(): Boolean? = state.value
-
-    override suspend fun store(amount: Boolean) {
-        state.value = amount
-    }
-
-    override fun observe(): Flow<Boolean?> = state
-
-    override suspend fun clear() {
-        state.value = null
-    }
-}
-
-private class FakeNavigationRouter : NavigationRouter {
-    var backCount = 0
-        private set
-    var backToRoute: KClass<*>? = null
-        private set
-    val forwardedRoutes = mutableListOf<Any>()
-
-    override fun forward(vararg routes: Any) {
-        forwardedRoutes.addAll(routes)
-    }
-
-    override fun replace(vararg routes: Any) = Unit
-
-    override fun replaceAll(vararg routes: Any) = Unit
-
-    override fun replaceFrom(route: KClass<*>, vararg routes: Any) = Unit
-
-    override fun back() {
-        backCount++
-    }
-
-    override fun backTo(route: KClass<*>) {
-        backToRoute = route
-    }
-
-    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
-
-    override fun backToRoot() = Unit
-
-    override fun observePipeline(): Flow<BaseNavigationCommand> = emptyFlow()
 }

@@ -8,6 +8,7 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.deliverAccountResult
 import co.electriccoin.zcash.ui.deliverFromVisit
 import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.common.model.SubmitResult
@@ -43,6 +44,14 @@ class NavigateToErrorUseCase(
 
     operator fun invoke(args: ErrorArgs, navigate: NavigationRouter.(Any) -> Unit = { forward(it) }) {
         navigationRouter.navigate(routeFor(args))
+    }
+
+    suspend fun removalFailed(entryId: String, failure: ErrorArgs.General) {
+        val visits = navigationRouter.origins?.enrollmentVisits ?: return invoke(failure)
+        navigationRouter.deliverAccountResult(entryId, visits) {
+            // Create the single-use token only after the removal screen resumes.
+            NavigationCommand.Forward(listOf(routeFor(failure)))
+        }
     }
 
     fun navigateToSyncError(message: HomeMessageData.Error): Boolean {

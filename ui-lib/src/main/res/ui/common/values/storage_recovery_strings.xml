@@ -8,4 +8,5 @@
     <string name="contact_error_unavailable_title">Contact unavailable</string>
     <string name="contact_error_unavailable_message">Go back and choose a contact from your address book.</string>
     <string name="contact_error_addressCheckUnavailable">Wallet address check unavailable.</string>
+    <string name="theme_save_failed">Could not save the theme. Try again.</string>
 </resources>

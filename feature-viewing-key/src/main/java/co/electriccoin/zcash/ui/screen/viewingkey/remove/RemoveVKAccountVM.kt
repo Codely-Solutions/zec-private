@@ -94,8 +94,8 @@ internal class RemoveVKAccountVM(
                     isRemoving.update { false }
                     return@launch
                 } catch (e: Exception) {
+                    navigateToError.removalFailed(entryId, ErrorArgs.General(e))
                     isRemoving.update { false }
-                    navigateToError(ErrorArgs.General(e))
                     return@launch
                 }
                 isHidden.update { true }

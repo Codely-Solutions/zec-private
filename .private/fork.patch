@@ -25700,7 +25700,7 @@ index a32173b42..d94a9f8bb 100644
 @@ -65,0 +70 @@ internal data class RemoveVKAccountState(
 +                accountName = stringRes("Savings"),
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountVM.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountVM.kt
-index 75b1e6866..9411eb730 100644
+index 75b1e6866..7a68854a3 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountVM.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.viewModelScope
@@ -25728,6 +25728,10 @@ index 75b1e6866..9411eb730 100644
 @@ -71 +82 @@ internal class RemoveVKAccountVM(
 -        if (removeJob?.isActive == true) return
 +        if (removeJob?.isActive == true || isHidden.value || accountName.value == null) return
+@@ -85,0 +97 @@ internal class RemoveVKAccountVM(
++                    navigateToError.removalFailed(entryId, ErrorArgs.General(e))
+@@ -87 +98,0 @@ internal class RemoveVKAccountVM(
+-                    navigateToError(ErrorArgs.General(e))
 @@ -92 +103 @@ internal class RemoveVKAccountVM(
 -                navigationRouter.backTo(AccountListArgs::class)
 +                navigationRouter.finishAccountRemoval(entryId, NavigationCommand.BackTo(AccountListArgs::class))
@@ -26763,7 +26767,7 @@ index 5faf35c95..459b778fd 100644
 -            coVerify(exactly = 0) { importViewOnlyAccount.invoke() }
 +            coVerify(exactly = 0) { importViewOnlyAccount.invoke(any()) }
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/RemoveVKAccountVMTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/RemoveVKAccountVMTest.kt
-index bef983ac4..bf63395bf 100644
+index bef983ac4..90a0c9ca4 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/RemoveVKAccountVMTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/RemoveVKAccountVMTest.kt
 @@ -14,0 +15 @@ import co.electriccoin.zcash.ui.screen.viewingkey.remove.RemoveVKAccountVM
@@ -26779,6 +26783,15 @@ index bef983ac4..bf63395bf 100644
 @@ -78,0 +83,2 @@ class RemoveVKAccountVMTest {
 +            assertEquals(stringRes(R.string.view_only_remove_named_title, stringRes("Zodl Vault")), state.title)
 +            assertFalse(state.toString().contains("Zodl Vault"))
+@@ -149 +155 @@ class RemoveVKAccountVMTest {
+-            verify(exactly = 0) { navigateToError(any(), any()) }
++            coVerify(exactly = 0) { navigateToError.removalFailed(any(), any()) }
+@@ -164 +170 @@ class RemoveVKAccountVMTest {
+-            verify(exactly = 0) { navigateToError(any(), any()) }
++            coVerify(exactly = 0) { navigateToError.removalFailed(any(), any()) }
+@@ -178 +184 @@ class RemoveVKAccountVMTest {
+-            verify(exactly = 1) { navigateToError(ErrorArgs.General(failure), any()) }
++            coVerify(exactly = 1) { navigateToError.removalFailed("remove", ErrorArgs.General(failure)) }
 @@ -194,0 +201,13 @@ class RemoveVKAccountVMTest {
 +    @Test
 +    fun noRemovalBeforeTheNamedAccountLoads() = runTest {
@@ -51773,7 +51786,7 @@ index dadb429fd..f62bd80e1 100644
 +        else -> BiometricResult.Failure(requestCode, this)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/EnrollmentReturn.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/EnrollmentReturn.kt
 new file mode 100644
-index 000000000..683b22983
+index 000000000..8e8206669
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/EnrollmentReturn.kt
 @@ -0,0 +1,77 @@
@@ -51803,7 +51816,7 @@ index 000000000..683b22983
 +        } else if (entryId != null) {
 +            val routes = listOf(route)
 +            val command = if (replace) NavigationCommand.ReplaceAll(routes) else NavigationCommand.Forward(routes)
-+            router.deliverAccountResult(entryId, visits, command, owns)
++            router.deliverAccountResult(entryId, visits, owns) { command }
 +        }
 +    }
 +}
@@ -51812,7 +51825,7 @@ index 000000000..683b22983
 +suspend fun NavigationRouter.finishAccountRemoval(entryId: String, command: NavigationCommand) {
 +    val visits = origins?.enrollmentVisits
 +    if (visits != null) {
-+        deliverAccountResult(entryId, visits, command) { true }
++        deliverAccountResult(entryId, visits) { command }
 +        return
 +    }
 +    when (command) {
@@ -51823,18 +51836,18 @@ index 000000000..683b22983
 +    }
 +}
 +
-+private suspend fun NavigationRouter.deliverAccountResult(
++internal suspend fun NavigationRouter.deliverAccountResult(
 +    owner: String,
 +    visits: StateFlow<NavigationOrigin?>,
-+    command: NavigationCommand,
-+    owns: () -> Boolean,
++    owns: () -> Boolean = { true },
++    command: () -> NavigationCommand,
 +) {
 +    val caller = currentCoroutineContext()
 +    var previous: NavigationOrigin? = null
 +    while (caller.isActive && owns()) {
 +        val visit = visits.filterNotNull().first { it !== previous && it.entryId == owner && it.isCurrent() }
 +        val active = { caller.isActive && owns() && visits.value === visit && visit.isCurrent() }
-+        if (deliverFromVisit(owner, active, waitForHost = true) { command }) return
++        if (deliverFromVisit(owner, active, waitForHost = true, command = command)) return
 +        previous = visit
 +    }
 +}
@@ -59506,6 +59519,16 @@ index 4847780f4..2b87e167b 100644
 @@ -44,0 +91,2 @@ private const val LEGACY_UNENCRYPTED_ADDRESS_BOOK_FILE_NAME = "address_book"
 +private const val LEGACY_QUARANTINE_PREFIX = "address_book-unbound-"
 +private val LEGACY_QUARANTINE_NAME = Regex("${LEGACY_QUARANTINE_PREFIX}[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/AppearanceModeStorageProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/AppearanceModeStorageProvider.kt
+index 0bda12282..b286c45bc 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/AppearanceModeStorageProvider.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/AppearanceModeStorageProvider.kt
+@@ -23 +23 @@ class AppearanceModeStorageProviderImpl(
+-        AppearanceModePreferenceDefault(PreferenceKey("appearance_mode"))
++        AppearanceModePreferenceDefault(APPEARANCE_MODE)
+@@ -40,0 +41,2 @@ private class AppearanceModePreferenceDefault(
++
++internal val APPEARANCE_MODE = PreferenceKey("appearance_mode")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/ApplicationStateProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/ApplicationStateProvider.kt
 index 749467b89..7373516d5 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/ApplicationStateProvider.kt
@@ -59877,6 +59900,16 @@ index 4412f0fc1..466840718 100644
 @@ -11 +15 @@ class IsKeepScreenOnDuringRestoreProviderImpl(
 -        key = PreferenceKey("is_keep_screen_on_during_sync"),
 +        key = IsKeepScreenOnDuringRestoreProvider.choiceKey,
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/IsOledEnabledStorageProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/IsOledEnabledStorageProvider.kt
+index 0ef6d6a39..a32ecd5d0 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/IsOledEnabledStorageProvider.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/IsOledEnabledStorageProvider.kt
+@@ -15 +15 @@ class IsOledEnabledStorageProviderImpl(
+-        key = PreferenceKey("is_oled_enabled"),
++        key = OLED_ENABLED,
+@@ -17,0 +18,2 @@ class IsOledEnabledStorageProviderImpl(
++
++internal val OLED_ENABLED = PreferenceKey("is_oled_enabled")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/IsServerSelectionAutomaticProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/IsServerSelectionAutomaticProvider.kt
 index 308662bcf..a62616801 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/IsServerSelectionAutomaticProvider.kt
@@ -73984,6 +74017,48 @@ index 5c148d4ed..b4d4ea13d 100644
 +        val selected = accounts.allAccounts.value?.singleOrNull { it.isSelected } ?: return false
 +        return current == payment && revision == accounts.selectionRevision &&
 +            selected.sdkAccount.accountUuid == payment.accountUuid && selected.isSpendable
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SetAppearanceModeUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SetAppearanceModeUseCase.kt
+index d5d4441bf..df4f20b64 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SetAppearanceModeUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SetAppearanceModeUseCase.kt
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
++import co.electriccoin.zcash.preference.StandardPreferenceProvider
+@@ -4,2 +5,4 @@ import co.electriccoin.zcash.ui.NavigationRouter
+-import co.electriccoin.zcash.ui.common.provider.AppearanceModeStorageProvider
+-import co.electriccoin.zcash.ui.common.provider.IsOledEnabledStorageProvider
++import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.common.provider.APPEARANCE_MODE
++import co.electriccoin.zcash.ui.common.provider.OLED_ENABLED
++import co.electriccoin.zcash.ui.common.provider.runCatchingWhileActive
+@@ -6,0 +10 @@ import co.electriccoin.zcash.ui.design.theme.AppearanceMode
++import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -7,0 +12,2 @@ import co.electriccoin.zcash.ui.screen.more.MoreArgs
++import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.isActive
+@@ -11,2 +17,2 @@ class SetAppearanceModeUseCase(
+-    private val appearanceModeStorageProvider: AppearanceModeStorageProvider,
+-    private val isOledEnabledStorageProvider: IsOledEnabledStorageProvider,
++    private val preferences: StandardPreferenceProvider,
++    private val showError: ShowErrorUseCase,
+@@ -14,7 +20,11 @@ class SetAppearanceModeUseCase(
+-    suspend operator fun invoke(
+-        appearanceMode: AppearanceMode,
+-        isOledEnabled: Boolean
+-    ) {
+-        appearanceModeStorageProvider.store(appearanceMode)
+-        isOledEnabledStorageProvider.store(isOledEnabled)
+-        navigationRouter.backTo(MoreArgs::class)
++    suspend operator fun invoke(appearanceMode: AppearanceMode, isOledEnabled: Boolean) {
++        val owner = currentCoroutineContext()
++        val selection = mapOf(APPEARANCE_MODE to appearanceMode.name, OLED_ENABLED to isOledEnabled.toString())
++        val saved = runCatchingWhileActive {
++            preferences().putStringsWithRollbackIfAllowed(selection) { owner.isActive }
++        }
++        if (saved.getOrNull() == true) {
++            navigationRouter.backTo(MoreArgs::class)
++        } else {
++            showError(stringRes(R.string.theme_save_failed))
++        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/FlipTransactionBookmarkUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SetTransactionBookmarkUseCase.kt
 similarity index 56%
 rename from ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/FlipTransactionBookmarkUseCase.kt
@@ -83805,7 +83880,7 @@ index ecf0a7dc2..05c7a37d1 100644
 @@ -249,0 +121 @@ class ErrorVM(
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/NavigateToErrorUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/NavigateToErrorUseCase.kt
-index 45fe4b8f4..2b20f8136 100644
+index 45fe4b8f4..89c5ff7f3 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/NavigateToErrorUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/NavigateToErrorUseCase.kt
 @@ -4,0 +5,5 @@ import co.electriccoin.lightwallet.client.model.UninitializedTorClientException
@@ -83814,21 +83889,12 @@ index 45fe4b8f4..2b20f8136 100644
 +import java.util.UUID
 +import java.util.concurrent.atomic.AtomicReference
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -5,0 +11,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -5,0 +11,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.deliverAccountResult
 +import co.electriccoin.zcash.ui.deliverFromVisit
 +import co.electriccoin.zcash.ui.navigateFromVisit
-@@ -15,11 +22,12 @@ class NavigateToErrorUseCase(
+@@ -15 +23,21 @@ class NavigateToErrorUseCase(
 -    private var args: ErrorArgs? = null
--
--    operator fun invoke(args: ErrorArgs, navigate: NavigationRouter.(Any) -> Unit = { forward(it) }) {
--        this.args = args
--        when (args) {
--            is ErrorArgs.ShieldingError -> navigationRouter.navigate(ErrorDialog)
--            is ErrorArgs.SyncError -> navigateToSyncError(args, navigate)
--            is ErrorArgs.General -> navigationRouter.navigate(ErrorDialog)
--            is ErrorArgs.ShieldingGeneralError -> navigationRouter.navigate(ErrorDialog)
--            is ErrorArgs.KeystoneFirmwareUpdateRequired -> navigationRouter.navigate(ErrorBottomSheet)
--            is ErrorArgs.KeystoneAccountUnsupported -> navigationRouter.navigate(ErrorBottomSheet)
 +    private data class Pending(val route: Any, val args: ErrorArgs)
 +    private val pending = AtomicReference<Pending?>()
 +
@@ -83841,10 +83907,27 @@ index 45fe4b8f4..2b20f8136 100644
 +                else ErrorBottomSheet(token)
 +            is ErrorArgs.KeystoneFirmwareUpdateRequired, is ErrorArgs.KeystoneAccountUnsupported ->
 +                ErrorBottomSheet(token)
-@@ -26,0 +35,2 @@ class NavigateToErrorUseCase(
++        }
 +        pending.set(Pending(route, args))
 +        return route
-@@ -29,11 +39,4 @@ class NavigateToErrorUseCase(
++    }
++
++    internal fun take(route: Any): ErrorArgs? {
++        val expected = pending.get()?.takeIf { it.route == route } ?: return null
++        return expected.args.takeIf { pending.compareAndSet(expected, null) }
++    }
+@@ -18,9 +46 @@ class NavigateToErrorUseCase(
+-        this.args = args
+-        when (args) {
+-            is ErrorArgs.ShieldingError -> navigationRouter.navigate(ErrorDialog)
+-            is ErrorArgs.SyncError -> navigateToSyncError(args, navigate)
+-            is ErrorArgs.General -> navigationRouter.navigate(ErrorDialog)
+-            is ErrorArgs.ShieldingGeneralError -> navigationRouter.navigate(ErrorDialog)
+-            is ErrorArgs.KeystoneFirmwareUpdateRequired -> navigationRouter.navigate(ErrorBottomSheet)
+-            is ErrorArgs.KeystoneAccountUnsupported -> navigationRouter.navigate(ErrorBottomSheet)
+-        }
++        navigationRouter.navigate(routeFor(args))
+@@ -29,10 +49,5 @@ class NavigateToErrorUseCase(
 -    /**
 -     * @return true if [message] is sync error and navigation to sync error screen was performed.
 -     */
@@ -83855,12 +83938,14 @@ index 45fe4b8f4..2b20f8136 100644
 -            true
 -        } else {
 -            false
--        }
-+    internal fun take(route: Any): ErrorArgs? {
-+        val expected = pending.get()?.takeIf { it.route == route } ?: return null
-+        return expected.args.takeIf { pending.compareAndSet(expected, null) }
++    suspend fun removalFailed(entryId: String, failure: ErrorArgs.General) {
++        val visits = navigationRouter.origins?.enrollmentVisits ?: return invoke(failure)
++        navigationRouter.deliverAccountResult(entryId, visits) {
++            // Create the single-use token only after the removal screen resumes.
++            NavigationCommand.Forward(listOf(routeFor(failure)))
+@@ -39,0 +55 @@ class NavigateToErrorUseCase(
 +    }
-@@ -41,7 +44,8 @@ class NavigateToErrorUseCase(
+@@ -41,7 +57,4 @@ class NavigateToErrorUseCase(
 -    @Suppress("MagicNumber")
 -    private fun navigateToSyncError(args: ErrorArgs.SyncError, navigate: NavigationRouter.(Any) -> Unit) {
 -        if (isSyncError(args.synchronizerError)) {
@@ -83868,35 +83953,31 @@ index 45fe4b8f4..2b20f8136 100644
 -        } else {
 -            navigationRouter.navigate(ErrorBottomSheet)
 -        }
-+    operator fun invoke(args: ErrorArgs, navigate: NavigationRouter.(Any) -> Unit = { forward(it) }) {
-+        navigationRouter.navigate(routeFor(args))
-+    }
-+
 +    fun navigateToSyncError(message: HomeMessageData.Error): Boolean {
 +        if (!isSyncError(message.synchronizerError)) return false
 +        navigationRouter.forward(routeFor(ErrorArgs.SyncError(message.synchronizerError)))
 +        return true
-@@ -76 +80,5 @@ class NavigateToErrorUseCase(
+@@ -76 +89,16 @@ class NavigateToErrorUseCase(
 -    fun requireCurrentArgs() = args as ErrorArgs
 +    fun queueFromVisit(scope: CoroutineScope, entryId: String, permits: () -> Boolean, failure: ErrorArgs.General) {
 +        navigationRouter.queueFromVisit(scope, entryId, permits) {
 +            NavigationCommand.Forward(listOf(routeFor(failure)))
 +        }
 +    }
-@@ -78,2 +86,4 @@ class NavigateToErrorUseCase(
--    fun clear() {
--        args = null
++
 +    internal fun showFromVisit(entryId: String, permits: () -> Boolean, failure: ErrorArgs.General) {
 +        navigationRouter.navigateFromVisit(entryId, permits) {
 +            NavigationCommand.Forward(listOf(routeFor(failure)))
 +        }
-@@ -80,0 +91,20 @@ class NavigateToErrorUseCase(
++    }
 +
 +    suspend fun replaceFromScan(entryId: String, permits: () -> Boolean, failure: ErrorArgs.General) =
 +        navigationRouter.deliverFromVisit(entryId, permits) {
 +            NavigationCommand.Replace(listOf(routeFor(failure)))
 +        }
-+
+@@ -78,2 +106,8 @@ class NavigateToErrorUseCase(
+-    fun clear() {
+-        args = null
 +    internal fun replaceFirmwareFromScan(
 +        entryId: String,
 +        permits: () -> Boolean,
@@ -83905,21 +83986,21 @@ index 45fe4b8f4..2b20f8136 100644
 +        navigationRouter.navigateFromVisit(entryId, permits) {
 +            NavigationCommand.Replace(listOf(routeFor(ErrorArgs.KeystoneFirmwareUpdateRequired(error))))
 +        }
-+    }
+@@ -80,0 +115,5 @@ class NavigateToErrorUseCase(
 +
 +    internal suspend fun deliverFromScan(entryId: String, permits: () -> Boolean, failure: ErrorArgs.General) =
 +        navigationRouter.deliverFromVisit(entryId, permits) {
 +            NavigationCommand.Forward(listOf(routeFor(failure)))
 +        }
-@@ -89 +119,2 @@ sealed interface ErrorArgs {
+@@ -89 +128,2 @@ sealed interface ErrorArgs {
 -        val error: SubmitResult
 +        val error: SubmitResult,
 +        val permitsReport: () -> Boolean,
-@@ -93 +124,2 @@ sealed interface ErrorArgs {
+@@ -93 +133,2 @@ sealed interface ErrorArgs {
 -        val exception: Exception
 +        val exception: Exception,
 +        val permitsReport: () -> Boolean,
-@@ -97 +129,2 @@ sealed interface ErrorArgs {
+@@ -97 +138,2 @@ sealed interface ErrorArgs {
 -        val exception: Exception
 +        val exception: Exception,
 +        @androidx.annotation.StringRes val messageRes: Int? = null,
@@ -105861,6 +105942,103 @@ index 378d19dd4..2bb6022de 100644
 +                resolved = true
 @@ -127,0 +131 @@ internal val THEME_READ_TIMEOUT = 2.seconds
 +internal val THEME_RECONNECT_INTERVAL = 30.seconds
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/theme/darklook/ThemeDarkLookVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/theme/darklook/ThemeDarkLookVM.kt
+index f7ccd703c..2cfc44cca 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/theme/darklook/ThemeDarkLookVM.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/theme/darklook/ThemeDarkLookVM.kt
+@@ -8,0 +9 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.common.PreferenceChoiceSave
+@@ -19 +20 @@ import kotlinx.coroutines.flow.WhileSubscribed
+-import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.flow.combine
+@@ -36,0 +38,4 @@ internal class ThemeDarkLookVM(
++    private val save = PreferenceChoiceSave(viewModelScope) { oled ->
++        setAppearanceMode(args.mode, isOledEnabled = oled)
++    }
++
+@@ -38,2 +43 @@ internal class ThemeDarkLookVM(
+-        selectedOledEnabled
+-            .map { oledEnabled -> oledEnabled?.let(::createState) }
++        selectedOledEnabled.combine(save.pending) { value, pending -> value?.let { createState(it, pending != null) } }
+@@ -54 +58 @@ internal class ThemeDarkLookVM(
+-    private fun createState(oledEnabled: Boolean) =
++    private fun createState(oledEnabled: Boolean, saving: Boolean) =
+@@ -67,2 +71,3 @@ internal class ThemeDarkLookVM(
+-                    onClick = ::onSaveClick,
+-                    isEnabled = isSaveEnabled(oledEnabled),
++                    onClick = { onSaveClick(oledEnabled) },
++                    isLoading = saving,
++                    isEnabled = !saving && isSaveEnabled(oledEnabled),
+@@ -82 +87,3 @@ internal class ThemeDarkLookVM(
+-    private fun onOptionClick(isOledEnabled: Boolean) = selectedOledEnabled.update { isOledEnabled }
++    private fun onOptionClick(isOledEnabled: Boolean) {
++        if (save.pending.value == null) selectedOledEnabled.update { isOledEnabled }
++    }
+@@ -84 +91,4 @@ internal class ThemeDarkLookVM(
+-    private fun onBack() = navigationRouter.back()
++    private fun onBack() {
++        save.cancel()
++        navigationRouter.back()
++    }
+@@ -86,4 +96,3 @@ internal class ThemeDarkLookVM(
+-    private fun onSaveClick() =
+-        viewModelScope.launch {
+-            setAppearanceMode(args.mode, isOledEnabled = selectedOledEnabled.value == true)
+-        }
++    private fun onSaveClick(oled: Boolean) {
++        if (oled == selectedOledEnabled.value && isSaveEnabled(oled)) save.save(oled)
++    }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/theme/settings/ThemeSettingsVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/theme/settings/ThemeSettingsVM.kt
+index 38488e94e..5b44ee0b6 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/theme/settings/ThemeSettingsVM.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/theme/settings/ThemeSettingsVM.kt
+@@ -7 +6,0 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+-import co.electriccoin.zcash.spackle.Twig
+@@ -9,0 +9 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.common.PreferenceChoiceSave
+@@ -20 +20 @@ import kotlinx.coroutines.flow.WhileSubscribed
+-import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.flow.combine
+@@ -33,0 +34,4 @@ internal class ThemeSettingsVM(
++    private val save = PreferenceChoiceSave(viewModelScope) { oled ->
++        setAppearanceMode(AppearanceMode.LIGHT, isOledEnabled = oled)
++    }
++
+@@ -35,2 +39 @@ internal class ThemeSettingsVM(
+-        selectedMode
+-            .map { mode -> mode?.let(::createState) }
++        selectedMode.combine(save.pending) { value, pending -> value?.let { createState(it, pending != null) } }
+@@ -50 +53 @@ internal class ThemeSettingsVM(
+-    private fun createState(selectedMode: AppearanceMode) =
++    private fun createState(selectedMode: AppearanceMode, saving: Boolean) =
+@@ -64 +67,2 @@ internal class ThemeSettingsVM(
+-                    isEnabled = selectedMode != storedMode,
++                    isLoading = saving,
++                    isEnabled = !saving && selectedMode != storedMode,
+@@ -70 +74,4 @@ internal class ThemeSettingsVM(
+-    private fun onBack() = navigationRouter.back()
++    private fun onBack() {
++        save.cancel()
++        navigationRouter.back()
++    }
+@@ -77,0 +85 @@ internal class ThemeSettingsVM(
++        if (save.pending.value != null) return
+@@ -85,12 +93,3 @@ internal class ThemeSettingsVM(
+-    private fun onSaveClick() =
+-        viewModelScope.launch {
+-            val mode = selectedMode.value
+-            if (mode != AppearanceMode.LIGHT) {
+-                Twig.warn {
+-                    "Ignoring save for $mode - only AppearanceMode.LIGHT is selectable here, System and Dark " +
+-                        "forward to the dark-look sheet, which persists the mode together with isOledEnabled."
+-                }
+-                return@launch
+-            }
+-            setAppearanceMode(mode, isOledEnabled = false)
+-        }
++    private fun onSaveClick() {
++        if (selectedMode.value == AppearanceMode.LIGHT && storedMode != AppearanceMode.LIGHT) save.save(false)
++    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/optin/TorOptInState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/optin/TorOptInState.kt
 index 27b7fef77..526ba32ae 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/optin/TorOptInState.kt
@@ -114451,10 +114629,10 @@ index 000000000..edd1d74a3
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values-es/storage_recovery_strings.xml b/ui-lib/src/main/res/ui/common/values-es/storage_recovery_strings.xml
 new file mode 100644
-index 000000000..f760b1099
+index 000000000..ea7c69979
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values-es/storage_recovery_strings.xml
-@@ -0,0 +1,11 @@
+@@ -0,0 +1,12 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <string name="contact_error_saveFailed">No se pudo guardar el contacto. Inténtalo de nuevo.</string>
@@ -114465,6 +114643,7 @@ index 000000000..f760b1099
 +    <string name="contact_error_unavailable_title">Contacto no disponible</string>
 +    <string name="contact_error_unavailable_message">Vuelve y elige un contacto de tu libreta de direcciones.</string>
 +    <string name="contact_error_addressCheckUnavailable">La cartera no puede verificar la dirección.</string>
++    <string name="theme_save_failed">No se pudo guardar el tema. Inténtalo de nuevo.</string>
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values-es/swap_action_strings.xml b/ui-lib/src/main/res/ui/common/values-es/swap_action_strings.xml
 new file mode 100644
@@ -114679,10 +114858,10 @@ index 000000000..6d214fe1c
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/storage_recovery_strings.xml b/ui-lib/src/main/res/ui/common/values/storage_recovery_strings.xml
 new file mode 100644
-index 000000000..eda14af18
+index 000000000..8602fd305
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values/storage_recovery_strings.xml
-@@ -0,0 +1,11 @@
+@@ -0,0 +1,12 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <string name="contact_error_saveFailed">Could not save the contact. Try again.</string>
@@ -114693,6 +114872,7 @@ index 000000000..eda14af18
 +    <string name="contact_error_unavailable_title">Contact unavailable</string>
 +    <string name="contact_error_unavailable_message">Go back and choose a contact from your address book.</string>
 +    <string name="contact_error_addressCheckUnavailable">Wallet address check unavailable.</string>
++    <string name="theme_save_failed">Could not save the theme. Try again.</string>
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/swap_action_strings.xml b/ui-lib/src/main/res/ui/common/values/swap_action_strings.xml
 new file mode 100644
@@ -117659,26 +117839,28 @@ index 000000000..c7aabf0cd
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt
-index b983bc0a2..36e7f8249 100644
+index b983bc0a2..066474702 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt
-@@ -3,0 +4 @@ import co.electriccoin.zcash.ui.common.model.VKType
+@@ -3,0 +4,3 @@ import co.electriccoin.zcash.ui.common.model.VKType
++import co.electriccoin.zcash.ui.screen.error.ErrorArgs
++import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 +import co.electriccoin.zcash.ui.screen.receive.info.dismissReuseNotice
-@@ -5,0 +7,6 @@ import co.electriccoin.zcash.ui.screen.exportvk.detail.VKDetailArgs
+@@ -5,0 +9,6 @@ import co.electriccoin.zcash.ui.screen.exportvk.detail.VKDetailArgs
 +import kotlin.test.AfterTest
 +import kotlin.test.BeforeTest
 +import kotlin.test.Test
 +import kotlin.test.assertEquals
 +import kotlin.test.assertNull
 +import kotlin.test.assertSame
-@@ -11,0 +19 @@ import kotlinx.coroutines.test.TestScope
+@@ -11,0 +21 @@ import kotlinx.coroutines.test.TestScope
 +import kotlinx.coroutines.test.advanceTimeBy
-@@ -17,4 +24,0 @@ import kotlinx.coroutines.test.setMain
+@@ -17,4 +26,0 @@ import kotlinx.coroutines.test.setMain
 -import kotlin.test.AfterTest
 -import kotlin.test.BeforeTest
 -import kotlin.test.Test
 -import kotlin.test.assertEquals
-@@ -78,0 +83,106 @@ class NavigationRouterImplTest {
+@@ -78,0 +85,134 @@ class NavigationRouterImplTest {
 +    @Test
 +    fun releasesCapturedScreensAfterBackoffWithoutExpiringANewerRepeat() =
 +        runTest(dispatcher) {
@@ -117783,6 +117965,34 @@ index b983bc0a2..36e7f8249 100644
 +        assertEquals(back, second.resolve(entry))
 +        pending.join()
 +        assertEquals(2, commands.size)
++    }
++
++    @Test
++    fun removalFailureWaitsForUnlockWithoutReplacingAnotherScreensError() = runTest(dispatcher) {
++        val router = NavigationRouterImpl()
++        val errors = NavigateToErrorUseCase(router)
++        val failure = ErrorArgs.General(IllegalStateException("Removal failed"))
++        val visits = router.origins.enrollmentVisits
++        visits.value = null
++        val pending = launch { errors.removalFailed("remove", failure) }
++        runCurrent()
++        visits.value = NavigationOrigin("scanner") { true }
++        val commands = collectedCommands(router)
++        val other = ErrorArgs.General(IllegalStateException("Scan failed"))
++        errors(other)
++        runCurrent()
++        val scan = (commands.single() as NavigationCommand.Forward).routes.single()
++        assertSame(other, errors.take(scan))
++        visits.value = NavigationOrigin("remove") { true }
++        runCurrent()
++        assertEquals(2, commands.size)
++        val entry = io.mockk.mockk<androidx.navigation.NavBackStackEntry>()
++        io.mockk.every { entry.id } returns "remove"
++        val result = (commands.last() as CustomNavigationCommand).block(entry) as NavigationCommand.FromEntry
++        val route = (result.resolve(entry) as NavigationCommand.Forward).routes.single()
++        assertSame(failure, errors.take(route))
++        assertNull(errors.take(route))
++        pending.join()
 +    }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt
@@ -162936,6 +163146,364 @@ index e415d74b4..3d5f71cd5 100644
 +                observationFailures--
 +                error("Preference temporarily unavailable")
 +            }
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/theme/darklook/ThemeDarkLookVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/theme/darklook/ThemeDarkLookVMTest.kt
+index c923a2c47..f42f94220 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/theme/darklook/ThemeDarkLookVMTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/theme/darklook/ThemeDarkLookVMTest.kt
+@@ -3,7 +3,4 @@ package co.electriccoin.zcash.ui.screen.theme.darklook
+-import androidx.navigation.NavBackStackEntry
+-import co.electriccoin.zcash.ui.BaseNavigationCommand
+-import co.electriccoin.zcash.ui.NavigationCommand
+-import co.electriccoin.zcash.ui.NavigationRouter
+-import co.electriccoin.zcash.ui.common.provider.AppearanceModeStorageProvider
+-import co.electriccoin.zcash.ui.common.provider.IsOledEnabledStorageProvider
+-import co.electriccoin.zcash.ui.common.usecase.SetAppearanceModeUseCase
++import co.electriccoin.zcash.ui.screen.theme.fixture.FakeAppearanceModeStorageProvider
++import co.electriccoin.zcash.ui.screen.theme.fixture.FakeIsOledEnabledStorageProvider
++import co.electriccoin.zcash.ui.screen.theme.fixture.FakeNavigationRouter
++import co.electriccoin.zcash.ui.screen.theme.fixture.themeSave
+@@ -11,0 +9,3 @@ import co.electriccoin.zcash.ui.screen.more.MoreArgs
++import co.electriccoin.zcash.ui.common.usecase.ShowErrorUseCase
++import io.mockk.mockk
++import io.mockk.verify
+@@ -14,3 +13,0 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
+-import kotlinx.coroutines.flow.Flow
+-import kotlinx.coroutines.flow.MutableStateFlow
+-import kotlinx.coroutines.flow.emptyFlow
+@@ -25 +21,0 @@ import kotlinx.coroutines.test.setMain
+-import kotlin.reflect.KClass
+@@ -175,0 +172,29 @@ class ThemeDarkLookVMTest {
++    @Test
++    fun aPreviousSaveButtonCannotCommitADifferentDarkLook() = runTest(dispatcher) {
++        val mode = FakeAppearanceModeStorageProvider(stored = AppearanceMode.LIGHT)
++        val oled = FakeIsOledEnabledStorageProvider(stored = false)
++        val router = FakeNavigationRouter()
++        val vm = startedVm(ThemeDarkLookArgs(AppearanceMode.DARK), mode, oled, router)
++        val classic = requireNotNull(vm.state.value)
++        optionFor(classic, isOledEnabled = true).onClick()
++        classic.saveButton.onClick()
++        advanceUntilIdle()
++        assertEquals(null, router.backToRoute)
++        assertEquals(AppearanceMode.LIGHT, mode.stored)
++        assertEquals(false, oled.stored)
++    }
++
++    @Test
++    fun failedSaveLeavesBothAppearanceValuesUntouchedAndTheSheetOpen() = runTest(dispatcher) {
++        val mode = FakeAppearanceModeStorageProvider(stored = AppearanceMode.LIGHT)
++        val oled = FakeIsOledEnabledStorageProvider(stored = false)
++        val router = FakeNavigationRouter()
++        val showError = mockk<ShowErrorUseCase>(relaxed = true)
++        val save = themeSave(router, mode, oled, showError) { throw java.io.IOException("storage unavailable") }
++        save(AppearanceMode.DARK, true)
++        verify(exactly = 1) { showError(any()) }
++        assertEquals(AppearanceMode.LIGHT, mode.stored)
++        assertEquals(false, oled.stored)
++        assertEquals(null, router.backToRoute)
++    }
++
+@@ -271 +296 @@ class ThemeDarkLookVMTest {
+-                setAppearanceMode = SetAppearanceModeUseCase(router, modeProvider, oledProvider)
++                setAppearanceMode = themeSave(router, modeProvider, oledProvider)
+@@ -278,71 +302,0 @@ class ThemeDarkLookVMTest {
+-
+-private class FakeAppearanceModeStorageProvider(
+-    stored: AppearanceMode?
+-) : AppearanceModeStorageProvider {
+-    private val state = MutableStateFlow(stored)
+-
+-    val stored: AppearanceMode?
+-        get() = state.value
+-
+-    override suspend fun get(): AppearanceMode? = state.value
+-
+-    override suspend fun store(amount: AppearanceMode) {
+-        state.value = amount
+-    }
+-
+-    override fun observe(): Flow<AppearanceMode?> = state
+-
+-    override suspend fun clear() {
+-        state.value = null
+-    }
+-}
+-
+-private class FakeIsOledEnabledStorageProvider(
+-    stored: Boolean?
+-) : IsOledEnabledStorageProvider {
+-    private val state = MutableStateFlow(stored)
+-
+-    val stored: Boolean?
+-        get() = state.value
+-
+-    override suspend fun get(): Boolean? = state.value
+-
+-    override suspend fun store(amount: Boolean) {
+-        state.value = amount
+-    }
+-
+-    override fun observe(): Flow<Boolean?> = state
+-
+-    override suspend fun clear() {
+-        state.value = null
+-    }
+-}
+-
+-private class FakeNavigationRouter : NavigationRouter {
+-    var backCount = 0
+-        private set
+-    var backToRoute: KClass<*>? = null
+-        private set
+-
+-    override fun forward(vararg routes: Any) = Unit
+-
+-    override fun replace(vararg routes: Any) = Unit
+-
+-    override fun replaceAll(vararg routes: Any) = Unit
+-
+-    override fun replaceFrom(route: KClass<*>, vararg routes: Any) = Unit
+-
+-    override fun back() {
+-        backCount++
+-    }
+-
+-    override fun backTo(route: KClass<*>) {
+-        backToRoute = route
+-    }
+-
+-    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
+-
+-    override fun backToRoot() = Unit
+-
+-    override fun observePipeline(): Flow<BaseNavigationCommand> = emptyFlow()
+-}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/theme/fixture/ThemeTestStore.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/theme/fixture/ThemeTestStore.kt
+new file mode 100644
+index 000000000..9bfe614f5
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/theme/fixture/ThemeTestStore.kt
+@@ -0,0 +1,121 @@
++package co.electriccoin.zcash.ui.screen.theme.fixture
++
++import androidx.navigation.NavBackStackEntry
++import co.electriccoin.zcash.preference.StandardPreferenceProvider
++import co.electriccoin.zcash.preference.api.PreferenceProvider
++import co.electriccoin.zcash.preference.model.entry.PreferenceKey
++import co.electriccoin.zcash.ui.BaseNavigationCommand
++import co.electriccoin.zcash.ui.NavigationCommand
++import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.common.provider.AppearanceModeStorageProvider
++import co.electriccoin.zcash.ui.common.provider.IsOledEnabledStorageProvider
++import co.electriccoin.zcash.ui.common.usecase.SetAppearanceModeUseCase
++import co.electriccoin.zcash.ui.common.usecase.ShowErrorUseCase
++import co.electriccoin.zcash.ui.design.theme.AppearanceMode
++import io.mockk.coEvery
++import io.mockk.mockk
++import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.emptyFlow
++import kotlin.reflect.KClass
++
++internal fun themeSave(
++    router: NavigationRouter,
++    mode: AppearanceModeStorageProvider,
++    oled: IsOledEnabledStorageProvider,
++    showError: ShowErrorUseCase = mockk(),
++    beforeCommit: suspend () -> Unit = {},
++): SetAppearanceModeUseCase {
++    val store = mockk<PreferenceProvider>()
++    coEvery { store.putStringsWithRollbackIfAllowed(any(), any()) } coAnswers {
++        val values = firstArg<Map<PreferenceKey, String?>>()
++        val selected = AppearanceMode.valueOf(requireNotNull(values[PreferenceKey("appearance_mode")]))
++        val black = requireNotNull(values[PreferenceKey("is_oled_enabled")]).toBooleanStrict()
++        beforeCommit()
++        val allowed = secondArg<() -> Boolean>()()
++        if (allowed) {
++            mode.store(selected)
++            oled.store(black)
++        }
++        allowed
++    }
++    return SetAppearanceModeUseCase(
++        router,
++        mockk<StandardPreferenceProvider> { coEvery { this@mockk() } returns store },
++        showError,
++    )
++}
++
++internal class FakeAppearanceModeStorageProvider(
++    stored: AppearanceMode?
++) : AppearanceModeStorageProvider {
++    private val state = MutableStateFlow(stored)
++
++    val stored: AppearanceMode?
++        get() = state.value
++
++    override suspend fun get(): AppearanceMode? = state.value
++
++    override suspend fun store(amount: AppearanceMode) {
++        state.value = amount
++    }
++
++    override fun observe(): Flow<AppearanceMode?> = state
++
++    override suspend fun clear() {
++        state.value = null
++    }
++}
++
++internal class FakeIsOledEnabledStorageProvider(
++    stored: Boolean?
++) : IsOledEnabledStorageProvider {
++    private val state = MutableStateFlow(stored)
++
++    val stored: Boolean?
++        get() = state.value
++
++    override suspend fun get(): Boolean? = state.value
++
++    override suspend fun store(amount: Boolean) {
++        state.value = amount
++    }
++
++    override fun observe(): Flow<Boolean?> = state
++
++    override suspend fun clear() {
++        state.value = null
++    }
++}
++
++internal class FakeNavigationRouter : NavigationRouter {
++    var backCount = 0
++        private set
++    var backToRoute: KClass<*>? = null
++        private set
++    val forwardedRoutes = mutableListOf<Any>()
++
++    override fun forward(vararg routes: Any) {
++        forwardedRoutes.addAll(routes)
++    }
++
++    override fun replace(vararg routes: Any) = Unit
++
++    override fun replaceAll(vararg routes: Any) = Unit
++
++    override fun replaceFrom(route: KClass<*>, vararg routes: Any) = Unit
++
++    override fun back() {
++        backCount++
++    }
++
++    override fun backTo(route: KClass<*>) {
++        backToRoute = route
++    }
++
++    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
++
++    override fun backToRoot() = Unit
++
++    override fun observePipeline(): Flow<BaseNavigationCommand> = emptyFlow()
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/theme/settings/ThemeSettingsVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/theme/settings/ThemeSettingsVMTest.kt
+index abf7abb01..b7ef694bf 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/theme/settings/ThemeSettingsVMTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/theme/settings/ThemeSettingsVMTest.kt
+@@ -3,7 +3,4 @@ package co.electriccoin.zcash.ui.screen.theme.settings
+-import androidx.navigation.NavBackStackEntry
+-import co.electriccoin.zcash.ui.BaseNavigationCommand
+-import co.electriccoin.zcash.ui.NavigationCommand
+-import co.electriccoin.zcash.ui.NavigationRouter
+-import co.electriccoin.zcash.ui.common.provider.AppearanceModeStorageProvider
+-import co.electriccoin.zcash.ui.common.provider.IsOledEnabledStorageProvider
+-import co.electriccoin.zcash.ui.common.usecase.SetAppearanceModeUseCase
++import co.electriccoin.zcash.ui.screen.theme.fixture.FakeAppearanceModeStorageProvider
++import co.electriccoin.zcash.ui.screen.theme.fixture.FakeIsOledEnabledStorageProvider
++import co.electriccoin.zcash.ui.screen.theme.fixture.FakeNavigationRouter
++import co.electriccoin.zcash.ui.screen.theme.fixture.themeSave
+@@ -15,3 +11,0 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
+-import kotlinx.coroutines.flow.Flow
+-import kotlinx.coroutines.flow.MutableStateFlow
+-import kotlinx.coroutines.flow.emptyFlow
+@@ -26 +19,0 @@ import kotlinx.coroutines.test.setMain
+-import kotlin.reflect.KClass
+@@ -192 +185 @@ class ThemeSettingsVMTest {
+-                setAppearanceMode = SetAppearanceModeUseCase(router, modeProvider, oledProvider)
++                setAppearanceMode = themeSave(router, modeProvider, oledProvider)
+@@ -199,74 +191,0 @@ class ThemeSettingsVMTest {
+-
+-private class FakeAppearanceModeStorageProvider(
+-    stored: AppearanceMode?
+-) : AppearanceModeStorageProvider {
+-    private val state = MutableStateFlow(stored)
+-
+-    val stored: AppearanceMode?
+-        get() = state.value
+-
+-    override suspend fun get(): AppearanceMode? = state.value
+-
+-    override suspend fun store(amount: AppearanceMode) {
+-        state.value = amount
+-    }
+-
+-    override fun observe(): Flow<AppearanceMode?> = state
+-
+-    override suspend fun clear() {
+-        state.value = null
+-    }
+-}
+-
+-private class FakeIsOledEnabledStorageProvider(
+-    stored: Boolean?
+-) : IsOledEnabledStorageProvider {
+-    private val state = MutableStateFlow(stored)
+-
+-    val stored: Boolean?
+-        get() = state.value
+-
+-    override suspend fun get(): Boolean? = state.value
+-
+-    override suspend fun store(amount: Boolean) {
+-        state.value = amount
+-    }
+-
+-    override fun observe(): Flow<Boolean?> = state
+-
+-    override suspend fun clear() {
+-        state.value = null
+-    }
+-}
+-
+-private class FakeNavigationRouter : NavigationRouter {
+-    var backCount = 0
+-        private set
+-    var backToRoute: KClass<*>? = null
+-        private set
+-    val forwardedRoutes = mutableListOf<Any>()
+-
+-    override fun forward(vararg routes: Any) {
+-        forwardedRoutes.addAll(routes)
+-    }
+-
+-    override fun replace(vararg routes: Any) = Unit
+-
+-    override fun replaceAll(vararg routes: Any) = Unit
+-
+-    override fun replaceFrom(route: KClass<*>, vararg routes: Any) = Unit
+-
+-    override fun back() {
+-        backCount++
+-    }
+-
+-    override fun backTo(route: KClass<*>) {
+-        backToRoute = route
+-    }
+-
+-    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
+-
+-    override fun backToRoot() = Unit
+-
+-    override fun observePipeline(): Flow<BaseNavigationCommand> = emptyFlow()
+-}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/tor/settings/TorChoiceSemanticsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/tor/settings/TorChoiceSemanticsTest.kt
 new file mode 100644
 index 000000000..197492eb6

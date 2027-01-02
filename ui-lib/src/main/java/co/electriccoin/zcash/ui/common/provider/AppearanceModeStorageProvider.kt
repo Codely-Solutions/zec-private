@@ -20,7 +20,7 @@ class AppearanceModeStorageProviderImpl(
 ) : BaseNullableStorageProvider<AppearanceMode>(),
     AppearanceModeStorageProvider {
     override val default: PreferenceDefault<AppearanceMode?> =
-        AppearanceModePreferenceDefault(PreferenceKey("appearance_mode"))
+        AppearanceModePreferenceDefault(APPEARANCE_MODE)
 }
 
 private class AppearanceModePreferenceDefault(
@@ -38,3 +38,5 @@ private class AppearanceModePreferenceDefault(
         preferenceProvider.putString(key, newValue?.name)
     }
 }
+
+internal val APPEARANCE_MODE = PreferenceKey("appearance_mode")

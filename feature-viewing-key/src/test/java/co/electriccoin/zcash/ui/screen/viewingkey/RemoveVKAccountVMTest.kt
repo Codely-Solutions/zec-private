@@ -152,7 +152,7 @@ class RemoveVKAccountVMTest {
             assertTrue(state.removeButton.isEnabled)
             assertTrue(state.isDismissable)
             verify(exactly = 0) { navigationRouter.backTo(any()) }
-            verify(exactly = 0) { navigateToError(any(), any()) }
+            coVerify(exactly = 0) { navigateToError.removalFailed(any(), any()) }
         }
 
     @Test
@@ -167,7 +167,7 @@ class RemoveVKAccountVMTest {
 
             assertTrue(assertNotNull(vm.state.value).removeButton.isEnabled)
             verify(exactly = 0) { navigationRouter.backTo(any()) }
-            verify(exactly = 0) { navigateToError(any(), any()) }
+            coVerify(exactly = 0) { navigateToError.removalFailed(any(), any()) }
         }
 
     @Test
@@ -181,7 +181,7 @@ class RemoveVKAccountVMTest {
             assertNotNull(vm.state.value).removeButton.onClick()
             advanceTimeBy(SHEET_HIDE_DELAY_MS + 1)
 
-            verify(exactly = 1) { navigateToError(ErrorArgs.General(failure), any()) }
+            coVerify(exactly = 1) { navigateToError.removalFailed("remove", ErrorArgs.General(failure)) }
             assertTrue(assertNotNull(vm.state.value).removeButton.isEnabled)
             verify(exactly = 0) { navigationRouter.backTo(any()) }
         }

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.PreferenceChoiceSave
 import co.electriccoin.zcash.ui.common.provider.AppearanceModeStorageProvider
 import co.electriccoin.zcash.ui.common.provider.IsOledEnabledStorageProvider
 import co.electriccoin.zcash.ui.common.provider.getOrSystem
@@ -16,7 +17,7 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.WhileSubscribed
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -34,9 +35,12 @@ internal class ThemeDarkLookVM(
 
     private val selectedOledEnabled = MutableStateFlow<Boolean?>(null)
 
+    private val save = PreferenceChoiceSave(viewModelScope) { oled ->
+        setAppearanceMode(args.mode, isOledEnabled = oled)
+    }
+
     val state =
-        selectedOledEnabled
-            .map { oledEnabled -> oledEnabled?.let(::createState) }
+        selectedOledEnabled.combine(save.pending) { value, pending -> value?.let { createState(it, pending != null) } }
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
@@ -51,7 +55,7 @@ internal class ThemeDarkLookVM(
         }
     }
 
-    private fun createState(oledEnabled: Boolean) =
+    private fun createState(oledEnabled: Boolean, saving: Boolean) =
         ThemeDarkLookState(
             options =
                 listOf(false, true).map { isOled ->
@@ -64,8 +68,9 @@ internal class ThemeDarkLookVM(
             saveButton =
                 ButtonState(
                     stringRes(R.string.currencyConversion_saveBtn),
-                    onClick = ::onSaveClick,
-                    isEnabled = isSaveEnabled(oledEnabled),
+                    onClick = { onSaveClick(oledEnabled) },
+                    isLoading = saving,
+                    isEnabled = !saving && isSaveEnabled(oledEnabled),
                     hapticFeedbackType = HapticFeedbackType.Confirm
                 ),
             onBack = ::onBack
@@ -79,12 +84,16 @@ internal class ThemeDarkLookVM(
      */
     private fun isSaveEnabled(oledEnabled: Boolean) = oledEnabled != storedOledEnabled || args.mode != storedMode
 
-    private fun onOptionClick(isOledEnabled: Boolean) = selectedOledEnabled.update { isOledEnabled }
+    private fun onOptionClick(isOledEnabled: Boolean) {
+        if (save.pending.value == null) selectedOledEnabled.update { isOledEnabled }
+    }
 
-    private fun onBack() = navigationRouter.back()
+    private fun onBack() {
+        save.cancel()
+        navigationRouter.back()
+    }
 
-    private fun onSaveClick() =
-        viewModelScope.launch {
-            setAppearanceMode(args.mode, isOledEnabled = selectedOledEnabled.value == true)
-        }
+    private fun onSaveClick(oled: Boolean) {
+        if (oled == selectedOledEnabled.value && isSaveEnabled(oled)) save.save(oled)
+    }
 }

@@ -12,6 +12,8 @@ interface IsOledEnabledStorageProvider : NullableBooleanStorageProvider
 class IsOledEnabledStorageProviderImpl(
     override val preferenceHolder: StandardPreferenceProvider,
 ) : BaseNullableBooleanStorageProvider(
-        key = PreferenceKey("is_oled_enabled"),
+        key = OLED_ENABLED,
     ),
     IsOledEnabledStorageProvider
+
+internal val OLED_ENABLED = PreferenceKey("is_oled_enabled")

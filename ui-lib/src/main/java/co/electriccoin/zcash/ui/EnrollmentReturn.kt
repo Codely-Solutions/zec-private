@@ -24,7 +24,7 @@ class EnrollmentReturn(private val router: NavigationRouter) {
         } else if (entryId != null) {
             val routes = listOf(route)
             val command = if (replace) NavigationCommand.ReplaceAll(routes) else NavigationCommand.Forward(routes)
-            router.deliverAccountResult(entryId, visits, command, owns)
+            router.deliverAccountResult(entryId, visits, owns) { command }
         }
     }
 }
@@ -33,7 +33,7 @@ class EnrollmentReturn(private val router: NavigationRouter) {
 suspend fun NavigationRouter.finishAccountRemoval(entryId: String, command: NavigationCommand) {
     val visits = origins?.enrollmentVisits
     if (visits != null) {
-        deliverAccountResult(entryId, visits, command) { true }
+        deliverAccountResult(entryId, visits) { command }
         return
     }
     when (command) {
@@ -44,18 +44,18 @@ suspend fun NavigationRouter.finishAccountRemoval(entryId: String, command: Navi
     }
 }
 
-private suspend fun NavigationRouter.deliverAccountResult(
+internal suspend fun NavigationRouter.deliverAccountResult(
     owner: String,
     visits: StateFlow<NavigationOrigin?>,
-    command: NavigationCommand,
-    owns: () -> Boolean,
+    owns: () -> Boolean = { true },
+    command: () -> NavigationCommand,
 ) {
     val caller = currentCoroutineContext()
     var previous: NavigationOrigin? = null
     while (caller.isActive && owns()) {
         val visit = visits.filterNotNull().first { it !== previous && it.entryId == owner && it.isCurrent() }
         val active = { caller.isActive && owns() && visits.value === visit && visit.isCurrent() }
-        if (deliverFromVisit(owner, active, waitForHost = true) { command }) return
+        if (deliverFromVisit(owner, active, waitForHost = true, command = command)) return
         previous = visit
     }
 }

@@ -1,6 +1,8 @@
 package co.electriccoin.zcash.ui
 
 import co.electriccoin.zcash.ui.common.model.VKType
+import co.electriccoin.zcash.ui.screen.error.ErrorArgs
+import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 import co.electriccoin.zcash.ui.screen.receive.info.dismissReuseNotice
 import co.electriccoin.zcash.ui.screen.exportvk.ExportVKArgs
 import co.electriccoin.zcash.ui.screen.exportvk.detail.VKDetailArgs
@@ -184,6 +186,34 @@ class NavigationRouterImplTest {
         assertEquals(back, second.resolve(entry))
         pending.join()
         assertEquals(2, commands.size)
+    }
+
+    @Test
+    fun removalFailureWaitsForUnlockWithoutReplacingAnotherScreensError() = runTest(dispatcher) {
+        val router = NavigationRouterImpl()
+        val errors = NavigateToErrorUseCase(router)
+        val failure = ErrorArgs.General(IllegalStateException("Removal failed"))
+        val visits = router.origins.enrollmentVisits
+        visits.value = null
+        val pending = launch { errors.removalFailed("remove", failure) }
+        runCurrent()
+        visits.value = NavigationOrigin("scanner") { true }
+        val commands = collectedCommands(router)
+        val other = ErrorArgs.General(IllegalStateException("Scan failed"))
+        errors(other)
+        runCurrent()
+        val scan = (commands.single() as NavigationCommand.Forward).routes.single()
+        assertSame(other, errors.take(scan))
+        visits.value = NavigationOrigin("remove") { true }
+        runCurrent()
+        assertEquals(2, commands.size)
+        val entry = io.mockk.mockk<androidx.navigation.NavBackStackEntry>()
+        io.mockk.every { entry.id } returns "remove"
+        val result = (commands.last() as CustomNavigationCommand).block(entry) as NavigationCommand.FromEntry
+        val route = (result.resolve(entry) as NavigationCommand.Forward).routes.single()
+        assertSame(failure, errors.take(route))
+        assertNull(errors.take(route))
+        pending.join()
     }
 
     private fun TestScope.collectedCommands(router: NavigationRouter): List<BaseNavigationCommand> {
