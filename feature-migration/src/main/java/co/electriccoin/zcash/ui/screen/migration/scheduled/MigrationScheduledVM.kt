@@ -12,7 +12,12 @@ import cash.z.ecc.android.sdk.TransferResult
 import cash.z.ecc.android.sdk.model.Pczt
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.migration.migrationLog
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.usecase.MigrationPlanUnavailable
+import co.electriccoin.zcash.ui.common.usecase.requireReviewedMigration
+import co.electriccoin.zcash.ui.queueFromVisit
+import kotlinx.coroutines.flow.combine
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.LceState
 import co.electriccoin.zcash.ui.common.model.exitOnLoadFailure
@@ -73,7 +78,25 @@ class MigrationScheduledVM(
     // other feedback surface once the QR scanning UI is gone, so this screen renders it instead.
     // Defaults true so the snapshot flow below never races the init{} check below it.
     val isFinalizing = MutableStateFlow(true)
-    val failureSheet = MutableStateFlow<MigrationTransferFailureState?>(null)
+    internal val failureSheet = MutableStateFlow<MigrationTransferFailureState?>(null)
+    private class Visit(val id: String) {
+        var leaving = false
+    }
+
+    private val visits = MutableStateFlow<Visit?>(null)
+
+    internal fun setVisit(entryId: String?) {
+        visits.value = entryId?.let(::Visit)
+    }
+
+    internal val visibleFailure = combine(visits, failureSheet) { visit, failure ->
+        if (visit == null || failure == null) return@combine null
+        fun current() = visits.value === visit && failureSheet.value === failure && !visit.leaving
+        failure.copy(
+            onRetry = failure.onRetry?.let { retry -> { if (current()) retry() } },
+            onDismiss = { if (current()) failure.onDismiss() },
+        )
+    }
 
     init {
         viewModelScope.launch { finalizeIfPendingKeystoneBatch() }
@@ -131,6 +154,9 @@ class MigrationScheduledVM(
                 val retry = it is TransferResult.NetworkError && it.retryable
                 showFinalizationError(migrationFailureMessage(it, offerRetry = retry), retry)
             }
+        } catch (_: MigrationPlanUnavailable) {
+            currentCoroutineContext().ensureActive()
+            showExpired()
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             // An unguarded failure here (e.g. a transient "database is locked" from the migration
@@ -152,13 +178,8 @@ class MigrationScheduledVM(
         pendingSchedule.peek(owner.accountKey) === schedule &&
         pendingKeystonePczts.get(owner.accountKey) === pending
 
-    private fun showExpired() {
-        failureSheet.value = MigrationTransferFailureState(
-            message = stringRes(DesignR.string.migrationReview_reviewAgain),
-            onRetry = null,
-            onDismiss = ::onDone,
-        )
-    }
+    private fun showExpired() =
+        showFinalizationError(stringRes(DesignR.string.migrationReview_reviewAgain), retryable = false)
 
     private suspend fun commitSignedBatch(
         sdk: OrchardMigrationSdk,
@@ -169,7 +190,11 @@ class MigrationScheduledVM(
     ): BatchResult {
         val accountKeyId = owner.accountKey
         val sameBatch = { ownsBatch(owner, schedule, pending) }
-        val states = checkNotNull(sdk.getMigrationTransferStates()) { "Migration state is unavailable" }.transfers
+        val current = checkNotNull(sdk.getMigrationTransferStates()) { "Migration state is unavailable" }
+        // A device response can outlive a transaction even when the SDK reuses its ID.
+        current.requireReviewedMigration(schedule)
+        val states = current.transfers
+        if (states.any { it.blocker == MigrationBlocker.EXPIRED }) throw MigrationPlanUnavailable()
         val signed = pending.accumulatedPrepSigned + pending.accumulatedTransferSigned
         check(pending.prepUnsignedPczts.map { it.first } == pending.accumulatedPrepSigned.map { it.first })
         check(pending.transferUnsignedPczts.map { it.first } == pending.accumulatedTransferSigned.map { it.first })
@@ -224,17 +249,28 @@ class MigrationScheduledVM(
             message = message,
             onRetry = if (!retryable) null else {
                 {
-                    if (failureSheet.compareAndSet(failure, null)) {
-                        viewModelScope.launch { finalizeIfPendingKeystoneBatch() }
+                    val permits = access.capture()
+                    if (permits != null && failureSheet.compareAndSet(failure, null)) {
+                        viewModelScope.launch {
+                            if (permits()) finalizeIfPendingKeystoneBatch() else showExpired()
+                        }
                     }
                 }
             },
-            onDismiss = {
-                // The scanner has already handed off its signatures.
-                if (failureSheet.compareAndSet(failure, null)) navigationRouter.backToRoot()
-            },
+            onDismiss = { dismissFailure(failure) },
         )
         failureSheet.value = failure
+    }
+
+    // Keep the only exit visible until the navigator accepts it for this visit.
+    private fun dismissFailure(failure: MigrationTransferFailureState) {
+        val visit = visits.value ?: return
+        if (visit.leaving || failureSheet.value !== failure) return
+        visit.leaving = true
+        val delivery = navigationRouter.queueFromVisit(viewModelScope, visit.id, { visits.value === visit }) {
+            if (failureSheet.compareAndSet(failure, null)) NavigationCommand.BackToRoot else null
+        }
+        delivery.invokeOnCompletion { visit.leaving = false }
     }
 
     private data class BatchResult(val result: TransferResult?)

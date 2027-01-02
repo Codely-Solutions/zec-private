@@ -151,14 +151,14 @@ class MigrationScheduledVMTest {
 
     @Test
     fun stalledSelectionCanExitWithoutScheduling() = runTest {
-        val router = mockk<NavigationRouter>(relaxed = true)
+        val router = FakeNavigationRouter()
         val selected = mockk<GetSelectedWalletAccountUseCase> {
             coEvery { this@mockk() } coAnswers { kotlinx.coroutines.awaitCancellation() }
         }
         val vm = vm(getSelectedWalletAccount = selected, navigationRouter = router)
         advanceUntilIdle()
-        assertNotNull(vm.failureSheet.value).onDismiss()
-        coVerify(exactly = 1) { router.backToRoot() }
+        assertNotNull(vm.visibleFailure.first()).onDismiss()
+        assertEquals(1, router.exits)
     }
 
     @Test
@@ -261,15 +261,80 @@ class MigrationScheduledVMTest {
         }
 
     @Test
-    fun retryCannotAdoptAnotherSignedBatchForTheSameAccount() = runTest {
+    fun lateBatchWithExpiredStepRequiresNewReview() = checkLateBatch(
+        stepsAwaitingSignature(11, blocker = MigrationBlocker.EXPIRED)
+    )
+
+    @Test
+    fun lateBatchWithChangedAmountCannotStoreOldSignatures() = checkLateBatch(
+        stepsAwaitingSignature(11, amount = 200_000L)
+    )
+
+    @Test
+    fun lateBatchWithRebuiltExpiryCannotStoreOldSignatures() = checkLateBatch(
+        stepsAwaitingSignature(11, expiry = 350L)
+    )
+
+    private fun checkLateBatch(live: MigrationTransferStates) = runTest {
         val plans = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
-        val signed = PendingKeystoneMigrationPczts(
+        val signed = signedBatch()
+        val batches = PendingKeystoneMigrationPcztsRepositoryImpl().apply { set(testAccountKeyId, signed) }
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
+            coEvery { getMigrationTransferStates() } returns live
+        }
+        val finalize = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true)
+        val screen = vm(
+            pendingSchedule = plans,
+            pendingKeystonePczts = batches,
+            getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+            finalizeMigrationSchedule = finalize,
+        )
+        advanceUntilIdle()
+        coVerify(exactly = 0) { sdk.storeSignedSchedulePczts(any()) }
+        coVerify(exactly = 0) { finalize.finalizeCommittedSchedule(any(), any(), any(), any(), any()) }
+        val failure = assertNotNull(screen.failureSheet.value)
+        assertNull(failure.onRetry)
+        assertEquals(stringRes(DesignR.string.migrationReview_reviewAgain), failure.message)
+    }
+
+    @Test
+    fun lateBatchMissedDismissKeepsAnExitAvailable() = runTest {
+        val selected = mockk<GetSelectedWalletAccountUseCase> {
+            coEvery { this@mockk() } throws IllegalStateException("selection unavailable")
+        }
+        val router = FakeNavigationRouter().apply { deliver = false }
+        val screen = vm(getSelectedWalletAccount = selected, navigationRouter = router)
+        advanceUntilIdle()
+        val missed = assertNotNull(screen.visibleFailure.first())
+        missed.onDismiss()
+        missed.onRetry?.invoke()
+        advanceUntilIdle()
+        assertTrue(screen.isFinalizing.value)
+        assertNotNull(screen.failureSheet.value)
+        screen.setVisit(null)
+        screen.setVisit("schedule")
+        router.deliver = true
+        missed.onDismiss()
+        missed.onRetry?.invoke()
+        assertEquals(0, router.exits)
+        coVerify(exactly = 1) { selected() }
+        assertNotNull(screen.visibleFailure.first()).onDismiss()
+        assertEquals(1, router.exits)
+        assertNull(screen.failureSheet.value)
+    }
+
+    private fun signedBatch() = PendingKeystoneMigrationPczts(
             requestId = byteArrayOf(1),
             splitUnsignedPczt = null,
             transferUnsignedPczts = listOf(11L to byteArrayOf(2)),
             roundIndex = 1,
             accumulatedTransferSigned = listOf(11L to byteArrayOf(3)),
         )
+
+    @Test
+    fun retryCannotAdoptAnotherSignedBatchForTheSameAccount() = runTest {
+        val plans = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
+        val signed = signedBatch()
         val batches = PendingKeystoneMigrationPcztsRepositoryImpl().apply { set(testAccountKeyId, signed) }
         val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
             coEvery { getMigrationTransferStates() } returns stepsAwaitingSignature(11)
@@ -305,7 +370,7 @@ class MigrationScheduledVMTest {
         runTest {
             val pendingSchedule =
                 PendingMigrationScheduleRepositoryImpl()
-                    .apply { set(testAccountKeyId, schedule()) }
+                    .apply { set(testAccountKeyId, schedule(withSplit = true)) }
             val pendingPczts =
                 PendingKeystoneMigrationPcztsRepositoryImpl()
                     .apply {
@@ -322,7 +387,11 @@ class MigrationScheduledVMTest {
                     }
             val sdk =
                 mockk<OrchardMigrationSdk>(relaxed = true) {
-                    coEvery { getMigrationTransferStates() } returns stepsAwaitingSignature(4, isTransfer = false)
+                    coEvery { getMigrationTransferStates() } returns MigrationTransferStates(
+                        tipHeight = 100L,
+                        transfers = stepsAwaitingSignature(4, isTransfer = false).transfers +
+                            stepsAwaitingSignature(11, blocker = MigrationBlocker.DEPENDENCIES).transfers,
+                    )
                     coEvery { storeSignedNoteSplitPczt(any(), any()) } returns
                         TransferResult.NetworkError(retryable = true)
                 }
@@ -406,7 +475,7 @@ class MigrationScheduledVMTest {
                     coEvery { storeSignedSchedulePczts(any()) } throws RuntimeException("database is locked")
                 }
             val finalize = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true)
-            val router = mockk<NavigationRouter>(relaxed = true)
+            val router = FakeNavigationRouter()
             val vm =
                 vm(
                     navigationRouter = router,
@@ -418,12 +487,12 @@ class MigrationScheduledVMTest {
 
             advanceUntilIdle()
 
-            val failure = assertNotNull(vm.failureSheet.value)
+            val failure = assertNotNull(vm.visibleFailure.first())
             failure.onDismiss()
             failure.onRetry?.invoke()
             advanceUntilIdle()
             assertNull(vm.failureSheet.value)
-            coVerify(exactly = 1) { router.backToRoot() }
+            assertEquals(1, router.exits)
             coVerify(exactly = 1) { sdk.storeSignedSchedulePczts(any()) }
             assertTrue(vm.isFinalizing.value)
             coVerify(exactly = 0) { finalize.finalizeCommittedSchedule(any(), any(), any(), any(), any()) }
@@ -469,11 +538,17 @@ class MigrationScheduledVMTest {
         pendingKeystonePczts = pendingKeystonePczts,
         finalizeMigrationSchedule = finalizeMigrationSchedule,
         isMigrationTorEnabledStorageProvider = isMigrationTorEnabledStorageProvider,
-    )
+    ).also { it.setVisit("schedule") }
 
-    private fun stepsAwaitingSignature(id: Long, isTransfer: Boolean = true) =
+    private fun stepsAwaitingSignature(
+        id: Long,
+        isTransfer: Boolean = true,
+        amount: Long = 100_000L,
+        expiry: Long = 300L,
+        blocker: MigrationBlocker = MigrationBlocker.SIGNATURE,
+    ) =
         MigrationTransferStates(
-            tipHeight = 100L,
+            tipHeight = if (blocker == MigrationBlocker.EXPIRED) 301L else 100L,
             transfers = listOf(MigrationTransferState(
                 id = id,
                 isTransfer = isTransfer,
@@ -481,13 +556,15 @@ class MigrationScheduledVMTest {
                 isProved = false,
                 scheduledHeight = 200L,
                 anchorBoundaryHeight = null,
-                blocker = MigrationBlocker.SIGNATURE,
+                amountZatoshi = if (isTransfer) amount else null,
+                expiryHeight = if (isTransfer) expiry else null,
+                blocker = blocker,
                 prepLayer = if (isTransfer) null else 0,
                 prepIndex = if (isTransfer) null else 0,
             )),
         )
 
-    private fun schedule() =
+    private fun schedule(withSplit: Boolean = false) =
         MigrationSchedule(
             transfers =
                 listOf(
@@ -499,6 +576,13 @@ class MigrationScheduledVMTest {
                         expiryHeight = 300L,
                     )
                 ),
+            preparations = if (withSplit) {
+                listOf(
+                    cash.z.ecc.android.sdk.PreparationStep(
+                        id = 4L, layer = 0, index = 0, broadcastHeight = 200L, dependsOn = emptyList()
+                    )
+                )
+            } else emptyList(),
             estimatedDurationHours = 1,
             proposalHandle = 0L,
         )
@@ -518,7 +602,19 @@ class MigrationScheduledVMTest {
 
         override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
 
-        override fun backToRoot() = Unit
+        var deliver = true
+        var exits = 0
+
+        override suspend fun sendVisit(block: (NavBackStackEntry?) -> NavigationCommand?) {
+            if (!deliver) return
+            val entry = mockk<NavBackStackEntry> { every { id } returns "schedule" }
+            val command = block(entry) as? NavigationCommand.FromEntry ?: return
+            if (command.resolve(entry) == NavigationCommand.BackToRoot) backToRoot()
+        }
+
+        override fun backToRoot() {
+            exits++
+        }
 
         override fun observePipeline(): Flow<BaseNavigationCommand> = emptyFlow()
     }

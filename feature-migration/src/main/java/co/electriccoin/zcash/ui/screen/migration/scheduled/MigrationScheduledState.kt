@@ -55,11 +55,15 @@ data class MigrationScheduledState(
 )
 
 @Composable
-fun MigrationScheduledScreen() {
+fun MigrationScheduledScreen(entryId: String) {
     val vm = koinViewModel<MigrationScheduledVM>()
     val state by vm.state.collectAsStateWithLifecycle()
     val isFinalizing by vm.isFinalizing.collectAsStateWithLifecycle()
-    val failureSheet by vm.failureSheet.collectAsStateWithLifecycle()
+    androidx.lifecycle.compose.LifecycleResumeEffect(vm, entryId) {
+        vm.setVisit(entryId)
+        onPauseOrDispose { vm.setVisit(null) }
+    }
+    val failureSheet by vm.visibleFailure.collectAsStateWithLifecycle(initialValue = null)
     BackHandler { vm.onSystemBack() }
     if (isFinalizing) {
         MigrationSchedulingView()
@@ -69,7 +73,7 @@ fun MigrationScheduledScreen() {
             loading = { isLoading -> if (isLoading && state.content == null) CircularScreenProgressIndicator() },
         ) { MigrationScheduledView(it) }
     }
-    MigrationFailureBottomSheet(failureSheet)
+    MigrationFailureBottomSheet(failureSheet, confirmDismissal = true)
 }
 
 // Figma node 5058:10456 — shown while a Keystone-signed batch is still being stored and

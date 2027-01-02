@@ -13,8 +13,12 @@ internal class MigrationPlanUnavailable : IllegalStateException("Review the exis
 // Match the terms shown in the review before reusing the original signing request.
 internal suspend fun OrchardMigrationSdk.requireReviewedMigration(schedule: MigrationSchedule): Long {
     val states = getMigrationTransferStates() ?: throw MigrationPlanUnavailable()
-    if (!states.matches(schedule)) throw MigrationPlanUnavailable()
+    states.requireReviewedMigration(schedule)
     return states.tipHeight
+}
+
+internal fun MigrationTransferStates.requireReviewedMigration(schedule: MigrationSchedule) {
+    if (!matches(schedule)) throw MigrationPlanUnavailable()
 }
 
 private fun MigrationTransferStates.matches(schedule: MigrationSchedule): Boolean {
