@@ -237,7 +237,7 @@ class MetadataTests(unittest.TestCase):
     def fixtures(self):
         run=dict(id=1,path='.github/workflows/build-release.yml',head_branch='main',event='workflow_dispatch',
                  head_sha=SHA,status='completed',conclusion='success',run_attempt=1)
-        job=dict(id=3,name='unsigned',status='completed',conclusion='success',run_id=1,head_sha=SHA)
+        job=dict(id=3,name='unsigned',status='completed',conclusion='success',run_id=1,head_sha=SHA,run_attempt=1)
         artifact=dict(ARTIFACT,name='validated-unsigned-apk',expired=False,workflow_run=dict(id=1,head_sha=SHA))
         return run,job,artifact
 
@@ -245,6 +245,15 @@ class MetadataTests(unittest.TestCase):
         metadata=Metadata()
         with patch.object(metadata,'api',return_value=run), patch.object(metadata,'pages',side_effect=[[job],[artifact]]):
             return metadata.producer(1,SHA,'build-release.yml','unsigned','validated-unsigned-apk')
+
+    def test_sibling_rerun_keeps_the_original_producer_attempt(self):
+        run,job,artifact=self.fixtures()
+        run['run_attempt']=2
+        proof=self.producer(run,job,artifact)[2]
+        self.assertEqual((2,1),(proof['run_attempt'],proof['producer_job_attempt']))
+        for attempt in (None, True, 0, 3):
+            with self.subTest(attempt=attempt), self.assertRaisesRegex(ValueError,'job attempt'):
+                self.producer(run,dict(job,run_attempt=attempt),artifact)
 
     def test_exact_producer_and_rejections(self):
         run,job,artifact=self.fixtures()

@@ -108,6 +108,10 @@ class Metadata:
             and matching[0]['conclusion'] == 'success'
             and matching[0]['run_id'] == run_id
             and matching[0]['head_sha'] == source_sha, 'Exact artifact producer job must have succeeded')
+        # A rerun can leave a successful sibling job on its original attempt.
+        attempt = matching[0].get('run_attempt')
+        require(type(attempt) is int and type(run.get('run_attempt')) is int and 0 < attempt <= run['run_attempt'],
+                'Invalid producer job attempt')
         artifacts = self.pages('/actions/runs/' + str(run_id) + '/artifacts', 'artifacts')
         matching_artifacts = [item for item in artifacts if item['name'] == artifact_name]
         require(len(matching_artifacts) == 1, 'Artifact name must be unambiguous')
@@ -119,7 +123,7 @@ class Metadata:
         proof = dict(workflow=workflow, event=run['event'], head_branch=run['head_branch'],
             head_sha=source_sha, run_id=run_id, run_attempt=run['run_attempt'], status=run['status'],
             conclusion=run['conclusion'], producer_job_id=matching[0]['id'], producer_job_name=job_name,
-            producer_job_conclusion='success', artifact_name=artifact_name)
+            producer_job_attempt=attempt, producer_job_conclusion='success', artifact_name=artifact_name)
         return run, {key: artifact[key] for key in ('id', 'digest', 'size_in_bytes')}, proof
 
     def verify_asset(self, binding):
