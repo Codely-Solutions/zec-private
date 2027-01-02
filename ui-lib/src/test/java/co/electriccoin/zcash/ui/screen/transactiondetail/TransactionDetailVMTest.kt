@@ -791,6 +791,17 @@ class SwapTransactionDetailVMTest : TransactionDetailFixture() {
     }
 
     @Test
+    fun oldProcessingReceiptKeepsHelpOfflineWithoutAnInactivityClaim() = runTest(dispatcher) {
+        val saved = swapMetadata(SwapStatus.PROCESSING)
+        val offline = SwapQuoteStatusData(isLoading = false, error = IllegalStateException("offline"))
+        val info = assertIs<SendSwapState>(state(data(sent, saved, offline)).info)
+        assertNotNull(info.diagnostics)
+        assertNull(info.message)
+        val recent = saved.copy(lastDatedReport = java.time.Instant.now())
+        assertNull(assertIs<SendSwapState>(state(data(sent, recent, offline)).info).diagnostics)
+    }
+
+    @Test
     fun savedDiagnosticsRequireTheSameFundingTransactionAndVisit() = runTest(dispatcher) {
         val saved = swapMetadata(SwapStatus.REFUNDED)
         val offline = SwapQuoteStatusData(isLoading = false, error = IllegalStateException("offline"))

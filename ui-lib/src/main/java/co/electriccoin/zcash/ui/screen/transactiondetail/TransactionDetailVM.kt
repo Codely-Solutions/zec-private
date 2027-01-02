@@ -458,7 +458,7 @@ class TransactionDetailVM(
         } else if (data.retryLastReport()) {
             liveDiagnostics(data)
         } else {
-            getSwapMessage.savedButton(saved.status, live, saved.payoutUnconfirmed) {
+            getSwapMessage.savedButton(saved, live) {
                 onContactSupport(data, saved.depositAddress)
             }
         }

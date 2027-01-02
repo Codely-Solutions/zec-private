@@ -53,9 +53,12 @@ internal fun SwapQuoteStatus.processingNotice(now: Instant = Instant.now()): Pro
     if (status != SwapStatus.PROCESSING) return null
     val update = statusUpdatedAt
     return when {
-        java.time.Duration.between(update ?: timestamp, now) < java.time.Duration.ofHours(1) ->
+        !processingHelpDue(update ?: timestamp, now) ->
             if (update == null) ProcessingNotice.UNKNOWN else ProcessingNotice.RECENT
         update == null -> ProcessingNotice.DIAGNOSTICS_ONLY
         else -> ProcessingNotice.NO_UPDATE
     }
 }
+
+internal fun processingHelpDue(since: Instant, now: Instant = Instant.now()): Boolean =
+    java.time.Duration.between(since, now) >= java.time.Duration.ofHours(1)

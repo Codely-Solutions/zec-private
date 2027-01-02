@@ -42,7 +42,7 @@ class ExactPaymentSettlementTest {
             assertTrue(mapper.canRefreshReport(short))
             assertNotNull(mapper.getMessage(short))
             assertNotNull(mapper.getButton(short) {})
-            assertNotNull(mapper.savedButton(SwapStatus.PENDING, short, false) {})
+            assertNotNull(mapper.savedButton(saved, short) {})
             every { report.executedAmountOut } returns BigDecimal("0.9700")
             assertEquals(SwapStatus.SUCCESS, saved.verifySettlement(report).status)
             every { report.mode } returns SwapMode.EXACT_OUTPUT

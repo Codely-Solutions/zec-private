@@ -369,6 +369,30 @@ internal class SwapDetailVMTest : SwapDetailFixture() {
     }
 
     @Test
+    fun stalledSwapKeepsHelpWhenTheNextPollFails() = runTest {
+        val saved = saved(SwapStatus.PROCESSING)
+        val live = status(SwapStatus.PROCESSING)
+        val initial = SwapQuoteStatusData(status = live, isLoading = false, savedMetadata = saved)
+        val details = harness(initial)
+        assertEquals(stringRes(R.string.reportSwap_title), assertNotNull(details.state().primaryButton).text)
+        val failed = initial.copy(error = unavailable())
+        details.emit(failed)
+        runCurrent()
+        assertNotNull(details.state().primaryButton).onClick()
+        assertEquals(1, details.reloadRequests())
+        val stale = details.supportRoute(assertNotNull(details.state().offlineSupport))
+        assertNotNull(stale())
+        details.emit(failed.copy(status = null))
+        runCurrent()
+        assertNotNull(details.state().offlineSupport)
+        assertNull(stale())
+        val recent = saved.copy(lastUpdated = Instant.now(), lastDatedReport = Instant.now())
+        details.emit(failed.copy(status = null, savedMetadata = recent))
+        runCurrent()
+        assertNull(details.state().offlineSupport)
+    }
+
+    @Test
     fun offlineDiagnosticsKeepRetryAndRequireTheCurrentSavedSwap() = runTest {
         val saved = saved(SwapStatus.INCOMPLETE_DEPOSIT)
         val offline = SwapQuoteStatusData(isLoading = false, error = unavailable(), savedMetadata = saved)

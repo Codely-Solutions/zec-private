@@ -56226,7 +56226,7 @@ index b7227e48f..e2caaf401 100644
 +    else -> defaultTitle
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
-index befe3b652..f0f04b394 100644
+index befe3b652..d557a7b5a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
 @@ -2,0 +3,5 @@ package co.electriccoin.zcash.ui.common.mapper
@@ -56239,7 +56239,7 @@ index befe3b652..f0f04b394 100644
 -import co.electriccoin.zcash.ui.design.util.stringResByDateTime
 -import co.electriccoin.zcash.ui.design.util.stringResByDynamicCurrencyNumber
 +import co.electriccoin.zcash.ui.design.util.stringResByCurrencyNumber
-@@ -17,5 +21,17 @@ import co.electriccoin.zcash.ui.design.util.withStyle
+@@ -17,5 +21,19 @@ import co.electriccoin.zcash.ui.design.util.withStyle
 -import java.math.BigDecimal
 -import java.time.Duration
 -import java.time.Instant
@@ -56248,6 +56248,8 @@ index befe3b652..f0f04b394 100644
 +import co.electriccoin.zcash.ui.common.model.UnconfirmedPayout
 +import co.electriccoin.zcash.ui.common.model.ProcessingNotice
 +import co.electriccoin.zcash.ui.common.model.processingNotice
++import co.electriccoin.zcash.ui.common.model.processingHelpDue
++import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 +
 +internal fun SwapQuoteStatusData.payoutFeedback() = when {
 +    checkingPayout -> stringRes(R.string.private_swap_refreshing)
@@ -56262,7 +56264,7 @@ index befe3b652..f0f04b394 100644
 +    text = styledStringResource(R.string.private_refund_conflict_details),
 +    type = ZashiMessageState.Type.ERROR,
 +)
-@@ -24 +40,7 @@ class SwapSupportMapper {
+@@ -24 +42,7 @@ class SwapSupportMapper {
 -    fun getMessage(quoteStatus: SwapQuoteStatus?): ZashiMessageState? =
 +    fun getMessage(
 +        quoteStatus: SwapQuoteStatus?,
@@ -56271,20 +56273,11 @@ index befe3b652..f0f04b394 100644
 +        savedWarning: Boolean = false,
 +        originalMinimum: BigDecimal? = null,
 +    ): ZashiMessageState? =
-@@ -50,2 +72,8 @@ class SwapSupportMapper {
+@@ -50,16 +74,2 @@ class SwapSupportMapper {
 -            SwapStatus.INCOMPLETE_DEPOSIT -> {
 -                createIncompleteDepositMessage(quoteStatus)
-+            SwapStatus.INCOMPLETE_DEPOSIT -> depositMessage(quoteStatus, refreshFailed, originalMinimum)
-+            SwapStatus.PROCESSING -> processingMessage(quoteStatus, refreshFailed)
-+            SwapStatus.PENDING,
-+            SwapStatus.SUCCESS -> null
-+            null -> when {
-+                savedWarning -> unconfirmedPayout()
-+                refreshFailed && savedStatus == SwapStatus.INCOMPLETE_DEPOSIT -> unverifiedDeposit()
-+                else -> null
-@@ -52,0 +81 @@ class SwapSupportMapper {
-+        }
-@@ -54,11 +83,9 @@ class SwapSupportMapper {
+-            }
+-
 -            SwapStatus.PROCESSING -> {
 -                if (isProcessingLongEnough(quoteStatus)) {
 -                    ZashiMessageState(
@@ -56296,6 +56289,24 @@ index befe3b652..f0f04b394 100644
 -                    null
 -                }
 -            }
+-
++            SwapStatus.INCOMPLETE_DEPOSIT -> depositMessage(quoteStatus, refreshFailed, originalMinimum)
++            SwapStatus.PROCESSING -> processingMessage(quoteStatus, refreshFailed)
+@@ -67,3 +77,5 @@ class SwapSupportMapper {
+-            SwapStatus.SUCCESS,
+-            null -> {
+-                null
++            SwapStatus.SUCCESS -> null
++            null -> when {
++                savedWarning -> unconfirmedPayout()
++                refreshFailed && savedStatus == SwapStatus.INCOMPLETE_DEPOSIT -> unverifiedDeposit()
++                else -> null
+@@ -73,5 +85,9 @@ class SwapSupportMapper {
+-    fun getButton(quoteStatus: SwapQuoteStatus?, onSupportClicked: (String) -> Unit): ButtonState? =
+-        if (when (quoteStatus?.status) {
+-                SwapStatus.REFUNDED,
+-                SwapStatus.FAILED,
+-                SwapStatus.EXPIRED -> true
 +    private fun processingMessage(report: SwapQuoteStatus, refreshFailed: Boolean) = when {
 +        report is UnconfirmedPayout -> if (refreshFailed) unconfirmedPayout() else payoutWarning(report)
 +        refreshFailed || report.processingNotice() != ProcessingNotice.NO_UPDATE -> null
@@ -56305,58 +56316,15 @@ index befe3b652..f0f04b394 100644
 +            type = ZashiMessageState.Type.INFO,
 +        )
 +    }
-@@ -66,5 +93,25 @@ class SwapSupportMapper {
--            SwapStatus.PENDING,
--            SwapStatus.SUCCESS,
--            null -> {
--                null
--            }
+@@ -79 +95,6 @@ class SwapSupportMapper {
+-                SwapStatus.PROCESSING -> isProcessingLongEnough(quoteStatus)
 +    fun getButton(quoteStatus: SwapQuoteStatus?, onSupportClicked: () -> Unit): ButtonState? =
 +        quoteStatus?.let {
 +            // Missing update times must not remove access to diagnostics for older swaps.
 +            val eligible = canRefreshReport(it) || it.processingNotice()?.diagnostics == true
 +            if (eligible) supportButton(onSupportClicked) else null
 +        }
-+
-+    fun savedButton(
-+        saved: SwapStatus,
-+        live: SwapQuoteStatus?,
-+        savedWarning: Boolean,
-+        onSupportClicked: () -> Unit,
-+    ): ButtonState? = if (canRefreshReport(live, savedWarning) || live == null && canRefresh(saved)) {
-+        supportButton(onSupportClicked)
-+    } else {
-+        null
-+    }
-+
-+    internal fun canRefreshReport(report: SwapQuoteStatus?, savedWarning: Boolean = false) =
-+        report is UnconfirmedPayout || canRefresh(report?.status) || (report == null && savedWarning)
-+
-+    private fun canRefresh(status: SwapStatus?) =
-+        when (status) {
-+            SwapStatus.INCOMPLETE_DEPOSIT, SwapStatus.REFUNDED, SwapStatus.FAILED, SwapStatus.EXPIRED -> true
-+            SwapStatus.PROCESSING, SwapStatus.PENDING, SwapStatus.SUCCESS, null -> false
-@@ -73,5 +120,6 @@ class SwapSupportMapper {
--    fun getButton(quoteStatus: SwapQuoteStatus?, onSupportClicked: (String) -> Unit): ButtonState? =
--        if (when (quoteStatus?.status) {
--                SwapStatus.REFUNDED,
--                SwapStatus.FAILED,
--                SwapStatus.EXPIRED -> true
-+    internal fun supportButton(onClick: () -> Unit) =
-+        ButtonState(
-+            text = stringRes(R.string.reportSwap_title),
-+            style = ButtonStyle.TERTIARY,
-+            onClick = onClick
-+        )
-@@ -79 +127,6 @@ class SwapSupportMapper {
--                SwapStatus.PROCESSING -> isProcessingLongEnough(quoteStatus)
-+    private fun unverifiedDeposit() =
-+        ZashiMessageState(
-+            title = stringRes(R.string.swapAndPay_status_incompleteDeposit),
-+            text = styledStringResource(R.string.private_deposit_unverified),
-+            type = ZashiMessageState.Type.WARNING,
-+        )
-@@ -81,14 +134,11 @@ class SwapSupportMapper {
+@@ -81,15 +102,7 @@ class SwapSupportMapper {
 -                SwapStatus.INCOMPLETE_DEPOSIT,
 -                SwapStatus.PENDING,
 -                SwapStatus.SUCCESS,
@@ -56371,6 +56339,47 @@ index befe3b652..f0f04b394 100644
 -                        onSupportClicked(it)
 -                    }
 -                }
+-            )
++    fun savedButton(
++        saved: TransactionSwapMetadata,
++        live: SwapQuoteStatus?,
++        onSupportClicked: () -> Unit,
++    ): ButtonState? {
++        val eligible = if (live != null) {
++            canRefreshReport(live)
+@@ -97 +110,4 @@ class SwapSupportMapper {
+-            null
++            // A local timestamp can unlock help, but cannot prove provider inactivity.
++            val delayed = saved.status == SwapStatus.PROCESSING &&
++                processingHelpDue(saved.lastDatedReport ?: saved.lastUpdated)
++            saved.payoutUnconfirmed || canRefresh(saved.status) || delayed
+@@ -98,0 +115,40 @@ class SwapSupportMapper {
++        return if (eligible) supportButton(onSupportClicked) else null
++    }
++
++    internal fun canRefreshReport(report: SwapQuoteStatus?, savedWarning: Boolean = false) =
++        report is UnconfirmedPayout || canRefresh(report?.status) || (report == null && savedWarning)
++
++    private fun canRefresh(status: SwapStatus?) =
++        when (status) {
++            SwapStatus.INCOMPLETE_DEPOSIT, SwapStatus.REFUNDED, SwapStatus.FAILED, SwapStatus.EXPIRED -> true
++            SwapStatus.PROCESSING, SwapStatus.PENDING, SwapStatus.SUCCESS, null -> false
++        }
++
++    internal fun supportButton(onClick: () -> Unit) =
++        ButtonState(
++            text = stringRes(R.string.reportSwap_title),
++            style = ButtonStyle.TERTIARY,
++            onClick = onClick
++        )
++
++    private fun unverifiedDeposit() =
++        ZashiMessageState(
++            title = stringRes(R.string.swapAndPay_status_incompleteDeposit),
++            text = styledStringResource(R.string.private_deposit_unverified),
++            type = ZashiMessageState.Type.WARNING,
++        )
++
 +    private fun depositMessage(
 +        report: SwapQuoteStatus,
 +        refreshFailed: Boolean,
@@ -56382,13 +56391,10 @@ index befe3b652..f0f04b394 100644
 +                title = stringRes(R.string.swapAndPay_status_incompleteDeposit),
 +                text = styledStringResource(R.string.private_deposit_minimum_conflict),
 +                type = ZashiMessageState.Type.WARNING,
-@@ -96,3 +146,2 @@ class SwapSupportMapper {
--        } else {
--            null
--        }
++            )
 +        else -> createIncompleteDepositMessage(report)
 +    }
-@@ -101,8 +150,11 @@ class SwapSupportMapper {
+@@ -101,8 +157,11 @@ class SwapSupportMapper {
 -        val missingAmount =
 -            (quoteStatus.amountInFormatted - (quoteStatus.depositedAmountFormatted ?: BigDecimal.ZERO))
 -                .coerceAtLeast(BigDecimal.ZERO)
@@ -56408,21 +56414,21 @@ index befe3b652..f0f04b394 100644
 +                type = ZashiMessageState.Type.WARNING,
 +            )
 +        }
-@@ -113,0 +166,3 @@ class SwapSupportMapper {
+@@ -113,0 +173,3 @@ class SwapSupportMapper {
 +        fun tokenAmount(value: BigDecimal) = stringResByCurrencyNumber(
 +            value, quoteStatus.originAsset.tokenTicker, minDecimals = 0, maxDecimals = quoteStatus.originAsset.decimals
 +        ).withStyle(style)
-@@ -119,3 +174,2 @@ class SwapSupportMapper {
+@@ -119,3 +181,2 @@ class SwapSupportMapper {
 -                stringResByDynamicCurrencyNumber(missingAmount, quoteStatus.originAsset.tokenTicker)
 -                    .withStyle(style),
 -                stringResByDateTime(deadline, true).withStyle(style),
 +                tokenAmount(deposited),
 +                tokenAmount(minimum - deposited),
-@@ -123,0 +178 @@ class SwapSupportMapper {
+@@ -123,0 +185 @@ class SwapSupportMapper {
 +            hiddenText = styledStringResource(R.string.incomplete_deposit_check_status),
-@@ -125,0 +181 @@ class SwapSupportMapper {
+@@ -125,0 +188 @@ class SwapSupportMapper {
 +}
-@@ -127,6 +183,5 @@ class SwapSupportMapper {
+@@ -127,6 +190,5 @@ class SwapSupportMapper {
 -    private fun isProcessingLongEnough(quoteStatus: SwapQuoteStatus): Boolean {
 -        val now = Instant.now()
 -        val timestamp = quoteStatus.timestamp
@@ -56434,7 +56440,7 @@ index befe3b652..f0f04b394 100644
 +    val asset = report.destinationAsset
 +    return payoutComparison(paid, report.requiredAmount, asset.tokenTicker)
 +}
-@@ -134,3 +189,13 @@ class SwapSupportMapper {
+@@ -134,3 +196,13 @@ class SwapSupportMapper {
 -    companion object {
 -        const val PROCESSING_SUPPORT_DELAY = 60
 -    }
@@ -56451,7 +56457,7 @@ index befe3b652..f0f04b394 100644
 +        type = ZashiMessageState.Type.WARNING,
 +        hiddenText = styledStringResource(R.string.private_payout_unconfirmed_detail),
 +    )
-@@ -137,0 +203,7 @@ class SwapSupportMapper {
+@@ -137,0 +210,7 @@ class SwapSupportMapper {
 +
 +internal fun unconfirmedPayout() =
 +    ZashiMessageState(
@@ -57546,7 +57552,7 @@ index 6b31253ae..6200499d1 100644
 @@ -19,0 +20 @@ enum class SwapQuoteMismatchType(
 +    FUNDING_TERMS(R.string.swap_mismatch_type_fundingTerms),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapQuoteStatus.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapQuoteStatus.kt
-index b7f89d023..c80bf31a1 100644
+index b7f89d023..ab544bf60 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapQuoteStatus.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapQuoteStatus.kt
 @@ -10,0 +11 @@ interface SwapQuoteStatus {
@@ -57570,7 +57576,7 @@ index b7f89d023..c80bf31a1 100644
 +    val executedAmountOut: BigDecimal? get() = null
 +    val originTransactionIds: List<String> get() = emptyList()
 +    val destinationTransactionIds: List<String> get() = emptyList()
-@@ -28,0 +38,24 @@ interface SwapQuoteStatus {
+@@ -28,0 +38,27 @@ interface SwapQuoteStatus {
 +
 +/** A provider success that did not confirm the approved payout. Continue polling. */
 +internal class UnconfirmedPayout(
@@ -57589,12 +57595,15 @@ index b7f89d023..c80bf31a1 100644
 +    if (status != SwapStatus.PROCESSING) return null
 +    val update = statusUpdatedAt
 +    return when {
-+        java.time.Duration.between(update ?: timestamp, now) < java.time.Duration.ofHours(1) ->
++        !processingHelpDue(update ?: timestamp, now) ->
 +            if (update == null) ProcessingNotice.UNKNOWN else ProcessingNotice.RECENT
 +        update == null -> ProcessingNotice.DIAGNOSTICS_ONLY
 +        else -> ProcessingNotice.NO_UPDATE
 +    }
 +}
++
++internal fun processingHelpDue(since: Instant, now: Instant = Instant.now()): Boolean =
++    java.time.Duration.between(since, now) >= java.time.Duration.ofHours(1)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapRecipientErrorText.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapRecipientErrorText.kt
 new file mode 100644
 index 000000000..0c4e95670
@@ -101375,7 +101384,7 @@ index 22fac8c3b..100ee45f1 100644
 +    val showExchangePreview get() = showLiveDetails && !refundConflict && !status.status.quoteInDetails(message)
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
-index a874453ef..ec7d32b97 100644
+index a874453ef..1f25bc4a3 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 @@ -3,0 +4 @@ import androidx.lifecycle.ViewModel
@@ -101614,7 +101623,7 @@ index a874453ef..ec7d32b97 100644
 +            message = destinationAddress?.let { stringResByAddress(it, Ellipsize.NONE) },
 +            trailingIcon = destinationAddress?.let { R.drawable.ic_transaction_detail_info_copy },
 +            onClick = destinationAddress?.let { address -> copyDisplayed(address) }
-@@ -164,0 +249,10 @@ class SwapDetailVM(
+@@ -164,0 +249,14 @@ class SwapDetailVM(
 +    private fun offlineSupport(data: SwapData): ButtonState? {
 +        val live = data.status
 +        val saved = data.savedMetadata?.takeIf {
@@ -101622,10 +101631,14 @@ index a874453ef..ec7d32b97 100644
 +                it.depositAddress == args.depositAddress &&
 +                (live == null || live.depositAddress.address == args.depositAddress)
 +        } ?: return null
-+        return getSwapMessage.savedButton(saved.status, live, saved.payoutUnconfirmed, supportAction())
++        return if (live != null) {
++            getSwapMessage.getButton(live, supportAction())
++        } else {
++            getSwapMessage.savedButton(saved, null, supportAction())
++        }
 +    }
 +
-@@ -168,0 +263,15 @@ class SwapDetailVM(
+@@ -168,0 +267,15 @@ class SwapDetailVM(
 +        if (swapData.error != null && (swapData.status != null || swapData.savedMetadata != null)) {
 +            return ButtonState(
 +                text = stringRes(
@@ -101641,15 +101654,15 @@ index a874453ef..ec7d32b97 100644
 +                style = ButtonStyle.SECONDARY,
 +            )
 +        }
-@@ -170,2 +279,2 @@ class SwapDetailVM(
+@@ -170,2 +283,2 @@ class SwapDetailVM(
 -            getSwapMessage.getButton(swapData.status) {
 -                onContactSupport(it)
 +            swapData.status?.takeIf { it.depositAddress.address == args.depositAddress }?.let {
 +                getSwapMessage.getButton(it, supportAction())
-@@ -179 +288 @@ class SwapDetailVM(
+@@ -179 +292 @@ class SwapDetailVM(
 -                return mapper.createTransactionDetailErrorButtonState(
 +                mapper.createTransactionDetailErrorButtonState(
-@@ -193,15 +302,3 @@ class SwapDetailVM(
+@@ -193,15 +306,3 @@ class SwapDetailVM(
 -            title =
 -                when (swapData.status?.status) {
 -                    EXPIRED -> stringRes(R.string.swapStatus_swapExpired)
@@ -101668,7 +101681,7 @@ index a874453ef..ec7d32b97 100644
 +            title = createHeaderTitle(swapData),
 +            ticker = swapData.headlineTicker(),
 +            amount = swapData.headlineAmount(),
-@@ -212,3 +309,8 @@ class SwapDetailVM(
+@@ -212,3 +313,8 @@ class SwapDetailVM(
 -                        ?.tokenIcon ?: loadingImageRes(),
 -                    imageRes(R.drawable.ic_transaction_received),
 -                    imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_zec),
@@ -101680,7 +101693,7 @@ index a874453ef..ec7d32b97 100644
 +                    }),
 +                    swapData.status?.destinationAsset?.tokenIcon ?: swapData.savedMetadata?.destination?.tokenIcon
 +                        ?: imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_token_zec),
-@@ -217,0 +320,24 @@ class SwapDetailVM(
+@@ -217,0 +324,24 @@ class SwapDetailVM(
 +    private fun createHeaderTitle(swapData: SwapData): StringResource? =
 +        when (swapData.status?.status ?: swapData.savedMetadata?.status) {
 +            EXPIRED -> stringRes(R.string.swapStatus_swapExpired)
@@ -101705,7 +101718,7 @@ index a874453ef..ec7d32b97 100644
 +            null -> null
 +        }
 +
-@@ -220 +346,93 @@ class SwapDetailVM(
+@@ -220 +350,93 @@ class SwapDetailVM(
 -    private fun onCopyDepositAddressClick() = copyToClipboard(args.depositAddress)
 +    internal var captureDetailVisit: HistoryVisit? = null
 +
@@ -101800,7 +101813,7 @@ index a874453ef..ec7d32b97 100644
 +    else -> (status?.amountOutFormatted ?: savedMetadata?.amountOutFormatted?.takeIf { it.signum() > 0 })
 +        ?.let { stringResByNumber(it) }
 +}
-@@ -222 +440,8 @@ class SwapDetailVM(
+@@ -222 +444,8 @@ class SwapDetailVM(
 -    private fun onCopyRecipientAddressClick(recipient: String) = copyToClipboard(recipient)
 +private fun SwapData.refundRow(): TransactionDetailInfoRowState? {
 +    val amount = data.refund
@@ -105425,7 +105438,7 @@ index a7daa6d5b..5bdd3e568 100644
 +    primaryButton = ButtonState(text = stringRes(R.string.transaction_retry_details), onClick = retry),
 +)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
-index 00fe60557..6bb4ab31c 100644
+index 00fe60557..3398a70d9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
 @@ -6 +6 @@ import androidx.lifecycle.viewModelScope
@@ -105951,7 +105964,7 @@ index 00fe60557..6bb4ab31c 100644
 +        } else if (data.retryLastReport()) {
 +            liveDiagnostics(data)
 +        } else {
-+            getSwapMessage.savedButton(saved.status, live, saved.payoutUnconfirmed) {
++            getSwapMessage.savedButton(saved, live) {
 +                onContactSupport(data, saved.depositAddress)
 +            }
 +        }
@@ -127793,7 +127806,7 @@ index 000000000..32b90859f
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/ExactPaymentSettlementTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/ExactPaymentSettlementTest.kt
 new file mode 100644
-index 000000000..753c561b2
+index 000000000..892dfa6c7
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/ExactPaymentSettlementTest.kt
 @@ -0,0 +1,133 @@
@@ -127841,7 +127854,7 @@ index 000000000..753c561b2
 +            assertTrue(mapper.canRefreshReport(short))
 +            assertNotNull(mapper.getMessage(short))
 +            assertNotNull(mapper.getButton(short) {})
-+            assertNotNull(mapper.savedButton(SwapStatus.PENDING, short, false) {})
++            assertNotNull(mapper.savedButton(saved, short) {})
 +            every { report.executedAmountOut } returns BigDecimal("0.9700")
 +            assertEquals(SwapStatus.SUCCESS, saved.verifySettlement(report).status)
 +            every { report.mode } returns SwapMode.EXACT_OUTPUT
@@ -158285,10 +158298,10 @@ index 000000000..42a2acd64
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
 new file mode 100644
-index 000000000..1c5c2069c
+index 000000000..ef563fc54
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
-@@ -0,0 +1,876 @@
+@@ -0,0 +1,900 @@
 +package co.electriccoin.zcash.ui.screen.swap.detail
 +
 +import androidx.lifecycle.viewModelScope
@@ -158657,6 +158670,30 @@ index 000000000..1c5c2069c
 +        runCurrent()
 +        copy()
 +        verify(exactly = 1) { harness.clipboard(id) }
++    }
++
++    @Test
++    fun stalledSwapKeepsHelpWhenTheNextPollFails() = runTest {
++        val saved = saved(SwapStatus.PROCESSING)
++        val live = status(SwapStatus.PROCESSING)
++        val initial = SwapQuoteStatusData(status = live, isLoading = false, savedMetadata = saved)
++        val details = harness(initial)
++        assertEquals(stringRes(R.string.reportSwap_title), assertNotNull(details.state().primaryButton).text)
++        val failed = initial.copy(error = unavailable())
++        details.emit(failed)
++        runCurrent()
++        assertNotNull(details.state().primaryButton).onClick()
++        assertEquals(1, details.reloadRequests())
++        val stale = details.supportRoute(assertNotNull(details.state().offlineSupport))
++        assertNotNull(stale())
++        details.emit(failed.copy(status = null))
++        runCurrent()
++        assertNotNull(details.state().offlineSupport)
++        assertNull(stale())
++        val recent = saved.copy(lastUpdated = Instant.now(), lastDatedReport = Instant.now())
++        details.emit(failed.copy(status = null, savedMetadata = recent))
++        runCurrent()
++        assertNull(details.state().offlineSupport)
 +    }
 +
 +    @Test
@@ -162442,10 +162479,10 @@ index 000000000..ef7052842
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
 new file mode 100644
-index 000000000..20d55b7f3
+index 000000000..bb2b381fa
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
-@@ -0,0 +1,943 @@
+@@ -0,0 +1,954 @@
 +package co.electriccoin.zcash.ui.screen.transactiondetail
 +
 +import androidx.lifecycle.ViewModelStore
@@ -163236,6 +163273,17 @@ index 000000000..20d55b7f3
 +        )
 +        visible = false
 +        assertNull(route.resolve(entry))
++    }
++
++    @Test
++    fun oldProcessingReceiptKeepsHelpOfflineWithoutAnInactivityClaim() = runTest(dispatcher) {
++        val saved = swapMetadata(SwapStatus.PROCESSING)
++        val offline = SwapQuoteStatusData(isLoading = false, error = IllegalStateException("offline"))
++        val info = assertIs<SendSwapState>(state(data(sent, saved, offline)).info)
++        assertNotNull(info.diagnostics)
++        assertNull(info.message)
++        val recent = saved.copy(lastDatedReport = java.time.Instant.now())
++        assertNull(assertIs<SendSwapState>(state(data(sent, recent, offline)).info).diagnostics)
 +    }
 +
 +    @Test

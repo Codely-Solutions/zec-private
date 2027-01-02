@@ -253,7 +253,11 @@ class SwapDetailVM(
                 it.depositAddress == args.depositAddress &&
                 (live == null || live.depositAddress.address == args.depositAddress)
         } ?: return null
-        return getSwapMessage.savedButton(saved.status, live, saved.payoutUnconfirmed, supportAction())
+        return if (live != null) {
+            getSwapMessage.getButton(live, supportAction())
+        } else {
+            getSwapMessage.savedButton(saved, null, supportAction())
+        }
     }
 
     private fun createPrimaryButtonState(

@@ -21,6 +21,8 @@ import co.electriccoin.zcash.ui.design.util.withStyle
 import co.electriccoin.zcash.ui.common.model.UnconfirmedPayout
 import co.electriccoin.zcash.ui.common.model.ProcessingNotice
 import co.electriccoin.zcash.ui.common.model.processingNotice
+import co.electriccoin.zcash.ui.common.model.processingHelpDue
+import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 
 internal fun SwapQuoteStatusData.payoutFeedback() = when {
     checkingPayout -> stringRes(R.string.private_swap_refreshing)
@@ -98,14 +100,19 @@ class SwapSupportMapper {
         }
 
     fun savedButton(
-        saved: SwapStatus,
+        saved: TransactionSwapMetadata,
         live: SwapQuoteStatus?,
-        savedWarning: Boolean,
         onSupportClicked: () -> Unit,
-    ): ButtonState? = if (canRefreshReport(live, savedWarning) || live == null && canRefresh(saved)) {
-        supportButton(onSupportClicked)
-    } else {
-        null
+    ): ButtonState? {
+        val eligible = if (live != null) {
+            canRefreshReport(live)
+        } else {
+            // A local timestamp can unlock help, but cannot prove provider inactivity.
+            val delayed = saved.status == SwapStatus.PROCESSING &&
+                processingHelpDue(saved.lastDatedReport ?: saved.lastUpdated)
+            saved.payoutUnconfirmed || canRefresh(saved.status) || delayed
+        }
+        return if (eligible) supportButton(onSupportClicked) else null
     }
 
     internal fun canRefreshReport(report: SwapQuoteStatus?, savedWarning: Boolean = false) =
