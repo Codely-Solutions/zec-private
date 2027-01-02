@@ -53,12 +53,8 @@ fun SendSwap(
         modifier = modifier
     ) {
         var isExpanded by rememberSaveable { mutableStateOf(false) }
-        state.refundWarning?.let {
-            ZashiMessage(it)
-            Spacer(16.dp)
-        }
         val message = state.statusMessage
-        SwapSummary(state.status, state.quoteHeader.takeIf { state.refundWarning == null }, message)
+        SwapSummary(state.status, state.quoteHeader, message, state.refundWarning)
         TransactionDetailRowHeader(
             title = stringRes(R.string.transactionHistory_details),
             isExpanded = isExpanded,
@@ -169,7 +165,7 @@ fun SendSwap(
                 )
             }
         }
-        message?.takeUnless { state.status.warningFirst(it) }?.let {
+        message?.takeUnless { state.refundWarning != null || state.status.warningFirst(it) }?.let {
             Spacer(8.dp)
             ZashiMessage(it)
         }
@@ -215,9 +211,13 @@ internal fun ColumnScope.SwapSummary(
     status: SwapStatus?,
     quote: SwapQuoteHeaderState?,
     message: ZashiMessageState?,
-    warningFirst: Boolean = status.warningFirst(message),
+    refundWarning: ZashiMessageState?,
 ) {
-    if (warningFirst) {
+    refundWarning?.let {
+        ZashiMessage(it)
+        Spacer(16.dp)
+    }
+    if (refundWarning != null || status.warningFirst(message)) {
         message?.let {
             ZashiMessage(it)
             Spacer(16.dp)

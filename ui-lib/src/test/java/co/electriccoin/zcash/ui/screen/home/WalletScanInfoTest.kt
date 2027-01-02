@@ -126,6 +126,7 @@ class WalletScanInfoTest {
         compose.onNodeWithText("Waiting for sync status").assertIsDisplayed()
         snapshot.value = synced.copy(blocksRemaining = 0)
         compose.onNodeWithText("Wallet synced").assertIsDisplayed()
+        compose.onNodeWithText("before your first payment", substring = true).assertIsDisplayed()
         snapshot.value = null
         compose.onNodeWithText("Wallet synced").assertDoesNotExist()
         compose.onNodeWithText("OK").performScrollTo().performClick()

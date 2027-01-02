@@ -89,7 +89,8 @@ class RestoreSeedVM(
             createState(fields, valid, accepted).copy(
                 isPasteError = rejected && !retry,
                 pasteAgain = retry,
-                suggestedLength = paste?.count?.takeIf { it != fields.size && it in fields.availableLengths() },
+                suggestedLength = paste?.takeIf { it.count != it.fields }?.count
+                    ?.takeIf { it != fields.size && it in fields.availableLengths() },
                 isPhraseError = complete && !accepted && !rejected && dictionary != null,
             )
         }.stateIn(

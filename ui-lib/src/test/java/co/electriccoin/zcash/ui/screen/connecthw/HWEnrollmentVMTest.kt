@@ -305,6 +305,7 @@ class HWEnrollmentVMTest {
                 collect { vm.state.collect { } }
 
                 val state = assertNotNull(vm.state.value.content)
+                assertEquals(stringRes("2500000"), state.blockHeightText)
                 state.copyButton.onClick()
                 runCurrent()
                 verify(exactly = 1) { copy("2500000") }

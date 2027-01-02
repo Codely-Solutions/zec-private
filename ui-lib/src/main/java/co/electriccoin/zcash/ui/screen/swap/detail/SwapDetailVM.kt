@@ -130,17 +130,17 @@ class SwapDetailVM(
                     outputDetail = createOutputDetail(swapData),
                     maxSlippage = createSlippageState(swapData),
                     timestamp = swapData.updateTimeRow(),
-                    refundConflict = conflict,
-                    message = if (conflict) {
+                    refundWarning = if (conflict) {
                         co.electriccoin.zcash.ui.common.mapper.refundConflictMessage()
-                    } else getSwapMessage.getMessage(
+                    } else null,
+                    message = getSwapMessage.getMessage(
                         swapData.status,
                         refreshFailed = swapData.error != null,
                         originalMinimum = incoming?.originalMinimumDeposit,
                         savedWarning = swapData.savedWarning(args.depositAddress),
                         savedStatus = swapData.savedMetadata
                             ?.takeIf { it.depositAddress == args.depositAddress }?.status,
-                    ),
+                    ).takeUnless { conflict && swapData.refunded },
                     errorFooter = mapper.createTransactionDetailErrorFooter(swapData.error).takeUnless { hasDetails },
                     infoFooter = swapData.data.payoutFeedback() ?: when {
                         hasDetails && swapData.error != null -> stringRes(R.string.private_swap_refresh_unavailable)

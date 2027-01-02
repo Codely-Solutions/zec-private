@@ -131,6 +131,29 @@ internal class SwapDetailRefundTest : SwapDetailFixture() {
     }
 
     @Test
+    fun simultaneousRefundConflictKeepsPaymentShortfallVisible() = runTest {
+        val saved = saved(SwapStatus.PROCESSING).copy(
+            payoutUnconfirmed = true,
+            approvedRefundHash = paymentRecipientHash("approved"),
+            refund = BigDecimal.ONE,
+            refundAddressConflict = true,
+        )
+        val report = status(SwapStatus.SUCCESS)
+        every { report.refundedFormatted } returns BigDecimal.ONE
+        every { report.refundAddress } returns DynamicSwapAddress("other")
+        val short = co.electriccoin.zcash.ui.common.model.UnconfirmedPayout(report, BigDecimal.TEN)
+        val data = SwapQuoteStatusData(short, false, savedMetadata = saved)
+        val details = harness(data)
+        for (receipt in listOf(data, data.copy(status = null, error = unavailable()))) {
+            details.emit(receipt)
+            runCurrent()
+            assertEquals(stringRes(R.string.private_refund_conflict), details.state().refundWarning?.title)
+            assertTrue(details.state().showDiagnostics)
+            assertEquals(stringRes(R.string.private_payout_unconfirmed), details.state().message?.title)
+        }
+    }
+
+    @Test
     fun reportedRefundMattersEvenBeforeASuccessOrFullRefund() = runTest {
         listOf(SwapStatus.FAILED, SwapStatus.PROCESSING).forEach { phase ->
             val saved = saved(phase).copy(approvedRefundHash = paymentRecipientHash("approved"))
@@ -184,7 +207,7 @@ internal class SwapDetailRefundTest : SwapDetailFixture() {
         val live = SwapQuoteStatusData(isLoading = false, savedMetadata = approved, status = report)
         val harness = harness(live)
         assertNull(harness.state().refundAddress)
-        assertEquals(ZashiMessageState.Type.ERROR, assertNotNull(harness.state().message).type)
+        assertEquals(ZashiMessageState.Type.ERROR, assertNotNull(harness.state().refundWarning).type)
         assertNotNull(harness.state().refresh).onClick()
         assertEquals(1, harness.reloadRequests())
         assertNotNull(harness.state().primaryButton)
@@ -192,7 +215,7 @@ internal class SwapDetailRefundTest : SwapDetailFixture() {
         val conflict = approved.copy(refundAddressConflict = true)
         harness.emit(live.copy(status = null, savedMetadata = conflict, error = unavailable()))
         runCurrent()
-        assertEquals(stringRes(R.string.private_refund_conflict), assertNotNull(harness.state().message).title)
+        assertEquals(stringRes(R.string.private_refund_conflict), harness.state().refundWarning?.title)
         assertNotNull(harness.state().primaryButton)
         assertNotNull(harness.state().offlineSupport)
         val corrected = status(SwapStatus.REFUNDED)

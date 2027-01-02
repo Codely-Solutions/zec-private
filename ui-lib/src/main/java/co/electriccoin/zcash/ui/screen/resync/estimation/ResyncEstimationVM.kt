@@ -20,7 +20,6 @@ import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.util.StringResourceColor
 import co.electriccoin.zcash.ui.design.util.StyledStringStyle
 import co.electriccoin.zcash.ui.design.util.stringRes
-import co.electriccoin.zcash.ui.design.util.stringResByNumber
 import co.electriccoin.zcash.ui.design.util.styledStringResource
 import co.electriccoin.zcash.ui.design.util.withStyle
 import co.electriccoin.zcash.ui.screen.common.EstimatedBlockHeightState
@@ -76,7 +75,7 @@ class ResyncEstimationVM(
                             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
                         )
                     ),
-                    stringResByNumber(args.blockHeight, 0).withStyle(
+                    stringRes(args.blockHeight.toString()).withStyle(
                         style =
                             StyledStringStyle(
                                 color = StringResourceColor.TERTIARY
@@ -90,7 +89,7 @@ class ResyncEstimationVM(
                     onClick = ::onInfoClick,
                 ),
             onBack = ::onBack,
-            blockHeightText = stringResByNumber(args.blockHeight, 0),
+            blockHeightText = stringRes(args.blockHeight.toString()),
             copyButton = copyHeightButton(args.blockHeight, copyToClipboard::invoke),
             primaryButton =
                 ButtonState(

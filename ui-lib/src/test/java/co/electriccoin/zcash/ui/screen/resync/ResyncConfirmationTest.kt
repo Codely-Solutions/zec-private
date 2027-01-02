@@ -158,6 +158,9 @@ class ResyncConfirmationTest {
             input.onValueChange(NumberTextFieldInnerState.fromAmount(2500000.toBigDecimal()))
             val entered = assertNotNull(manual.state.first { it.content?.primaryButton?.isEnabled == true }.content)
             val estimated = assertNotNull(estimate.state.first { it.content != null }.content)
+            kotlin.test.assertEquals(
+                co.electriccoin.zcash.ui.design.util.stringRes("2500000"), estimated.blockHeightText
+            )
             val initial = assertNotNull(stored.state.first { it.content != null }.content)
             for (action in listOf(entered.primaryButton, estimated.primaryButton, initial.confirm)) {
                 action.onClick()

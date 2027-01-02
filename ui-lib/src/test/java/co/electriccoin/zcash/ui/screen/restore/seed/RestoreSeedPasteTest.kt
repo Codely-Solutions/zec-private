@@ -178,6 +178,23 @@ class RestoreSeedPasteTest {
     }
 
     @Test
+    fun invalidPhraseAtCorrectLengthIsNeverRecommendedAfterResizing() = runVmTest {
+        every { readClipboard() } returns paste(List(12) { "invalidword" }.joinToString(" "))
+        val vm = vm(ValidateSeedUseCase())
+        backgroundScope.launch { vm.state.collect {} }
+        vm.state.first { it != null }!!.onSelectLength(12)
+        vm.state.first { it?.seed?.values?.size == 12 }!!.pasteButton!!.onClick()
+        val rejected = vm.state.first { it?.isPasteError == true }!!
+        rejected.onSelectLength(24)
+        val resized = vm.state.first { it?.seed?.values?.size == 24 }!!
+        assertNull(resized.suggestedLength)
+        assertFalse(resized.pasteAgain)
+        assertNull(resized.nextButton)
+        verify(exactly = 1) { readClipboard() }
+        verify(exactly = 0) { clearClipboard(any()) }
+    }
+
+    @Test
     fun manualDraftCanChangeLengthWithoutLosingAnyWords() = runVmTest {
         val vm = vm(ValidateSeedUseCase())
         backgroundScope.launch { vm.state.collect {} }

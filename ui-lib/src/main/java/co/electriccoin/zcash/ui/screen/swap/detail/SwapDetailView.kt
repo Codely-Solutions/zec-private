@@ -166,7 +166,7 @@ fun SwapDetailView(
                         state.status.status,
                         state.quoteHeader.takeIf { state.showLiveDetails },
                         state.message,
-                        state.warningFirst,
+                        state.refundWarning,
                     )
                     TransactionDetailRowHeader(
                         title = stringRes(R.string.swapToZec_swapDetails),
@@ -198,7 +198,7 @@ fun SwapDetailView(
                         Spacer(8.dp)
                         ZashiMessage(it)
                     }
-                    if (isExpanded || (state.warningFirst && state.message?.type == ZashiMessageState.Type.ERROR)) {
+                    if (isExpanded || state.showDiagnostics) {
                         (state.offlineSupport ?: state.primaryButton?.takeIf { state.refresh != null })?.let {
                             Spacer(8.dp)
                             ZashiButton(modifier = Modifier.fillMaxWidth(), state = it)

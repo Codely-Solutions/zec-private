@@ -19,7 +19,6 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.util.StringResourceColor
 import co.electriccoin.zcash.ui.design.util.StyledStringStyle
 import co.electriccoin.zcash.ui.design.util.stringRes
-import co.electriccoin.zcash.ui.design.util.stringResByNumber
 import co.electriccoin.zcash.ui.design.util.styledStringResource
 import co.electriccoin.zcash.ui.design.util.withStyle
 import co.electriccoin.zcash.ui.screen.resync.date.ResyncDateArgs
@@ -94,7 +93,7 @@ class ResyncConfirmVM(
                             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
                         )
                     ),
-                    stringResByNumber(height.value, 0).withStyle(
+                    stringRes(height.value.toString()).withStyle(
                         style =
                             StyledStringStyle(
                                 color = StringResourceColor.TERTIARY

@@ -46480,7 +46480,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..03babcfa7 100644
+index 7b9af8bf7..f529345ac 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -13 +13 @@
@@ -46716,7 +46716,7 @@ index 7b9af8bf7..03babcfa7 100644
 -    <string name="home_message_resyncing_subtitle">Mantén Zodl abierto en la pantalla activa del teléfono</string>
 +    <string name="home_message_resyncing_subtitle">Mantén ZEC Private abierto en la pantalla activa del teléfono</string>
 +    <string name="private_scan_complete">Billetera sincronizada</string>
-+    <string name="private_scan_complete_info">Tu billetera ha analizado todos los bloques conocidos.</string>
++    <string name="private_scan_complete_info">Tu billetera llegó al último bloque. Si faltan pagos antiguos tras la restauración, comprueba si el análisis empezó antes de tu primer pago.</string>
 +    <string name="private_scan_delayed">Buscando pagos nuevos</string>
 +    <string name="private_scan_help">Toca para revisar la conexión</string>
 +    <string name="private_scan_advice">Es posible que tu saldo no esté actualizado. Comprueba tu conexión a internet. Si la espera continúa, revisa el servidor y los ajustes de Tor.</string>
@@ -47430,7 +47430,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..36c989f98 100644
+index f41234151..ca676f756 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -14 +14 @@
@@ -47675,7 +47675,7 @@ index f41234151..36c989f98 100644
 +    <string name="smartBanner_content_restore_info">Keep ZEC Private open on active phone screen</string>
 @@ -402,0 +402,9 @@
 +    <string name="private_scan_complete">Wallet synced</string>
-+    <string name="private_scan_complete_info">Your wallet has scanned all known blocks.</string>
++    <string name="private_scan_complete_info">Your wallet reached the latest block. If older payments are missing after a restore, check whether the scan started before your first payment.</string>
 +    <string name="private_scan_delayed">Still checking for new payments</string>
 +    <string name="private_scan_help">Tap for connection help</string>
 +    <string name="private_scan_advice">Your balance may be out of date. Check your internet connection. If the wait continues, review your server and Tor settings.</string>
@@ -79423,23 +79423,26 @@ index 32493930f..70015b011 100644
 +            stillSelected = { yearMonth == selection.value && stillSelected() },
 +        ) { height -> HWEstimationArgs(enrollment = args.enrollment, blockHeight = height) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/estimation/HWEstimationVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/estimation/HWEstimationVM.kt
-index caf69fa83..e986633e1 100644
+index caf69fa83..9f8446bbb 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/estimation/HWEstimationVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/estimation/HWEstimationVM.kt
-@@ -18 +18 @@ import co.electriccoin.zcash.ui.design.component.IconButtonState
--import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -17,0 +18 @@ import co.electriccoin.zcash.ui.design.component.IconButtonState
 +import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
+@@ -19 +19,0 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+-import co.electriccoin.zcash.ui.design.util.stringResByNumber
 @@ -20,0 +21 @@ import co.electriccoin.zcash.ui.screen.common.EstimatedBlockHeightState
 +import co.electriccoin.zcash.ui.screen.common.copyHeightButton
 @@ -34,0 +36 @@ class HWEstimationVM(
 +    private val copyToClipboard: CopyToClipboardUseCase,
-@@ -64,6 +66 @@ class HWEstimationVM(
+@@ -63,7 +65,2 @@ class HWEstimationVM(
+-        blockHeightText = stringResByNumber(args.blockHeight, 0),
 -        copyButton =
 -            ButtonState(
 -                text = stringRes(co.electriccoin.zcash.ui.design.R.string.receive_copy),
 -                icon = R.drawable.ic_copy,
 -                onClick = {},
 -            ),
++        blockHeightText = stringRes(args.blockHeight.toString()),
 +        copyButton = copyHeightButton(args.blockHeight, copyToClipboard::invoke),
 @@ -91 +88 @@ class HWEstimationVM(
 -    private fun onInfoClick() = navigationRouter.forward(HeightInfoArgs)
@@ -92162,27 +92165,31 @@ index 9cbc8ff3e..000000000
 -    val restore: ButtonState,
 -)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationVM.kt
-index d974d3788..3e463a1d4 100644
+index d974d3788..24923ba6d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationVM.kt
-@@ -12,0 +13 @@ import co.electriccoin.zcash.ui.screen.common.EstimatedBlockHeightState
+@@ -11 +10,0 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+-import co.electriccoin.zcash.ui.design.util.stringResByNumber
+@@ -12,0 +12 @@ import co.electriccoin.zcash.ui.screen.common.EstimatedBlockHeightState
 +import co.electriccoin.zcash.ui.screen.common.copyHeightButton
-@@ -37,6 +38 @@ class RestoreEstimationVM(
+@@ -36,7 +36,2 @@ class RestoreEstimationVM(
+-            blockHeightText = stringResByNumber(args.blockHeight, 0),
 -            copyButton =
 -                ButtonState(
 -                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.receive_copy),
 -                    icon = R.drawable.ic_copy,
 -                    onClick = ::onCopyClick
 -                ),
++            blockHeightText = stringRes(args.blockHeight.toString()),
 +            copyButton = copyHeightButton(args.blockHeight, copyToClipboard::invoke),
-@@ -51,6 +46,0 @@ class RestoreEstimationVM(
+@@ -51,6 +45,0 @@ class RestoreEstimationVM(
 -    private fun onCopyClick() {
 -        copyToClipboard(
 -            value = args.blockHeight.toString()
 -        )
 -    }
 -
-@@ -58 +48 @@ class RestoreEstimationVM(
+@@ -58 +47 @@ class RestoreEstimationVM(
 -        navigationRouter.forward(RestoreTorArgs(seed = args.seed.trim(), blockHeight = args.blockHeight))
 +        navigationRouter.forward(RestoreTorArgs(sessionId = args.sessionId, blockHeight = args.blockHeight))
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationView.kt
@@ -92716,7 +92723,7 @@ index 3dd8a88f2..6723c04f1 100644
 @@ -6,0 +7 @@ object RestoreSeedTag {
 +    const val PASTE = "restore_seed_paste"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt
-index b9cced4ff..9890dc0a1 100644
+index b9cced4ff..07e6c2f03 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt
 @@ -8 +7,0 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -92809,7 +92816,7 @@ index b9cced4ff..9890dc0a1 100644
 +    }
 @@ -94,0 +74 @@ class RestoreSeedVM(
 +    // Check the fields and the phrase together so a prior edit cannot supply the Next button.
-@@ -96,2 +76,19 @@ class RestoreSeedVM(
+@@ -96,2 +76,20 @@ class RestoreSeedVM(
 -        combine(seedWords, seedValidations, validSeed) { words, seedValidations, validation ->
 -            createState(words, seedValidations, validation)
 +        combine(seedWords, suggestions, pasteError) { fields, dictionary, paste ->
@@ -92828,28 +92835,29 @@ index b9cced4ff..9890dc0a1 100644
 +            createState(fields, valid, accepted).copy(
 +                isPasteError = rejected && !retry,
 +                pasteAgain = retry,
-+                suggestedLength = paste?.count?.takeIf { it != fields.size && it in fields.availableLengths() },
++                suggestedLength = paste?.takeIf { it.count != it.fields }?.count
++                    ?.takeIf { it != fields.size && it in fields.availableLengths() },
 +                isPhraseError = complete && !accepted && !rejected && dictionary != null,
 +            )
-@@ -104,4 +100,0 @@ class RestoreSeedVM(
+@@ -104,4 +101,0 @@ class RestoreSeedVM(
 -    /**
 -     * The complete word list that the user can choose from; useful for autocomplete
 -     */
 -    @OptIn(ExperimentalCoroutinesApi::class)
-@@ -109,3 +102 @@ class RestoreSeedVM(
+@@ -109,3 +103 @@ class RestoreSeedVM(
 -        combine(validSeed, suggestions) { seed, suggestions ->
 -            seed to suggestions
 -        }.mapLatest { (seed, suggestions) ->
 +        combine(state, suggestions) { current, dictionary ->
-@@ -113,2 +104,2 @@ class RestoreSeedVM(
+@@ -113,2 +105,2 @@ class RestoreSeedVM(
 -                isVisible = seed == null && suggestions != null,
 -                suggestions = suggestions.orEmpty()
 +                isVisible = current?.nextButton == null && dictionary != null,
 +                suggestions = dictionary.orEmpty()
-@@ -125 +116 @@ class RestoreSeedVM(
+@@ -125 +117 @@ class RestoreSeedVM(
 -        seedPhrase: SeedPhrase?
 +        accepted: Boolean
-@@ -135 +126,11 @@ class RestoreSeedVM(
+@@ -135 +127,11 @@ class RestoreSeedVM(
 -        onBack = ::onBack,
 +        onBack = {
 +            restoreSession.clear()
@@ -92862,21 +92870,21 @@ index b9cced4ff..9890dc0a1 100644
 +                style = ButtonStyle.SECONDARY,
 +                onClick = grid.pasteAction(::onPasteClicked)
 +            ),
-@@ -139 +140 @@ class RestoreSeedVM(
+@@ -139 +141 @@ class RestoreSeedVM(
 -                onClick = ::onInfoButtonClick
 +                onClick = { navigationRouter.forward(SeedInfo) }
-@@ -144,2 +145,2 @@ class RestoreSeedVM(
+@@ -144,2 +146,2 @@ class RestoreSeedVM(
 -                onClick = ::onNextClicked,
 -            ).takeIf { seedPhrase != null }
 +                onClick = { onNextClicked(words) },
 +            ).takeIf { accepted }
-@@ -148,2 +149,3 @@ class RestoreSeedVM(
+@@ -148,2 +150,3 @@ class RestoreSeedVM(
 -    private fun onBack() {
 -        navigationRouter.back()
 +    internal fun coverDraft() {
 +        fieldPaste.onRead(null)
 +        covered.value = seedWords.value.any { it.innerState.value.isNotEmpty() }
-@@ -152,2 +154,6 @@ class RestoreSeedVM(
+@@ -152,2 +155,6 @@ class RestoreSeedVM(
 -    private fun onInfoButtonClick() {
 -        navigationRouter.forward(SeedInfo)
 +    internal fun discardDraft() {
@@ -92885,16 +92893,16 @@ index b9cced4ff..9890dc0a1 100644
 +        restoreSession.clear()
 +        pasteError.value = null
 +        seedWords.value = grid.reset(seedWords.value.size)
-@@ -156 +162 @@ class RestoreSeedVM(
+@@ -156 +163 @@ class RestoreSeedVM(
 -    private fun onNextClicked() {
 +    private fun onNextClicked(expected: List<SeedWordTextFieldState>) {
-@@ -158,2 +164,3 @@ class RestoreSeedVM(
+@@ -158,2 +165,3 @@ class RestoreSeedVM(
 -            val seed = validSeed.first() ?: return@launch
 -            navigationRouter.forward(RestoreHeight(seed.joinToString()))
 +            if (covered.value || pasteError.value != null || expected !== seedWords.value) return@launch
 +            val seed = validateSeed(seedWords.value.map { it.innerState.value.trim() }) ?: return@launch
 +            navigationRouter.forward(RestoreHeight(restoreSession.start(seed)))
-@@ -167,7 +174,4 @@ class RestoreSeedVM(
+@@ -167,7 +175,4 @@ class RestoreSeedVM(
 -        if (BuildConfig.DEBUG) {
 -            val seed = validateSeed(state.value.trim().split(" "))
 -            if (seed != null) {
@@ -92906,7 +92914,7 @@ index b9cced4ff..9890dc0a1 100644
 +        val pasted = fieldPaste.take(state.value)
 +        if (state.value.trim().any { it.isWhitespace() }) {
 +            if (pasteSeed(state.value)) pasted?.let { clearClipboard(it) }
-@@ -178,0 +183,15 @@ class RestoreSeedVM(
+@@ -178,0 +184,15 @@ class RestoreSeedVM(
 +    private fun onPasteClicked() {
 +        if (covered.value) return
 +        fieldPaste.onRead(null)
@@ -92922,18 +92930,18 @@ index b9cced4ff..9890dc0a1 100644
 +        return seed != null
 +    }
 +
-@@ -182,0 +202,3 @@ class RestoreSeedVM(
+@@ -182,0 +203,3 @@ class RestoreSeedVM(
 +        val value = newState.value.trim().lowercase(Locale.ROOT)
 +        val changed = seedWords.value[index].innerState.value != value
 +        if (changed) restoreSession.clear()
-@@ -185 +207 @@ class RestoreSeedVM(
+@@ -185 +208 @@ class RestoreSeedVM(
 -            newSeedWords[index] = newSeedWords[index].copy(innerState = newState.copy(value = newState.value.trim()))
 +            newSeedWords[index] = newSeedWords[index].copy(innerState = newState.copy(value = value))
-@@ -187,0 +210 @@ class RestoreSeedVM(
+@@ -187,0 +211 @@ class RestoreSeedVM(
 +        if (changed) pasteError.value = null
-@@ -190,0 +214 @@ class RestoreSeedVM(
+@@ -190,0 +215 @@ class RestoreSeedVM(
 +        if (seedWords.value.map { it.innerState.value } != seed.split) restoreSession.clear()
-@@ -199,0 +224,27 @@ class RestoreSeedVM(
+@@ -199,0 +225,27 @@ class RestoreSeedVM(
 +
 +}
 +
@@ -93258,30 +93266,32 @@ index 0f1a95243..746596688 100644
 +        ResyncConfirmView(it)
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/confirm/ResyncConfirmVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/confirm/ResyncConfirmVM.kt
-index 48d942fba..cf8f34d2d 100644
+index 48d942fba..4aa1550e4 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/confirm/ResyncConfirmVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/confirm/ResyncConfirmVM.kt
 @@ -7,0 +8 @@ import co.electriccoin.zcash.ui.common.model.LceState
 +import co.electriccoin.zcash.ui.common.model.exitOnLoadFailure
 @@ -8,0 +10 @@ import co.electriccoin.zcash.ui.common.model.groupLce
 +import co.electriccoin.zcash.ui.common.model.guardLoading
-@@ -26,2 +27,0 @@ import kotlinx.coroutines.flow.combine
+@@ -20 +21,0 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+-import co.electriccoin.zcash.ui.design.util.stringResByNumber
+@@ -26,2 +26,0 @@ import kotlinx.coroutines.flow.combine
 -import kotlinx.coroutines.flow.map
 -import kotlinx.coroutines.flow.mapNotNull
-@@ -38 +38 @@ class ResyncConfirmVM(
+@@ -38 +37 @@ class ResyncConfirmVM(
 -    private val initLce = mutableLce<BlockHeight>()
 +    private val initLce = mutableLce<Pair<BlockHeight, YearMonth>>()
-@@ -43 +43,2 @@ class ResyncConfirmVM(
+@@ -43 +42,2 @@ class ResyncConfirmVM(
 -            persistableWalletProvider.requirePersistableWallet().birthday ?: error("Wallet birthday is null")
 +            val height = checkNotNull(persistableWalletProvider.requirePersistableWallet().birthday)
 +            height to getResyncDataFromHeight(height)
-@@ -47,5 +47,0 @@ class ResyncConfirmVM(
+@@ -47,5 +46,0 @@ class ResyncConfirmVM(
 -    private val yearMonthFlow =
 -        initLce.state
 -            .mapNotNull { it.success }
 -            .map { getResyncDataFromHeight(it) }
 -
-@@ -53,6 +49,2 @@ class ResyncConfirmVM(
+@@ -53,6 +48,2 @@ class ResyncConfirmVM(
 -        combine(
 -            initLce.state,
 -            yearMonthFlow,
@@ -93290,23 +93300,26 @@ index 48d942fba..cf8f34d2d 100644
 -            val height = init.success ?: return@combine null
 +        combine(initLce.state, confirmLce.state) { init, confirm ->
 +            val (height, yearMonth) = init.success ?: return@combine null
-@@ -60 +52,3 @@ class ResyncConfirmVM(
+@@ -60 +51,3 @@ class ResyncConfirmVM(
 -        }.withLce(groupLce(initLce, confirmLce), errorStateMapper::mapToState)
 +        }.withLce(groupLce(initLce, confirmLce)) { error ->
 +            errorStateMapper.mapToState(error.exitOnLoadFailure(initLce, ::onBack))
 +        }
-@@ -83,0 +78 @@ class ResyncConfirmVM(
+@@ -83,0 +77 @@ class ResyncConfirmVM(
 +                    isEnabled = !isLoading,
-@@ -111 +106 @@ class ResyncConfirmVM(
+@@ -102 +96 @@ class ResyncConfirmVM(
+-                    stringResByNumber(height.value, 0).withStyle(
++                    stringRes(height.value.toString()).withStyle(
+@@ -111 +105 @@ class ResyncConfirmVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() = confirmLce.guardLoading { navigationRouter.back() }
-@@ -113 +108 @@ class ResyncConfirmVM(
+@@ -113 +107 @@ class ResyncConfirmVM(
 -    private fun onChangeClick(height: BlockHeight) {
 +    private fun onChangeClick(height: BlockHeight) = confirmLce.guardLoading {
-@@ -119 +114 @@ class ResyncConfirmVM(
+@@ -119 +113 @@ class ResyncConfirmVM(
 -    private fun onConfirmClick(height: BlockHeight) {
 +    private fun onConfirmClick(height: BlockHeight) = confirmLce.guardLoading {
-@@ -121 +116 @@ class ResyncConfirmVM(
+@@ -121 +115 @@ class ResyncConfirmVM(
 -            confirmResync(height)
 +            check(confirmResync(height))
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/date/ResyncDateVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/date/ResyncDateVM.kt
@@ -93366,44 +93379,51 @@ index d54443e9d..9622fadfd 100644
 +            },
 +        ) { height -> ResyncEstimationArgs(uuid = args.uuid, blockHeight = height) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/estimation/ResyncEstimationVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/estimation/ResyncEstimationVM.kt
-index 5d712be93..8b63b2435 100644
+index 5d712be93..4c7a54d14 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/estimation/ResyncEstimationVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/estimation/ResyncEstimationVM.kt
 @@ -7,0 +8 @@ import co.electriccoin.zcash.ui.common.model.LceState
 +import co.electriccoin.zcash.ui.common.model.exitOnLoadFailure
 @@ -8,0 +10 @@ import co.electriccoin.zcash.ui.common.model.groupLce
 +import co.electriccoin.zcash.ui.common.model.guardLoading
-@@ -24,0 +27 @@ import co.electriccoin.zcash.ui.screen.common.EstimatedBlockHeightState
+@@ -21 +22,0 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+-import co.electriccoin.zcash.ui.design.util.stringResByNumber
+@@ -24,0 +26 @@ import co.electriccoin.zcash.ui.screen.common.EstimatedBlockHeightState
 +import co.electriccoin.zcash.ui.screen.common.copyHeightButton
-@@ -54 +57,3 @@ class ResyncEstimationVM(
+@@ -54 +56,3 @@ class ResyncEstimationVM(
 -        }.withLce(groupLce(initLce, confirmLce), errorStateMapper::mapToState)
 +        }.withLce(groupLce(initLce, confirmLce)) { error ->
 +            errorStateMapper.mapToState(error.exitOnLoadFailure(initLce, ::onBack))
 +        }
-@@ -89,6 +94 @@ class ResyncEstimationVM(
+@@ -74 +78 @@ class ResyncEstimationVM(
+-                    stringResByNumber(args.blockHeight, 0).withStyle(
++                    stringRes(args.blockHeight.toString()).withStyle(
+@@ -88,7 +92,2 @@ class ResyncEstimationVM(
+-            blockHeightText = stringResByNumber(args.blockHeight, 0),
 -            copyButton =
 -                ButtonState(
 -                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.receive_copy),
 -                    icon = R.drawable.ic_copy,
 -                    onClick = ::onCopyClick
 -                ),
++            blockHeightText = stringRes(args.blockHeight.toString()),
 +            copyButton = copyHeightButton(args.blockHeight, copyToClipboard::invoke),
-@@ -103,6 +102,0 @@ class ResyncEstimationVM(
+@@ -103,6 +101,0 @@ class ResyncEstimationVM(
 -    private fun onCopyClick() {
 -        copyToClipboard(
 -            value = args.blockHeight.toString()
 -        )
 -    }
 -
-@@ -110,2 +104,2 @@ class ResyncEstimationVM(
+@@ -110,2 +103,2 @@ class ResyncEstimationVM(
 -        confirmLce.execute {
 -            confirmResync(BlockHeight.new(args.blockHeight))
 +        confirmLce.guardLoading {
 +            confirmLce.execute { check(confirmResync(BlockHeight.new(args.blockHeight))) }
-@@ -114 +108 @@ class ResyncEstimationVM(
+@@ -114 +107 @@ class ResyncEstimationVM(
 -    private fun onInfoClick() = navigationRouter.forward(HeightInfoArgs)
 +    private fun onInfoClick() = confirmLce.guardLoading { navigationRouter.forward(HeightInfoArgs) }
-@@ -116 +110 @@ class ResyncEstimationVM(
+@@ -116 +109 @@ class ResyncEstimationVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() = confirmLce.guardLoading { navigationRouter.back() }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/height/ResyncHeightScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/height/ResyncHeightScreen.kt
@@ -101006,7 +101026,7 @@ index 2e9fcdef9..bb55f555a 100644
 -    BackHandler { state?.onBack() }
 +    BackHandler(enabled = state != null) { state?.onBack() }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailState.kt
-index 22fac8c3b..6646ec7dc 100644
+index 22fac8c3b..100ee45f1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailState.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailState.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.screen.swap.detail
@@ -101018,7 +101038,7 @@ index 22fac8c3b..6646ec7dc 100644
 @@ -18 +20 @@ data class SwapDetailState(
 -    val totalFees: TransactionDetailInfoRowState,
 +    val outputDetail: TransactionDetailInfoRowState,
-@@ -26 +28,15 @@ data class SwapDetailState(
+@@ -26 +28,17 @@ data class SwapDetailState(
 -)
 +    val explorerLinks: List<co.electriccoin.zcash.ui.screen.transactiondetail.TransactionExplorerLink> = emptyList(),
 +    val refundedAmount: TransactionDetailInfoRowState? = null,
@@ -101029,14 +101049,16 @@ index 22fac8c3b..6646ec7dc 100644
 +    val refresh: ButtonState? = null,
 +    val offlineSupport: ButtonState? = null,
 +    val showLiveDetails: Boolean = true,
-+    val refundConflict: Boolean = false,
++    val refundWarning: ZashiMessageState? = null,
 +) {
++    val refundConflict get() = refundWarning != null
++    val showDiagnostics get() = refundConflict || (warningFirst && message?.type == ZashiMessageState.Type.ERROR)
 +    val warningFirst get() = refundConflict || status.status.warningFirst(message)
 +    val showQuoteInDetails get() = showLiveDetails && !showExchangePreview && quoteHeader.from != null
 +    val showExchangePreview get() = showLiveDetails && !refundConflict && !status.status.quoteInDetails(message)
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
-index a874453ef..850ef8c69 100644
+index a874453ef..ec7d32b97 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVM.kt
 @@ -3,0 +4 @@ import androidx.lifecycle.ViewModel
@@ -101152,17 +101174,17 @@ index a874453ef..850ef8c69 100644
 -                            .takeIf { swapData.status?.status == PENDING },
 -                    primaryButton = createPrimaryButtonState(swapData, swapData.error),
 +                    timestamp = swapData.updateTimeRow(),
-+                    refundConflict = conflict,
-+                    message = if (conflict) {
++                    refundWarning = if (conflict) {
 +                        co.electriccoin.zcash.ui.common.mapper.refundConflictMessage()
-+                    } else getSwapMessage.getMessage(
++                    } else null,
++                    message = getSwapMessage.getMessage(
 +                        swapData.status,
 +                        refreshFailed = swapData.error != null,
 +                        originalMinimum = incoming?.originalMinimumDeposit,
 +                        savedWarning = swapData.savedWarning(args.depositAddress),
 +                        savedStatus = swapData.savedMetadata
 +                            ?.takeIf { it.depositAddress == args.depositAddress }?.status,
-+                    ),
++                    ).takeUnless { conflict && swapData.refunded },
 +                    errorFooter = mapper.createTransactionDetailErrorFooter(swapData.error).takeUnless { hasDetails },
 +                    infoFooter = swapData.data.payoutFeedback() ?: when {
 +                        hasDetails && swapData.error != null -> stringRes(R.string.private_swap_refresh_unavailable)
@@ -101472,7 +101494,7 @@ index a874453ef..850ef8c69 100644
 +        message = stringResByCurrencyNumber(amount = amount, ticker = ticker).withStyle(),
 +    )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt
-index 48d3039d5..d9d5c8548 100644
+index 48d3039d5..c8bb117e4 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailView.kt
 @@ -68,0 +69 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.ErrorFooter
@@ -101507,7 +101529,7 @@ index 48d3039d5..d9d5c8548 100644
 +                        state.status.status,
 +                        state.quoteHeader.takeIf { state.showLiveDetails },
 +                        state.message,
-+                        state.warningFirst,
++                        state.refundWarning,
 +                    )
 @@ -155,0 +179,8 @@ fun SwapDetailView(
 +                        state.originalDeadline?.let {
@@ -101539,7 +101561,7 @@ index 48d3039d5..d9d5c8548 100644
 -                    state.message?.let {
 +                    state.message?.takeUnless { state.warningFirst }?.let {
 @@ -180,0 +201,7 @@ fun SwapDetailView(
-+                    if (isExpanded || (state.warningFirst && state.message?.type == ZashiMessageState.Type.ERROR)) {
++                    if (isExpanded || state.showDiagnostics) {
 +                        (state.offlineSupport ?: state.primaryButton?.takeIf { state.refresh != null })?.let {
 +                            Spacer(8.dp)
 +                            ZashiButton(modifier = Modifier.fillMaxWidth(), state = it)
@@ -106313,7 +106335,7 @@ index 13b042bd7..4424a747a 100644
 -                ZashiHorizontalDivider(thickness = 2.dp)
 +                if (hasRecipient || isExpanded) ZashiHorizontalDivider(thickness = 2.dp)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt
-index ad8bc8549..945f96207 100644
+index ad8bc8549..7fdd71a69 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/info/SendSwap.kt
 @@ -6,0 +7 @@ import androidx.compose.foundation.layout.Column
@@ -106332,18 +106354,14 @@ index ad8bc8549..945f96207 100644
 +    modifier: Modifier = Modifier,
 +    links: List<TransactionExplorerLink> = emptyList(),
 +) {
-@@ -47,4 +56,6 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -47,4 +56,2 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -        ZashiSwapQuoteHeader(
 -            state = state.quoteHeader
 -        )
 -        Spacer(20.dp)
-+        state.refundWarning?.let {
-+            ZashiMessage(it)
-+            Spacer(16.dp)
-+        }
 +        val message = state.statusMessage
-+        SwapSummary(state.status, state.quoteHeader.takeIf { state.refundWarning == null }, message)
-@@ -62,2 +73,5 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
++        SwapSummary(state.status, state.quoteHeader, message, state.refundWarning)
+@@ -62,2 +69,5 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -                        title = stringRes(R.string.swapAndPay_status),
 -                        status = state.status
 +                        title = stringRes(
@@ -106351,7 +106369,7 @@ index ad8bc8549..945f96207 100644
 +                        ),
 +                        status = state.status,
 +                        pendingLabel = state.pendingLabel,
-@@ -66,11 +80,13 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -66,11 +76,13 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -            ZashiHorizontalDivider(thickness = 2.dp)
 -            TransactionDetailInfoRow(
 -                modifier = Modifier.fillMaxWidth(),
@@ -106376,7 +106394,7 @@ index ad8bc8549..945f96207 100644
 +                    stacked = true,
 +                )
 +            }
-@@ -83,10 +99,2 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -83,10 +95,2 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -                    if (state.status == SwapStatus.REFUNDED) {
 -                        ZashiHorizontalDivider(thickness = 2.dp)
 -                        TransactionDetailInfoRow(
@@ -106389,13 +106407,13 @@ index ad8bc8549..945f96207 100644
 -                        )
 +                    if (state.showQuoteInDetails && state.quoteHeader.from != null) {
 +                        ZashiSwapQuoteHeader(state.quoteHeader)
-@@ -94 +102,2 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -94 +98,2 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -                    if (state.status != SwapStatus.REFUNDED) {
 +                    SwapTransactionIds(links)
 +                    if (state.status != SwapStatus.REFUNDED && state.recipientAddress != null) {
-@@ -96,0 +106 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -96,0 +102 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 +                            stacked = true,
-@@ -108,10 +118 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -108,10 +114 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -                    TransactionDetailInfoRow(
 -                        modifier = Modifier.fillMaxWidth(),
 -                        state =
@@ -106407,19 +106425,19 @@ index ad8bc8549..945f96207 100644
 -                            )
 -                    )
 +                    TransactionIdRow(state.transactionId, state.onTransactionIdClick)
-@@ -119,0 +121,2 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -119,0 +117,2 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 +                        selectableValue = true,
 +                        stacked = true,
-@@ -123 +126 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -123 +122 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -                                title = stringRes(R.string.swapAndPay_totalFees),
 +                                title = stringRes(R.string.private_wallet_transaction_fee),
-@@ -144,0 +148,2 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -144,0 +144,2 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 +                        selectableValue = true,
 +                        stacked = true,
-@@ -167 +172 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
+@@ -167 +168 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 -        state.message?.let {
-+        message?.takeUnless { state.status.warningFirst(it) }?.let {
-@@ -170,0 +176,52 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
++        message?.takeUnless { state.refundWarning != null || state.status.warningFirst(it) }?.let {
+@@ -170,0 +172,56 @@ fun SendSwap(state: SendSwapState, modifier: Modifier = Modifier) {
 +        if (isExpanded || state.refundWarning != null) {
 +            state.diagnostics?.let {
 +                Spacer(8.dp)
@@ -106462,9 +106480,13 @@ index ad8bc8549..945f96207 100644
 +    status: SwapStatus?,
 +    quote: SwapQuoteHeaderState?,
 +    message: ZashiMessageState?,
-+    warningFirst: Boolean = status.warningFirst(message),
++    refundWarning: ZashiMessageState?,
 +) {
-+    if (warningFirst) {
++    refundWarning?.let {
++        ZashiMessage(it)
++        Spacer(16.dp)
++    }
++    if (refundWarning != null || status.warningFirst(message)) {
 +        message?.let {
 +            ZashiMessage(it)
 +            Spacer(16.dp)
@@ -143708,13 +143730,19 @@ index 000000000..5ffeff713
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/common/EstimatedHeightCopyTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/common/EstimatedHeightCopyTest.kt
 new file mode 100644
-index 000000000..582814601
+index 000000000..e34bcb650
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/common/EstimatedHeightCopyTest.kt
-@@ -0,0 +1,44 @@
+@@ -0,0 +1,68 @@
 +package co.electriccoin.zcash.ui.screen.common
 +
 +import android.content.ClipData
++import androidx.compose.runtime.collectAsState
++import androidx.compose.ui.test.hasSetTextAction
++import androidx.compose.ui.test.performTextInput
++import co.electriccoin.zcash.ui.design.util.getValue
++import co.electriccoin.zcash.ui.screen.restore.height.RestoreHeight
++import co.electriccoin.zcash.ui.screen.restore.height.RestoreHeightVM
 +import android.content.ClipboardManager
 +import androidx.compose.ui.test.assertIsDisplayed
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -143741,6 +143769,24 @@ index 000000000..582814601
 +    val compose = createComposeRule()
 +
 +    @Test
++    fun estimatedHeightCanBeTypedBackExactlyAsDisplayed() {
++        val estimate = RestoreEstimationVM(RestoreEstimationArgs("fixture", 500_000L), mockk(), mockk())
++        val manual = RestoreHeightVM(RestoreHeight("fixture"), mockk())
++        var digits = ""
++        compose.setContent {
++            ZcashTheme {
++                digits = estimate.state.value.blockHeightText.getValue()
++                BlockHeightView(manual.state.collectAsState().value)
++            }
++        }
++        val displayed = compose.runOnIdle { digits }
++        compose.onNode(hasSetTextAction()).performScrollTo().performTextInput(displayed)
++        compose.runOnIdle {
++            assertEquals(500_000L, manual.state.value.blockHeight.innerState.birthdayHeight())
++        }
++    }
++
++    @Test
 +    fun copyReplacesThePreviousClipWithPlainHeightDigits() {
 +        val context = RuntimeEnvironment.getApplication()
 +        val clipboard = checkNotNull(context.getSystemService(ClipboardManager::class.java))
@@ -143757,7 +143803,7 @@ index 000000000..582814601
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt
-index 34f86a64f..d66c0eaac 100644
+index 34f86a64f..208b2c6a4 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt
 @@ -3,0 +4 @@ import cash.z.ecc.android.sdk.model.BlockHeight
@@ -143819,7 +143865,8 @@ index 34f86a64f..d66c0eaac 100644
 +                val copy = mockk<CopyToClipboardUseCase>(relaxed = true)
 +                val router = mockk<NavigationRouter>(relaxed = true)
 +                val vm = estimationVM(enrollment, createAccount, router, copy)
-@@ -299,0 +308,7 @@ class HWEnrollmentVMTest {
+@@ -299,0 +308,8 @@ class HWEnrollmentVMTest {
++                assertEquals(stringRes("2500000"), state.blockHeightText)
 +                state.copyButton.onClick()
 +                runCurrent()
 +                verify(exactly = 1) { copy("2500000") }
@@ -143827,11 +143874,11 @@ index 34f86a64f..d66c0eaac 100644
 +                verify(exactly = 0) { router.back() }
 +                verify(exactly = 0) { router.backToRoot() }
 +                coVerify(exactly = 0) { createAccount.invoke(any(), any()) }
-@@ -318 +333,2 @@ class HWEnrollmentVMTest {
+@@ -318 +334,2 @@ class HWEnrollmentVMTest {
 -                assertNotNull(vm.state.value.content).blockHeight.onValueChange(heightText("1"))
 +                val field = assertNotNull(vm.state.value.content).blockHeight
 +                field.onValueChange(heightText(VALID_HEIGHT))
-@@ -320 +336,12 @@ class HWEnrollmentVMTest {
+@@ -320 +337,12 @@ class HWEnrollmentVMTest {
 -                assertFalse(assertNotNull(vm.state.value.content).primaryButton.isEnabled)
 +                val previous = assertNotNull(vm.state.value.content).primaryButton
 +                for (invalid in listOf("1", "2500000.5", "4294967296", "18446744073712051616")) {
@@ -143845,9 +143892,9 @@ index 34f86a64f..d66c0eaac 100644
 +                    runCurrent()
 +                }
 +                coVerify(exactly = 0) { createAccount.invoke(enrollment, any()) }
-@@ -325,0 +353 @@ class HWEnrollmentVMTest {
+@@ -325,0 +354 @@ class HWEnrollmentVMTest {
 +                assertFalse(valid.blockHeight.isError)
-@@ -385,0 +414,21 @@ class HWEnrollmentVMTest {
+@@ -385,0 +415,21 @@ class HWEnrollmentVMTest {
 +    fun earliestHeightFillsTheFieldAndRequiresConfirmation() =
 +        runTest {
 +            val earliest = VersionInfo.NETWORK.saplingActivationHeight
@@ -143869,7 +143916,7 @@ index 34f86a64f..d66c0eaac 100644
 +        }
 +
 +    @Test
-@@ -397,0 +447,8 @@ class HWEnrollmentVMTest {
+@@ -397,0 +448,8 @@ class HWEnrollmentVMTest {
 +                ready.blockHeight.onValueChange(heightText("2600000"))
 +                assertNotNull(ready.earliestHeightButton).onClick()
 +                runCurrent()
@@ -143878,9 +143925,9 @@ index 34f86a64f..d66c0eaac 100644
 +                assertFalse(assertNotNull(active.earliestHeightButton).isEnabled)
 +                assertEquals(ready.blockHeight.innerState, active.blockHeight.innerState)
 +                ready.primaryButton.onClick()
-@@ -451,0 +509 @@ class HWEnrollmentVMTest {
+@@ -451,0 +510 @@ class HWEnrollmentVMTest {
 +        copy: CopyToClipboardUseCase = mockk(relaxed = true),
-@@ -452,0 +511 @@ class HWEnrollmentVMTest {
+@@ -452,0 +512 @@ class HWEnrollmentVMTest {
 +        copyToClipboard = copy,
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt
 index 514e2b2bc..a07568e61 100644
@@ -147319,10 +147366,10 @@ index 000000000..29f9ccda9
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/WalletScanInfoTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/WalletScanInfoTest.kt
 new file mode 100644
-index 000000000..755ad5b4c
+index 000000000..96c0c9340
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/WalletScanInfoTest.kt
-@@ -0,0 +1,135 @@
+@@ -0,0 +1,136 @@
 +package co.electriccoin.zcash.ui.screen.home
 +
 +import androidx.compose.runtime.mutableStateOf
@@ -147451,6 +147498,7 @@ index 000000000..755ad5b4c
 +        compose.onNodeWithText("Waiting for sync status").assertIsDisplayed()
 +        snapshot.value = synced.copy(blocksRemaining = 0)
 +        compose.onNodeWithText("Wallet synced").assertIsDisplayed()
++        compose.onNodeWithText("before your first payment", substring = true).assertIsDisplayed()
 +        snapshot.value = null
 +        compose.onNodeWithText("Wallet synced").assertDoesNotExist()
 +        compose.onNodeWithText("OK").performScrollTo().performClick()
@@ -152105,10 +152153,10 @@ index 8a8f44aa3..a6ea44ae7 100644
 +        assertIs<RequestState.Amount>(vm.state.value).onAmount(OnAmount.Number(1))
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedPasteTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedPasteTest.kt
 new file mode 100644
-index 000000000..e112de429
+index 000000000..fcaab046c
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedPasteTest.kt
-@@ -0,0 +1,379 @@
+@@ -0,0 +1,396 @@
 +package co.electriccoin.zcash.ui.screen.restore.seed
 +
 +import androidx.lifecycle.viewModelScope
@@ -152286,6 +152334,23 @@ index 000000000..e112de429
 +        val accepted = vm.state.first { it?.nextButton != null }!!
 +        assertFalse(accepted.pasteAgain)
 +        assertTrue(accepted.seed.values.map { it.innerState.value } == phrase)
++    }
++
++    @Test
++    fun invalidPhraseAtCorrectLengthIsNeverRecommendedAfterResizing() = runVmTest {
++        every { readClipboard() } returns paste(List(12) { "invalidword" }.joinToString(" "))
++        val vm = vm(ValidateSeedUseCase())
++        backgroundScope.launch { vm.state.collect {} }
++        vm.state.first { it != null }!!.onSelectLength(12)
++        vm.state.first { it?.seed?.values?.size == 12 }!!.pasteButton!!.onClick()
++        val rejected = vm.state.first { it?.isPasteError == true }!!
++        rejected.onSelectLength(24)
++        val resized = vm.state.first { it?.seed?.values?.size == 24 }!!
++        assertNull(resized.suggestedLength)
++        assertFalse(resized.pasteAgain)
++        assertNull(resized.nextButton)
++        verify(exactly = 1) { readClipboard() }
++        verify(exactly = 0) { clearClipboard(any()) }
 +    }
 +
 +    @Test
@@ -152641,10 +152706,10 @@ index 000000000..bba2c46fc
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/resync/ResyncConfirmationTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/resync/ResyncConfirmationTest.kt
 new file mode 100644
-index 000000000..80b5cf514
+index 000000000..56023b576
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/resync/ResyncConfirmationTest.kt
-@@ -0,0 +1,184 @@
+@@ -0,0 +1,187 @@
 +package co.electriccoin.zcash.ui.screen.resync
 +
 +import androidx.lifecycle.viewModelScope
@@ -152805,6 +152870,9 @@ index 000000000..80b5cf514
 +            input.onValueChange(NumberTextFieldInnerState.fromAmount(2500000.toBigDecimal()))
 +            val entered = assertNotNull(manual.state.first { it.content?.primaryButton?.isEnabled == true }.content)
 +            val estimated = assertNotNull(estimate.state.first { it.content != null }.content)
++            kotlin.test.assertEquals(
++                co.electriccoin.zcash.ui.design.util.stringRes("2500000"), estimated.blockHeightText
++            )
 +            val initial = assertNotNull(stored.state.first { it.content != null }.content)
 +            for (action in listOf(entered.primaryButton, estimated.primaryButton, initial.confirm)) {
 +                action.onClick()
@@ -157703,10 +157771,10 @@ index 000000000..42a2acd64
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
 new file mode 100644
-index 000000000..c7f2fd05b
+index 000000000..a03c708ce
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
-@@ -0,0 +1,853 @@
+@@ -0,0 +1,876 @@
 +package co.electriccoin.zcash.ui.screen.swap.detail
 +
 +import androidx.lifecycle.viewModelScope
@@ -157840,6 +157908,29 @@ index 000000000..c7f2fd05b
 +    }
 +
 +    @Test
++    fun simultaneousRefundConflictKeepsPaymentShortfallVisible() = runTest {
++        val saved = saved(SwapStatus.PROCESSING).copy(
++            payoutUnconfirmed = true,
++            approvedRefundHash = paymentRecipientHash("approved"),
++            refund = BigDecimal.ONE,
++            refundAddressConflict = true,
++        )
++        val report = status(SwapStatus.SUCCESS)
++        every { report.refundedFormatted } returns BigDecimal.ONE
++        every { report.refundAddress } returns DynamicSwapAddress("other")
++        val short = co.electriccoin.zcash.ui.common.model.UnconfirmedPayout(report, BigDecimal.TEN)
++        val data = SwapQuoteStatusData(short, false, savedMetadata = saved)
++        val details = harness(data)
++        for (receipt in listOf(data, data.copy(status = null, error = unavailable()))) {
++            details.emit(receipt)
++            runCurrent()
++            assertEquals(stringRes(R.string.private_refund_conflict), details.state().refundWarning?.title)
++            assertTrue(details.state().showDiagnostics)
++            assertEquals(stringRes(R.string.private_payout_unconfirmed), details.state().message?.title)
++        }
++    }
++
++    @Test
 +    fun reportedRefundMattersEvenBeforeASuccessOrFullRefund() = runTest {
 +        listOf(SwapStatus.FAILED, SwapStatus.PROCESSING).forEach { phase ->
 +            val saved = saved(phase).copy(approvedRefundHash = paymentRecipientHash("approved"))
@@ -157893,7 +157984,7 @@ index 000000000..c7f2fd05b
 +        val live = SwapQuoteStatusData(isLoading = false, savedMetadata = approved, status = report)
 +        val harness = harness(live)
 +        assertNull(harness.state().refundAddress)
-+        assertEquals(ZashiMessageState.Type.ERROR, assertNotNull(harness.state().message).type)
++        assertEquals(ZashiMessageState.Type.ERROR, assertNotNull(harness.state().refundWarning).type)
 +        assertNotNull(harness.state().refresh).onClick()
 +        assertEquals(1, harness.reloadRequests())
 +        assertNotNull(harness.state().primaryButton)
@@ -157901,7 +157992,7 @@ index 000000000..c7f2fd05b
 +        val conflict = approved.copy(refundAddressConflict = true)
 +        harness.emit(live.copy(status = null, savedMetadata = conflict, error = unavailable()))
 +        runCurrent()
-+        assertEquals(stringRes(R.string.private_refund_conflict), assertNotNull(harness.state().message).title)
++        assertEquals(stringRes(R.string.private_refund_conflict), harness.state().refundWarning?.title)
 +        assertNotNull(harness.state().primaryButton)
 +        assertNotNull(harness.state().offlineSupport)
 +        val corrected = status(SwapStatus.REFUNDED)

@@ -400,7 +400,7 @@
     <string name="smartBanner_content_restore_info">Keep ZEC Private open on active phone screen</string>
     <string name="smartBanner_content_restore_infoSpendable">Your funds are ready to be used now</string>
     <string name="private_scan_complete">Wallet synced</string>
-    <string name="private_scan_complete_info">Your wallet has scanned all known blocks.</string>
+    <string name="private_scan_complete_info">Your wallet reached the latest block. If older payments are missing after a restore, check whether the scan started before your first payment.</string>
     <string name="private_scan_delayed">Still checking for new payments</string>
     <string name="private_scan_help">Tap for connection help</string>
     <string name="private_scan_advice">Your balance may be out of date. Check your internet connection. If the wait continues, review your server and Tor settings.</string>

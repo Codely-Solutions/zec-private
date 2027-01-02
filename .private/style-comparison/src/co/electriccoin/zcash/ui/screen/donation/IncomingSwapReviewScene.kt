@@ -19,7 +19,7 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDe
 @Composable
 internal fun IncomingSwapReviewScene(screen: String): Boolean {
     val examples = setOf(
-        "incoming-underpaid", "incoming-underpaid-hidden", "incoming-partial-conflict",
+        "incoming-underpaid-conflict", "incoming-underpaid", "incoming-underpaid-hidden", "incoming-partial-conflict",
         "incoming-refund", "incoming-refund-hidden", "incoming-refund-unknown", "incoming-refund-conflict",
         "incoming-provider-ids", "incoming-provider-failure", "outgoing-offline", "outgoing-hidden", "incoming-hidden",
         "incoming-short", "incoming-failed-refresh", "incoming-saved-pending", "incoming-saved-completed",
@@ -33,7 +33,7 @@ internal fun IncomingSwapReviewScene(screen: String): Boolean {
     val short = screen == "incoming-short" || screen == "incoming-hidden"
     val underpaid = screen.startsWith("incoming-underpaid")
     val partial = screen == "incoming-partial-conflict"
-    val conflict = partial || screen == "incoming-refund-conflict"
+    val conflict = partial || screen == "incoming-refund-conflict" || screen == "incoming-underpaid-conflict"
     val canRefresh = short || providerFailure || underpaid || conflict
     val failedRefresh = screen == "incoming-failed-refresh"
     val completed = screen == "incoming-saved-completed"
@@ -115,9 +115,10 @@ internal fun IncomingSwapReviewScene(screen: String): Boolean {
                     }),
                     stringRes("20 November 2026, 12:00").withStyle()
                 ),
-                message = if (conflict) {
+                refundWarning = if (conflict) {
                     co.electriccoin.zcash.ui.common.mapper.refundConflictMessage()
-                } else if (underpaid) {
+                } else null,
+                message = if (underpaid) {
                     co.electriccoin.zcash.ui.common.mapper.payoutComparison(
                         java.math.BigDecimal("0.07799797"), java.math.BigDecimal("0.07799798"), "ZEC"
                     )

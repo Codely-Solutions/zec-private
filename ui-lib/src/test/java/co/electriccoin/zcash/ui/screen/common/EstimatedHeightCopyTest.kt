@@ -1,6 +1,12 @@
 package co.electriccoin.zcash.ui.screen.common
 
 import android.content.ClipData
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performTextInput
+import co.electriccoin.zcash.ui.design.util.getValue
+import co.electriccoin.zcash.ui.screen.restore.height.RestoreHeight
+import co.electriccoin.zcash.ui.screen.restore.height.RestoreHeightVM
 import android.content.ClipboardManager
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -25,6 +31,24 @@ import kotlin.test.assertEquals
 class EstimatedHeightCopyTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun estimatedHeightCanBeTypedBackExactlyAsDisplayed() {
+        val estimate = RestoreEstimationVM(RestoreEstimationArgs("fixture", 500_000L), mockk(), mockk())
+        val manual = RestoreHeightVM(RestoreHeight("fixture"), mockk())
+        var digits = ""
+        compose.setContent {
+            ZcashTheme {
+                digits = estimate.state.value.blockHeightText.getValue()
+                BlockHeightView(manual.state.collectAsState().value)
+            }
+        }
+        val displayed = compose.runOnIdle { digits }
+        compose.onNode(hasSetTextAction()).performScrollTo().performTextInput(displayed)
+        compose.runOnIdle {
+            assertEquals(500_000L, manual.state.value.blockHeight.innerState.birthdayHeight())
+        }
+    }
 
     @Test
     fun copyReplacesThePreviousClipWithPlainHeightDigits() {
