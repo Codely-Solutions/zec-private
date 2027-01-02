@@ -111,9 +111,9 @@ class MaintenanceWatchTest(unittest.TestCase):
                 self.assertNotIn('::warning::', emit.call_args.args[0])
                 self.assertFalse((root/'output').exists())
 
-    def test_checksum_retries_only_one_timeout_and_never_accepts_a_prefix(self):
+    def test_checksum_retries_one_transient_failure_and_never_accepts_a_prefix(self):
         from io import BytesIO
-        from urllib.error import URLError
+        from urllib.error import HTTPError, URLError
         from maintenance_watch import official_checksum
         digest = b'a' * 64
         with patch('maintenance_watch.urlopen', side_effect=[URLError(TimeoutError()), BytesIO(digest + b'\n')]):
@@ -122,7 +122,21 @@ class MaintenanceWatchTest(unittest.TestCase):
             with self.assertRaises(TimeoutError):
                 official_checksum('9.9.2')
             self.assertEqual(2, fetch.call_count)
+        def unavailable(code, headers=None):
+            return HTTPError('https://services.gradle.org', code, 'unavailable', headers or {}, None)
+
+        for code in (500, 502, 503, 504):
+            with patch('maintenance_watch.urlopen', side_effect=[unavailable(code), BytesIO(digest)]) as fetch:
+                self.assertEqual(official_checksum('9.9.2'), digest.decode())
+                self.assertEqual(fetch.call_count, 2)
+        with patch('maintenance_watch.urlopen', side_effect=unavailable(503)) as fetch:
+            with self.assertRaises(HTTPError):
+                official_checksum('9.9.2')
+            self.assertEqual(fetch.call_count, 2)
         for response, failure in [(URLError('refused'), URLError),
+                                  (unavailable(404), HTTPError),
+                                  (unavailable(429), HTTPError),
+                                  (unavailable(503, {'Retry-After': '90'}), HTTPError),
                                   (BytesIO(digest + b' ' * 64 + b'other'), ValueError)]:
             with patch('maintenance_watch.urlopen', side_effect=[response]) as fetch:
                 with self.assertRaises(failure):

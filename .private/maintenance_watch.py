@@ -7,7 +7,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
 from maintenance_cadence import window
@@ -75,13 +75,15 @@ def wrapper_patch(base, proposed, published_checksum):
 
 def official_checksum(version):
     url = f'https://services.gradle.org/distributions/gradle-{version}-bin.zip.sha256'
-    # A single timeout can otherwise defer an eligible patch until the next monthly window.
+    # A transient service failure can otherwise defer an eligible patch until the next monthly window.
     for attempt in range(2):
         try:
             with urlopen(url, timeout=15) as response:
                 raw = response.read(129)
         except (TimeoutError, URLError) as error:
-            if attempt or not isinstance(getattr(error, 'reason', error), TimeoutError):
+            transient = (isinstance(error, HTTPError) and error.code in {500, 502, 503, 504}
+                         and 'Retry-After' not in (error.headers or {}))
+            if attempt or not (transient or isinstance(getattr(error, 'reason', error), TimeoutError)):
                 raise
             continue
         value = raw.strip()
@@ -269,7 +271,7 @@ def main():
                 except ValueError as error:
                     finding = str(error)
                 except OSError:
-                    finding = 'official Gradle checksum unavailable'
+                    finding = 'official Gradle checksum unavailable, check this proposal before the monthly window closes'
                     print(f'::warning::Skipped Gradle proposal #{number}. Official checksum unavailable.')
                 else:
                     if base == os.environ['GITHUB_SHA']:

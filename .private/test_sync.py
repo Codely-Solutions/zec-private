@@ -2,7 +2,7 @@
 import importlib.util,json,os,re,subprocess,tempfile,unittest
 from contextlib import contextmanager
 from pathlib import Path
-from test_support import isolate_git
+from test_support import isolate_git, patch_environment
 from unittest.mock import Mock, patch
 
 spec=importlib.util.spec_from_file_location('sync',Path(__file__).with_name('sync.py'))
@@ -85,6 +85,14 @@ class RefreshPatchTests(unittest.TestCase):
 class SyncTests(unittest.TestCase):
     def setUp(self):
         isolate_git(self)
+        # Disposable upstream checkouts can exceed MAX_PATH under a Windows runner temp root.
+        if os.name == 'nt':
+            count = int(os.environ.get('GIT_CONFIG_COUNT') or 0)
+            self.enterContext(patch_environment({
+                'GIT_CONFIG_COUNT': str(count + 1),
+                f'GIT_CONFIG_KEY_{count}': 'core.longpaths',
+                f'GIT_CONFIG_VALUE_{count}': 'true',
+            }))
         self.state=json.loads((sync.ROOT/'.private/upstream.json').read_text())
         self.before=(sync.ROOT/'.private/upstream.json').read_bytes()
         major,minor,patch_version,build=sync.version(self.state['tag'])
