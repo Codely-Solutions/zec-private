@@ -72,15 +72,19 @@ class MigrationFailureSheetTest {
     }
 
     @Test
-    fun terminalFailureOffersOnlyDismissal() {
+    fun uncertainPreparationOpensActivityWithoutResubmitting() {
         var dismissed = false
+        var opened = false
         val state = MigrationTransferFailureState(
             message = migrationFailureMessage(TransferResult.NetworkError(retryable = false)),
             onRetry = null,
+            checkActivity = { opened = true },
             onDismiss = { dismissed = true },
         )
         compose.setContent { ZcashTheme { MigrationFailureBottomSheet(state) } }
-        compose.onNodeWithText("Check your migration status", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Open Activity and let", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Open Activity").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertTrue(opened && !dismissed) }
         compose.onNodeWithText("Retry", ignoreCase = true).assertDoesNotExist()
         compose.onNodeWithText("Dismiss", ignoreCase = true).performClick()
         compose.runOnIdle { assertTrue(dismissed) }

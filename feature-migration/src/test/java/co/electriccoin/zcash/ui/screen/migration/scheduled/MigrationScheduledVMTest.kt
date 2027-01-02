@@ -11,6 +11,7 @@ import cash.z.ecc.android.sdk.TransferResult
 import cash.z.ecc.android.sdk.fixture.AccountFixture
 import co.electriccoin.zcash.ui.BaseNavigationCommand
 import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.screen.transactionhistory.ActivityHistoryArgs
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.migration.toSnapshot
@@ -396,12 +397,14 @@ class MigrationScheduledVMTest {
                         TransferResult.NetworkError(retryable = true)
                 }
             var engineRunning = true
+            val router = FakeNavigationRouter()
             var disconnectWhenReadingTor = true
             val finalize = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true) {
                 every { requireRunningAnchorEngine(any()) } answers { check(engineRunning) }
             }
             val vm =
                 vm(
+                    navigationRouter = router,
                     pendingSchedule = pendingSchedule,
                     pendingKeystonePczts = pendingPczts,
                     getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
@@ -438,8 +441,17 @@ class MigrationScheduledVMTest {
             advanceUntilIdle()
             val failure = assertNotNull(vm.failureSheet.value)
             assertNull(failure.onRetry)
+            assertEquals(terminal is TransferResult.NetworkError, failure.checkActivity != null)
             if (terminal is TransferResult.NetworkError) {
                 assertEquals(stringRes(DesignR.string.private_migration_check_status), failure.message)
+                val old = assertNotNull(vm.failures.visible.first()?.checkActivity)
+                vm.failures.setVisit(null)
+                vm.failures.setVisit("schedule")
+                old()
+                assertTrue(router.replacements.isEmpty())
+                assertNotNull(vm.failures.visible.first()?.checkActivity).invoke()
+                assertEquals(listOf<Any>(ActivityHistoryArgs), router.replacements)
+                coVerify(exactly = 2) { sdk.storeSignedNoteSplitPczt(any(), any()) }
             }
         }
 
@@ -604,12 +616,17 @@ class MigrationScheduledVMTest {
 
         var deliver = true
         var exits = 0
+        val replacements = mutableListOf<Any>()
 
         override suspend fun sendVisit(block: (NavBackStackEntry?) -> NavigationCommand?) {
             if (!deliver) return
             val entry = mockk<NavBackStackEntry> { every { id } returns "schedule" }
             val command = block(entry) as? NavigationCommand.FromEntry ?: return
-            if (command.resolve(entry) == NavigationCommand.BackToRoot) backToRoot()
+            when (val result = command.resolve(entry)) {
+                NavigationCommand.BackToRoot -> backToRoot()
+                is NavigationCommand.ReplaceAll -> replacements.addAll(result.routes)
+                else -> Unit
+            }
         }
 
         override fun backToRoot() {

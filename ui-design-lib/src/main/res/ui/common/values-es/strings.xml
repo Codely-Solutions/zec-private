@@ -1276,7 +1276,7 @@
 
     <string name="migrationKeystoneSign_stopped">Se detuvo la firma con Keystone</string>
     <string name="migrationFailureSheet_title">No se pudo enviar</string>
-    <string name="private_migration_check_status">No se pudo confirmar este paso. Revisa el estado de la migración antes de iniciar otro plan.</string>
+    <string name="private_migration_check_status">No se pudo confirmar el pago que prepara tus fondos para la migración. Abre Actividad y espera a que la billetera se sincronice antes de iniciar otro plan.</string>
     <string name="migrationFailureMessage_networkError">No se pudo conectar a la red. Revisa tu conexión e inténtalo de nuevo.</string>
     <string name="migrationFailureMessage_invalidNote">La nota de esta transferencia ya se gastó en otro lugar. Reprográmala para planear una nueva.</string>
     <string name="migrationFailureMessage_expired">El anchor de esta transferencia caducó. Reprográmala para planear una nueva.</string>

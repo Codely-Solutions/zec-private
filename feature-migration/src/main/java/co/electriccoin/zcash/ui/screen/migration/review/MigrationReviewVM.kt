@@ -16,6 +16,7 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.screen.transactionhistory.ActivityHistoryArgs
 import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.queueFromVisit
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -415,6 +416,9 @@ class MigrationReviewVM(
                         // The SDK may already have consumed the signed split. Reconcile before a new review.
                         onRetry = null,
                         onDismiss = ::navigateBack,
+                        checkActivity = if (it is TransferResult.NetworkError) {
+                            { openActivity(it) }
+                        } else null,
                     )
                 },
         )
@@ -655,14 +659,27 @@ class MigrationReviewVM(
     private fun onBack() = proposeLce.guardLoading { navigateBack() }
 
     // System Back also needs to work when proposal creation failed and there is no content.
-    fun navigateBack() {
+    fun navigateBack() = leaveReview {
+        // Returning to the permission screens would replay a one-use replacement.
+        if (args.restartId != null) NavigationCommand.BackToRoot else NavigationCommand.Back
+    }
+
+    private fun openActivity(result: TransferResult) {
+        val owner = ownerOfAutomaticReview ?: return
+        val grant = access.capture() ?: return
+        leaveReview {
+            if (grant() && failure.value === result && migrationWrites.currentAccount(owner) != null) {
+                NavigationCommand.ReplaceAll(listOf(ActivityHistoryArgs))
+            } else null
+        }
+    }
+
+    private fun leaveReview(command: () -> NavigationCommand?) {
         val active = visit ?: return
         visit = null
         closing = active
         val exit = navigationRouter.queueFromVisit(viewModelScope, entryId, { closing === active }) {
-            closing = null
-            // Returning to the permission screens would replay a one-use replacement.
-            if (args.restartId != null) NavigationCommand.BackToRoot else NavigationCommand.Back
+            command()?.also { closing = null }
         }
         viewModelScope.launch {
             exit.join()

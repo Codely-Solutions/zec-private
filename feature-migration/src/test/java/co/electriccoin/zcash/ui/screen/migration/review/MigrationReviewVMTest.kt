@@ -17,6 +17,7 @@ import cash.z.ecc.android.sdk.model.UnifiedSpendingKey
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.BaseNavigationCommand
 import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.screen.transactionhistory.ActivityHistoryArgs
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.ZashiSpendingKeyDataSource
 import co.electriccoin.zcash.ui.common.model.AccountOperationUnsupportedException
@@ -360,6 +361,8 @@ class MigrationReviewVMTest : MigrationReviewTestScope() {
     fun automaticConfirmUsesReviewedSplitOnceEvenAfterExpiry() = runTest {
         verifySplit(TransferResult.Success(TransactionId.new("splittx".toByteArray())))
         verifySplit(TransferResult.Expired)
+        verifySplit(TransferResult.NetworkError(retryable = false))
+        verifySplit(TransferResult.NetworkError(retryable = true))
     }
 
     private suspend fun TestScope.verifySplit(result: TransferResult) {
@@ -418,8 +421,16 @@ class MigrationReviewVMTest : MigrationReviewTestScope() {
         } else {
             val failure = assertNotNull(vm.state.value.content?.failureSheet)
             assertEquals(null, failure.onRetry)
+            assertEquals(result is TransferResult.NetworkError, failure.checkActivity != null)
             displayed.onConfirm()
             advanceUntilIdle()
+            if (result is TransferResult.NetworkError) {
+                val open = assertNotNull(failure.checkActivity)
+                open()
+                open()
+                advanceUntilIdle()
+                assertEquals(listOf<Any>(ActivityHistoryArgs), router.forwardedRoutes)
+            }
             coVerify(exactly = 0) { sdk.signAndStoreMigrationSchedule(any(), any()) }
         }
         coVerify(exactly = 1) { sdk.submitNoteSplit(any(), any()) }
@@ -1007,6 +1018,7 @@ private class FakeNavigationRouter : NavigationRouter {
             NavigationCommand.Back -> backCount++
             NavigationCommand.BackToRoot -> homeCount++
             is NavigationCommand.Forward -> forwardedRoutes.addAll(action.routes)
+            is NavigationCommand.ReplaceAll -> forwardedRoutes.addAll(action.routes)
             else -> error("Unexpected navigation")
         }
     }

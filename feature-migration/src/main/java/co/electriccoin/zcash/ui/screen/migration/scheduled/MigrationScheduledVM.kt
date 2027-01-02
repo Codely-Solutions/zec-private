@@ -13,6 +13,7 @@ import cash.z.ecc.android.sdk.model.Pczt
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.screen.transactionhistory.ActivityHistoryArgs
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.usecase.MigrationPlanUnavailable
 import co.electriccoin.zcash.ui.common.usecase.requireReviewedMigration
@@ -135,7 +136,11 @@ class MigrationScheduledVM(
             }) { "Migration wallet changed" }
             failure.result?.let {
                 val retry = it is TransferResult.NetworkError && it.retryable
-                showFinalizationError(migrationFailureMessage(it, offerRetry = retry), retry)
+                showFinalizationError(
+                    migrationFailureMessage(it, offerRetry = retry),
+                    retryable = retry,
+                    uncertainSplit = it is TransferResult.NetworkError && !retry,
+                )
             }
         } catch (_: MigrationPlanUnavailable) {
             currentCoroutineContext().ensureActive()
@@ -226,7 +231,11 @@ class MigrationScheduledVM(
         } else null
     }
 
-    private fun showFinalizationError(message: StringResource, retryable: Boolean = true) {
+    private fun showFinalizationError(
+        message: StringResource,
+        retryable: Boolean = true,
+        uncertainSplit: Boolean = false,
+    ) {
         lateinit var failure: MigrationTransferFailureState
         failure = MigrationTransferFailureState(
             message = message,
@@ -241,8 +250,21 @@ class MigrationScheduledVM(
                 }
             },
             onDismiss = { failures.dismiss(failure) },
+            checkActivity = if (uncertainSplit) {
+                { openActivity(failure) }
+            } else null,
         )
         failureSheet.value = failure
+    }
+
+    private fun openActivity(failure: MigrationTransferFailureState) {
+        val owner = origin ?: return
+        val grant = access.capture() ?: return
+        failures.dismiss(failure) {
+            if (grant() && migrationWrites.currentAccount(owner) != null) {
+                NavigationCommand.ReplaceAll(listOf(ActivityHistoryArgs))
+            } else null
+        }
     }
 
     private data class BatchResult(val result: TransferResult?)
@@ -334,16 +356,20 @@ internal class ScheduleFailureVisits(
         failure.copy(
             onRetry = failure.onRetry?.let { retry -> { if (current()) retry() } },
             onDismiss = { if (current()) failure.onDismiss() },
+            checkActivity = failure.checkActivity?.let { open -> { if (current()) open() } },
         )
     }
 
     // Keep the only exit visible until the navigator accepts it for this visit.
-    fun dismiss(failure: MigrationTransferFailureState) {
+    fun dismiss(
+        failure: MigrationTransferFailureState,
+        command: () -> NavigationCommand? = { NavigationCommand.BackToRoot },
+    ) {
         val visit = visits.value ?: return
         if (visit.leaving || failureSheet.value !== failure) return
         visit.leaving = true
         val delivery = navigationRouter.queueFromVisit(scope, visit.id, { visits.value === visit }) {
-            if (failureSheet.compareAndSet(failure, null)) NavigationCommand.BackToRoot else null
+            command()?.takeIf { failureSheet.compareAndSet(failure, null) }
         }
         delivery.invokeOnCompletion { visit.leaving = false }
     }
