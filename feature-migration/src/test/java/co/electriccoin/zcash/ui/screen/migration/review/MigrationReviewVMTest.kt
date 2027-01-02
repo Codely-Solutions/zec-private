@@ -764,6 +764,7 @@ class MigrationReviewVMTest : MigrationReviewTestScope() {
     fun onlyTheSameKeystonePlanAndRouteCanResume() = runTest {
         verifyRecovery(storedTor = false, changeAmount = false, expectedRoutes = 1)
         verifyRecovery(storedTor = false, changeAmount = false, expectedRoutes = 1, fresh = true)
+        verifyRecovery(storedTor = false, changeAmount = false, expectedRoutes = 1, signingDelay = true)
         verifyRecovery(storedTor = false, changeAmount = false, expectedRoutes = 1, complete = true)
         verifyRecovery(storedTor = true, changeAmount = false, expectedRoutes = 0)
         verifyRecovery(storedTor = false, changeAmount = true, expectedRoutes = 0)
@@ -777,6 +778,7 @@ private suspend fun TestScope.verifyRecovery(
     expectedRoutes: Int,
     complete: Boolean = false,
     fresh: Boolean = false,
+    signingDelay: Boolean = false,
 ) {
     val router = FakeNavigationRouter()
     val account = spendable<KeystoneAccount>()
@@ -817,7 +819,11 @@ private suspend fun TestScope.verifyRecovery(
             )
             MigrationTransferStates(transfers = listOf(row, split), tipHeight = if (complete) 101L else 50L)
         }
-        coEvery { estimatedChainTip() } returns (if (complete) -1L else 101L)
+        coEvery { estimatedChainTip() } returns when {
+            complete -> -1L
+            signingDelay -> 50L
+            else -> 101L
+        }
         coEvery { estimatedSecondsPerBlock() } returns 75L
     }
     if (fresh) {
@@ -843,8 +849,13 @@ private suspend fun TestScope.verifyRecovery(
         if (changeAmount) amount++
         val review = assertNotNull(vm.state.value.content)
         assertEquals(complete, review.alreadySigned)
-        assertEquals(stringRes(DesignR.string.migrationTimeline_ready), review.transfers.single().scheduledLabel)
-        assertEquals(stringRes(formatMigrationDuration(0L)), review.estimatedDuration)
+        if (signingDelay) {
+            assertEquals(stringRes(formatMigrationDuration(50L * 75L)), review.estimatedDuration)
+            coEvery { sdk.estimatedChainTip() } returns 101L
+        } else {
+            assertEquals(stringRes(DesignR.string.migrationTimeline_ready), review.transfers.single().scheduledLabel)
+            assertEquals(stringRes(formatMigrationDuration(0L)), review.estimatedDuration)
+        }
         review.onConfirm()
         advanceUntilIdle()
     }
@@ -878,7 +889,10 @@ private suspend fun TestScope.verifyReturningRound(
     rounds.set(key, returned)
     vm.beginVisit()
     advanceUntilIdle()
-    assertNotNull(vm.state.value.content).onConfirm()
+    val resumed = assertNotNull(vm.state.value.content)
+    assertEquals(stringRes(formatMigrationDuration(0L)), resumed.estimatedDuration)
+    assertEquals(stringRes(DesignR.string.migrationTimeline_ready), resumed.transfers.single().scheduledLabel)
+    resumed.onConfirm()
     advanceUntilIdle()
     assertEquals(2, router.forwardedRoutes.size)
     assertTrue(rounds.get(key) === returned)

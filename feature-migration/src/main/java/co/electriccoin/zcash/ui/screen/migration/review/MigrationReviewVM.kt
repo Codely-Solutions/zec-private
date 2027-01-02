@@ -80,10 +80,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
 import co.electriccoin.zcash.ui.design.R as DesignR
 
 // Protocol target block interval in seconds, used as the fallback until a measured rate is
 // captured at propose time.
+private const val TIMING_REFRESH_MS = 3_000L
 private const val DEFAULT_SECONDS_PER_BLOCK = 75L
 
 class MigrationReviewVM(
@@ -120,25 +124,17 @@ class MigrationReviewVM(
         ) : ReviewProposal()
     }
 
-    // Measured block rate captured at propose time; 75s until then. Drives every
-    // height-to-time label on this screen (bursty testnet vs the protocol constant).
-    @Volatile
-    private var secondsPerBlock: Long = DEFAULT_SECONDS_PER_BLOCK
+    // A measured rate belongs to the observed tip, which can be on the other side of NU7 from the anchor.
+    private data class Timing(val tip: Long?, val seconds: Long, val activation: Long?)
 
-    /**
-     * The wallet network's NU7 activation height, captured with [secondsPerBlock]: a plan whose heights span it is
-     * converted to time in two segments (75 s before, 25 s from activation), not one.
-     */
     @Volatile
-    private var nu7ActivationHeight: Long? = null
+    private var timing = Timing(null, DEFAULT_SECONDS_PER_BLOCK, null)
 
-    /**
-     * The height the measured rate belongs to: the estimated chain tip it was read at, not a plan anchor, which sits
-     * up to 287 blocks below it. Attributing the rate to a plan's own start would price the post-NU7 blocks of a
-     * plan anchored just before NU7 as if the rate were a pre-NU7 one.
-     */
-    @Volatile
-    private var rateReferenceTip: Long? = null
+    private suspend fun OrchardMigrationSdk.readTiming(fallback: Long?) = Timing(
+        tip = rateReferenceHeight(estimatedChainTip(), fallback),
+        seconds = estimatedSecondsPerBlock(),
+        activation = nu7ActivationHeight,
+    )
 
     private val proposeLce = mutableLce<ReviewProposal>()
     private val confirmLce = mutableLce<Unit>()
@@ -157,7 +153,26 @@ class MigrationReviewVM(
             pendingMigrationScheduleRepository.peek(owner.accountKey) === schedule &&
             migrationWrites.currentAccount(owner) is KeystoneAccount
         ) {
-            returnedBatch.value = ReturnedRound(checkNotNull(returned))
+            val round = ReturnedRound(checkNotNull(returned))
+            returnedBatch.value = round
+            refreshTiming(owner, round)
+        }
+    }
+
+    // Refresh the display independently. Signing can resume even if the tip is unavailable.
+    private fun refreshTiming(owner: MigrationWriteOwner, round: ReturnedRound) {
+        val active = visit ?: return
+        viewModelScope.launch {
+            val updated = runCatching {
+                withTimeoutOrNull(TIMING_REFRESH_MS) { getOrchardMigrationSdk().readTiming(null) }
+            }.getOrElse {
+                currentCoroutineContext().ensureActive()
+                return@launch
+            }
+            if (updated?.tip == null || visit !== active || returnedBatch.value !== round) return@launch
+            if (migrationWrites.currentAccount(owner) !is KeystoneAccount) return@launch
+            timing = updated
+            returnedBatch.value = ReturnedRound(round.batch)
         }
     }
 
@@ -244,13 +259,7 @@ class MigrationReviewVM(
                                 null
                             }
                         val t0 = SystemClock.elapsedRealtime()
-                        secondsPerBlock = sdk.estimatedSecondsPerBlock()
-                        nu7ActivationHeight = sdk.nu7ActivationHeight
-                        rateReferenceTip =
-                            rateReferenceHeight(
-                                estimatedTip = sdk.estimatedChainTip(),
-                                fallbackHeight = resuming?.tip ?: schedule.transfers.maxOfOrNull { it.anchorHeight },
-                            )
+                        timing = sdk.readTiming(resuming?.tip ?: schedule.transfers.maxOfOrNull { it.anchorHeight })
                         migrationLog(
                             "MIGRATION_DIAG ReviewVM: estimatedSecondsPerBlock done in " +
                                 "${SystemClock.elapsedRealtime() - t0}ms"
@@ -664,9 +673,10 @@ class MigrationReviewVM(
 
     // Even a fresh proposal can use an anchor older than the current tip.
     private fun remainingSeconds(anchor: Long, target: Long): Long {
-        val rateHeight = rateReferenceTip ?: anchor
+        val snapshot = timing
+        val rateHeight = snapshot.tip ?: anchor
         return estimatedSecondsBetweenHeights(
-            maxOf(anchor, rateHeight), target, secondsPerBlock, nu7ActivationHeight, rateHeight
+            maxOf(anchor, rateHeight), target, snapshot.seconds, snapshot.activation, rateHeight
         ).coerceAtLeast(0L)
     }
 
