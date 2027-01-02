@@ -109,11 +109,14 @@ class CoreWalletAcceptance {
         val started = System.nanoTime()
         withTimeout(900_000) {
             val preference = dependency<IsTorEnabledStorageProvider>()
-            val modeProbe = stage == "torModeSave" || stage == "torModeResume"
-            val walletProvider = dependency<PersistableWalletProvider>()
-            val initializeTransport = !modeProbe || (stage == "torModeSave" && walletProvider.getPersistableWallet() == null)
-            if (initializeTransport && stage != "reopenProbe") preference.store(useTor)
-            check(preference.get() == useTor)
+            // Writing the requested route here would mask a lost setting across an update or restart.
+            val initializeTransport = when (stage) {
+                "upgrade", "restart", "reopenProbe", "torModeResume" -> false
+                "torModeSave" -> dependency<PersistableWalletProvider>().getPersistableWallet() == null
+                else -> true
+            }
+            if (initializeTransport) preference.store(useTor)
+            check(preference.get() == useTor) { "Unexpected saved Tor choice at $stage" }
             if (stage !in listOf("networkTargets", "rpcProbe", "receiptProbe")) {
                 val intent = checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
