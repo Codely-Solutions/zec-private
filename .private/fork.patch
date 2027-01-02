@@ -91094,7 +91094,7 @@ index 2e5db5acd..1ed7fee21 100644
 -        )
 +        MemoByteCounter(memoState.byteSize, focused.value)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt
-index 1fd4028dd..e9c141ed3 100644
+index 1fd4028dd..8bce44e4b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt
 @@ -4 +4,2 @@ import androidx.compose.foundation.layout.Column
@@ -91131,7 +91131,7 @@ index 1fd4028dd..e9c141ed3 100644
 +        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingTiny))
 @@ -88 +97 @@ internal fun RequestQrCodeView(
 -        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingBig))
-+        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingSmall))
++        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingTiny))
 @@ -90,3 +99,21 @@ internal fun RequestQrCodeView(
 -        QrCode(
 -            requestState = state,
@@ -91143,7 +91143,7 @@ index 1fd4028dd..e9c141ed3 100644
 +            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
 +            color = ZashiColors.Text.textPrimary,
 +        )
-+        Spacer(Modifier.height(ZcashTheme.dimens.spacingSmall))
++        Spacer(Modifier.height(ZcashTheme.dimens.spacingTiny))
 +        if (state.request.qrCodeState.memo.isNotBlank()) {
 +            Text(
 +                text = stringResource(R.string.request_memo_disclosure),
@@ -91206,6 +91206,9 @@ index 1fd4028dd..e9c141ed3 100644
 +            contentPadding = PaddingValues(inset),
 +        )
 +    }
+@@ -133 +182 @@ private fun RequestQrCodeZecAmountView(
+-            ZashiTypography.header1.copy(
++            ZashiTypography.header4.copy(
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestView.kt
 index 6b8fdedf6..b0e5d074d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestView.kt

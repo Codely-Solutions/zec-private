@@ -94,7 +94,7 @@ internal fun RequestQrCodeView(
             modifier = Modifier.padding(horizontal = ZcashTheme.dimens.spacingSmall)
         )
 
-        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingSmall))
+        Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingTiny))
 
         Text(
             text = stringResource(R.string.request_receiving_account, state.accountName.getValue()),
@@ -103,7 +103,7 @@ internal fun RequestQrCodeView(
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             color = ZashiColors.Text.textPrimary,
         )
-        Spacer(Modifier.height(ZcashTheme.dimens.spacingSmall))
+        Spacer(Modifier.height(ZcashTheme.dimens.spacingTiny))
         if (state.request.qrCodeState.memo.isNotBlank()) {
             Text(
                 text = stringResource(R.string.request_memo_disclosure),
@@ -179,7 +179,7 @@ private fun RequestQrCodeZecAmountView(
     AutoSizingText(
         text = zecText,
         style =
-            ZashiTypography.header1.copy(
+            ZashiTypography.header4.copy(
                 fontWeight = FontWeight.SemiBold
             ),
         modifier = modifier

@@ -2126,7 +2126,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/model/RequestState.kt": "d07b1e20ee15e8b2d186247eeebf835eb903584902d851db1426ecb2bf0f895b",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestAmountView.kt": "50cb35058b134108f047d7d54177ecb340d0ba8c2ca6bec7a2cb90904e29d853",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestMemoView.kt": "bc75ab7c79f7fa9bc4df4ba1e3c27bba33954a186b084430ed19cab923d1c3c6",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt": "e79e29a7a98b60eb0810d4f2865e6ac815e17a51f97063f1cddb086a9fc97369",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestQrCodeView.kt": "596ebf97c253ecc11080044ad0dd4b0ba31634ed9f3884f2627089fef2ef8c53",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/view/RequestView.kt": "97c828d65315fce57798fdf9ef3289dfd363da1c6bf587c310000734e785b920",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVM.kt": "abbfeb76d9857e492b32914d12ad3442d0d3830aca76ef02445d643d2466691d",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateScreen.kt": "832a65e2748a9bcdb795ab9eba79596cbfa81ff7319f47ea2b2cb0e643f0faef",
