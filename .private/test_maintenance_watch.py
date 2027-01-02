@@ -106,6 +106,22 @@ class MaintenanceWatchTest(unittest.TestCase):
             self.assertEqual(len(issues), 1)
             self.assertEqual(issues[0]['title'], 'ZEC Private maintenance check failed')
 
+    def test_failed_issue_creation_keeps_the_private_push_path_out_of_the_traceback(self):
+        import traceback
+        env = dict(GITHUB_REPOSITORY='owner/example', GITHUB_RUN_ID='92', MAKE_ISSUE='true',
+                   NTFY_URL='https://example.invalid/private-topic', DISCOVERY_JOB='prepare')
+        script = str(Path(__file__).with_name('notify.py'))
+        with (patch.object(os, 'environ', env),
+              patch('subprocess.check_output', side_effect=['[[]]', subprocess.TimeoutExpired('gh', 45)]),
+              patch('urllib.request.urlopen', side_effect=OSError('failed: /private-topic'))):
+            try:
+                runpy.run_path(script)
+            except subprocess.TimeoutExpired:
+                if 'private-topic' in traceback.format_exc():
+                    self.fail('Notification path leaked into the issue error')
+            else:
+                self.fail('Issue creation failure must be reported')
+
     def test_proposal_watch_uses_the_default_branch_without_pr_code_or_artifacts(self):
         workflows = Path(__file__).resolve().parents[1] / '.github/workflows'
         watch = (workflows / 'maintenance-watch.yml').read_text()

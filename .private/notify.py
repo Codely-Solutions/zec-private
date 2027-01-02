@@ -45,7 +45,8 @@ url = os.environ.get('NTFY_URL', '').strip()
 if make_issue and not job and existing is None:
     open_issue(title)
 if url:
-    # Suppress exceptions containing the secret topic URL.
+    # Leave the exception handler before any GitHub failure can chain the private URL.
+    failure = None
     try:
         request = urllib.request.Request(url, data=(message+' '+link).encode(),
                                          headers={'Title':'ZEC Private','Priority':'default'}, method='POST')
@@ -53,9 +54,11 @@ if url:
             if response.status != 200:
                 raise RuntimeError('notification rejected')
     except Exception as error:
+        failure = type(error).__name__
+    if failure:
         if make_issue and job and existing is None:
             open_issue(pending)
-        raise SystemExit('ntfy notification failed: '+type(error).__name__) from None
+        raise SystemExit('ntfy notification failed: '+failure)
     print('Push notification accepted by ntfy; phone delivery requires subscription.')
 else:
     print('ntfy is not configured; use GitHub workflow and issue notifications.')
