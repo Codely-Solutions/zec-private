@@ -7,6 +7,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
+import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.design.component.ButtonState
+import co.electriccoin.zcash.ui.screen.swap.detail.support.SwapSupportState
+import co.electriccoin.zcash.ui.screen.swap.detail.support.SwapSupportView
 import co.electriccoin.zcash.ui.design.util.getString
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByTransactionId
@@ -152,6 +156,42 @@ class TransactionExplorerLinksTest {
             ZcashTheme {
                 TransactionExplorerLinks(links)
             }
+        }
+    }
+
+    @Test
+    fun maskingSwapHelpKeepsOnlyTheBlankFormAvailable() {
+        var copies = 0
+        var launches = 0
+        val visible = androidx.compose.runtime.mutableStateOf(true)
+        val state = SwapSupportState(
+            title = stringRes(R.string.reportSwap_title),
+            message = stringRes(R.string.reportSwap_msg),
+            failed = false,
+            copyAddress = { copies++ },
+            openSupport = { launches++ },
+            reportIssueButton = ButtonState(text = stringRes("Share details"), onClick = {}),
+            onBack = {},
+        )
+        compose.setContent {
+            ZcashTheme(balancesAvailable = visible.value) { SwapSupportView(state) }
+        }
+        val context = RuntimeEnvironment.getApplication()
+        val copy = compose.onNodeWithText(context.getString(R.string.swap_help_copy))
+        val share = compose.onNodeWithText("Share details")
+        copy.assertExists()
+        share.assertExists()
+        compose.runOnIdle { visible.value = false }
+        copy.assertDoesNotExist()
+        share.assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.swap_help_hidden), substring = true).assertExists()
+        compose.onNodeWithText(context.getString(R.string.swap_help_open)).performClick()
+        compose.runOnIdle { visible.value = true }
+        copy.performClick()
+        share.assertExists()
+        compose.runOnIdle {
+            assertEquals(1, launches)
+            assertEquals(1, copies)
         }
     }
 

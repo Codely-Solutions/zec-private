@@ -1019,7 +1019,9 @@
     <string name="swap_help_copy">Copy deposit address</string>
     <string name="swap_help_open">Open NEAR support</string>
     <string name="swap_help_export">You can also share the deposit address and both assets. Review the details before choosing a recipient.</string>
-    <string name="reportSwap_msg">Copy the deposit address and paste it into the NEAR support form. The blank form opens in your browser, outside the wallet’s Tor connection. Never share your recovery phrase.</string>
+    <string name="swap_help_hidden">In Activity, show balances to copy the deposit address or export swap details.</string>
+    <string name="swap_help_paste">Copy the deposit address and paste it into the NEAR support form.</string>
+    <string name="reportSwap_msg">The blank NEAR form opens in your browser, outside the wallet’s Tor connection. Never share your recovery phrase.</string>
     <string name="transaction_detail_support_email_subject">Swap Transaction Issue</string>
     <string name="transaction_detail_support_email_body">Please describe your issue here:\n\n\n\nSwap Details:\nDeposit Address: %1$s\nSource Asset: %2$s\nTarget Asset: %3$s</string>
     <string name="swap_mismatch_title">Swap details didn\’t match</string>

@@ -999,7 +999,9 @@
     <string name="swap_help_copy">Copiar dirección de depósito</string>
     <string name="swap_help_open">Abrir soporte de NEAR</string>
     <string name="swap_help_export">También puedes compartir la dirección de depósito y ambos activos. Revisa los detalles antes de elegir a quién enviarlos.</string>
-    <string name="reportSwap_msg">Copia la dirección de depósito y pégala en el formulario de soporte de NEAR. El formulario se abre en blanco en tu navegador, sin usar el Tor de la billetera. Nunca compartas tu frase de recuperación.</string>
+    <string name="swap_help_hidden">En Actividad, muestra los saldos para copiar la dirección de depósito o exportar los detalles.</string>
+    <string name="swap_help_paste">Copia la dirección de depósito y pégala en el formulario de soporte de NEAR.</string>
+    <string name="reportSwap_msg">El formulario de NEAR se abre en blanco en tu navegador, sin usar el Tor de la billetera. Nunca compartas tu frase de recuperación.</string>
     <string name="transaction_detail_support_email_subject">Problema con transacción de swap</string>
     <string name="transaction_detail_support_email_body">Por favor describe tu problema aquí:\n\n\n\nDetalles del swap:\nDirección de depósito: %1$s\nActivo de origen: %2$s\nActivo destino: %3$s</string>
     <string name="swap_mismatch_title">Los detalles del swap no coincidieron</string>

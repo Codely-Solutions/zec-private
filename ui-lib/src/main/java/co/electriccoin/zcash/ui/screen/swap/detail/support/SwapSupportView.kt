@@ -22,6 +22,7 @@ import co.electriccoin.zcash.ui.design.component.ZashiButton
 import co.electriccoin.zcash.ui.design.component.ZashiScreenModalBottomSheet
 import co.electriccoin.zcash.ui.design.newcomponent.PreviewScreens
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
+import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
 import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
 import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
 import co.electriccoin.zcash.ui.design.util.getValue
@@ -70,8 +71,10 @@ private fun Content(
             textAlign = TextAlign.Start
         )
         Spacer(12.dp)
+        val visible = LocalBalancesAvailable.current
+        val instructions = if (visible) R.string.swap_help_paste else R.string.swap_help_hidden
         Text(
-            text = state.message.getValue(),
+            text = stringRes(instructions).getValue() + " " + state.message.getValue(),
             style = ZashiTypography.textSm,
             color = ZashiColors.Text.textTertiary,
             textAlign = TextAlign.Start
@@ -86,16 +89,18 @@ private fun Content(
         }
         Spacer(20.dp)
         val enabled = state.reportIssueButton.isEnabled
-        ZashiButton(
-            modifier = Modifier.fillMaxWidth(),
-            state = ButtonState(
-                text = stringRes(R.string.swap_help_copy),
-                style = ButtonStyle.SECONDARY,
-                isEnabled = enabled,
-                onClick = state.copyAddress,
-            ),
-        )
-        Spacer(8.dp)
+        if (visible) {
+            ZashiButton(
+                modifier = Modifier.fillMaxWidth(),
+                state = ButtonState(
+                    text = stringRes(R.string.swap_help_copy),
+                    style = ButtonStyle.SECONDARY,
+                    isEnabled = enabled,
+                    onClick = state.copyAddress,
+                ),
+            )
+            Spacer(8.dp)
+        }
         ZashiButton(
             modifier = Modifier.fillMaxWidth(),
             state = ButtonState(
@@ -104,16 +109,18 @@ private fun Content(
                 onClick = state.openSupport,
             ),
         )
-        Spacer(12.dp)
-        Text(
-            text = stringRes(R.string.swap_help_export).getValue(),
-            style = ZashiTypography.textSm,
-            color = ZashiColors.Text.textTertiary,
-        )
-        ZashiButton(
-            modifier = Modifier.fillMaxWidth(),
-            state = state.reportIssueButton.copy(style = ButtonStyle.TERTIARY, isLoading = false),
-        )
+        if (visible) {
+            Spacer(12.dp)
+            Text(
+                text = stringRes(R.string.swap_help_export).getValue(),
+                style = ZashiTypography.textSm,
+                color = ZashiColors.Text.textTertiary,
+            )
+            ZashiButton(
+                modifier = Modifier.fillMaxWidth(),
+                state = state.reportIssueButton.copy(style = ButtonStyle.TERTIARY, isLoading = false),
+            )
+        }
     }
 }
 
