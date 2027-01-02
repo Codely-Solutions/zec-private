@@ -59,7 +59,7 @@ class ProcessSwapTransactionUseCaseTest {
             assertEquals(paymentRecipientHash("destination"), record.approvedRecipientHash)
             assertEquals(BigDecimal(if (mode == SwapMode.EXACT_INPUT) "1.20" else "1.23"), record.approvedOutput)
             assertEquals(null, record.originalDepositDeadlineMillis)
-            assertEquals(null, record.approvedRefundHash)
+            assertEquals(paymentRecipientHash("fresh"), record.approvedRefundHash)
         }
     }
 
@@ -69,6 +69,7 @@ class ProcessSwapTransactionUseCaseTest {
             mockk<SwapQuote>(relaxed = true) {
                 every { minimumAmountOut } returns BigDecimal("1.20")
                 every { destinationAddress.address } returns "destination"
+                every { refundAddress.address } returns "fresh"
                 every { provider } returns "near"
                 every { originAsset } returns origin
                 every { destinationAsset } returns this@ProcessSwapTransactionUseCaseTest.destinationAsset

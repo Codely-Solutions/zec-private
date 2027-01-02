@@ -629,6 +629,8 @@
     <string name="restoreWallet_info">Elige la cantidad de palabras. Escríbelas en orden o pega la frase completa.</string>
     <string name="restore_seed_paste">Pegar frase de recuperación</string>
     <string name="restore_seed_check_order">Revisa cada palabra y su posición.</string>
+    <string name="restore_seed_paste_again">Vuelve a pegar la frase para rellenar los nuevos campos.</string>
+    <string name="restore_seed_paste_length">Pegaste %1$d palabras. Si es tu frase completa, elige %1$d palabras y vuelve a pegarla.</string>
     <string name="restore_seed_paste_error">Comprueba que la frase sea válida y tenga exactamente %1$d palabras.</string>
     <string name="restore_dialog_message_1_bold_part">La Frase Secreta de Recuperación</string>
     <string name="restore_dialog_message_1">recupera tu billetera de software. Quien tenga estas palabras en orden puede gastar sus fondos. Nunca las compartas. Puedes consultarlas en Configuración avanzada. Nunca introduzcas aquí la frase de una billetera física.</string>
@@ -984,7 +986,7 @@
     <string name="transactionHistory_timestamp">Marca de tiempo</string>
     <string name="swapAndPay_refundInfo">El proveedor informa de un reembolso. Revisa la billetera de tu dirección de reembolso. Las comisiones pueden reducir el importe.</string>
     <string name="private_refund_conflict">La dirección de reembolso no coincide</string>
-    <string name="private_refund_conflict_details">El proveedor indica una dirección distinta de la que aprobaste. Revisa tu billetera. Si falta el reembolso, exporta el diagnóstico para el proveedor.</string>
+    <string name="private_refund_conflict_details">La dirección de reembolso que indica el proveedor difiere de la del intercambio original. Revisa tu billetera. Si falta el reembolso, exporta el diagnóstico para el proveedor.</string>
     <string name="swapAndPay_refundTitle">Reembolso informado</string>
     <string name="swapAndPay_processingMsg">El proveedor lleva al menos una hora sin actualizar el estado de este swap.</string>
     <string name="swapAndPay_failedMsg">Si enviaste fondos, toca Actualizar estado para ver si el proveedor informa de un reembolso.</string>

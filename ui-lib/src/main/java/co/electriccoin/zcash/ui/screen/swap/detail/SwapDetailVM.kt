@@ -10,7 +10,7 @@ import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 import co.electriccoin.zcash.ui.common.repository.paymentRecipientHash
-import co.electriccoin.zcash.ui.common.repository.refundHash
+import co.electriccoin.zcash.ui.common.usecase.conflictingRefund
 import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
 import co.electriccoin.zcash.ui.common.mapper.payoutFeedback
 import co.electriccoin.zcash.ui.common.model.SwapStatus.EXPIRED
@@ -69,7 +69,7 @@ class SwapDetailVM(
                     it.destination is ZecSimpleSwapAsset && !it.hasFundingReservation &&
                         it.depositAddress == args.depositAddress
                 }
-                val conflict = swapData.conflictingRefund(incoming)
+                val conflict = swapData.savedMetadata.conflictingRefund(args.depositAddress, swapData.data)
                 val refreshable = conflict || swapData.data.hasIdleRefund(args.depositAddress) ||
                     getSwapMessage.canRefreshReport(swapData.status, swapData.savedWarning(args.depositAddress))
                 val conflictSupport = if (conflict) getSwapMessage.supportButton(supportAction()) else null
@@ -354,15 +354,6 @@ class SwapDetailVM(
             if (viewModelScope.isActive && displayed) copyToClipboard(value)
         }
     }
-}
-
-private fun SwapData.conflictingRefund(incoming: TransactionSwapMetadata?): Boolean {
-    val approved = incoming?.approvedRefundHash ?: return false
-    val reported = status?.takeIf { it.depositAddress.address == incoming.depositAddress }?.refundHash()
-    return co.electriccoin.zcash.ui.common.repository.refundConflict(
-        approved, reported, incoming.refundAddressConflict, status?.status ?: incoming.status,
-        status?.refundedFormatted ?: data.refund
-    )
 }
 
 private fun SwapData.verifiedRefund(incoming: TransactionSwapMetadata?): String? {

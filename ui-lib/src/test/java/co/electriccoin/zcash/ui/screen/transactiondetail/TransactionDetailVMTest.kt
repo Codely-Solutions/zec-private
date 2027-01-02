@@ -716,6 +716,59 @@ class SwapTransactionDetailVMTest : TransactionDetailFixture() {
     }
 
     @Test
+    fun outgoingRefundReplacesGenericAdviceButKeepsPaymentWarnings() = runTest(dispatcher) {
+        val saved = swapMetadata(SwapStatus.REFUNDED).copy(
+            approvedRefundHash = co.electriccoin.zcash.ui.common.repository.paymentRecipientHash("fresh")
+        )
+        val base = status(SwapStatus.REFUNDED, SwapAssetTestFixture.zecAsset(), SwapAssetTestFixture.asset())
+        val report = object : SwapQuoteStatus by base {
+            override val refundAddress = DynamicSwapAddress("other")
+        }
+        val receipt = data(sent, saved, SwapQuoteStatusData(report, false))
+        val info = assertIs<SendSwapState>(state(receipt).info)
+        assertNotNull(info.refundWarning)
+        assertTrue(info.showQuoteInDetails)
+        assertNull(info.statusMessage)
+        val offline = saved.copy(recordedStatus = SwapStatus.PROCESSING, payoutUnconfirmed = true,
+            refundAddressConflict = true, refund = BigDecimal.ONE)
+        val unresolved = assertIs<SendSwapState>(state(data(sent, offline)).info)
+        assertNotNull(unresolved.refundWarning)
+        assertEquals(stringRes(R.string.private_payout_unconfirmed), unresolved.statusMessage?.title)
+    }
+
+    @Test
+    fun outgoingRefundMismatchSurvivesOfflineAndClearsOnCorrection() = runTest(dispatcher) {
+        val saved = swapMetadata(SwapStatus.SUCCESS).copy(
+            approvedRefundHash = co.electriccoin.zcash.ui.common.repository.paymentRecipientHash("fresh")
+        )
+        val base = status(SwapStatus.SUCCESS, SwapAssetTestFixture.zecAsset(), SwapAssetTestFixture.asset())
+        fun report(address: String) = SwapQuoteStatusData(
+            object : SwapQuoteStatus by base {
+                override val refundedFormatted = BigDecimal.ONE
+                override val refundAddress = DynamicSwapAddress(address)
+            },
+            false,
+        )
+        val warning = stringRes(R.string.private_refund_conflict)
+        val conflict = saved.copy(refundAddressConflict = true, refund = BigDecimal.ONE)
+        for (receipt in listOf(data(sent, saved, report("other")), data(sent, conflict))) {
+            val screen = state(receipt)
+            val info = assertIs<SendSwapState>(screen.info)
+            assertEquals(warning, info.refundWarning?.title)
+            assertNotNull(info.diagnostics)
+            assertNull(info.donationBasisZec)
+            assertEquals(stringRes(R.string.private_refresh_swap), screen.primaryButton?.text)
+        }
+        for (receipt in listOf(
+            data(sent, conflict, report("fresh")),
+            data(sent, saved.copy(depositAddress = "other"), report("other")),
+            data(sent, saved.copy(approvedRefundHash = null), report("other")),
+        )) {
+            assertNull(assertIs<SendSwapState>(state(receipt).info).refundWarning)
+        }
+    }
+
+    @Test
     fun processingSupportRequiresTheSameDetailWhenNavigationArrives() = runTest(dispatcher) {
         val remote = status(SwapStatus.PROCESSING, SwapAssetTestFixture.zecAsset(), SwapAssetTestFixture.asset())
         val initial = data(sent, swapMetadata(SwapStatus.PROCESSING), SwapQuoteStatusData(remote, false))

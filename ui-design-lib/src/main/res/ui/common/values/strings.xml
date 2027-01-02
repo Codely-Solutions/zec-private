@@ -649,6 +649,8 @@
     <string name="restoreWallet_info">Choose the number of words, then enter them in order or paste the full phrase.</string>
     <string name="restore_seed_paste">Paste recovery phrase</string>
     <string name="restore_seed_check_order">Check each word and its position.</string>
+    <string name="restore_seed_paste_again">Paste your phrase again to fill the new fields.</string>
+    <string name="restore_seed_paste_length">You pasted %1$d words. If that’s your full backup, choose %1$d words and paste again.</string>
     <string name="restore_seed_paste_error">Check that you copied a valid phrase with exactly %1$d words.</string>
     <string name="restore_dialog_message_1_bold_part">The Secret Recovery Phrase</string>
     <string name="restore_dialog_message_1">restores your software wallet. Anyone with these words in order can spend its funds. Never share them. You can find them in Advanced Settings. Never enter a hardware wallet phrase here.</string>
@@ -1004,7 +1006,7 @@
     <string name="transactionHistory_timestamp">Timestamp</string>
     <string name="swapAndPay_refundInfo">The provider reports a refund. Check the wallet that owns your refund address. Fees may reduce the amount.</string>
     <string name="private_refund_conflict">Refund address mismatch</string>
-    <string name="private_refund_conflict_details">The provider lists a different refund address than the one you approved. Check your wallet. If the refund is missing, export diagnostics for the provider.</string>
+    <string name="private_refund_conflict_details">The provider reports a different refund address from the one in the original swap. Check your wallet. If the refund is missing, export diagnostics for the provider.</string>
     <string name="swapAndPay_refundTitle">Refund reported</string>
     <string name="swapAndPay_processingMsg">The provider has not updated this swap’s status for at least an hour.</string>
     <string name="swapAndPay_failedMsg">If you sent funds, tap Refresh status to see whether the provider reports a refund.</string>

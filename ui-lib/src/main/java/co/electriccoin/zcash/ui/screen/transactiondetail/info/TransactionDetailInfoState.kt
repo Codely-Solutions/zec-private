@@ -44,7 +44,12 @@ data class SendSwapState(
     val pendingLabel: StringResource? = null,
     val diagnostics: ButtonState? = null,
     val isSavedStatus: Boolean = false,
-) : TransactionDetailInfoState
+    val refundWarning: ZashiMessageState? = null,
+) : TransactionDetailInfoState {
+    // Replace generic refund advice while retaining independent warnings about the payment.
+    val statusMessage get() = message?.takeUnless { refundWarning != null && status == SwapStatus.REFUNDED }
+    val showQuoteInDetails get() = refundWarning != null || status.quoteInDetails(statusMessage)
+}
 
 data class SendTransparentState(
     val contact: StringResource?,

@@ -273,7 +273,9 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                 onBack = onBack,
             ))
         }
+        "sprint-refund-conflict",
         "sprint-refund", "sprint-no-refund", "sprint-full-refund", "sprint-multiple-links", "sprint-refresh" -> {
+            val conflict = screen == "sprint-refund-conflict"
             val refreshing = screen == "sprint-refresh"
             val refunded = screen == "sprint-full-refund" || refreshing
             TransactionDetailView(
@@ -284,10 +286,18 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                         stringRes("0.0101"), listOf(imageRes(R.drawable.ic_transaction_received)),
                     ),
                     info = SendSwapState(
+                        diagnostics = if (conflict) {
+                            ButtonState(text = stringRes(R.string.errorPage_action_contactSupport), onClick = {})
+                        } else null,
+                        refundWarning = if (conflict) {
+                            co.electriccoin.zcash.ui.common.mapper.refundConflictMessage()
+                        } else null,
                         status = if (refunded) SwapStatus.REFUNDED else SwapStatus.SUCCESS,
                         isSavedStatus = refreshing,
                         message = null, quoteHeader = SwapQuoteHeaderState(
-                            if (screen == "sprint-refund" || screen == "sprint-multiple-links") zec.copy(amount = stringRes("0.0098"), fiatAmount = stringRes("$0.392")) else zec,
+                            if (conflict || screen == "sprint-refund" || screen == "sprint-multiple-links") {
+                                zec.copy(amount = stringRes("0.0098"), fiatAmount = stringRes("$0.392"))
+                            } else zec,
                             btc,
                         ),
                         depositAddress = stringRes("Synthetic deposit").withStyle(), totalFees = stringRes("0.0001 ZEC"),
@@ -303,7 +313,10 @@ internal fun SwapSprintScene(screen: String, onBack: () -> Unit, appBar: ZashiMa
                     ),
                     errorFooter = null,
                     infoFooter = if (refreshing) stringRes(R.string.private_swap_refreshing) else null,
-                    primaryButton = null, secondaryButton = null,
+                    primaryButton = if (conflict) {
+                        ButtonState(text = stringRes(R.string.private_refresh_swap), onClick = {})
+                    } else null,
+                    secondaryButton = null,
                     explorerLinks = listOf(TransactionExplorerLink(stringRes("ZEC deposit"), "ab".repeat(32), {})) +
                         (if (refunded) emptyList() else listOf(TransactionExplorerLink(stringRes("Bitcoin payment"), "cd".repeat(32), {}))) +
                         if (screen == "sprint-multiple-links") listOf(TransactionExplorerLink(stringRes("Bitcoin payment"), "ef".repeat(32), {})) else emptyList(),

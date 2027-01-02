@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.common.usecase
 import co.electriccoin.zcash.ui.common.provider.QuoteAdmission
 import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.common.repository.TrackedSwap
+import co.electriccoin.zcash.ui.common.repository.refundHash
 import co.electriccoin.zcash.ui.common.repository.paymentRecipientHash
 import android.content.Context
 import co.electriccoin.zcash.ui.screen.donation.DonationPreferences
@@ -144,6 +145,16 @@ class GetSwapStatusUseCase(
             data.value = unavailable()
         }
     }
+}
+
+internal fun TransactionSwapMetadata?.conflictingRefund(address: String?, report: SwapQuoteStatusData?): Boolean {
+    val approved = this?.approvedRefundHash ?: return false
+    val live = report?.status
+    if (address != depositAddress || (live != null && live.depositAddress.address != address)) return false
+    return co.electriccoin.zcash.ui.common.repository.refundConflict(
+        approved, live?.refundHash(), refundAddressConflict, live?.status ?: status,
+        live?.refundedFormatted ?: report?.refund ?: refund
+    )
 }
 
 data class SwapQuoteStatusData(

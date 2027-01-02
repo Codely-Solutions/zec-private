@@ -153,6 +153,31 @@ class RestoreSeedPasteTest {
     }
 
     @Test
+    fun rejectedShortPasteNeedsANewPasteAfterSelectingTwelve() = runVmTest {
+        val phrase = Mnemonics.MnemonicCode(ByteArray(16)).words.map { it.concatToString() }
+        every { readClipboard() } returns paste(phrase.joinToString(" "))
+        val vm = vm(ValidateSeedUseCase())
+        backgroundScope.launch { vm.state.collect {} }
+        vm.state.first { it != null }!!.seed.values.first().onValueChange(SeedWordInnerTextFieldState("manual"))
+        vm.state.first { it?.seed?.values?.first()?.innerState?.value == "manual" }!!.pasteButton!!.onClick()
+        val rejected = vm.state.first { it?.isPasteError == true }!!
+        assertEquals(12, rejected.suggestedLength)
+        rejected.onSelectLength(12)
+        val short = vm.state.first { it?.seed?.values?.size == 12 }!!
+        assertFalse(short.isPasteError)
+        assertTrue(short.pasteAgain)
+        assertNull(short.suggestedLength)
+        assertEquals("manual", short.seed.values.first().innerState.value)
+        assertNull(short.nextButton)
+        verify(exactly = 1) { readClipboard() }
+        verify(exactly = 0) { clearClipboard(any()) }
+        checkNotNull(short.pasteButton).onClick()
+        val accepted = vm.state.first { it?.nextButton != null }!!
+        assertFalse(accepted.pasteAgain)
+        assertTrue(accepted.seed.values.map { it.innerState.value } == phrase)
+    }
+
+    @Test
     fun manualDraftCanChangeLengthWithoutLosingAnyWords() = runVmTest {
         val vm = vm(ValidateSeedUseCase())
         backgroundScope.launch { vm.state.collect {} }

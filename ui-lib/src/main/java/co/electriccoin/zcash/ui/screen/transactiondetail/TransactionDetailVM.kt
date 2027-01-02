@@ -28,6 +28,7 @@ import co.electriccoin.zcash.ui.common.usecase.MarkTxMemoAsReadUseCase
 import co.electriccoin.zcash.ui.common.usecase.SendTransactionAgainUseCase
 import co.electriccoin.zcash.ui.common.usecase.SetTransactionBookmarkUseCase
 import co.electriccoin.zcash.ui.common.usecase.SwapQuoteStatusData
+import co.electriccoin.zcash.ui.common.usecase.conflictingRefund
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.util.Ellipsize
@@ -302,11 +303,15 @@ class TransactionDetailVM(
                             live ?: transaction.offlineDeposit()
                                 ?: saved?.recordedStatus?.takeIf { it.isTerminal || saved.payoutUnconfirmed }
                         }
+                        val conflict = transaction.hasRefundConflict()
                         SendSwapState(
                             status = outcome,
                             isSavedStatus = outcome != null && (live == null || swap.error != null) &&
                                 outcome == saved?.recordedStatus,
                             pendingLabel = if (unchecked) stringRes(R.string.private_payment_unverified) else null,
+                            refundWarning = if (conflict) {
+                                co.electriccoin.zcash.ui.common.mapper.refundConflictMessage()
+                            } else null,
                             message = getSwapMessage.getMessage(
                                 swap.status,
                                 refreshFailed = swap.error != null,
@@ -352,7 +357,7 @@ class TransactionDetailVM(
                                     R.string.private_swap_status_unavailable
                                 },
                             ),
-                            donationBasisZec = transaction.transaction.fee?.let { fee ->
+                            donationBasisZec = transaction.transaction.fee?.takeUnless { conflict }?.let { fee ->
                                 (transaction.transaction.amount - fee).value
                                     .toBigDecimal().movePointLeft(ZEC_DECIMAL_PLACES)
                                     .subtract(swap.refund ?: java.math.BigDecimal.ZERO)
@@ -448,7 +453,9 @@ class TransactionDetailVM(
             it.depositAddress == data.transaction.recipient &&
                 (live == null || live.depositAddress.address == it.depositAddress)
         } ?: return null
-        return if (data.retryLastReport()) {
+        return if (data.hasRefundConflict()) {
+            getSwapMessage.supportButton { onContactSupport(data, saved.depositAddress) }
+        } else if (data.retryLastReport()) {
             liveDiagnostics(data)
         } else {
             getSwapMessage.savedButton(saved.status, live, saved.payoutUnconfirmed) {
@@ -470,8 +477,11 @@ class TransactionDetailVM(
     private fun DetailedTransactionData.retryLastReport() =
         swap?.status != null && !swap.isLoading && mapper.canRetryStatus(swap.error)
 
+    private fun DetailedTransactionData.hasRefundConflict() =
+        metadata.swapMetadata.conflictingRefund(transaction.recipient, swap)
+
     private fun DetailedTransactionData.canRefreshSwap() =
-        retryLastReport() || offlineDeposit() != null ||
+        hasRefundConflict() || retryLastReport() || offlineDeposit() != null ||
             getSwapMessage.canRefreshReport(swap?.status, savedWarning()) ||
             swap?.hasIdleRefund(transaction.recipient) == true
 

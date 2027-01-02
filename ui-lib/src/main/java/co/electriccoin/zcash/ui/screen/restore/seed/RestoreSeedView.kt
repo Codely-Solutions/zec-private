@@ -220,9 +220,14 @@ private fun Content(
             )
             Spacer(Modifier.height(16.dp))
         }
-        if (state.isPasteError) {
+        if (state.isPasteError || state.pasteAgain) {
             Text(
-                text = stringResource(R.string.restore_seed_paste_error, state.seed.values.size),
+                text = when {
+                    state.pasteAgain -> stringResource(R.string.restore_seed_paste_again)
+                    state.suggestedLength != null ->
+                        stringResource(R.string.restore_seed_paste_length, state.suggestedLength)
+                    else -> stringResource(R.string.restore_seed_paste_error, state.seed.values.size)
+                },
                 color = ZashiColors.Text.textError,
                 style = ZashiTypography.textSm,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }

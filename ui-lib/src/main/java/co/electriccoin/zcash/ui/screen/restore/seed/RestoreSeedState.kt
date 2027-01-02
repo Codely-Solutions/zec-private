@@ -22,6 +22,8 @@ data class RestoreSeedState(
     val nextButton: ButtonState?,
     val pasteButton: ButtonState? = null,
     val isPasteError: Boolean = false,
+    val suggestedLength: Int? = null,
+    val pasteAgain: Boolean = false,
     val isPhraseError: Boolean = false,
     val onSelectLength: (Int) -> Unit = {},
 )

@@ -178,12 +178,13 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                 onScanClick = {}, onBack = {}, walletRoutesAllowed = screen == "payment-link",
             )
         )
+        "restore-paste-length", "restore-paste-again",
         "restore-covered", "restore-ready", "restore-width", "restore-short", "restore-medium",
         "reliability-restore-blank", "reliability-restore-paste-error",
         "reliability-restore-word" -> {
             val covered = remember(screen) { androidx.compose.runtime.mutableStateOf(screen == "restore-covered") }
             val count = when (screen) {
-                "restore-short" -> 12
+                "restore-short", "restore-paste-again" -> 12
                 "restore-medium" -> 18
                 else -> 24
             }
@@ -211,7 +212,9 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                     stringRes(R.string.restore_seed_paste), style = ButtonStyle.SECONDARY, onClick = {}
                 ),
                 isPhraseError = screen == "reliability-restore-word",
-                isPasteError = screen == "reliability-restore-paste-error"
+                isPasteError = screen == "reliability-restore-paste-error" || screen == "restore-paste-length",
+                suggestedLength = 12.takeIf { screen == "restore-paste-length" },
+                pasteAgain = screen == "restore-paste-again",
             )
             if (covered.value) CoveredRecoveryWords(state) { covered.value = false }
             else RestoreSeedView(state, RestoreSeedSuggestionsState(isVisible = false, suggestions = emptyList()))

@@ -109,6 +109,28 @@ internal abstract class SwapDetailFixture {
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class SwapDetailRefundTest : SwapDetailFixture() {
     @Test
+    fun outgoingRefundChecksTheReservedAddressWithoutOfferingIncomingActions() = runTest {
+        val saved = saved(
+            SwapStatus.REFUNDED,
+            SwapAssetTestFixture.zecSimpleAsset(),
+            SwapAssetTestFixture.simpleAsset("USDC", "eth"),
+        ).copy(hasFundingReservation = true, approvedRefundHash = paymentRecipientHash("fresh"))
+        val report = status(SwapStatus.REFUNDED)
+        every { report.refundAddress } returns DynamicSwapAddress("other")
+        val data = SwapQuoteStatusData(report, false, savedMetadata = saved)
+        val details = harness(data)
+        assertTrue(details.state().refundConflict)
+        assertNotNull(details.state().refresh)
+        assertNull(details.state().refundAddress)
+        details.emit(data.copy(status = null, savedMetadata = saved.copy(refundAddressConflict = true)))
+        runCurrent()
+        assertTrue(details.state().refundConflict)
+        details.emit(data.copy(savedMetadata = saved.copy(approvedRefundHash = null)))
+        runCurrent()
+        assertFalse(details.state().refundConflict)
+    }
+
+    @Test
     fun reportedRefundMattersEvenBeforeASuccessOrFullRefund() = runTest {
         listOf(SwapStatus.FAILED, SwapStatus.PROCESSING).forEach { phase ->
             val saved = saved(phase).copy(approvedRefundHash = paymentRecipientHash("approved"))

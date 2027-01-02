@@ -280,7 +280,7 @@ class MetadataRepositoryImpl(
             approvedOutput = if (mode == SwapMode.EXACT_OUTPUT) amountOutFormatted else checkNotNull(minimumAmountOut),
             originalDepositDeadlineMillis = incoming?.deadline?.toEpochMilliseconds(),
             originalMinimumDeposit = incoming?.minimumAmountIn,
-            approvedRefundHash = incoming?.let { paymentRecipientHash(it.refundAddress.address) },
+            approvedRefundHash = paymentRecipientHash(refundAddress.address),
         )
     }
 

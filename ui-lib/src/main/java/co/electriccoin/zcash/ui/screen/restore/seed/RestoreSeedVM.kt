@@ -47,7 +47,8 @@ class RestoreSeedVM(
         addCloseable(AutoCloseable { restoreSession.clear() })
     }
 
-    private val pasteError = MutableStateFlow(false)
+    private data class RejectedPaste(val count: Int, val fields: Int)
+    private val pasteError = MutableStateFlow<RejectedPaste?>(null)
 
     private val suggestions =
         flow {
@@ -67,13 +68,14 @@ class RestoreSeedVM(
         if (covered.value || size == fields.size || size !in fields.availableLengths()) return
         restoreSession.clear()
         fieldPaste.onRead(null)
-        if (fields.all { it.innerState.value.isEmpty() }) pasteError.value = false
         seedWords.value = grid.reset(size, fields)
     }
 
     // Check the fields and the phrase together so a prior edit cannot supply the Next button.
     val state: StateFlow<RestoreSeedState?> =
-        combine(seedWords, suggestions, pasteError) { fields, dictionary, rejected ->
+        combine(seedWords, suggestions, pasteError) { fields, dictionary, paste ->
+            val rejected = paste != null
+            val retry = paste?.count == fields.size && paste.fields != fields.size
             val words = fields.map { it.innerState.value.trim() }
             val complete = words.none { it.isBlank() }
             val accepted = !rejected && complete && validateSeed(words) != null
@@ -85,7 +87,9 @@ class RestoreSeedVM(
                 }
             }
             createState(fields, valid, accepted).copy(
-                isPasteError = rejected,
+                isPasteError = rejected && !retry,
+                pasteAgain = retry,
+                suggestedLength = paste?.count?.takeIf { it != fields.size && it in fields.availableLengths() },
                 isPhraseError = complete && !accepted && !rejected && dictionary != null,
             )
         }.stateIn(
@@ -151,13 +155,13 @@ class RestoreSeedVM(
         covered.value = false
         fieldPaste.onRead(null)
         restoreSession.clear()
-        pasteError.value = false
+        pasteError.value = null
         seedWords.value = grid.reset(seedWords.value.size)
     }
 
     private fun onNextClicked(expected: List<SeedWordTextFieldState>) {
         viewModelScope.launch {
-            if (covered.value || pasteError.value || expected !== seedWords.value) return@launch
+            if (covered.value || pasteError.value != null || expected !== seedWords.value) return@launch
             val seed = validateSeed(seedWords.value.map { it.innerState.value.trim() }) ?: return@launch
             navigationRouter.forward(RestoreHeight(restoreSession.start(seed)))
         }
@@ -187,7 +191,7 @@ class RestoreSeedVM(
         val words = text.trim().split(Regex("[\\s\\p{Z}]+")).map { it.lowercase(Locale.ROOT) }
         val seed = words.takeIf { it.size == seedWords.value.size }?.let(validateSeed::invoke)
         if (seed == null) restoreSession.clear() else prefillSeed(seed)
-        pasteError.value = seed == null
+        pasteError.value = if (seed == null) RejectedPaste(words.size, seedWords.value.size) else null
         return seed != null
     }
 
@@ -203,7 +207,7 @@ class RestoreSeedVM(
             newSeedWords[index] = newSeedWords[index].copy(innerState = newState.copy(value = value))
             newSeedWords.toList()
         }
-        if (changed) pasteError.value = false
+        if (changed) pasteError.value = null
     }
 
     private fun prefillSeed(seed: SeedPhrase) {
