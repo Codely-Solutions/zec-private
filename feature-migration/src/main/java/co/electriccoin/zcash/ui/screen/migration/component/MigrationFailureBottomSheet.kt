@@ -35,10 +35,10 @@ fun MigrationFailureBottomSheet(
     confirmDismissal: Boolean = keystoneSigning,
 ) {
     if (state == null) return
-    val title = if (keystoneSigning) {
-        DesignR.string.migrationKeystoneSign_stopped
-    } else {
-        DesignR.string.migrationFailureSheet_title
+    val title = when {
+        keystoneSigning -> DesignR.string.migrationKeystoneSign_stopped
+        state.checkActivity != null -> DesignR.string.private_migration_unconfirmed
+        else -> DesignR.string.migrationFailureSheet_title
     }
     val dismiss = if (keystoneSigning) DesignR.string.general_back else DesignR.string.migration_common_dismiss
     // A swipe must not remove the only controls before navigation confirms the exit.

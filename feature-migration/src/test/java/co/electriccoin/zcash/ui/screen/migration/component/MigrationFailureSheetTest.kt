@@ -82,6 +82,7 @@ class MigrationFailureSheetTest {
             onDismiss = { dismissed = true },
         )
         compose.setContent { ZcashTheme { MigrationFailureBottomSheet(state) } }
+        compose.onNodeWithText("Payment unconfirmed").assertIsDisplayed()
         compose.onNodeWithText("Open Activity and let", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Open Activity").assertIsDisplayed().performClick()
         compose.runOnIdle { assertTrue(opened && !dismissed) }

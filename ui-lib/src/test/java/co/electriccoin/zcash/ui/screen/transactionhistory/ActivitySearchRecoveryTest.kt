@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.screen.home.ScanInfo
 import co.electriccoin.zcash.ui.common.repository.TransactionFilter
 import co.electriccoin.zcash.ui.common.repository.TransactionFilterRepositoryImpl
 import co.electriccoin.zcash.ui.common.usecase.ResetTransactionFiltersUseCase
@@ -73,17 +74,28 @@ class ActivitySearchRecoveryTest {
     @Test
     fun slowSearchKeepsTheCurrentResultsAndRemovesTheNoticeWhenComplete() {
         val pending = mutableStateOf(true)
+        val scan = mutableStateOf(ScanInfo.WAITING)
         val heading = ActivityHistoryItem.Header(stringRes("Today"))
         compose.setContent {
             val button = IconButtonState(icon = R.drawable.ic_transaction_filters, onClick = {})
             ZcashTheme {
                 ActivityHistoryView(
                     state = ActivityHistoryState.Data({}, button, listOf(heading), searchPending = pending.value),
+                    syncStatus = activitySyncLabel(scan.value),
                     search = TextFieldState(stringRes("BTC"), onValueChange = {}),
                     mainAppBarState = null,
                 )
             }
         }
+        compose.onNodeWithText("Checking sync…").assertIsDisplayed()
+        compose.runOnIdle { scan.value = ScanInfo.OFFLINE }
+        compose.onNodeWithText("Offline").assertIsDisplayed()
+        compose.runOnIdle { scan.value = ScanInfo.ERROR }
+        compose.onNodeWithText("Sync error").assertIsDisplayed()
+        compose.runOnIdle { scan.value = ScanInfo.SYNC }
+        compose.onNodeWithText("Syncing…").assertIsDisplayed()
+        compose.runOnIdle { scan.value = ScanInfo.COMPLETE }
+        compose.onNodeWithText("Wallet synced").assertIsDisplayed()
         val notice = compose.onNodeWithText("More results may appear", substring = true)
         notice.assertIsDisplayed()
         compose.onNodeWithText("BTC").assertIsDisplayed()

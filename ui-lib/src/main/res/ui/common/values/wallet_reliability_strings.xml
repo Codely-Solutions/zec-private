@@ -21,4 +21,9 @@
     <string name="private_review_shield">Review shielding</string>
     <string name="private_review_shield_amounts">Public funds %1$s\nNetwork fee %2$s\nYou receive %3$s\n\nThe original public transactions stay visible.</string>
     <string name="private_pay_precision">Too many decimal places for %1$s. Maximum allowed is %2$d.</string>
+    <string name="activity_sync_checking">Checking sync…</string>
+    <string name="activity_sync_offline">Offline</string>
+    <string name="activity_sync_failed">Sync error</string>
+    <string name="activity_sync_syncing">Syncing…</string>
+    <string name="activity_sync_complete">Wallet synced</string>
 </resources>

@@ -1309,6 +1309,7 @@
 
     <string name="migrationKeystoneSign_stopped">Keystone signing stopped</string>
     <string name="migrationFailureSheet_title">Couldn\'t Send</string>
+    <string name="private_migration_unconfirmed">Payment unconfirmed</string>
     <string name="private_migration_check_status">We couldn’t confirm the payment that prepares your funds for migration. Open Activity and let the wallet sync before starting another plan.</string>
     <string name="migrationFailureMessage_networkError">Couldn\'t reach the network. Check your connection and try again.</string>
     <string name="migrationFailureMessage_invalidNote">This transfer\'s note was already spent elsewhere. Reschedule to plan a new one.</string>

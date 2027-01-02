@@ -9,15 +9,13 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -114,15 +112,8 @@ class ObserveMigrationLiveReadoutUseCaseTest {
 
     @Test
     fun `the internal ticker re-triggers the SDK fallback on every beat while the cache stays null`() =
-        // ObserveMigrationLiveReadoutUseCase's own .flowOn(Dispatchers.Default) is deliberate
-        // (keeps the ticker's wait off whichever dispatcher collects the flow — see its kdoc), but
-        // it also means the ticker's delay() genuinely runs on a REAL dispatcher, outside runTest's
-        // virtual-time scheduler — advanceTimeBy/runCurrent cannot fast-forward it. This test
-        // therefore observes two REAL SDK calls (synchronized via a Channel, not a fixed sleep, to
-        // avoid flakiness), bounded by a generous real timeout instead of asserting the exact
-        // production interval value (which is also private).
-        runTest(timeout = 30.seconds) {
-            val calls = Channel<Unit>(Channel.UNLIMITED)
+        runTest {
+            val calls = mutableListOf<Long>()
             val repository =
                 mockk<MigrationTransferStateRepository> {
                     every { observe(any()) } returns MutableStateFlow(null)
@@ -130,7 +121,7 @@ class ObserveMigrationLiveReadoutUseCaseTest {
             val sdk =
                 mockk<OrchardMigrationSdk> {
                     coEvery { getMigrationTransferStates() } coAnswers {
-                        calls.trySend(Unit)
+                        calls.add(currentTime)
                         null
                     }
                     coEvery { estimatedChainTip() } returns -1L
@@ -144,16 +135,8 @@ class ObserveMigrationLiveReadoutUseCaseTest {
 
             val useCase = ObserveMigrationLiveReadoutUseCase(repository, getOrchardMigrationSdk)
 
-            val job =
-                backgroundScope.launch {
-                    useCase("account-1").collect { }
-                }
-
-            withContext(Dispatchers.Default) {
-                withTimeout(5.seconds) { calls.receive() }
-                withTimeout(20.seconds) { calls.receive() }
-            }
-
-            job.cancel()
+            // Drive the same ticker on the test scheduler without waiting for wall time.
+            useCase.readouts("account-1").take(3).toList()
+            assertEquals(listOf(0L, 15.seconds.inWholeMilliseconds, 30.seconds.inWholeMilliseconds), calls)
         }
 }

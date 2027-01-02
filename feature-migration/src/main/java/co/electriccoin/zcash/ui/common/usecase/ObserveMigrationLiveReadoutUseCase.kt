@@ -20,9 +20,7 @@ import kotlin.time.Duration.Companion.seconds
  * cache is still `null` for that account this session (before the driver's first publish, or if no
  * migration is `in_progress` for that account so the driver never runs at all).
  *
- * Extracted 2026-08-07 from two near-identical private implementations (Home banner, Progress
- * screen) that were at risk of drifting apart — no behavior change from either original. See
- * [MigrationTransferStateRepository]'s own kdoc for why the repository can legitimately stay `null`,
+ * See [MigrationTransferStateRepository] for why the cache can stay `null`,
  * and [readUnreconciledLiveReadout]'s kdoc for why the fallback never takes
  * `MIGRATION_DB_ACCESS_MUTEX`.
  *
@@ -36,9 +34,11 @@ class ObserveMigrationLiveReadoutUseCase(
     private val getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
 ) {
     operator fun invoke(accountKeyId: String): Flow<MigrationLiveReadout?> =
+        readouts(accountKeyId).flowOn(Dispatchers.Default)
+
+    internal fun readouts(accountKeyId: String): Flow<MigrationLiveReadout?> =
         combine(migrationTransferStateRepository.observe(accountKeyId), recheckTicker()) { published, _ -> published }
             .map { published -> published ?: fetchFreshReadout(accountKeyId) }
-            .flowOn(Dispatchers.Default)
 
     private suspend fun fetchFreshReadout(accountKeyId: String): MigrationLiveReadout? =
         runCatching { getOrchardMigrationSdk(accountKeyId)?.readUnreconciledLiveReadout() }

@@ -429,7 +429,7 @@ class MigrationReviewVMTest : MigrationReviewTestScope() {
                 open()
                 open()
                 advanceUntilIdle()
-                assertEquals(listOf<Any>(ActivityHistoryArgs), router.forwardedRoutes)
+                assertEquals(listOf<Any>(ActivityHistoryArgs), router.replacements)
             }
             coVerify(exactly = 0) { sdk.signAndStoreMigrationSchedule(any(), any()) }
         }
@@ -992,6 +992,7 @@ private class FakeNavigationRouter : NavigationRouter {
     var busy = false
     var delayed: (() -> NavigationCommand?)? = null
     val forwardedRoutes = mutableListOf<Any>()
+    val replacements = mutableListOf<Any>()
 
     override fun forward(vararg routes: Any) {
         forwardedRoutes.addAll(routes)
@@ -1018,7 +1019,7 @@ private class FakeNavigationRouter : NavigationRouter {
             NavigationCommand.Back -> backCount++
             NavigationCommand.BackToRoot -> homeCount++
             is NavigationCommand.Forward -> forwardedRoutes.addAll(action.routes)
-            is NavigationCommand.ReplaceAll -> forwardedRoutes.addAll(action.routes)
+            is NavigationCommand.ReplaceAll -> replacements.addAll(action.routes)
             else -> error("Unexpected navigation")
         }
     }

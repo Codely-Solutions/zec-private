@@ -21,4 +21,9 @@
     <string name="private_review_shield">Revisar blindaje</string>
     <string name="private_review_shield_amounts">Fondos públicos %1$s\nComisión de red %2$s\nRecibes %3$s\n\nLas transacciones públicas originales seguirán visibles.</string>
     <string name="private_pay_precision">Demasiados decimales para %1$s. El máximo es %2$d.</string>
+    <string name="activity_sync_checking">Comprobando…</string>
+    <string name="activity_sync_offline">Sin conexión</string>
+    <string name="activity_sync_failed">Error al sincronizar</string>
+    <string name="activity_sync_syncing">Sincronizando…</string>
+    <string name="activity_sync_complete">Sincronizada</string>
 </resources>

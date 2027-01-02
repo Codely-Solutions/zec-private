@@ -119,6 +119,7 @@ fun ActivityHistoryView(
     state: ActivityHistoryState,
     search: TextFieldState,
     mainAppBarState: ZashiMainTopAppBarState?,
+    @androidx.annotation.StringRes syncStatus: Int = R.string.activity_sync_checking,
 ) {
     val query = search.value.getValue()
     val hazeState = rememberZashiFrostState()
@@ -134,6 +135,7 @@ fun ActivityHistoryView(
                 TransactionHistoryAppBar(
                     mainAppBarState = mainAppBarState,
                     state = state,
+                    syncStatus = syncStatus,
                 )
 
                 Row(
@@ -500,9 +502,12 @@ private fun BadgeIconButton(
 @Composable
 private fun TransactionHistoryAppBar(
     mainAppBarState: ZashiMainTopAppBarState?,
-    state: ActivityHistoryState
+    state: ActivityHistoryState,
+    @androidx.annotation.StringRes syncStatus: Int,
 ) {
     ZashiSmallTopAppBar(
+        subtitle = stringResource(syncStatus),
+        subtitleAllCaps = false,
         title = stringResource(R.string.general_activity),
         navigationAction = {
             ZashiTopAppBarBackNavigation(onBack = state.onBack)
